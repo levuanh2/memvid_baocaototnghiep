@@ -737,34 +737,45 @@ html.dark .me-container { --mm-relation: #7e90c4; }
    a real child would become the click target instead of <me-epd> itself
    and silently break the toggle. */
 .map-container me-epd.mm-epd {
-  /* mind-elixir's own base rule sets width/height:18px and background-image
-     to its default plus/minus glyph; override the glyph only — width/height
-     and the top/left percentage math elsewhere in this stylesheet all
-     assume that native 18px box, and changing it would misposition every
-     caret relative to its node. The 40px hit target below is layered on
-     top via ::before instead, so the visible icon can stay small while the
-     clickable area meets the 40x40 floor. */
+  /* NODE-HIT-1 (V9.3 final QA). The 18px box mind-elixir positions is kept (its top/left/right
+     math is unchanged); padding grows it to a 40x40 hit target and the same negative margin puts
+     the 18px content box back exactly where it was. The padding only grows AWAY from the caret's
+     own node: by default the caret sits on the node's bottom edge, so it grows down and sideways;
+     a main-branch caret sits on the node's outer side (rules below).
+     Why not a ::before inset as before: (1) Chromium and Firefox clip hit-testing to the host's
+     mask-image, so a masked host's ::before was never clickable there (the "40px" target was the
+     18px glyph); (2) WebKit does not clip it, and the symmetric inset reached over the centre of a
+     short node, so in Safari a click on that node collapsed its branch. The glyph is therefore a
+     masked ::before inside the content box, and the host itself is not masked. */
+  --mm-epd-pt: 0px; --mm-epd-pr: 11px; --mm-epd-pb: 22px; --mm-epd-pl: 11px;
+  box-sizing: content-box;
+  padding: var(--mm-epd-pt) var(--mm-epd-pr) var(--mm-epd-pb) var(--mm-epd-pl);
+  margin: calc(-1 * var(--mm-epd-pt)) calc(-1 * var(--mm-epd-pr)) calc(-1 * var(--mm-epd-pb)) calc(-1 * var(--mm-epd-pl));
   background-image: none;
+  background-color: transparent;
+}
+.map-container .lhs > me-wrapper > me-parent > me-epd.mm-epd { --mm-epd-pt: 11px; --mm-epd-pr: 0px; --mm-epd-pb: 11px; --mm-epd-pl: 22px; }
+.map-container .rhs > me-wrapper > me-parent > me-epd.mm-epd { --mm-epd-pt: 11px; --mm-epd-pr: 22px; --mm-epd-pb: 11px; --mm-epd-pl: 0px; }
+/* The visible caret: an 18px masked square in the content box. A pseudo-element is painted and
+   hit-tested as its host (no DOM identity), so mind-elixir's raw-tagName click check still sees
+   <me-epd>. */
+.map-container me-epd.mm-epd::before {
+  content: "";
+  position: absolute;
+  left: var(--mm-epd-pl); top: var(--mm-epd-pt);
+  width: 18px; height: 18px;
+  background-color: var(--text-secondary);
   -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
   -webkit-mask-position: center; mask-position: center;
   -webkit-mask-size: 14px 14px; mask-size: 14px 14px;
-  background-color: var(--text-secondary);
   /* collapsed = chevron-right */
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='9 18 15 12 9 6'/%3E%3C/svg%3E");
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='9 18 15 12 9 6'/%3E%3C/svg%3E");
 }
-.map-container me-epd.mm-epd.minus {
+.map-container me-epd.mm-epd.minus::before {
   /* expanded = chevron-down */
   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
-}
-/* Enlarge the clickable/tappable area to ~40x40 without moving the visible
-   18px box mind-elixir positions via its own top/left math. A pseudo-
-   element's painted area is still attributed to its host element on click
-   (pseudo-elements have no DOM identity of their own to become
-   event.target), so this is safe under the raw-tagName click check above. */
-.map-container me-epd.mm-epd::before {
-  content: ""; position: absolute; inset: -11px;
 }
 /* Visibility: mind-elixir's own default already keeps the COLLAPSED-state
    glyph always visible (opacity:.8, no gating — a real fully-hidden branch
@@ -792,7 +803,7 @@ html.dark .me-container { --mm-relation: #7e90c4; }
 .map-container me-epd.mm-epd[data-hidden-count]::after {
   content: "+" attr(data-hidden-count);
   position: absolute;
-  left: 100%; top: 50%; transform: translateY(-50%);
+  left: calc(100% - var(--mm-epd-pr)); top: calc(var(--mm-epd-pt) + 9px); transform: translateY(-50%);
   margin-left: 3px;
   padding: 0 4px;
   min-width: 14px;
