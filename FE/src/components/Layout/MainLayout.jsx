@@ -218,19 +218,17 @@ export default function MainLayout({
   // Forward) keeps this component mounted, so the initial value alone misses a
   // new `?tab=`. XB-5: the effect further down writes the mode into `?tab=`, and
   // React Router commits that location in a transition, so it can arrive AFTER
-  // the user picked another mode. Every committed location runs this effect
-  // (`requestedLocationKey`): one of our own writes is an echo and is dropped
-  // (with the older writes it supersedes); anything else is an external
-  // navigation and wins, which also forgets writes that will never commit.
-  // ponytail: an external navigation to a value we wrote but React has not
-  // committed yet counts as our echo; harmless, the mode already is that value or newer.
-  const ownTabWritesRef = useRef([]);
+  // the user picked another mode. Each write is identified by the history key it
+  // created (`window.history.state.key`, which becomes `location.key`), never by
+  // its tab value: a committed location whose key we wrote is our own echo and is
+  // dropped once; any other location is a navigation (Command Palette, Continue,
+  // Back/Forward) and wins, even when its tab equals a write still in flight.
+  // Keys of writes React never committed (batched away) cannot come back: replace
+  // gave their history entry a newer key.
+  const ownTabWriteKeysRef = useRef(new Set());
   useEffect(() => {
     if (!requestedWorkspaceMode) return;
-    const own = ownTabWritesRef.current;
-    const echo = own.indexOf(requestedWorkspaceMode);
-    if (echo !== -1) { own.splice(0, echo + 1); return; }
-    own.length = 0;
+    if (ownTabWriteKeysRef.current.delete(requestedLocationKey)) return;
     setWorkspaceMode(requestedWorkspaceMode);
   }, [requestedWorkspaceMode, requestedLocationKey]);
   // Round 3 CI-blocking regression fix: this used to reuse the DESKTOP
@@ -278,11 +276,12 @@ export default function MainLayout({
     if (workspaceMode === "chat") params.delete("tab");
     else params.set("tab", workspaceMode);
     const search = params.toString();
-    ownTabWritesRef.current.push(workspaceMode);
     navigate(
       { pathname: window.location.pathname, search: search ? `?${search}` : "", hash: window.location.hash },
       { replace: true, state: window.history.state?.usr },
     );
+    const key = window.history.state?.key;
+    if (key) ownTabWriteKeysRef.current.add(key);
   }, [navigate, workspaceMode]);
   // Auto-switch to a newly-populated tab ONCE (null → non-null), not on every
   // later update (Save/regenerate) — those must not yank the user off Chat.
