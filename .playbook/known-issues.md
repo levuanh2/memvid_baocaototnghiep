@@ -9383,3 +9383,23 @@ except `test_rollback_preflight.py`, written together with the module it tests.
 - **Prevention:** a deploy gate must exercise the credential it is about to activate, not
   parse it. A privilege verifier must enumerate the server version's full privilege set
   and every object kind the platform grants by default, not only what exists today.
+
+## Hex colours kept the browser's letter case on two save paths (XB-6, fixed 2026-11-29)
+
+- **Symptom:** Playwright WebKit failed `exact-node-export-v3.spec.js:244` and
+  `export-root-color-fidelity.spec.js:131`: after `fill("#A1B2C3")` the colour input reads
+  `#A1B2C3`, where Chromium/Firefox read `#a1b2c3`.
+- **Root cause:** two parts. (1) Engine: WebKit does not lower-case `<input type="color">.value` as
+  the HTML value sanitization requires; Chromium and Firefox do. (2) App: only `ColorField`
+  canonicalised (upper case). `sanitizeAppearancePayload` stored saved colours in whatever case
+  they arrived (localStorage, PATCH body, older records) and the Export Studio custom background
+  kept the browser's case, so equivalent colours could be two different stored strings.
+- **Fix:** `normalizeHexColor` in `utils/mindMapAppearanceV2.js` (valid `#rrggbb` -> upper case,
+  else null) is used by the sanitizer for every colour field, by `ColorField` and by the Export
+  Studio custom background.
+- **Regression:** `utils/mindMapAppearanceV2.colourCase.test.js` (2 of 3 red before: no
+  normaliser, lower/upper payloads sanitized differently). The two WebKit E2E assertions read the
+  DOM value, which is the engine's serialization; they still fail on Playwright WebKit and were
+  not changed (no assertion relaxed). Real Safari: NOT RUN.
+- **Prevention:** normalise a value at the boundary where it is stored or compared, never rely on
+  the browser's serialization of a form control.
