@@ -103,4 +103,18 @@ describe("ChatArea: hovering a citation keeps the same chip element", () => {
     expect(onOpenReaderCitation).toHaveBeenCalledTimes(1);
     expect(onOpenReaderCitation.mock.calls[0][0]).toMatchObject({ kind: "chat", stem: "a", id: "1" });
   });
+
+  it("an older answer's chip survives a new answer arriving, and still opens its own citation", async () => {
+    const onOpenReaderCitation = vi.fn();
+    await mount({ onOpenReaderCitation });
+    await ask("Câu hỏi một?", 1);
+    const first = container.querySelector(".cite-chip");
+    await ask("Câu hỏi hai?", 2); // messages change: a new turn is appended and answered
+    expect(container.querySelectorAll(".cite-chip").length).toBe(2);
+    expect(first.isConnected).toBe(true);
+    expect(container.querySelectorAll(".cite-chip")[0]).toBe(first);
+    await act(async () => { first.click(); });
+    expect(onOpenReaderCitation).toHaveBeenCalledTimes(1);
+    expect(onOpenReaderCitation.mock.calls[0][0]).toMatchObject({ kind: "chat", stem: "a", id: "1" });
+  });
 });
