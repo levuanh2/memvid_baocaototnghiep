@@ -9383,3 +9383,42 @@ except `test_rollback_preflight.py`, written together with the module it tests.
 - **Prevention:** a deploy gate must exercise the credential it is about to activate, not
   parse it. A privilege verifier must enumerate the server version's full privilege set
   and every object kind the platform grants by default, not only what exists today.
+
+## Mind-map caret hit area: missing in Chromium/Firefox, over the node in WebKit (NODE-HIT-1, fixed 2026-11-29)
+
+- **Symptom:** WebKit failed `mindmap-depth-presets.spec.js:262/271/392`: a click on node C was
+  intercepted by its own collapse caret `me-epd`, so in Safari a click on a short node collapsed
+  its branch instead of selecting it. New probe: in Chromium/Firefox a point 5-10px outside the
+  18px caret did not hit the caret at all, so the "40x40 hit target" never existed there.
+- **Root cause:** the 40px target was a `::before { inset: -11px }` on the masked caret host.
+  Chromium and Firefox clip hit-testing to the host's `mask-image`, so the pseudo-element was dead;
+  WebKit does not clip, and the symmetric inset reached over the centre of short nodes. z-index
+  cannot fix it: mind-elixir's `z-index: 9` makes the caret its own stacking context.
+- **Fix:** `mindmap.css`: the host is no longer masked; padding grows it to 40x40 away from its node
+  (down/sideways for bottom carets, outward for main-branch side carets), an equal negative margin
+  keeps the 18px box where mind-elixir puts it, and the glyph is a masked `::before` in the content
+  box. `mindmapImageExport.js` measures a caret's content box for the export frame, so the padding
+  never widens exports.
+- **Regression:** `e2e-fixture/mindmap-node-hit-area.spec.js` (node centre hits the node, glyph and
+  the area just outside it hit the caret): red on all three engines before (WebKit: centre; Chromium
+  and Firefox: outside), green after; depth-presets green on WebKit.
+- **Prevention:** never build a hit target from a pseudo-element of a masked or clipped element;
+  measure hit targets with `elementFromPoint` in every engine.
+
+## Branch markers not re-placed after web fonts in WebKit (XB-7, fixed 2026-11-29)
+
+- **Symptom:** WebKit failed `mindmap-branch-marker.spec.js:83` (right-side markers 6-8px off after
+  late fonts).
+- **Root cause:** markers were re-placed on `document.fonts` `loadingdone`; Playwright WebKit on
+  Windows never fires it (probe: 0 events; Chromium 1, Firefox 2).
+- **Fix:** `mindmapBranchSelectionMode.js` also re-scans from a `ResizeObserver` on every topic, the
+  direct signal that a font re-flowed it.
+- **Regression:** the same spec, green on WebKit after; Chromium/Firefox unchanged.
+
+## font-loading.spec.js:65 measured Plex Mono against a font with the same metrics (XB-7, test fixed)
+
+- **Root cause (test):** `rendersWith` compared "Plex, monospace" with "monospace"; WebKit on Windows
+  maps `monospace` to Courier New, whose advance equals Plex Mono's (288.05 vs 288.00px), so a loaded
+  Plex looked absent. Plex was loaded (`document.fonts.check` true).
+- **Fix:** the fallback is `serif` (proportional, different width in all three engines). Same proof,
+  no assertion relaxed.
