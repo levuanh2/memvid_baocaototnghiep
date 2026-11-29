@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback, createContext, useContext } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkBreaks from "remark-breaks";
@@ -65,31 +65,39 @@ function buildSuggestions(selectedSources, sources) {
 // the timeline with every citation the cursor happened to pass over, not
 // what the user actually opened (reviewed and agreed: evidence logs on
 // click only).
-function makeMdComponents({ highlight, onHighlight, onEvidenceOpen }) {
+// CITE-1: the highlighted citation reaches the chips through context. When `highlight` was an
+// input of makeMdComponents, every hover built a new `a` component, ReactMarkdown remounted every
+// chip, and a click whose mousedown and mouseup straddled that commit was lost.
+const CiteHighlightContext = createContext(null);
+
+function CiteChip({ cite, onHighlight, onEvidenceOpen, children }) {
+  const highlight = useContext(CiteHighlightContext);
+  const active = highlight && normStem(highlight.stem) === normStem(cite.stem) && String(highlight.chunkId) === String(cite.chunkId);
+  const open = () => { onHighlight?.(cite); onEvidenceOpen?.(cite); };
+  return (
+    <span
+      className={`cite-chip chat-cite ${active ? "cite-chip--active" : ""}`}
+      role="button"
+      tabIndex={0}
+      aria-label={`Nguồn ${String(children)}: mở đoạn trích`}
+      title={`Nguồn: ${cite.stem} · đoạn ${cite.chunkId}`}
+      onMouseEnter={() => onHighlight?.(cite)}
+      onMouseLeave={() => onHighlight?.(null)}
+      onClick={open}
+      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } }}
+    >
+      {children}
+    </span>
+  );
+}
+
+function makeMdComponents({ onHighlight, onEvidenceOpen }) {
   return {
     ...PROSE,
     a: ({ node, href, children, ...props }) => {
       void node; // ReactMarkdown AST metadata must not reach the DOM anchor.
       const cite = parseCiteHref(href);
-      if (cite) {
-        const active = highlight && normStem(highlight.stem) === normStem(cite.stem) && String(highlight.chunkId) === String(cite.chunkId);
-        const open = () => { onHighlight?.(cite); onEvidenceOpen?.(cite); };
-        return (
-          <span
-            className={`cite-chip chat-cite ${active ? "cite-chip--active" : ""}`}
-            role="button"
-            tabIndex={0}
-            aria-label={`Nguồn ${String(children)}: mở đoạn trích`}
-            title={`Nguồn: ${cite.stem} · đoạn ${cite.chunkId}`}
-            onMouseEnter={() => onHighlight?.(cite)}
-            onMouseLeave={() => onHighlight?.(null)}
-            onClick={open}
-            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } }}
-          >
-            {children}
-          </span>
-        );
-      }
+      if (cite) return <CiteChip cite={cite} onHighlight={onHighlight} onEvidenceOpen={onEvidenceOpen}>{children}</CiteChip>;
       return <a href={href} target="_blank" rel="noreferrer" className="text-accent underline underline-offset-2" {...props}>{children}</a>;
     },
   };
@@ -101,11 +109,13 @@ function makeMdComponents({ highlight, onHighlight, onEvidenceOpen }) {
 // Applied to the FIRST answer of a session only, per that rule's own
 // constraint ("use on ONE reading surface's first block, never repeated") —
 // wired at the call site below, not decided in here.
-function AnswerProse({ content, mdComponents, dropCap = false }) {
+function AnswerProse({ content, mdComponents, highlight = null, dropCap = false }) {
   const { md } = useMemo(() => processCitations(content), [content]);
   return (
     <div className={dropCap ? "font-display prose-drop-cap" : "font-display"}>
-      <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} components={mdComponents}>{md}</ReactMarkdown>
+      <CiteHighlightContext.Provider value={highlight}>
+        <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} components={mdComponents}>{md}</ReactMarkdown>
+      </CiteHighlightContext.Provider>
     </div>
   );
 }
@@ -204,8 +214,8 @@ export default function ChatArea({
     });
   }, [messages, onOpenReaderCitation, selectEvidence]);
   const mdComponents = useMemo(
-    () => makeMdComponents({ highlight, onHighlight, onEvidenceOpen: handleEvidenceOpen }),
-    [highlight, onHighlight, handleEvidenceOpen],
+    () => makeMdComponents({ onHighlight, onEvidenceOpen: handleEvidenceOpen }),
+    [onHighlight, handleEvidenceOpen],
   );
   const suggestions = useMemo(() => buildSuggestions(selectedSources, sources), [selectedSources, sources]);
   // Start screen: documents that can be asked right now, offered as direct picks (first four).
@@ -1125,7 +1135,7 @@ export default function ChatArea({
             <div key={idx} className="chat-turn__answer animate-fadeUp">
               <span className="sr-only">Trả lời: </span>
               <div className="text-text-primary">
-                <AnswerProse content={msg.content} mdComponents={mdComponents} dropCap={idx === firstAssistantIdx} />
+                <AnswerProse content={msg.content} mdComponents={mdComponents} highlight={highlight} dropCap={idx === firstAssistantIdx} />
               </div>
               <OperationUsage usage={msg.usage} />
               {/* Product Experience Redesign, Question→Evidence handoff — Peak-End Rule:

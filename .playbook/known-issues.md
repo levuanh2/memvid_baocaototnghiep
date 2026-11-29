@@ -9383,3 +9383,19 @@ except `test_rollback_preflight.py`, written together with the module it tests.
 - **Prevention:** a deploy gate must exercise the credential it is about to activate, not
   parse it. A privilege verifier must enumerate the server version's full privilege set
   and every object kind the platform grants by default, not only what exists today.
+
+## A citation click could be lost on hover (CITE-1, fixed 2026-11-29)
+
+- **Symptom:** clicking a `.cite-chip` in a chat answer sometimes did nothing: no Reader, no
+  highlight (about 1 in 20 in Firefox/WebKit E2E, found by workspace-mode-race.spec.js).
+- **Root cause:** `onMouseEnter` sets the shared `highlight`; `ChatArea`'s `mdComponents` was
+  memoised on `highlight`, so every hover gave ReactMarkdown a new `a` component type and React
+  remounted every chip. A click whose mousedown and mouseup straddled that commit hit two different
+  elements and never fired.
+- **Fix:** `CiteChip` reads `highlight` from `CiteHighlightContext` (provided by `AnswerProse`);
+  `makeMdComponents` no longer depends on it, so hover only re-renders the chips in place.
+- **Regression:** `ChatArea.citeHover.test.jsx` (harness owns `highlight` like MainLayout): the chip
+  node must survive hover (`isConnected`), turn active, and open the Reader once on click. Red
+  before (chip replaced), green after.
+- **Prevention:** never derive ReactMarkdown `components` (or any component *type*) from fast-changing
+  state; pass that state through context or props of a stable component.
