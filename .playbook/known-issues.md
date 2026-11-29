@@ -9383,3 +9383,20 @@ except `test_rollback_preflight.py`, written together with the module it tests.
 - **Prevention:** a deploy gate must exercise the credential it is about to activate, not
   parse it. A privilege verifier must enumerate the server version's full privilege set
   and every object kind the platform grants by default, not only what exists today.
+
+## Closing a dialog lost focus in Safari/WebKit (A11Y-5, fixed 2026-11-29)
+
+- **Symptom:** Playwright WebKit failed 17 focus-return tests (`round7-1-qa.spec.js:158`,
+  `responsive.spec.js:258` x8, `upload-cta-lifecycle.spec.js:191` x8): after Escape, or after the
+  file chooser closed, focus was on `<body>` instead of the control that opened the dialog.
+- **Root cause:** `Modal`, `GuidedMindmapDialog` and the upload chooser remembered
+  `document.activeElement` at open. In Safari/WebKit a mouse click does not focus a `<button>`
+  (and a mousedown on it blurs whatever had focus), so that was `<body>`. Keyboard users were fine.
+- **Fix:** `utils/dialogOpener.js` — `captureOpener()` returns the focused element, or else the
+  control under the last `pointerdown` (one capture listener); `restoreFocusTo()` focuses it if it
+  is still connected. Used by Modal (so Export Studio and DestructiveConfirmDialog too),
+  GuidedMindmapDialog and SidebarLeft's file chooser (restores only if focus is on `<body>`).
+- **Regression:** `components/ui/Modal.openerFocus.test.jsx` simulates WebKit (pointerdown + click,
+  no focus): 1 of 3 red before (focus on body), 3/3 after; plus the 17 WebKit E2E tests above.
+- **Prevention:** never use "the element that had focus" as a dialog's opener without a pointer
+  fallback; Safari does not focus buttons on click.
