@@ -9397,6 +9397,11 @@ except `test_rollback_preflight.py`, written together with the module it tests.
 - **Fix:** `normalizeHexColor` in `utils/mindMapAppearanceV2.js` (valid `#rrggbb` -> upper case,
   else null) is used by the sanitizer for every colour field, by `ColorField` and by the Export
   Studio custom background.
+  Review round 2 (Codex): the authoritative save boundary is the backend sanitizer
+  (`BE/services/mindmap/appearance.py`, used by PATCH /mindmaps/<id>/appearance); it copied colours
+  verbatim, so a lower-case record sent back unchanged by the editor, or a direct PATCH, stayed
+  lower case. It now stores `_hex()` (upper case) too; `BE/tests/test_mindmap_appearance_colour_case.py`
+  (sanitizer + PATCH round trip) was red before, green after.
 - **Regression:** `utils/mindMapAppearanceV2.colourCase.test.js` (2 of 3 red before: no
   normaliser, lower/upper payloads sanitized differently). The two WebKit E2E assertions read the
   DOM value, which is the engine's serialization; they still fail on Playwright WebKit and were

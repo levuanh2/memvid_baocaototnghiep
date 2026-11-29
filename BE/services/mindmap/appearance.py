@@ -31,6 +31,11 @@ def _is_hex_color(v: Any) -> bool:
     return isinstance(v, str) and bool(_HEX_RE.match(v))
 
 
+def _hex(v: str) -> str:
+    """XB-6: one stored form for equivalent colours, upper case like every preset and the frontend."""
+    return v.upper()
+
+
 def _clamp_int(v: Any, lo: int, hi: int) -> int:
     return max(lo, min(hi, round(v)))
 
@@ -124,11 +129,11 @@ def _sanitize_node_role_override(raw: Any) -> dict[str, Any]:
     if raw.get("shape") in SHAPES:
         out["shape"] = raw["shape"]
     if _is_hex_color(raw.get("fill")):
-        out["fill"] = raw["fill"]
+        out["fill"] = _hex(raw["fill"])
     if _is_hex_color(raw.get("textColor")):
-        out["textColor"] = raw["textColor"]
+        out["textColor"] = _hex(raw["textColor"])
     if _is_hex_color(raw.get("borderColor")):
-        out["borderColor"] = raw["borderColor"]
+        out["borderColor"] = _hex(raw["borderColor"])
     if isinstance(raw.get("borderWidth"), (int, float)) and not isinstance(raw.get("borderWidth"), bool):
         out["borderWidth"] = _clamp_int(raw["borderWidth"], 0, 3)
     if isinstance(raw.get("radius"), (int, float)) and not isinstance(raw.get("radius"), bool):
@@ -144,7 +149,7 @@ def _sanitize_canvas_override(raw: Any) -> dict[str, Any]:
     out: dict[str, Any] = {}
     bg = raw.get("background")
     if _is_hex_color(bg) or bg in ("light", "dark"):
-        out["background"] = bg
+        out["background"] = _hex(bg) if _is_hex_color(bg) else bg
     if raw.get("grid") in GRIDS:
         out["grid"] = raw["grid"]
     return out
@@ -157,7 +162,7 @@ def _sanitize_connector_override(raw: Any) -> dict[str, Any]:
     if raw.get("colorMode") in CONNECTOR_COLOR_MODES:
         out["colorMode"] = raw["colorMode"]
     if _is_hex_color(raw.get("fixedColor")):
-        out["fixedColor"] = raw["fixedColor"]
+        out["fixedColor"] = _hex(raw["fixedColor"])
     if raw.get("thickness") in CONNECTOR_THICKNESS:
         out["thickness"] = raw["thickness"]
     if raw.get("style") in CONNECTOR_STYLES:
