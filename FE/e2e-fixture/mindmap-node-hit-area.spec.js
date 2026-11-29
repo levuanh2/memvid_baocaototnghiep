@@ -1,0 +1,42 @@
+// NODE-HIT-1 (V9.3 final QA, XB-7): the expander caret <me-epd> has a 40x40 hit area (::before,
+// inset -11px) that reaches over the centre of a short node. Chromium and Firefox let the node win
+// there; WebKit (Safari's engine) let the caret win, so clicking a short node's centre collapsed its
+// branch instead of selecting it (mindmap-depth-presets.spec.js:262/271/392 on WebKit).
+// Contract: the centre of every visible node hits that node; the caret's visible glyph, and its
+// enlarged area on the side away from the node, still hit the caret. Fake fixture data, Vite dev server, no backend.
+import { test, expect } from "@playwright/test";
+
+const MAP_ID = "fixture-depth";
+
+test("the centre of a short node selects the node, the caret glyph still toggles", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1024 });
+  await page.goto("/fixture-harness.html?map=depth");
+  await page.addStyleTag({ content: "*,*::before,*::after{transition:none!important;animation:none!important}" });
+  await page.locator(`[data-nodeid="me${MAP_ID}-root"]`).waitFor({ state: "visible" });
+  const hits = await page.evaluate((mapId) => ["a", "b", "c"].map((id) => {
+    const tpc = document.querySelector(`[data-nodeid="me${mapId}-${id}"]`);
+    const epd = tpc.parentElement.querySelector(":scope > me-epd");
+    const r = tpc.getBoundingClientRect();
+    // The visible 18px caret is the content box (any padding is invisible hit target).
+    const b = epd.getBoundingClientRect(), cs = getComputedStyle(epd), px = (v) => parseFloat(v) || 0;
+    const e = { x: b.x + px(cs.paddingLeft), y: b.y + px(cs.paddingTop), right: b.right - px(cs.paddingRight), bottom: b.bottom - px(cs.paddingBottom) };
+    e.width = e.right - e.x; e.height = e.bottom - e.y;
+    const centre = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    const ex = e.x + e.width / 2, ey = e.y + e.height / 2;
+    const glyph = document.elementFromPoint(ex, ey);
+    // 10px outside the 18px glyph, away from the node: still the caret's enlarged (40px) area.
+    const onBottom = ey > r.bottom - e.height;
+    const [ox, oy] = onBottom ? [ex, e.bottom + 10] : (ex < r.x ? [e.x - 10, ey] : [e.right + 10, ey]);
+    const outside = document.elementFromPoint(ox, oy);
+    const tag = (el) => el?.closest("me-tpc, me-epd")?.tagName;
+    return { id, centre: tag(centre), glyph: tag(glyph), outside: tag(outside) };
+  }), MAP_ID);
+  expect(hits).toEqual([
+    { id: "a", centre: "ME-TPC", glyph: "ME-EPD", outside: "ME-EPD" },
+    { id: "b", centre: "ME-TPC", glyph: "ME-EPD", outside: "ME-EPD" },
+    { id: "c", centre: "ME-TPC", glyph: "ME-EPD", outside: "ME-EPD" },
+  ]);
+  const harness = page.getByTestId("fixture-harness-root");
+  await page.locator(`[data-nodeid="me${MAP_ID}-c"]`).click();
+  await expect(harness).toHaveAttribute("data-selected-node", `${MAP_ID}-c`);
+});
