@@ -19,6 +19,7 @@ afterEach(() => {
 
 function Harness() {
   const [open, setOpen] = useState(false);
+  window.__openModalProgrammatically = () => setOpen(true); // e.g. a timer or a server event
   return (
     <>
       <button type="button" id="other">Khác</button>
@@ -71,5 +72,16 @@ describe("A11Y-5: focus returns to the dialog's opener", () => {
     await act(async () => { trigger.click(); });
     await pressEscape();
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it("a pointer click on an unrelated control is not taken as the opener of a later programmatic dialog", async () => {
+    await mount();
+    const other = container.querySelector("#other");
+    await webkitClick(other); // WebKit: no focus; this click opens nothing
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); // that click's task is over
+    expect(document.activeElement).toBe(document.body);
+    await act(async () => { window.__openModalProgrammatically(); });
+    await pressEscape();
+    expect(document.activeElement).not.toBe(other);
   });
 });
