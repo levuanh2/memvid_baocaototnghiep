@@ -198,7 +198,11 @@ export default function ChatArea({
   // citation (used internally by `processCitations`). Now the actual same
   // function, not a second formula that happened to produce the same string
   // — SidebarRight's evidence-frame click (same pack) uses the same import.
-  const handleEvidenceOpen = useCallback((cite) => {
+  // CITE-1: the Markdown components must keep their identity while the chat changes, or every
+  // chip remounts and a click straddling that commit is lost. The handler reads the current
+  // messages and callbacks through a ref, so `handleEvidenceOpen` itself never changes.
+  const evidenceOpenRef = useRef(null);
+  evidenceOpenRef.current = (cite) => {
     selectEvidence(citeKey(cite.stem, cite.chunkId), {
       source: "chat", label: `${cite.stem} · đoạn ${cite.chunkId}`,
     });
@@ -212,7 +216,8 @@ export default function ChatArea({
       id: cite.chunkId,
       text: matching?.snippet || matching?.text || "",
     });
-  }, [messages, onOpenReaderCitation, selectEvidence]);
+  };
+  const handleEvidenceOpen = useCallback((cite) => evidenceOpenRef.current(cite), []);
   const mdComponents = useMemo(
     () => makeMdComponents({ onHighlight, onEvidenceOpen: handleEvidenceOpen }),
     [onHighlight, handleEvidenceOpen],

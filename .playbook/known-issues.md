@@ -9394,8 +9394,11 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   elements and never fired.
 - **Fix:** `CiteChip` reads `highlight` from `CiteHighlightContext` (provided by `AnswerProse`);
   `makeMdComponents` no longer depends on it, so hover only re-renders the chips in place.
+  Review round 2 (Codex): `handleEvidenceOpen` still depended on `messages`, so every new answer
+  remounted all chips again; it now calls through a ref (`evidenceOpenRef`) and never changes.
 - **Regression:** `ChatArea.citeHover.test.jsx` (harness owns `highlight` like MainLayout): the chip
   node must survive hover (`isConnected`), turn active, and open the Reader once on click. Red
-  before (chip replaced), green after.
+  before (chip replaced), green after; round 2 adds "an older answer's chip survives a new answer" (red
+  before the ref, green after).
 - **Prevention:** never derive ReactMarkdown `components` (or any component *type*) from fast-changing
   state; pass that state through context or props of a stable component.
