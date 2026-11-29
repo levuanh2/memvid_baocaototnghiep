@@ -48,12 +48,15 @@ const settledFaces = (page) => page.evaluate(async () => {
 });
 
 // Rendered proof: the same text measured with the app font first vs the bare fallback differs only
-// when the app font really renders those glyphs.
+// when the app font really renders those glyphs. XB-7: the fallback must have different metrics
+// from the app font in every engine. `monospace` did not: WebKit on Windows maps it to Courier New,
+// whose 0.6em advance equals IBM Plex Mono's (288.05 vs 288.00 px for the status line), so a
+// loaded Plex measured as "not rendering". `serif` is proportional and narrower in all three.
 const rendersWith = (page, family, weight, text) => page.evaluate(({ family: fam, weight: w, text: t }) => {
   const ctx = document.createElement("canvas").getContext("2d");
-  ctx.font = `${w} 20px "${fam}", monospace`;
+  ctx.font = `${w} 20px "${fam}", serif`;
   const withFont = ctx.measureText(t).width;
-  ctx.font = `${w} 20px monospace`;
+  ctx.font = `${w} 20px serif`;
   return Math.abs(withFont - ctx.measureText(t).width) > 1;
 }, { family, weight, text });
 
