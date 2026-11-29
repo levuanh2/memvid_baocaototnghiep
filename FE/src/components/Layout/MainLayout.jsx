@@ -89,6 +89,8 @@ export default function MainLayout({
   initialWorkspaceMode = "chat", initialRightView = "evidence",
   // Current `?tab=` (Workspace.jsx). Undefined in tests that mount MainLayout alone.
   requestedWorkspaceMode,
+  // `location.key` of that URL: changes on every committed navigation, even one that keeps `?tab=`.
+  requestedLocationKey,
   // Nonce from Command Palette "Mở Gia sư AI" (router state), V4.1 W3-1.
   tutorRequest,
 }) {
@@ -212,13 +214,25 @@ export default function MainLayout({
   // here via `onMindmapDataChange`/`onSummaryDataChange` instead of portaling
   // a modal — see SidebarRight.jsx's two small forwarding effects.
   const [workspaceMode, setWorkspaceMode] = useState(initialWorkspaceMode);
-  // A navigation that stays on /app (Command Palette "Tóm tắt", Continue) keeps
-  // this component mounted, so the initial value alone misses a new `?tab=`.
-  // The effect below that writes the mode into the URL keeps both equal, so
-  // this never fights a click.
+  // A navigation that stays on /app (Command Palette "Tóm tắt", Continue, Back/
+  // Forward) keeps this component mounted, so the initial value alone misses a
+  // new `?tab=`. XB-5: the effect further down writes the mode into `?tab=`, and
+  // React Router commits that location in a transition, so it can arrive AFTER
+  // the user picked another mode. Every committed location runs this effect
+  // (`requestedLocationKey`): one of our own writes is an echo and is dropped
+  // (with the older writes it supersedes); anything else is an external
+  // navigation and wins, which also forgets writes that will never commit.
+  // ponytail: an external navigation to a value we wrote but React has not
+  // committed yet counts as our echo; harmless, the mode already is that value or newer.
+  const ownTabWritesRef = useRef([]);
   useEffect(() => {
-    if (requestedWorkspaceMode) setWorkspaceMode(requestedWorkspaceMode);
-  }, [requestedWorkspaceMode]);
+    if (!requestedWorkspaceMode) return;
+    const own = ownTabWritesRef.current;
+    const echo = own.indexOf(requestedWorkspaceMode);
+    if (echo !== -1) { own.splice(0, echo + 1); return; }
+    own.length = 0;
+    setWorkspaceMode(requestedWorkspaceMode);
+  }, [requestedWorkspaceMode, requestedLocationKey]);
   // Round 3 CI-blocking regression fix: this used to reuse the DESKTOP
   // persisted `panel.collapsed.left` preference to decide whether the
   // tablet overlay was open. Desktop defaults to collapsed=false (open) at
@@ -264,6 +278,7 @@ export default function MainLayout({
     if (workspaceMode === "chat") params.delete("tab");
     else params.set("tab", workspaceMode);
     const search = params.toString();
+    ownTabWritesRef.current.push(workspaceMode);
     navigate(
       { pathname: window.location.pathname, search: search ? `?${search}` : "", hash: window.location.hash },
       { replace: true, state: window.history.state?.usr },

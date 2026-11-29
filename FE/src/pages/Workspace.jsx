@@ -59,6 +59,7 @@ export default function Workspace() {
       initialAskAbout={initialAskAbout}
       initialWorkspaceMode={initialWorkspaceMode}
       requestedWorkspaceMode={resolveInitialTab(searchParams.get("tab"))}
+      requestedLocationKey={location.key}
       initialRightView={initialRightView}
       tutorRequest={location.state?.openTutor}
     />
