@@ -111,7 +111,7 @@ describe("XB-5: the latest explicit mode choice wins over a delayed ?tab= commit
     expect(mode()).toBe("summary");
   });
 
-  it("rapid switching across all five modes ends on the last choice, whatever order the commits land in", async () => {
+  it("rapid switching across all five modes ends on the last choice, commits landing in order", async () => {
     await mount();
     for (const t of ["Đọc nguồn", "Sơ đồ tư duy", "Tóm tắt", "Ghi chú", "Trò chuyện", "Sơ đồ tư duy"]) await pick(t);
     expect(mode()).toBe("mindmap");
@@ -143,5 +143,34 @@ describe("XB-5: the latest explicit mode choice wins over a delayed ?tab= commit
     expect(mode()).toBe("reader");
     await external("", "back2"); // no ?tab= at all means Chat
     expect(mode()).toBe("chat");
+  });
+
+  it("echo commits that land out of order never restore an older choice", async () => {
+    await mount();
+    await pick("Đọc nguồn");
+    await pick("Sơ đồ tư duy");
+    await commit(writes[1]); // the newer location first
+    expect(mode()).toBe("mindmap");
+    await commit(writes[0]); // then the older one
+    expect(mode()).toBe("mindmap");
+    expect(window.location.search).toBe("?tab=mindmap");
+  });
+
+  it("an external navigation whose ?tab= equals a pending own write still applies", async () => {
+    await mount();
+    await pick("Đọc nguồn");
+    await pick("Sơ đồ tư duy");
+    await external("?tab=reader", "palette"); // not our write, even though our "reader" is pending
+    expect(mode()).toBe("reader");
+  });
+
+  it("Back to an entry the app rewrote applies once its own echo has committed", async () => {
+    await mount();
+    await pick("Sơ đồ tư duy");
+    await commit(writes[0]); // our echo, consumed
+    await external("?tab=summary", "palette");
+    expect(mode()).toBe("summary");
+    await act(async () => { root.render(tree("?tab=mindmap", writes[0].key)); }); // Back: same entry key
+    expect(mode()).toBe("mindmap");
   });
 });
