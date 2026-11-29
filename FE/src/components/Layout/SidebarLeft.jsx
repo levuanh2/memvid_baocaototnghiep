@@ -458,7 +458,7 @@ export default function SidebarLeft({ selectedSources, setSelectedSources, onSou
           })}
         </div>
         <button type="button" ref={railUploadFocusRef} data-upload-cta className={`source-rail__add${uploading ? " is-busy" : ""}`}
-          onClick={() => fileInputRef.current?.click()} disabled={uploading}
+          onClick={() => openFileChooser()} disabled={uploading}
           aria-label={uploading ? "Đang tải tài liệu" : "Tải tài liệu lên"}
           title={uploading ? "Đang tải tài liệu" : "Tải tài liệu lên"}>
           {uploading ? <Spinner size={16} /> : <Icon name="Plus" size={17} />}

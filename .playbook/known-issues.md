@@ -9396,6 +9396,10 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   control under the last `pointerdown` (one capture listener); `restoreFocusTo()` focuses it if it
   is still connected. Used by Modal (so Export Studio and DestructiveConfirmDialog too),
   GuidedMindmapDialog and SidebarLeft's file chooser (restores only if focus is on `<body>`).
+  Review round 2 (Codex + agy): the rail upload button bypassed `openFileChooser` (now routed
+  through it), and the pointer fallback was never cleared, so a later programmatic dialog could
+  return focus to an unrelated control. The pointer target is now one-shot and forgotten when the
+  click's task ends (and on keydown); `Modal.openerFocus.test.jsx` case 4 was red before.
 - **Regression:** `components/ui/Modal.openerFocus.test.jsx` simulates WebKit (pointerdown + click,
   no focus): 1 of 3 red before (focus on body), 3/3 after; plus the 17 WebKit E2E tests above.
 - **Prevention:** never use "the element that had focus" as a dialog's opener without a pointer

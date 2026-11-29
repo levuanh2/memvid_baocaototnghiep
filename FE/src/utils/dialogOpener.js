@@ -5,16 +5,28 @@
 const CONTROL = 'button, a[href], input, select, textarea, summary, [role="button"], [role="tab"], [role="menuitem"], [tabindex]:not([tabindex="-1"])';
 
 let lastPointerControl = null;
+let forgetTimer = 0;
 if (typeof document !== "undefined") {
   document.addEventListener("pointerdown", (event) => {
     lastPointerControl = event.target?.closest?.(CONTROL) || null;
   }, true);
+  // Only the gesture that opens a dialog may be its opener. A dialog opened by a click captures it
+  // in the same task (React flushes the click's render and effects in a microtask), so forget the
+  // control once that click's task is over; a later programmatic dialog must not inherit it.
+  // Not a timing workaround: setTimeout(0) runs after every microtask of the click's task.
+  document.addEventListener("click", () => {
+    clearTimeout(forgetTimer);
+    forgetTimer = setTimeout(() => { lastPointerControl = null; }, 0);
+  }, true);
+  document.addEventListener("keydown", () => { lastPointerControl = null; }, true);
 }
 
 export function captureOpener() {
   const active = document.activeElement;
+  const pointer = lastPointerControl;
+  lastPointerControl = null; // one dialog per gesture
   if (active && active !== document.body && active !== document.documentElement) return active;
-  return lastPointerControl?.isConnected ? lastPointerControl : null;
+  return pointer?.isConnected ? pointer : null;
 }
 
 export function restoreFocusTo(el) {
