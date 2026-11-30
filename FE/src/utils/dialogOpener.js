@@ -18,6 +18,15 @@ if (typeof document !== "undefined") {
     clearTimeout(forgetTimer);
     forgetTimer = setTimeout(() => { lastPointerControl = null; }, 0);
   }, true);
+  // A gesture that never becomes a click on the control ends here: a touch turned into a scroll
+  // (pointercancel), or a press released outside the control (its click, if any, goes to an
+  // ancestor and opens nothing from this control).
+  // ponytail: a touch whose click is suppressed after pointerup on the control keeps it until the
+  // next pointerdown/keydown/dialog; add an expiry tied to that pointerup if that case appears.
+  document.addEventListener("pointercancel", () => { lastPointerControl = null; }, true);
+  document.addEventListener("pointerup", (event) => {
+    if (lastPointerControl && !lastPointerControl.contains(event.target)) lastPointerControl = null;
+  }, true);
   document.addEventListener("keydown", () => { lastPointerControl = null; }, true);
 }
 

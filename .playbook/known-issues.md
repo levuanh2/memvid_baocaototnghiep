@@ -9400,6 +9400,11 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   through it), and the pointer fallback was never cleared, so a later programmatic dialog could
   return focus to an unrelated control. The pointer target is now one-shot and forgotten when the
   click's task ends (and on keydown); `Modal.openerFocus.test.jsx` case 4 was red before.
+  Review round 3 (Codex P2): a gesture that never became a click (touch turned into a scroll, or a
+  press released outside the control) left the control set indefinitely, because only `click`
+  expired it. Now `pointercancel`, and a `pointerup` outside the control, clear it too; cases 5-6
+  were red before. Known ceiling: a touch whose click is suppressed after a `pointerup` on the
+  control keeps it until the next pointerdown, keydown or dialog.
 - **Regression:** `components/ui/Modal.openerFocus.test.jsx` simulates WebKit (pointerdown + click,
   no focus): 1 of 3 red before (focus on body), 3/3 after; plus the 17 WebKit E2E tests above.
 - **Prevention:** never use "the element that had focus" as a dialog's opener without a pointer
