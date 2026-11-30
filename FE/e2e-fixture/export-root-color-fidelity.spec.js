@@ -137,7 +137,10 @@ test("D: export-only override changes the downloaded SVG but never the live canv
   await page.getByRole("button", { name: "Gốc", exact: true }).click();
   const fill = page.locator('[data-testid="appearance-mode-section"] input[type="color"]').first();
   await fill.fill("#A1B2C3");
-  await expect(fill).toHaveValue("#a1b2c3");
+  // The DOM value of <input type=color> is the engine's own serialization (WebKit: upper case,
+  // Chromium/Firefox: lower case). Case-insensitive here only; storage and API stay strict
+  // upper case (XB-6, owner decision 2026-11-30).
+  await expect(fill).toHaveValue(/^#a1b2c3$/i);
   expect(await computedTopicStyle(page, "ROOT")).toEqual(liveBefore);
 
   const svg = await downloadSvgFromAppearance(page, "export-only-root.svg");

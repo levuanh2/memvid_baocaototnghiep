@@ -4450,3 +4450,12 @@ source-map advisories). Upgraded to versions published more than two weeks earli
 (7 moderate, 3 high), all transitive build tooling (picomatch, minimatch, brace-expansion, glob,
 nanoid, source-map-js, yaml, uuid via react-d3-tree): tracked in v93-open-issues.md, not runtime.
 Checks: Vitest 2325/2325, build, lint 63 (baseline); CI Fixture Smoke and Critical Flows.
+
+## A router echo is not a navigation (XB-5, 2026-11-29)
+
+React Router's BrowserRouter changes window.history synchronously and commits the location to
+React in a transition. Any "URL -> state" effect therefore sees the app's own writes late, possibly
+after a newer user action. Tell echoes from external navigations explicitly (record what you wrote,
+key the effect on `location.key`), and test it by holding the commit back in a unit test: real
+browsers only show the race by timing (WebKit ~50%, Chromium 0/6), which makes E2E alone a poor
+red test.
