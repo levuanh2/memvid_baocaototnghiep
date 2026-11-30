@@ -761,6 +761,10 @@ html.dark .me-container { --mm-relation: #7e90c4; }
 /* The visible caret: an 18px masked square in the content box. A pseudo-element is painted and
    hit-tested as its host (no DOM identity), so mind-elixir's raw-tagName click check still sees
    <me-epd>. It takes no hits itself (pointer-events: none): the host's padded box is the target. */
+/* mind-elixir paints its own expanded circle with `background-image: ... !important`. The base rule
+   above clears the collapsed one; this clears that one too. While the host was masked the image was
+   hidden by the mask; now it would fill the whole padded box. */
+.map-container me-parent me-epd.mm-epd.minus { background-image: none !important; }
 .map-container me-epd.mm-epd.minus { --mm-epd-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E"); }
 .map-container me-epd.mm-epd::before {
   content: "";
@@ -780,11 +784,13 @@ html.dark .me-container { --mm-relation: #7e90c4; }
    state glyph until hover/touch. `:has()` extends that same fade-in rule to
    keyboard focus and to the node currently being selected, per spec
    ("hiện rõ khi hover, focus hoặc node đang selected"). */
-.map-container me-parent:has(> me-tpc.selected) me-epd.mm-epd.minus,
-.map-container me-epd.mm-epd.minus:focus-visible {
+.map-container me-parent:has(> me-tpc.selected) me-epd.mm-epd.minus {
   opacity: .8;
 }
-.map-container me-epd.mm-epd:focus-visible {
+/* `.minus:focus-visible` is listed for specificity: it must beat the .8 rules for expanded carets
+   (selected node, and the touch rule below), so a focused caret and its ring are fully opaque. */
+.map-container me-epd.mm-epd:focus-visible,
+.map-container me-epd.mm-epd.minus:focus-visible {
   opacity: 1;
   /* The host is the padded 40px hit box (NODE-HIT-1), so an outline here would sit off-centre
      around invisible padding. The ring is drawn by ::before around the visible 18px glyph instead

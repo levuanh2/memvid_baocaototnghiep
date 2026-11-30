@@ -9404,14 +9404,21 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   18px glyph: on `:focus-visible` it grows to 28px (2px offset + 3px ring) with a second mask layer
   (a rounded ring) and the `--focus` colour; an outline on `::before` would be clipped by its mask.
   `::before` takes no hits (`pointer-events: none`); `forced-colors` keeps a system outline.
+  Review (agy P2 x2): unmasking the host exposed mind-elixir's expanded-state circle
+  (`me-epd.minus { background-image: ... !important }`), painted across the whole padded box on
+  every expanded caret (hover, selected, touch), not only on focus; it was visible in the first
+  screenshots and missed. `.minus` now clears it with `!important`. A `.minus:focus-visible` rule
+  also capped focus opacity at .8; focus is now 1 for both states.
 - **Regression:** `e2e-fixture/mindmap-node-hit-area.spec.js` (node centre hits the node, glyph and
   the area just outside it hit the caret): red on all three engines before (WebKit: centre; Chromium
   and Firefox: outside), green after; depth-presets green on WebKit. Second test: the focus ring is
   28px and centred on the glyph, host outline none (red first: host outline solid, ring 18px).
-  Screenshots: `remediation/xb7-focusring-shots/`.
+  Third test: an expanded caret has no background image, and is opaque when focused (red first:
+  the library circle). Screenshots: `remediation/xb7-focusring-shots/` (`*-minus-*` after the fix).
 - **Prevention:** never build a hit target from a pseudo-element of a masked or clipped element;
   measure hit targets with `elementFromPoint` in every engine. Enlarging a control's box with
-  padding also moves its focus outline; check keyboard focus whenever a hit area changes.
+  padding also moves its focus outline; check keyboard focus whenever a hit area changes. Removing a
+  mask also un-hides every background the library paints with `!important`: check each state.
 
 ## Branch markers not re-placed after web fonts in WebKit (XB-7, fixed 2026-11-29)
 
