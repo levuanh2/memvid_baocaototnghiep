@@ -9412,6 +9412,13 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   focused element contains it, and the chooser also restores when focus sits on an ancestor of its
   opener. Red first: one case each in `Modal.openerFocus.test.jsx` and
   `SidebarLeft.uploadReady.test.jsx`; then WebKit 17/17.
+  Round 5 (Codex P2 on round 3): a press on the control that never clicks it, a right-click or a
+  pen barrel button (button 2), or a primary press that opens the context menu, still left it as a
+  candidate. Only `button === 0` pointerdowns are recorded now, and `contextmenu` clears it; 3 red
+  cases first. Not expired at the pointerup's task boundary: a tap's click arrives in a later task
+  on iOS Safari and Android, which would lose the opener where the fallback is needed. Known
+  ceiling: a primary touch whose click is suppressed after pointerup on the control (the app has
+  no touchend handler that does this).
 - **Regression:** `components/ui/Modal.openerFocus.test.jsx` simulates WebKit (pointerdown + click,
   no focus): 1 of 3 red before (focus on body), 3/3 after; plus the 17 WebKit E2E tests above.
 - **Prevention:** never use "the element that had focus" as a dialog's opener without a pointer

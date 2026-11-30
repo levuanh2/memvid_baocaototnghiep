@@ -8,8 +8,10 @@ const CONTROL = 'button, a[href], input, select, textarea, summary, [role="butto
 let lastPointerControl = null;
 let forgetTimer = 0;
 if (typeof document !== "undefined") {
+  // Only a primary press can activate a control: a right-click or a pen barrel button (button 2)
+  // never clicks it.
   document.addEventListener("pointerdown", (event) => {
-    lastPointerControl = event.target?.closest?.(CONTROL) || null;
+    lastPointerControl = event.button === 0 ? event.target?.closest?.(CONTROL) || null : null;
   }, true);
   // Only the gesture that opens a dialog may be its opener. A dialog opened by a click captures it
   // in the same task (React flushes the click's render and effects in a microtask), so forget the
@@ -22,9 +24,13 @@ if (typeof document !== "undefined") {
   // A gesture that never becomes a click on the control ends here: a touch turned into a scroll
   // (pointercancel), or a press released outside the control (its click, if any, goes to an
   // ancestor and opens nothing from this control).
-  // ponytail: a touch whose click is suppressed after pointerup on the control keeps it until the
-  // next pointerdown/keydown/dialog; add an expiry tied to that pointerup if that case appears.
+  // ponytail: a primary touch whose click is suppressed after pointerup on the control keeps it
+  // until the next pointerdown/keydown/dialog. Not expired at the pointerup's task boundary: on
+  // iOS Safari and Android a tap's click arrives in a later task, so that would lose the opener in
+  // exactly the browser this fallback exists for.
+  // A primary press that opens the context menu (Ctrl+click on macOS, long press) is not a click.
   document.addEventListener("pointercancel", () => { lastPointerControl = null; }, true);
+  document.addEventListener("contextmenu", () => { lastPointerControl = null; }, true);
   document.addEventListener("pointerup", (event) => {
     if (lastPointerControl && !lastPointerControl.contains(event.target)) lastPointerControl = null;
   }, true);
