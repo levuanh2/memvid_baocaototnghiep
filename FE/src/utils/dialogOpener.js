@@ -1,6 +1,7 @@
 // A11Y-5 (V9.3 final QA): the control that opened a dialog or a file chooser, so focus can go back
 // to it on close. `document.activeElement` alone is not enough: in Safari/WebKit a mouse click does
-// not focus a <button> (a mousedown on it even blurs what had focus), so at open time it is <body>.
+// not focus a <button> (a mousedown on it even blurs what had focus), so at open time it is <body>
+// or a focusable ancestor such as <main tabIndex={-1}>.
 // Then the control under the last pointerdown is the opener.
 const CONTROL = 'button, a[href], input, select, textarea, summary, [role="button"], [role="tab"], [role="menuitem"], [tabindex]:not([tabindex="-1"])';
 
@@ -32,10 +33,12 @@ if (typeof document !== "undefined") {
 
 export function captureOpener() {
   const active = document.activeElement;
-  const pointer = lastPointerControl;
+  const pointer = lastPointerControl?.isConnected ? lastPointerControl : null;
   lastPointerControl = null; // one dialog per gesture
-  if (active && active !== document.body && active !== document.documentElement) return active;
-  return pointer?.isConnected ? pointer : null;
+  // WebKit leaves focus on <body> or moves it to the nearest focusable ancestor of the clicked
+  // control (the app's <main id="main-content" tabIndex={-1}>); either contains the control.
+  if (pointer && (!active || active.contains(pointer))) return pointer;
+  return active && active !== document.body && active !== document.documentElement ? active : null;
 }
 
 export function restoreFocusTo(el) {

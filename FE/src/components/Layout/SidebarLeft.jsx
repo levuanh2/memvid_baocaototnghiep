@@ -111,7 +111,10 @@ export default function SidebarLeft({ selectedSources, setSelectedSources, onSou
     fileChooserOpenRef.current = false;
     const opener = chooserOpenerRef.current;
     chooserOpenerRef.current = null;
-    if (!document.activeElement || document.activeElement === document.body) restoreFocusTo(opener);
+    // Restore only if focus is lost: on <body>, or on an ancestor of the opener (WebKit focuses
+    // <main tabIndex={-1}> when a CTA inside it is clicked).
+    const active = document.activeElement;
+    if (!active || active === document.body || active.contains(opener)) restoreFocusTo(opener);
   }, []);
   const registerFileInput = useCallback((node) => {
     fileInputRef.current?.removeEventListener("cancel", settleFileChooser);

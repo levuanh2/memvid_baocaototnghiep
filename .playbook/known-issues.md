@@ -9405,6 +9405,13 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   expired it. Now `pointercancel`, and a `pointerup` outside the control, clear it too; cases 5-6
   were red before. Known ceiling: a touch whose click is suppressed after a `pointerup` on the
   control keeps it until the next pointerdown, keydown or dialog.
+  Round 4 (the 17 WebKit E2E run): 7 of the 8 `upload-cta-lifecycle.spec.js:191` cases still failed.
+  WebKit does not always leave focus on `<body>`: clicking a centre CTA moves it to the nearest
+  focusable ancestor, `<main id="main-content" tabIndex={-1}>`. `captureOpener()` returned `<main>`,
+  and the chooser restored focus only from `<body>`. Now the pointer control wins whenever the
+  focused element contains it, and the chooser also restores when focus sits on an ancestor of its
+  opener. Red first: one case each in `Modal.openerFocus.test.jsx` and
+  `SidebarLeft.uploadReady.test.jsx`; then WebKit 17/17.
 - **Regression:** `components/ui/Modal.openerFocus.test.jsx` simulates WebKit (pointerdown + click,
   no focus): 1 of 3 red before (focus on body), 3/3 after; plus the 17 WebKit E2E tests above.
 - **Prevention:** never use "the element that had focus" as a dialog's opener without a pointer
