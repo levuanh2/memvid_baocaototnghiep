@@ -9443,3 +9443,23 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   so ReactMarkdown gets a new `a` component and remounts every chip; a click whose mousedown and
   mouseup straddle that commit never fires.
 - **Status:** separate Draft PR; `workspace-mode-race.spec.js` opens its citation by keyboard.
+  Fixed by #222: see "A citation click could be lost on hover (CITE-1, fixed 2026-11-29)".
+
+## A citation click could be lost on hover (CITE-1, fixed 2026-11-29)
+
+- **Symptom:** clicking a `.cite-chip` in a chat answer sometimes did nothing: no Reader, no
+  highlight (about 1 in 20 in Firefox/WebKit E2E, found by workspace-mode-race.spec.js).
+- **Root cause:** `onMouseEnter` sets the shared `highlight`; `ChatArea`'s `mdComponents` was
+  memoised on `highlight`, so every hover gave ReactMarkdown a new `a` component type and React
+  remounted every chip. A click whose mousedown and mouseup straddled that commit hit two different
+  elements and never fired.
+- **Fix:** `CiteChip` reads `highlight` from `CiteHighlightContext` (provided by `AnswerProse`);
+  `makeMdComponents` no longer depends on it, so hover only re-renders the chips in place.
+  Review round 2 (Codex): `handleEvidenceOpen` still depended on `messages`, so every new answer
+  remounted all chips again; it now calls through a ref (`evidenceOpenRef`) and never changes.
+- **Regression:** `ChatArea.citeHover.test.jsx` (harness owns `highlight` like MainLayout): the chip
+  node must survive hover (`isConnected`), turn active, and open the Reader once on click. Red
+  before (chip replaced), green after; round 2 adds "an older answer's chip survives a new answer" (red
+  before the ref, green after).
+- **Prevention:** never derive ReactMarkdown `components` (or any component *type*) from fast-changing
+  state; pass that state through context or props of a stable component.
