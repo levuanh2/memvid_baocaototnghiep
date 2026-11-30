@@ -9408,7 +9408,10 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   (`me-epd.minus { background-image: ... !important }`), painted across the whole padded box on
   every expanded caret (hover, selected, touch), not only on focus; it was visible in the first
   screenshots and missed. `.minus` now clears it with `!important`. A `.minus:focus-visible` rule
-  also capped focus opacity at .8; focus is now 1 for both states.
+  also capped focus opacity at .8; focus is now 1 for both states. Codex P2: the selected-node .8
+  rule (`me-parent:has(> me-tpc.selected) ...`, specificity 0,4,3 because `:has()` takes its
+  argument's) still beat the focus rule; the focus rule now lists that state explicitly. Its test
+  uses `focus({ focusVisible: true })`, since Tab moves the mind-map selection.
 - **Regression:** `e2e-fixture/mindmap-node-hit-area.spec.js` (node centre hits the node, glyph and
   the area just outside it hit the caret): red on all three engines before (WebKit: centre; Chromium
   and Firefox: outside), green after; depth-presets green on WebKit. Second test: the focus ring is

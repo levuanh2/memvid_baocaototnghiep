@@ -787,10 +787,12 @@ html.dark .me-container { --mm-relation: #7e90c4; }
 .map-container me-parent:has(> me-tpc.selected) me-epd.mm-epd.minus {
   opacity: .8;
 }
-/* `.minus:focus-visible` is listed for specificity: it must beat the .8 rules for expanded carets
-   (selected node, and the touch rule below), so a focused caret and its ring are fully opaque. */
+/* The `.minus` selectors are listed for specificity: they must beat every .8 rule for expanded
+   carets, so a focused caret and its ring are fully opaque. The selected-node one is needed because
+   `:has()` takes its argument's specificity (0,4,3 above). */
 .map-container me-epd.mm-epd:focus-visible,
-.map-container me-epd.mm-epd.minus:focus-visible {
+.map-container me-epd.mm-epd.minus:focus-visible,
+.map-container me-parent:has(> me-tpc.selected) me-epd.mm-epd.minus:focus-visible {
   opacity: 1;
   /* The host is the padded 40px hit box (NODE-HIT-1), so an outline here would sit off-centre
      around invisible padding. The ring is drawn by ::before around the visible 18px glyph instead
