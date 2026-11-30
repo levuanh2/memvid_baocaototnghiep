@@ -9510,3 +9510,31 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   pass, 7 of them failed before round 4.
 - **Prevention:** never use "the element that had focus" as a dialog's opener without a pointer
   fallback; Safari does not focus buttons on click.
+
+## Hex colours kept the browser's letter case on two save paths (XB-6, fixed 2026-11-29)
+
+- **Symptom:** Playwright WebKit failed `exact-node-export-v3.spec.js:244` and
+  `export-root-color-fidelity.spec.js:131`: after `fill("#A1B2C3")` the colour input reads
+  `#A1B2C3`, where Chromium/Firefox read `#a1b2c3`.
+- **Root cause:** two parts. (1) Engine: WebKit does not lower-case `<input type="color">.value` as
+  the HTML value sanitization requires; Chromium and Firefox do. (2) App: only `ColorField`
+  canonicalised (upper case). `sanitizeAppearancePayload` stored saved colours in whatever case
+  they arrived (localStorage, PATCH body, older records) and the Export Studio custom background
+  kept the browser's case, so equivalent colours could be two different stored strings.
+- **Fix:** `normalizeHexColor` in `utils/mindMapAppearanceV2.js` (valid `#rrggbb` -> upper case,
+  else null) is used by the sanitizer for every colour field, by `ColorField` and by the Export
+  Studio custom background.
+  Review round 2 (Codex): the authoritative save boundary is the backend sanitizer
+  (`BE/services/mindmap/appearance.py`, used by PATCH /mindmaps/<id>/appearance); it copied colours
+  verbatim, so a lower-case record sent back unchanged by the editor, or a direct PATCH, stayed
+  lower case. It now stores `_hex()` (upper case) too; `BE/tests/test_mindmap_appearance_colour_case.py`
+  (sanitizer + PATCH round trip) was red before, green after.
+- **Regression:** `utils/mindMapAppearanceV2.colourCase.test.js` (2 of 3 red before: no
+  normaliser, lower/upper payloads sanitized differently). The two WebKit E2E assertions read the
+  DOM value, which is the engine's serialization. Owner decision (2026-11-30): only those two
+  reads (`exact-node-export-v3.spec.js`, `export-root-color-fidelity.spec.js`) compare
+  case-insensitively, `toHaveValue(/^#a1b2c3$/i)` (still a full exact match); every stored/API
+  colour assertion stays strict upper case and the exported colour checks (`rgb(161, 178, 195)`)
+  are unchanged. Both now pass on Chromium, Firefox and WebKit. Real Safari: NOT RUN.
+- **Prevention:** normalise a value at the boundary where it is stored or compared, never rely on
+  the browser's serialization of a form control.
