@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { renderArtifact } from "./renderArtifact.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,7 +26,7 @@ async function exportCurrentBranchSvg(page, target = TARGET, filename = "current
 }
 
 async function inspectTopology(page, svg, expectedEdges) {
-  await page.setContent(svg);
+  await renderArtifact(page, svg);
   return page.evaluate((edges) => {
     const nodes = Object.fromEntries([...document.querySelectorAll("me-tpc[data-nodeid]")].map((topic) => {
       const rect = topic.getBoundingClientRect();

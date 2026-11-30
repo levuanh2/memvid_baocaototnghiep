@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { renderArtifact } from "./renderArtifact.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -70,7 +71,7 @@ async function exportFullSvg(page, filename) {
 }
 
 async function exportedStyleFromSvg(page, svg, id) {
-  await page.setContent(svg);
+  await renderArtifact(page, svg);
   return computedTopicStyle(page, id);
 }
 

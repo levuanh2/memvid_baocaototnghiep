@@ -9510,3 +9510,27 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   pass, 7 of them failed before round 4.
 - **Prevention:** never use "the element that had focus" as a dialog's opener without a pointer
   fallback; Safari does not focus buttons on click.
+
+## Export specs measured the app instead of the downloaded artifact (FLAKY-2, fixed 2026-11-30)
+
+- **Symptom:** `export-root-color-fidelity.spec.js:98` failed on Firefox 2 of 19 runs with
+  `backgroundColor` "" for the exported parent; the failure snapshot showed the app, not the SVG.
+  `exact-node-export-v3.spec.js:290` (the nine-case export loop) failed on Firefox with
+  `page.goto: NS_BINDING_ABORTED` and was filed as "timing" (XB-7).
+- **Root cause (test harness):** the specs rendered the downloaded artifact with
+  `page.setContent()` in the page that still held the app. That replaces the document but keeps
+  the window, so the app's scripts and Vite's dev-server client keep running. On Firefox the trace
+  shows "[vite] server connection lost. Polling for restart...", then Playwright "navigated to
+  .../fixture-harness.html": the client reloaded the app over the artifact, and a measurement taken
+  after the reload read the app's node. The loop test also re-opened the app each case while the
+  previous case's stale client could reload it.
+- **Fix:** `e2e-fixture/renderArtifact.js` navigates to `about:blank` (discarding the old window
+  and every script in it) and then sets the artifact. All 9 call sites in 5 specs use it.
+- **Regression:** `e2e-fixture/artifact-render-isolation.spec.js`: after rendering an artifact the
+  app's global (`window.__STUDYMAP_FIXTURE__`) must be gone. Red on Chromium, Firefox and WebKit
+  before (the old window survived), green after. The Firefox loop failure (`NS_BINDING_ABORTED`)
+  is gone (3/3). NOT fixed here: on WebKit the same loop still fails about 1 run in 3 with
+  `mind.scaleVal` staying 1 after `mind.scale(0.69|0.86)` (also in the baseline audit); a separate
+  cause, tracked as ZOOM-1.
+- **Prevention:** never `setContent` test artifacts into a page that ran the app; render them in a
+  fresh window (`about:blank` first, or a new page).
