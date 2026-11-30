@@ -105,12 +105,18 @@ describe("A11Y-5: focus returns to the dialog's opener", () => {
   it.each([
     ["a canceled touch (pointercancel)", (el) => el.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true }))],
     ["a press released outside the control", () => document.body.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }))],
-  ])("%s is not taken as the opener of a later programmatic dialog", async (_name, endGesture) => {
+    ["a primary press that opens the context menu (Ctrl+click, long press)", (el) => {
+      el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+      el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+    }],
+    ["a right-click on the control", (el) => el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 2 })), { button: 2 }],
+    ["a pen barrel-button press on the control", (el) => el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 2, pointerType: "pen" })), { button: 2, pointerType: "pen" }],
+  ])("%s is not taken as the opener of a later programmatic dialog", async (_name, endGesture, down = {}) => {
     await mount();
     const other = container.querySelector("#other");
     await act(async () => {
-      other.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
-      endGesture(other); // no click follows
+      other.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, ...down }));
+      endGesture(other); // no primary click follows
     });
     expect(document.activeElement).toBe(document.body);
     await act(async () => { window.__openModalProgrammatically(); });
