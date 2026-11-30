@@ -57,6 +57,21 @@ describe("A11Y-5: focus returns to the dialog's opener", () => {
     expect(document.activeElement).toBe(trigger);
   });
 
+  // WebKit moves focus to the nearest focusable ancestor instead: in the app that is
+  // <main id="main-content" tabIndex={-1}> (the skip-link target), not <body>.
+  it("after a pointer click whose focus went to a focusable ancestor (WebKit, <main tabindex=-1>)", async () => {
+    const trigger = await mount();
+    container.tabIndex = -1;
+    await act(async () => {
+      trigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      container.focus();
+      trigger.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(document.body.querySelector('[role="dialog"]')).toBeTruthy();
+    await pressEscape();
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it("keyboard opening still returns to the focused trigger", async () => {
     const trigger = await mount();
     trigger.focus();
