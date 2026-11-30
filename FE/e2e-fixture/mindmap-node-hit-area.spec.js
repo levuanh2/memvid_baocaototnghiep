@@ -40,3 +40,29 @@ test("the centre of a short node selects the node, the caret glyph still toggles
   await page.locator(`[data-nodeid="me${MAP_ID}-c"]`).click();
   await expect(harness).toHaveAttribute("data-selected-node", `${MAP_ID}-c`);
 });
+
+// agy P3 on #225: the padded 40px hit box must not move the keyboard focus ring. The ring is drawn
+// around the visible 18px caret (offset 2px, 3px wide), centred on it, not around the padded box.
+test("the caret's keyboard focus ring surrounds the visible glyph, not the padded hit box", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1024 });
+  await page.goto("/fixture-harness.html?map=depth");
+  await page.addStyleTag({ content: "*,*::before,*::after{transition:none!important;animation:none!important}" });
+  await page.locator(`[data-nodeid="me${MAP_ID}-root"]`).waitFor({ state: "visible" });
+  const epd = page.locator(`[data-nodeid="me${MAP_ID}-a"]`).locator("xpath=..").locator(":scope > me-epd");
+  await page.keyboard.press("Tab"); // keyboard modality, so programmatic focus matches :focus-visible
+  await epd.focus();
+  await expect(epd).toBeFocused();
+  const ring = await epd.evaluate((el) => {
+    const cs = getComputedStyle(el), ps = getComputedStyle(el, "::before"), px = (v) => parseFloat(v) || 0;
+    const b = el.getBoundingClientRect();
+    const glyph = { x: b.x + px(cs.paddingLeft) + 9, y: b.y + px(cs.paddingTop) + 9 };
+    const r = { x: b.x + px(ps.left) + px(ps.width) / 2, y: b.y + px(ps.top) + px(ps.height) / 2 };
+    return {
+      focusVisible: el.matches(":focus-visible"),
+      hostOutline: cs.outlineStyle,
+      ringSize: [px(ps.width), px(ps.height)],
+      offCentre: [Math.round(Math.abs(r.x - glyph.x)), Math.round(Math.abs(r.y - glyph.y))],
+    };
+  });
+  expect(ring).toEqual({ focusVisible: true, hostOutline: "none", ringSize: [28, 28], offCentre: [0, 0] });
+});
