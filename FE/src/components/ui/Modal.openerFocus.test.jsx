@@ -84,4 +84,22 @@ describe("A11Y-5: focus returns to the dialog's opener", () => {
     await pressEscape();
     expect(document.activeElement).not.toBe(other);
   });
+
+  // A pointer gesture that never becomes a click (touch turned into a scroll, or a press dragged
+  // off the control and released elsewhere) must not leave that control as a later dialog's opener.
+  it.each([
+    ["a canceled touch (pointercancel)", (el) => el.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true }))],
+    ["a press released outside the control", () => document.body.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }))],
+  ])("%s is not taken as the opener of a later programmatic dialog", async (_name, endGesture) => {
+    await mount();
+    const other = container.querySelector("#other");
+    await act(async () => {
+      other.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      endGesture(other); // no click follows
+    });
+    expect(document.activeElement).toBe(document.body);
+    await act(async () => { window.__openModalProgrammatically(); });
+    await pressEscape();
+    expect(document.activeElement).not.toBe(other);
+  });
 });
