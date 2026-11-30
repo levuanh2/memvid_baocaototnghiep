@@ -9384,6 +9384,133 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   parse it. A privilege verifier must enumerate the server version's full privilege set
   and every object kind the platform grants by default, not only what exists today.
 
+## Workspace mode snapped back after a quick second switch (XB-5, fixed 2026-11-29)
+
+- **Symptom:** In WebKit, about 1 run in 2, picking a mode right after another (reader -> mindmap
+  -> summary) showed the *previous* mode again, and `?tab=` was rewritten to it. 25 fixture tests
+  failed in `chooseMode` (mobile-header x11, workspace-panel-controls x13, font-loading:105).
+  Chromium and Firefox passed by timing only.
+- **Root cause:** two effects in `MainLayout.jsx` sync the mode and the URL. state->URL calls
+  `navigate(..., { replace: true })`; BrowserRouter updates window.history at once but commits the
+  location to React inside `startTransition` (react-router 7.7.1 and 7.18.5). URL->state applied
+  every new `requestedWorkspaceMode`. When the commit of the earlier write reached it after the
+  user's next pick had been queued, it set the older mode, and state->URL then wrote that back.
+- **Fix:** state->URL records the history key each of its writes created
+  (`window.history.state.key` right after `navigate`, `ownTabWriteKeysRef`). URL->state runs on every
+  committed location (`requestedLocationKey` = `location.key`, passed by `Workspace.jsx`): a key we
+  wrote is our echo and is dropped once; every other location is a navigation (Command Palette,
+  Continue, Back/Forward) and wins, even when its `?tab=` equals a write still in flight. A first
+  version matched echoes by tab value; the independent review (Codex, #221) showed it failed for
+  out-of-order echoes and for an external navigation to a pending value. Round 3 (Codex): "dropped
+  once" was still wrong when a push made an app-written entry a real previous entry before its echo
+  committed; Back to it was taken for the echo. A POP (`requestedNavigationType`, from
+  `useNavigationType()` in `Workspace.jsx`) now always applies and drops that key; only a REPLACE/PUSH
+  with our key is skipped. No timer, no extra history entry.
+- **Regression:** `FE/src/components/Layout/MainLayout.modeUrlRace.test.jsx` holds the router
+  commit back (mocked navigate writes window.history, the test chooses when React sees each
+  location): 2 of 4 red before the fix, 4/4 after; review round 2 added out-of-order echoes and an
+  external navigation whose tab equals a pending write (2 red on the value-based version), 7/7;
+  round 3 added Back (POP, window.history aligned) to an app-written entry whose echo never
+  committed (1 red), 8/8. `FE/e2e-fixture/workspace-mode-race.spec.js`
+  (13 tests: rapid switching over all five modes, Chat->Reader->Mindmap->Notes, citation, Back/
+  Forward + reload, generation finishing during a switch, resize tabs<->select) on Chromium,
+  Firefox and WebKit.
+- **Prevention:** when local state is mirrored into the URL and the URL can also drive the state,
+  never apply a URL value without knowing whether the app wrote it. Router commits are not
+  synchronous with `navigate`.
+
+## A fresh mind map was sometimes treated as a library restore (MM-AUTO-1, fixed 2026-11-29)
+
+- **Symptom:** a mind map that finished while the user was in another mode opened Mind Map in
+  WebKit (most runs) but never in Chromium. MainLayout's one-time switch "to a newly populated
+  tab" depended on timing. Summaries always switched.
+- **Root cause:** `handleMindmapDone` (SidebarRight.jsx) adds the record to `mindMaps` and only
+  calls `setShowModalMap(record)` after `await fetchMindMaps()`. The job was already cleared, so
+  the "auto-select the most recent map on load" effect ran first and opened the same record
+  tagged `__restoredOnLoad`, which MainLayout deliberately does not switch to; by the time the
+  real open came, `hadMindmapRef` was already true.
+- **Fix:** a fresh (not resumed) completion marks the auto-select as done before it touches the
+  list, so only the completion opens the map.
+- **Regression:** `workspace-mode-race.spec.js` "a mind map that finishes during a manual switch
+  opens once, and the next choice wins": Chromium 6/6 red before (stayed in Chat), 6/6 green after.
+- **Prevention:** two effects that open the same thing need one owner per cause (restore vs fresh
+  result); an `await` between "data changed" and "open it" lets the other one win.
+
+## A citation click could be lost on hover (CITE-1, open, own Draft PR)
+
+- **Symptom:** clicking a `.cite-chip` sometimes did nothing (about 1 in 20 in Firefox/WebKit).
+- **Root cause:** `onMouseEnter` sets `highlight`; `makeMdComponents` is memoised on `highlight`,
+  so ReactMarkdown gets a new `a` component and remounts every chip; a click whose mousedown and
+  mouseup straddle that commit never fires.
+- **Status:** separate Draft PR; `workspace-mode-race.spec.js` opens its citation by keyboard.
+  Fixed by #222: see "A citation click could be lost on hover (CITE-1, fixed 2026-11-29)".
+
+## A citation click could be lost on hover (CITE-1, fixed 2026-11-29)
+
+- **Symptom:** clicking a `.cite-chip` in a chat answer sometimes did nothing: no Reader, no
+  highlight (about 1 in 20 in Firefox/WebKit E2E, found by workspace-mode-race.spec.js).
+- **Root cause:** `onMouseEnter` sets the shared `highlight`; `ChatArea`'s `mdComponents` was
+  memoised on `highlight`, so every hover gave ReactMarkdown a new `a` component type and React
+  remounted every chip. A click whose mousedown and mouseup straddled that commit hit two different
+  elements and never fired.
+- **Fix:** `CiteChip` reads `highlight` from `CiteHighlightContext` (provided by `AnswerProse`);
+  `makeMdComponents` no longer depends on it, so hover only re-renders the chips in place.
+  Review round 2 (Codex): `handleEvidenceOpen` still depended on `messages`, so every new answer
+  remounted all chips again; it now calls through a ref (`evidenceOpenRef`) and never changes.
+- **Regression:** `ChatArea.citeHover.test.jsx` (harness owns `highlight` like MainLayout): the chip
+  node must survive hover (`isConnected`), turn active, and open the Reader once on click. Red
+  before (chip replaced), green after; round 2 adds "an older answer's chip survives a new answer" (red
+  before the ref, green after).
+- **Prevention:** never derive ReactMarkdown `components` (or any component *type*) from fast-changing
+  state; pass that state through context or props of a stable component.
+
+## Closing a dialog lost focus in Safari/WebKit (A11Y-5, fixed 2026-11-29)
+
+- **Symptom:** Playwright WebKit failed 17 focus-return tests (`round7-1-qa.spec.js:158`,
+  `responsive.spec.js:258` x8, `upload-cta-lifecycle.spec.js:191` x8): after Escape, or after the
+  file chooser closed, focus was on `<body>` instead of the control that opened the dialog.
+- **Root cause:** `Modal`, `GuidedMindmapDialog` and the upload chooser remembered
+  `document.activeElement` at open. In Safari/WebKit a mouse click does not focus a `<button>`
+  (and a mousedown on it blurs whatever had focus), so that was `<body>`. Keyboard users were fine.
+- **Fix:** `utils/dialogOpener.js` — `captureOpener()` returns the focused element, or else the
+  control under the last `pointerdown` (one capture listener); `restoreFocusTo()` focuses it if it
+  is still connected. Used by Modal (so Export Studio and DestructiveConfirmDialog too),
+  GuidedMindmapDialog and SidebarLeft's file chooser (restores only if focus is on `<body>`).
+  Review round 2 (Codex + agy): the rail upload button bypassed `openFileChooser` (now routed
+  through it), and the pointer fallback was never cleared, so a later programmatic dialog could
+  return focus to an unrelated control. The pointer target is now one-shot and forgotten when the
+  click's task ends (and on keydown); `Modal.openerFocus.test.jsx` case 4 was red before.
+  Review round 3 (Codex P2): a gesture that never became a click (touch turned into a scroll, or a
+  press released outside the control) left the control set indefinitely, because only `click`
+  expired it. Now `pointercancel`, and a `pointerup` outside the control, clear it too; cases 5-6
+  were red before. Known ceiling: a touch whose click is suppressed after a `pointerup` on the
+  control keeps it until the next pointerdown, keydown or dialog.
+  Round 4 (the 17 WebKit E2E run): 7 of the 8 `upload-cta-lifecycle.spec.js:191` cases still failed.
+  WebKit does not always leave focus on `<body>`: clicking a centre CTA moves it to the nearest
+  focusable ancestor, `<main id="main-content" tabIndex={-1}>`. `captureOpener()` returned `<main>`,
+  and the chooser restored focus only from `<body>`. Now the pointer control wins whenever the
+  focused element contains it, and the chooser also restores when focus sits on an ancestor of its
+  opener. Red first: one case each in `Modal.openerFocus.test.jsx` and
+  `SidebarLeft.uploadReady.test.jsx`; then WebKit 17/17.
+  Round 5 (Codex P2 on round 3): a press on the control that never clicks it, a right-click or a
+  pen barrel button (button 2), or a primary press that opens the context menu, still left it as a
+  candidate. Only `button === 0` pointerdowns are recorded now, and `contextmenu` clears it; 3 red
+  cases first. Not expired at the pointerup's task boundary: a tap's click arrives in a later task
+  on iOS Safari and Android, which would lose the opener where the fallback is needed. Known
+  ceiling: a primary touch whose click is suppressed after pointerup on the control (the app has
+  no touchend handler that does this).
+  Round 6 (Codex P3): a second finger also reports `button === 0`; the pointerdown must also be
+  `isPrimary`. 1 red case first.
+- **Regression:** `components/ui/Modal.openerFocus.test.jsx` (11 cases: WebKit-style pointer
+  click with no focus, focus moved to a focusable ancestor, keyboard opening, stale and abandoned
+  pointer gestures, secondary buttons, context menu, non-primary touch) and
+  `components/Layout/SidebarLeft.uploadReady.test.jsx` (chooser cancel restores focus from
+  `<main>`); each round's new cases were red first. WebKit E2E: the 17 focus-return tests
+  (`round7-1-qa.spec.js:158`, `responsive.spec.js:258` x8, `upload-cta-lifecycle.spec.js:191` x8)
+  pass, 7 of them failed before round 4.
+- **Prevention:** never use "the element that had focus" as a dialog's opener without a pointer
+  fallback; Safari does not focus buttons on click.
+
 ## Hex colours kept the browser's letter case on two save paths (XB-6, fixed 2026-11-29)
 
 - **Symptom:** Playwright WebKit failed `exact-node-export-v3.spec.js:244` and
