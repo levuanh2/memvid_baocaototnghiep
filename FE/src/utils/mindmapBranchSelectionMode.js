@@ -149,6 +149,9 @@ export function attachBranchSelectionMode(containerEl, {
       // the selection bar. Same removal `detach()` already does on unmount,
       // just triggered by mode-off instead of component teardown.
       containerEl.querySelectorAll("me-export-check").forEach((el) => el.remove());
+      // No markers to re-place while inactive: stop watching topics (re-observed on activation).
+      observedTopics.forEach((tpc) => topicResize?.unobserve(tpc));
+      observedTopics.clear();
       return;
     }
     containerEl.querySelectorAll("me-parent, me-root").forEach((el) => decorateParent(el, {
@@ -156,9 +159,10 @@ export function attachBranchSelectionMode(containerEl, {
     }));
     if (!topicResize) return;
     // Observe each topic once: observe() on a target already observed restarts its observation
-    // and fires the callback again (which calls scan). Unobserve topics MindElixir replaced.
+    // and fires the callback again (which calls scan). Unobserve topics that left this container
+    // (MindElixir replaced them, or they moved elsewhere).
     observedTopics.forEach((tpc) => {
-      if (!tpc.isConnected) { topicResize.unobserve(tpc); observedTopics.delete(tpc); }
+      if (!containerEl.contains(tpc)) { topicResize.unobserve(tpc); observedTopics.delete(tpc); }
     });
     containerEl.querySelectorAll("me-tpc").forEach((tpc) => {
       if (!observedTopics.has(tpc)) { topicResize.observe(tpc); observedTopics.add(tpc); }

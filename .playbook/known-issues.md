@@ -9399,11 +9399,19 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   keeps the 18px box where mind-elixir puts it, and the glyph is a masked `::before` in the content
   box. `mindmapImageExport.js` measures a caret's content box for the export frame, so the padding
   never widens exports.
+  Review (agy P3): the keyboard focus `outline` on the host now drew around the padded 40px box,
+  off-centre (up to 22px past the glyph). The ring is now drawn by `::before` around the visible
+  18px glyph: on `:focus-visible` it grows to 28px (2px offset + 3px ring) with a second mask layer
+  (a rounded ring) and the `--focus` colour; an outline on `::before` would be clipped by its mask.
+  `::before` takes no hits (`pointer-events: none`); `forced-colors` keeps a system outline.
 - **Regression:** `e2e-fixture/mindmap-node-hit-area.spec.js` (node centre hits the node, glyph and
   the area just outside it hit the caret): red on all three engines before (WebKit: centre; Chromium
-  and Firefox: outside), green after; depth-presets green on WebKit.
+  and Firefox: outside), green after; depth-presets green on WebKit. Second test: the focus ring is
+  28px and centred on the glyph, host outline none (red first: host outline solid, ring 18px).
+  Screenshots: `remediation/xb7-focusring-shots/`.
 - **Prevention:** never build a hit target from a pseudo-element of a masked or clipped element;
-  measure hit targets with `elementFromPoint` in every engine.
+  measure hit targets with `elementFromPoint` in every engine. Enlarging a control's box with
+  padding also moves its focus outline; check keyboard focus whenever a hit area changes.
 
 ## Branch markers not re-placed after web fonts in WebKit (XB-7, fixed 2026-11-29)
 
@@ -9416,10 +9424,16 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   never unobserved topics MindElixir replaced. Re-observing a target restarts its observation and
   fires the callback again, which calls scan, so it could re-scan every frame; replaced topics
   piled up until unmount. Each topic is now observed once (a Set), and disconnected ones are
-  unobserved.
+  unobserved. Delta review (Codex P3): pruning ran only while selection mode was active, and
+  `isConnected` kept a topic moved to another container. Now deactivation unobserves every topic
+  (re-observed on activation) and pruning uses `containerEl.contains(tpc)`.
 - **Regression:** the same spec, green on WebKit after; Chromium/Firefox unchanged.
   `mindmapBranchSelectionMode.test.js` "observes each topic once and unobserves topics that were
-  replaced" (red first: 3 observe calls for one topic).
+  replaced" (red first: 3 observe calls for one topic), and "unobserves a topic replaced while the
+  mode is inactive / moved out of this container" (2 red first).
+- **Timing note:** `marker-click-resolution.spec.js:113` at 1440px takes ~36s of its 45s budget on
+  Playwright WebKit (18 pans x 250ms plus 120ms per click); under machine load it times out. Same
+  ~36s with the 7695b4a and the current observer code (`remediation/xb7-r4-timing-*.log`).
 - **Prevention:** an observer callback that re-runs the code which calls `observe()` must not
   re-observe targets it already watches.
 
