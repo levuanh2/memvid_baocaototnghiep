@@ -9412,8 +9412,16 @@ except `test_rollback_preflight.py`, written together with the module it tests.
 - **Root cause:** markers were re-placed on `document.fonts` `loadingdone`; Playwright WebKit on
   Windows never fires it (probe: 0 events; Chromium 1, Firefox 2).
 - **Fix:** `mindmapBranchSelectionMode.js` also re-scans from a `ResizeObserver` on every topic, the
-  direct signal that a font re-flowed it.
+  direct signal that a font re-flowed it. Review (Codex P3): every scan re-observed every topic and
+  never unobserved topics MindElixir replaced. Re-observing a target restarts its observation and
+  fires the callback again, which calls scan, so it could re-scan every frame; replaced topics
+  piled up until unmount. Each topic is now observed once (a Set), and disconnected ones are
+  unobserved.
 - **Regression:** the same spec, green on WebKit after; Chromium/Firefox unchanged.
+  `mindmapBranchSelectionMode.test.js` "observes each topic once and unobserves topics that were
+  replaced" (red first: 3 observe calls for one topic).
+- **Prevention:** an observer callback that re-runs the code which calls `observe()` must not
+  re-observe targets it already watches.
 
 ## font-loading.spec.js:65 measured Plex Mono against a font with the same metrics (XB-7, test fixed)
 

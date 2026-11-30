@@ -154,7 +154,15 @@ export function attachBranchSelectionMode(containerEl, {
     containerEl.querySelectorAll("me-parent, me-root").forEach((el) => decorateParent(el, {
       isSelectedFn, onToggle, resolveClickId, isAutoContextFn, isAutoSuppressedFn, onToggleAutoContext,
     }));
-    containerEl.querySelectorAll("me-tpc").forEach((tpc) => topicResize?.observe(tpc));
+    if (!topicResize) return;
+    // Observe each topic once: observe() on a target already observed restarts its observation
+    // and fires the callback again (which calls scan). Unobserve topics MindElixir replaced.
+    observedTopics.forEach((tpc) => {
+      if (!tpc.isConnected) { topicResize.unobserve(tpc); observedTopics.delete(tpc); }
+    });
+    containerEl.querySelectorAll("me-tpc").forEach((tpc) => {
+      if (!observedTopics.has(tpc)) { topicResize.observe(tpc); observedTopics.add(tpc); }
+    });
   };
   // Marker positions are computed from topic widths. A web font that finishes loading after the
   // markers were placed re-flows every topic without any DOM mutation, so re-place them when a
@@ -162,6 +170,7 @@ export function attachBranchSelectionMode(containerEl, {
   // `document.fonts` "loadingdone" alone is not enough, WebKit (Playwright, Windows) never fires
   // it; a ResizeObserver on the topics is the direct signal in every engine.
   const topicResize = typeof ResizeObserver === "function" ? new ResizeObserver(() => scan()) : null;
+  const observedTopics = new Set();
   // Click resolver: the browser may target an overlapping 40px host even when
   // the pointer is visibly inside a neighbouring dot. Only override the host
   // in that concrete case. Pure centre-distance is not enough: at low zoom a
@@ -227,6 +236,7 @@ export function attachBranchSelectionMode(containerEl, {
       observer.disconnect();
       zoomObserver.disconnect();
       topicResize?.disconnect();
+      observedTopics.clear();
       fonts?.removeEventListener?.("loadingdone", scan);
       containerEl.removeEventListener("pointerdown", suppress, true);
       containerEl.removeEventListener("click", suppress, true);
