@@ -66,3 +66,20 @@ test("the caret's keyboard focus ring surrounds the visible glyph, not the padde
   });
   expect(ring).toEqual({ focusVisible: true, hostOutline: "none", ringSize: [28, 28], offCentre: [0, 0] });
 });
+
+// agy P2 on #225: the host is no longer masked, so mind-elixir's own `.minus` circle
+// (`background-image ... !important`) would paint across the whole padded box; and focus must be
+// fully opaque on an expanded caret too (a `.minus:focus-visible` rule used to cap it at .8).
+test("an expanded caret paints no library background, and is fully opaque when focused", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1024 });
+  await page.goto("/fixture-harness.html?map=depth");
+  await page.addStyleTag({ content: "*,*::before,*::after{transition:none!important;animation:none!important}" });
+  await page.locator(`[data-nodeid="me${MAP_ID}-root"]`).waitFor({ state: "visible" });
+  const minus = page.locator(".map-container me-epd.mm-epd.minus").first();
+  await expect(minus).toHaveCount(1);
+  expect(await minus.evaluate((el) => getComputedStyle(el).backgroundImage)).toBe("none");
+  await page.keyboard.press("Tab");
+  await minus.focus();
+  expect(await minus.evaluate((el) => ({ fv: el.matches(":focus-visible"), bg: getComputedStyle(el).backgroundImage, opacity: getComputedStyle(el).opacity })))
+    .toEqual({ fv: true, bg: "none", opacity: "1" });
+});
