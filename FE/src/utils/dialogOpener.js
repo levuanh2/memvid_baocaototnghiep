@@ -9,9 +9,10 @@ let lastPointerControl = null;
 let forgetTimer = 0;
 if (typeof document !== "undefined") {
   // Only a primary press can activate a control: a right-click or a pen barrel button (button 2)
-  // never clicks it.
+  // never clicks it, nor does a second finger in a multi-touch (isPrimary false, button 0).
   document.addEventListener("pointerdown", (event) => {
-    lastPointerControl = event.button === 0 ? event.target?.closest?.(CONTROL) || null : null;
+    const primary = event.button === 0 && event.isPrimary;
+    lastPointerControl = primary ? event.target?.closest?.(CONTROL) || null : null;
   }, true);
   // Only the gesture that opens a dialog may be its opener. A dialog opened by a click captures it
   // in the same task (React flushes the click's render and effects in a microtask), so forget the

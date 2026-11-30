@@ -9419,7 +9419,14 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   on iOS Safari and Android, which would lose the opener where the fallback is needed. Known
   ceiling: a primary touch whose click is suppressed after pointerup on the control (the app has
   no touchend handler that does this).
-- **Regression:** `components/ui/Modal.openerFocus.test.jsx` simulates WebKit (pointerdown + click,
-  no focus): 1 of 3 red before (focus on body), 3/3 after; plus the 17 WebKit E2E tests above.
+  Round 6 (Codex P3): a second finger also reports `button === 0`; the pointerdown must also be
+  `isPrimary`. 1 red case first.
+- **Regression:** `components/ui/Modal.openerFocus.test.jsx` (11 cases: WebKit-style pointer
+  click with no focus, focus moved to a focusable ancestor, keyboard opening, stale and abandoned
+  pointer gestures, secondary buttons, context menu, non-primary touch) and
+  `components/Layout/SidebarLeft.uploadReady.test.jsx` (chooser cancel restores focus from
+  `<main>`); each round's new cases were red first. WebKit E2E: the 17 focus-return tests
+  (`round7-1-qa.spec.js:158`, `responsive.spec.js:258` x8, `upload-cta-lifecycle.spec.js:191` x8)
+  pass, 7 of them failed before round 4.
 - **Prevention:** never use "the element that had focus" as a dialog's opener without a pointer
   fallback; Safari does not focus buttons on click.
