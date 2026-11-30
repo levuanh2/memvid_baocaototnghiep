@@ -9401,12 +9401,17 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   wrote is our echo and is dropped once; every other location is a navigation (Command Palette,
   Continue, Back/Forward) and wins, even when its `?tab=` equals a write still in flight. A first
   version matched echoes by tab value; the independent review (Codex, #221) showed it failed for
-  out-of-order echoes and for an external navigation to a pending value. No timer, no extra history
-  entry.
+  out-of-order echoes and for an external navigation to a pending value. Round 3 (Codex): "dropped
+  once" was still wrong when a push made an app-written entry a real previous entry before its echo
+  committed; Back to it was taken for the echo. A POP (`requestedNavigationType`, from
+  `useNavigationType()` in `Workspace.jsx`) now always applies and drops that key; only a REPLACE/PUSH
+  with our key is skipped. No timer, no extra history entry.
 - **Regression:** `FE/src/components/Layout/MainLayout.modeUrlRace.test.jsx` holds the router
   commit back (mocked navigate writes window.history, the test chooses when React sees each
   location): 2 of 4 red before the fix, 4/4 after; review round 2 added out-of-order echoes and an
-  external navigation whose tab equals a pending write (2 red on the value-based version), 7/7. `FE/e2e-fixture/workspace-mode-race.spec.js`
+  external navigation whose tab equals a pending write (2 red on the value-based version), 7/7;
+  round 3 added Back (POP, window.history aligned) to an app-written entry whose echo never
+  committed (1 red), 8/8. `FE/e2e-fixture/workspace-mode-race.spec.js`
   (13 tests: rapid switching over all five modes, Chat->Reader->Mindmap->Notes, citation, Back/
   Forward + reload, generation finishing during a switch, resize tabs<->select) on Chromium,
   Firefox and WebKit.

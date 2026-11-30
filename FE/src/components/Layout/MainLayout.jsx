@@ -91,6 +91,7 @@ export default function MainLayout({
   requestedWorkspaceMode,
   // `location.key` of that URL: changes on every committed navigation, even one that keeps `?tab=`.
   requestedLocationKey,
+  requestedNavigationType,
   // Nonce from Command Palette "Mở Gia sư AI" (router state), V4.1 W3-1.
   tutorRequest,
 }) {
@@ -224,13 +225,16 @@ export default function MainLayout({
   // dropped once; any other location is a navigation (Command Palette, Continue,
   // Back/Forward) and wins, even when its tab equals a write still in flight.
   // Keys of writes React never committed (batched away) cannot come back: replace
-  // gave their history entry a newer key.
+  // gave their history entry a newer key. A POP (Back/Forward) is always the
+  // user's navigation, even to an entry we wrote whose echo never committed (a
+  // push made it a previous entry first): it applies and drops that key.
   const ownTabWriteKeysRef = useRef(new Set());
   useEffect(() => {
     if (!requestedWorkspaceMode) return;
-    if (ownTabWriteKeysRef.current.delete(requestedLocationKey)) return;
+    const ownEcho = ownTabWriteKeysRef.current.delete(requestedLocationKey);
+    if (ownEcho && requestedNavigationType !== "POP") return;
     setWorkspaceMode(requestedWorkspaceMode);
-  }, [requestedWorkspaceMode, requestedLocationKey]);
+  }, [requestedWorkspaceMode, requestedLocationKey, requestedNavigationType]);
   // Round 3 CI-blocking regression fix: this used to reuse the DESKTOP
   // persisted `panel.collapsed.left` preference to decide whether the
   // tablet overlay was open. Desktop defaults to collapsed=false (open) at
