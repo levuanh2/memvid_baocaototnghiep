@@ -393,6 +393,10 @@ export default function SidebarRight({
       strategy: data.strategy || "iterative",
       initialLayoutType: "napkin",
     };
+    // MM-AUTO-1: this map is a fresh result, not a library restore. Without this, adding it to
+    // the list let the auto-select-on-load effect below open it first, tagged __restoredOnLoad,
+    // so MainLayout's one-time switch to Mind Map depended on timing (Chromium never switched).
+    if (!resumed) autoSelectedMapRef.current = true;
     setMindMaps((prev) => [record, ...prev.filter((item) => item.id !== record.id)]);
     // The list refresh is awaited, so two finished jobs can overlap here. Only the newest
     // completion may open its map: an older one resuming late used to replace it.

@@ -9384,6 +9384,67 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   parse it. A privilege verifier must enumerate the server version's full privilege set
   and every object kind the platform grants by default, not only what exists today.
 
+## Workspace mode snapped back after a quick second switch (XB-5, fixed 2026-11-29)
+
+- **Symptom:** In WebKit, about 1 run in 2, picking a mode right after another (reader -> mindmap
+  -> summary) showed the *previous* mode again, and `?tab=` was rewritten to it. 25 fixture tests
+  failed in `chooseMode` (mobile-header x11, workspace-panel-controls x13, font-loading:105).
+  Chromium and Firefox passed by timing only.
+- **Root cause:** two effects in `MainLayout.jsx` sync the mode and the URL. state->URL calls
+  `navigate(..., { replace: true })`; BrowserRouter updates window.history at once but commits the
+  location to React inside `startTransition` (react-router 7.7.1 and 7.18.5). URL->state applied
+  every new `requestedWorkspaceMode`. When the commit of the earlier write reached it after the
+  user's next pick had been queued, it set the older mode, and state->URL then wrote that back.
+- **Fix:** state->URL records the history key each of its writes created
+  (`window.history.state.key` right after `navigate`, `ownTabWriteKeysRef`). URL->state runs on every
+  committed location (`requestedLocationKey` = `location.key`, passed by `Workspace.jsx`): a key we
+  wrote is our echo and is dropped once; every other location is a navigation (Command Palette,
+  Continue, Back/Forward) and wins, even when its `?tab=` equals a write still in flight. A first
+  version matched echoes by tab value; the independent review (Codex, #221) showed it failed for
+  out-of-order echoes and for an external navigation to a pending value. Round 3 (Codex): "dropped
+  once" was still wrong when a push made an app-written entry a real previous entry before its echo
+  committed; Back to it was taken for the echo. A POP (`requestedNavigationType`, from
+  `useNavigationType()` in `Workspace.jsx`) now always applies and drops that key; only a REPLACE/PUSH
+  with our key is skipped. No timer, no extra history entry.
+- **Regression:** `FE/src/components/Layout/MainLayout.modeUrlRace.test.jsx` holds the router
+  commit back (mocked navigate writes window.history, the test chooses when React sees each
+  location): 2 of 4 red before the fix, 4/4 after; review round 2 added out-of-order echoes and an
+  external navigation whose tab equals a pending write (2 red on the value-based version), 7/7;
+  round 3 added Back (POP, window.history aligned) to an app-written entry whose echo never
+  committed (1 red), 8/8. `FE/e2e-fixture/workspace-mode-race.spec.js`
+  (13 tests: rapid switching over all five modes, Chat->Reader->Mindmap->Notes, citation, Back/
+  Forward + reload, generation finishing during a switch, resize tabs<->select) on Chromium,
+  Firefox and WebKit.
+- **Prevention:** when local state is mirrored into the URL and the URL can also drive the state,
+  never apply a URL value without knowing whether the app wrote it. Router commits are not
+  synchronous with `navigate`.
+
+## A fresh mind map was sometimes treated as a library restore (MM-AUTO-1, fixed 2026-11-29)
+
+- **Symptom:** a mind map that finished while the user was in another mode opened Mind Map in
+  WebKit (most runs) but never in Chromium. MainLayout's one-time switch "to a newly populated
+  tab" depended on timing. Summaries always switched.
+- **Root cause:** `handleMindmapDone` (SidebarRight.jsx) adds the record to `mindMaps` and only
+  calls `setShowModalMap(record)` after `await fetchMindMaps()`. The job was already cleared, so
+  the "auto-select the most recent map on load" effect ran first and opened the same record
+  tagged `__restoredOnLoad`, which MainLayout deliberately does not switch to; by the time the
+  real open came, `hadMindmapRef` was already true.
+- **Fix:** a fresh (not resumed) completion marks the auto-select as done before it touches the
+  list, so only the completion opens the map.
+- **Regression:** `workspace-mode-race.spec.js` "a mind map that finishes during a manual switch
+  opens once, and the next choice wins": Chromium 6/6 red before (stayed in Chat), 6/6 green after.
+- **Prevention:** two effects that open the same thing need one owner per cause (restore vs fresh
+  result); an `await` between "data changed" and "open it" lets the other one win.
+
+## A citation click could be lost on hover (CITE-1, open, own Draft PR)
+
+- **Symptom:** clicking a `.cite-chip` sometimes did nothing (about 1 in 20 in Firefox/WebKit).
+- **Root cause:** `onMouseEnter` sets `highlight`; `makeMdComponents` is memoised on `highlight`,
+  so ReactMarkdown gets a new `a` component and remounts every chip; a click whose mousedown and
+  mouseup straddle that commit never fires.
+- **Status:** separate Draft PR; `workspace-mode-race.spec.js` opens its citation by keyboard.
+  Fixed by #222: see "A citation click could be lost on hover (CITE-1, fixed 2026-11-29)".
+
 ## A citation click could be lost on hover (CITE-1, fixed 2026-11-29)
 
 - **Symptom:** clicking a `.cite-chip` in a chat answer sometimes did nothing: no Reader, no
