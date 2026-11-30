@@ -68,7 +68,7 @@ afterEach(() => {
   if (container) { document.body.removeChild(container); container = null; }
 });
 
-const tree = (search, key) => (
+const tree = (search, key, navigationType = "REPLACE") => (
   <StudyContextProvider>
     <MainLayout
       selectedSources={[]}
@@ -76,6 +76,7 @@ const tree = (search, key) => (
       initialWorkspaceMode="chat"
       requestedWorkspaceMode={resolveInitialTab(new URLSearchParams(search).get("tab"))}
       requestedLocationKey={key}
+      requestedNavigationType={navigationType}
     />
   </StudyContextProvider>
 );
@@ -88,10 +89,15 @@ async function mount() {
 }
 // Commit a location to React, the way BrowserRouter's transition eventually does.
 const commit = (w) => act(async () => { root.render(tree(w.search, w.key)); });
+// Browser Back/Forward: the history entry with that key becomes current, then React commits a POP.
+const pop = (search, key) => act(async () => {
+  window.history.replaceState({ key }, "", `/app${search}`);
+  root.render(tree(search, key, "POP"));
+});
 // An external navigation that stays on /app (Command Palette, Continue, Back/Forward).
 const external = (search, key) => act(async () => {
   window.history.replaceState({ key }, "", `/app${search}`);
-  root.render(tree(search, key));
+  root.render(tree(search, key, "PUSH"));
 });
 const mode = () => container.querySelector('[data-testid="workspace-stub"]').textContent;
 const pick = (title) => act(async () => {
@@ -170,7 +176,17 @@ describe("XB-5: the latest explicit mode choice wins over a delayed ?tab= commit
     await commit(writes[0]); // our echo, consumed
     await external("?tab=summary", "palette");
     expect(mode()).toBe("summary");
-    await act(async () => { root.render(tree("?tab=mindmap", writes[0].key)); }); // Back: same entry key
+    await pop("?tab=mindmap", writes[0].key); // Back: same entry key
     expect(mode()).toBe("mindmap");
+  });
+
+  it("Back to an entry the app wrote applies even if that write's echo never committed", async () => {
+    await mount();
+    await pick("Sơ đồ tư duy"); // own write, commit still pending
+    await external("?tab=summary", "palette"); // a push makes that entry a real previous entry
+    expect(mode()).toBe("summary");
+    await pop("?tab=mindmap", writes[0].key); // Back to it
+    expect(mode()).toBe("mindmap");
+    expect(window.location.search).toBe("?tab=mindmap");
   });
 });
