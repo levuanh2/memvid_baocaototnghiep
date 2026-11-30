@@ -748,6 +748,8 @@ html.dark .me-container { --mm-relation: #7e90c4; }
      short node, so in Safari a click on that node collapsed its branch. The glyph is therefore a
      masked ::before inside the content box, and the host itself is not masked. */
   --mm-epd-pt: 0px; --mm-epd-pr: 11px; --mm-epd-pb: 22px; --mm-epd-pl: 11px;
+  /* collapsed = chevron-right; .minus (expanded) = chevron-down */
+  --mm-epd-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='9 18 15 12 9 6'/%3E%3C/svg%3E");
   box-sizing: content-box;
   padding: var(--mm-epd-pt) var(--mm-epd-pr) var(--mm-epd-pb) var(--mm-epd-pl);
   margin: calc(-1 * var(--mm-epd-pt)) calc(-1 * var(--mm-epd-pr)) calc(-1 * var(--mm-epd-pb)) calc(-1 * var(--mm-epd-pl));
@@ -758,7 +760,8 @@ html.dark .me-container { --mm-relation: #7e90c4; }
 .map-container .rhs > me-wrapper > me-parent > me-epd.mm-epd { --mm-epd-pt: 11px; --mm-epd-pr: 22px; --mm-epd-pb: 11px; --mm-epd-pl: 0px; }
 /* The visible caret: an 18px masked square in the content box. A pseudo-element is painted and
    hit-tested as its host (no DOM identity), so mind-elixir's raw-tagName click check still sees
-   <me-epd>. */
+   <me-epd>. It takes no hits itself (pointer-events: none): the host's padded box is the target. */
+.map-container me-epd.mm-epd.minus { --mm-epd-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E"); }
 .map-container me-epd.mm-epd::before {
   content: "";
   position: absolute;
@@ -768,14 +771,8 @@ html.dark .me-container { --mm-relation: #7e90c4; }
   -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
   -webkit-mask-position: center; mask-position: center;
   -webkit-mask-size: 14px 14px; mask-size: 14px 14px;
-  /* collapsed = chevron-right */
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='9 18 15 12 9 6'/%3E%3C/svg%3E");
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='9 18 15 12 9 6'/%3E%3C/svg%3E");
-}
-.map-container me-epd.mm-epd.minus::before {
-  /* expanded = chevron-down */
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  -webkit-mask-image: var(--mm-epd-glyph); mask-image: var(--mm-epd-glyph);
+  pointer-events: none;
 }
 /* Visibility: mind-elixir's own default already keeps the COLLAPSED-state
    glyph always visible (opacity:.8, no gating — a real fully-hidden branch
@@ -789,12 +786,25 @@ html.dark .me-container { --mm-relation: #7e90c4; }
 }
 .map-container me-epd.mm-epd:focus-visible {
   opacity: 1;
-  /* Phase C Round 2: keyboard focus is interactive, not a status signal —
-     accent only (was forest, with a dead accent fallback since --forest is
-     always declared). */
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
-  border-radius: 4px;
+  /* The host is the padded 40px hit box (NODE-HIT-1), so an outline here would sit off-centre
+     around invisible padding. The ring is drawn by ::before around the visible 18px glyph instead
+     (an outline there would be clipped by its mask): a 28px box = 18px + 2px offset + 3px ring, a
+     second mask layer for the ring, accent --focus for the ring and the glyph colour inside.
+     Phase C Round 2: keyboard focus is interactive, not a status signal — accent only. */
+  outline: none;
+}
+.map-container me-epd.mm-epd:focus-visible::before {
+  left: calc(var(--mm-epd-pl) - 5px); top: calc(var(--mm-epd-pt) - 5px);
+  width: 28px; height: 28px;
+  background: linear-gradient(var(--text-secondary), var(--text-secondary)) center / 18px 18px no-repeat, var(--focus);
+  -webkit-mask-image: var(--mm-epd-glyph), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28' fill='none' stroke='%23000' stroke-width='3'%3E%3Crect x='1.5' y='1.5' width='25' height='25' rx='5'/%3E%3C/svg%3E");
+  mask-image: var(--mm-epd-glyph), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28' fill='none' stroke='%23000' stroke-width='3'%3E%3Crect x='1.5' y='1.5' width='25' height='25' rx='5'/%3E%3C/svg%3E");
+  -webkit-mask-size: 14px 14px, 100% 100%; mask-size: 14px 14px, 100% 100%;
+  -webkit-mask-position: center, 0 0; mask-position: center, 0 0;
+}
+@media (forced-colors: active) {
+  /* Forced colours may drop the painted ring; keep a system outline (around the hit box). */
+  .map-container me-epd.mm-epd:focus-visible { outline: 3px solid CanvasText; outline-offset: 2px; }
 }
 /* Hidden-descendant-count badge — a data attribute, not a DOM child (same
    raw-tagName constraint as the icon swap above). `content: attr(...)`
