@@ -47,6 +47,38 @@ describe("attachBranchSelectionMode", () => {
     }
   });
 
+  // XB-7 review (Codex P3): MindElixir replaces topics inside the same container. Each topic is
+  // observed once (re-observing one restarts its observation and re-fires the callback, which
+  // calls scan again), and a topic that left the DOM is unobserved instead of piling up.
+  it("observes each topic once and unobserves topics that were replaced", async () => {
+    const calls = [];
+    const Had = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      observe(el) { calls.push(["observe", el]); }
+      unobserve(el) { calls.push(["unobserve", el]); }
+      disconnect() { calls.push(["disconnect"]); }
+    };
+    try {
+      const container = document.createElement("div");
+      document.body.appendChild(container);
+      const first = buildParent({ id: "a", topic: "Alpha" });
+      container.appendChild(first);
+      const tpcA = first.querySelector("me-tpc");
+      handle = attachBranchSelectionMode(container, { isActiveRef: { current: true }, isSelectedFn: () => false, onToggle: vi.fn() });
+      handle.resync();
+      handle.resync();
+      expect(calls.filter(([op, el]) => op === "observe" && el === tpcA)).toHaveLength(1);
+
+      first.replaceWith(buildParent({ id: "b", topic: "Beta" })); // MindElixir re-render
+      handle.resync();
+      const tpcB = container.querySelector("me-tpc");
+      expect(calls).toContainEqual(["unobserve", tpcA]);
+      expect(calls.filter(([op, el]) => op === "observe" && el === tpcB)).toHaveLength(1);
+    } finally {
+      globalThis.ResizeObserver = Had;
+    }
+  });
+
   it("injects no checkbox while inactive", async () => {
     const container = document.createElement("div");
     document.body.appendChild(container);
