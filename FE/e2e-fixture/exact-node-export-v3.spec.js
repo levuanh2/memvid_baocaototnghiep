@@ -253,7 +253,10 @@ test("saved appearance and an export-only leaf override preserve the source role
   await page.getByRole("button", { name: "Chữ nhật tròn góc", exact: true }).click();
   const leafFill = page.locator('[data-testid="appearance-mode-section"] input[type="color"]').first();
   await leafFill.fill("#A1B2C3");
-  await expect(leafFill).toHaveValue("#a1b2c3");
+  // The DOM value of <input type=color> is the engine's own serialization (WebKit: upper case,
+  // Chromium/Firefox: lower case). Case-insensitive here only; storage and API stay strict
+  // upper case (XB-6, owner decision 2026-11-30).
+  await expect(leafFill).toHaveValue(/^#a1b2c3$/i);
   const sourceDuringOverride = await nodeGeometry(page, ["A"]);
   expect(sourceDuringOverride.A).toEqual(sourceBefore.A);
   const waiting = page.waitForEvent("download");

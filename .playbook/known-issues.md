@@ -9404,7 +9404,10 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   (sanitizer + PATCH round trip) was red before, green after.
 - **Regression:** `utils/mindMapAppearanceV2.colourCase.test.js` (2 of 3 red before: no
   normaliser, lower/upper payloads sanitized differently). The two WebKit E2E assertions read the
-  DOM value, which is the engine's serialization; they still fail on Playwright WebKit and were
-  not changed (no assertion relaxed). Real Safari: NOT RUN.
+  DOM value, which is the engine's serialization. Owner decision (2026-11-30): only those two
+  reads (`exact-node-export-v3.spec.js`, `export-root-color-fidelity.spec.js`) compare
+  case-insensitively, `toHaveValue(/^#a1b2c3$/i)` (still a full exact match); every stored/API
+  colour assertion stays strict upper case and the exported colour checks (`rgb(161, 178, 195)`)
+  are unchanged. Both now pass on Chromium, Firefox and WebKit. Real Safari: NOT RUN.
 - **Prevention:** normalise a value at the boundary where it is stored or compared, never rely on
   the browser's serialization of a form control.
