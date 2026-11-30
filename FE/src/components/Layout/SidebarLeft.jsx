@@ -9,6 +9,7 @@ import DestructiveConfirmDialog from "../ui/DestructiveConfirmDialog";
 import { nguonConDangXuLy, nhoNguon, quenNguon } from "../../utils/nguonDangXuLy";
 import { taoBoTheoDoiNguon } from "../../utils/theoDoiNguon";
 import { mergeSources, reconcileSelectedSources, formatFileName } from "../../utils/sourceReconciliation";
+import { captureOpener, restoreFocusTo } from "../../utils/dialogOpener";
 
 /** Phase sau FAISS: memory tree. memory_tree_ready = đã xong — không hiện « đang tối ưu ». */
 const SUBSTATUS_OPTIMIZING = new Set(["faiss_ready", "building_memory_tree"]);
@@ -101,10 +102,19 @@ export default function SidebarLeft({ selectedSources, setSelectedSources, onSou
   const railUploadFocusRef = useMemo(uploadFocusHandoffRef, []);
   const panelUploadFocusRef = useMemo(uploadFocusHandoffRef, []);
   const fileChooserOpenRef = useRef(false);
+  // A11Y-5: the control that opened the chooser gets focus back when it closes (Safari/WebKit
+  // never focused it on click, so focus would otherwise stay on <body>).
+  const chooserOpenerRef = useRef(null);
   const pollersRef = useRef({});
   const completionRefreshTimerRef = useRef(null);
   const settleFileChooser = useCallback(() => {
     fileChooserOpenRef.current = false;
+    const opener = chooserOpenerRef.current;
+    chooserOpenerRef.current = null;
+    // Restore only if focus is lost: on <body>, or on an ancestor of the opener (WebKit focuses
+    // <main tabIndex={-1}> when a CTA inside it is clicked).
+    const active = document.activeElement;
+    if (!active || active === document.body || active.contains(opener)) restoreFocusTo(opener);
   }, []);
   const registerFileInput = useCallback((node) => {
     fileInputRef.current?.removeEventListener("cancel", settleFileChooser);
@@ -115,6 +125,7 @@ export default function SidebarLeft({ selectedSources, setSelectedSources, onSou
     const input = fileInputRef.current;
     if (!input || fileChooserOpenRef.current) return false;
     fileChooserOpenRef.current = true;
+    chooserOpenerRef.current = captureOpener();
     input.click();
     return true;
   }, []);
@@ -450,7 +461,7 @@ export default function SidebarLeft({ selectedSources, setSelectedSources, onSou
           })}
         </div>
         <button type="button" ref={railUploadFocusRef} data-upload-cta className={`source-rail__add${uploading ? " is-busy" : ""}`}
-          onClick={() => fileInputRef.current?.click()} disabled={uploading}
+          onClick={() => openFileChooser()} disabled={uploading}
           aria-label={uploading ? "Đang tải tài liệu" : "Tải tài liệu lên"}
           title={uploading ? "Đang tải tài liệu" : "Tải tài liệu lên"}>
           {uploading ? <Spinner size={16} /> : <Icon name="Plus" size={17} />}

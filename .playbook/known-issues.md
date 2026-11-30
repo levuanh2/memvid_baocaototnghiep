@@ -9463,3 +9463,50 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   before the ref, green after).
 - **Prevention:** never derive ReactMarkdown `components` (or any component *type*) from fast-changing
   state; pass that state through context or props of a stable component.
+
+## Closing a dialog lost focus in Safari/WebKit (A11Y-5, fixed 2026-11-29)
+
+- **Symptom:** Playwright WebKit failed 17 focus-return tests (`round7-1-qa.spec.js:158`,
+  `responsive.spec.js:258` x8, `upload-cta-lifecycle.spec.js:191` x8): after Escape, or after the
+  file chooser closed, focus was on `<body>` instead of the control that opened the dialog.
+- **Root cause:** `Modal`, `GuidedMindmapDialog` and the upload chooser remembered
+  `document.activeElement` at open. In Safari/WebKit a mouse click does not focus a `<button>`
+  (and a mousedown on it blurs whatever had focus), so that was `<body>`. Keyboard users were fine.
+- **Fix:** `utils/dialogOpener.js` — `captureOpener()` returns the focused element, or else the
+  control under the last `pointerdown` (one capture listener); `restoreFocusTo()` focuses it if it
+  is still connected. Used by Modal (so Export Studio and DestructiveConfirmDialog too),
+  GuidedMindmapDialog and SidebarLeft's file chooser (restores only if focus is on `<body>`).
+  Review round 2 (Codex + agy): the rail upload button bypassed `openFileChooser` (now routed
+  through it), and the pointer fallback was never cleared, so a later programmatic dialog could
+  return focus to an unrelated control. The pointer target is now one-shot and forgotten when the
+  click's task ends (and on keydown); `Modal.openerFocus.test.jsx` case 4 was red before.
+  Review round 3 (Codex P2): a gesture that never became a click (touch turned into a scroll, or a
+  press released outside the control) left the control set indefinitely, because only `click`
+  expired it. Now `pointercancel`, and a `pointerup` outside the control, clear it too; cases 5-6
+  were red before. Known ceiling: a touch whose click is suppressed after a `pointerup` on the
+  control keeps it until the next pointerdown, keydown or dialog.
+  Round 4 (the 17 WebKit E2E run): 7 of the 8 `upload-cta-lifecycle.spec.js:191` cases still failed.
+  WebKit does not always leave focus on `<body>`: clicking a centre CTA moves it to the nearest
+  focusable ancestor, `<main id="main-content" tabIndex={-1}>`. `captureOpener()` returned `<main>`,
+  and the chooser restored focus only from `<body>`. Now the pointer control wins whenever the
+  focused element contains it, and the chooser also restores when focus sits on an ancestor of its
+  opener. Red first: one case each in `Modal.openerFocus.test.jsx` and
+  `SidebarLeft.uploadReady.test.jsx`; then WebKit 17/17.
+  Round 5 (Codex P2 on round 3): a press on the control that never clicks it, a right-click or a
+  pen barrel button (button 2), or a primary press that opens the context menu, still left it as a
+  candidate. Only `button === 0` pointerdowns are recorded now, and `contextmenu` clears it; 3 red
+  cases first. Not expired at the pointerup's task boundary: a tap's click arrives in a later task
+  on iOS Safari and Android, which would lose the opener where the fallback is needed. Known
+  ceiling: a primary touch whose click is suppressed after pointerup on the control (the app has
+  no touchend handler that does this).
+  Round 6 (Codex P3): a second finger also reports `button === 0`; the pointerdown must also be
+  `isPrimary`. 1 red case first.
+- **Regression:** `components/ui/Modal.openerFocus.test.jsx` (11 cases: WebKit-style pointer
+  click with no focus, focus moved to a focusable ancestor, keyboard opening, stale and abandoned
+  pointer gestures, secondary buttons, context menu, non-primary touch) and
+  `components/Layout/SidebarLeft.uploadReady.test.jsx` (chooser cancel restores focus from
+  `<main>`); each round's new cases were red first. WebKit E2E: the 17 focus-return tests
+  (`round7-1-qa.spec.js:158`, `responsive.spec.js:258` x8, `upload-cta-lifecycle.spec.js:191` x8)
+  pass, 7 of them failed before round 4.
+- **Prevention:** never use "the element that had focus" as a dialog's opener without a pointer
+  fallback; Safari does not focus buttons on click.

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { suggestMindmapTopics } from "../../utils/api";
 import { Icon } from "../ui/Icon";
+import { captureOpener, restoreFocusTo } from "../../utils/dialogOpener";
 
 const PURPOSES = [["overview", "Tổng quan"], ["concepts", "Khái niệm chính"], ["process", "Quy trình"], ["comparison", "So sánh"], ["study", "Ôn tập"]];
 const DETAILS = [["compact", "Gọn"], ["balanced", "Cân bằng"], ["detailed", "Chi tiết"]];
@@ -29,7 +30,7 @@ export default function GuidedMindmapDialog({ sources = [], onClose, onSubmit, l
   useEffect(() => { if (error) { submitStartedRef.current = false; setSubmitStarted(false); } }, [error]);
   const submit = (event) => { event.preventDefault(); if (!sourceIds.length || hasNonReadySource || loading || submitStartedRef.current) return; submitStartedRef.current = true; setSubmitStarted(true); const selectedTopics = topics.filter((topic) => selected.includes(topic.id)); const idempotencyKey = typeof crypto?.randomUUID === "function" ? crypto.randomUUID() : `${Date.now()}-${sourceKey}`; onSubmit({ sourceIds, instruction, selectedTopicIds: selected, selectedTopics, preset: purpose, detailLevel, locale: "vi", idempotencyKey }); };
   useEffect(() => {
-    restoreFocusRef.current = document.activeElement;
+    restoreFocusRef.current = captureOpener();
     const focusable = dialogRef.current?.querySelectorAll("button:not([disabled]), textarea:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex=\"-1\"])" );
     focusable?.[0]?.focus();
     const onKeyDown = (event) => {
@@ -54,8 +55,7 @@ export default function GuidedMindmapDialog({ sources = [], onClose, onSubmit, l
     document.addEventListener("keydown", onKeyDown);
     return () => {
       document.removeEventListener("keydown", onKeyDown);
-      const restore = restoreFocusRef.current;
-      if (restore && typeof restore.focus === "function" && document.contains(restore)) restore.focus();
+      restoreFocusTo(restoreFocusRef.current);
     };
   }, [onClose]);
   // Portalled to document.body: this dialog is opened from SidebarRight, which
