@@ -79,6 +79,38 @@ describe("attachBranchSelectionMode", () => {
     }
   });
 
+  // Codex delta P3: pruning must also run while selection mode is inactive, and a topic that left
+  // this container (moved elsewhere, still connected) is no longer ours to observe.
+  it.each([
+    ["replaced while the mode is inactive", (first, _container, isActiveRef) => {
+      isActiveRef.current = false;
+      first.replaceWith(buildParent({ id: "b", topic: "Beta" }));
+    }],
+    ["moved out of this container", (first) => { document.body.appendChild(first); }],
+  ])("unobserves a topic %s", async (_name, change) => {
+    const calls = [];
+    const Had = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      observe(el) { calls.push(["observe", el]); }
+      unobserve(el) { calls.push(["unobserve", el]); }
+      disconnect() { calls.push(["disconnect"]); }
+    };
+    try {
+      const container = document.createElement("div");
+      document.body.appendChild(container);
+      const first = buildParent({ id: "a", topic: "Alpha" });
+      container.appendChild(first);
+      const tpcA = first.querySelector("me-tpc");
+      const isActiveRef = { current: true };
+      handle = attachBranchSelectionMode(container, { isActiveRef, isSelectedFn: () => false, onToggle: vi.fn() });
+      change(first, container, isActiveRef);
+      handle.resync();
+      expect(calls).toContainEqual(["unobserve", tpcA]);
+    } finally {
+      globalThis.ResizeObserver = Had;
+    }
+  });
+
   it("injects no checkbox while inactive", async () => {
     const container = document.createElement("div");
     document.body.appendChild(container);
