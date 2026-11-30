@@ -38,7 +38,7 @@ async function mount() {
 
 // WebKit: pointerdown does not focus a button; the click still fires.
 const webkitClick = (el) => act(async () => {
-  el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, isPrimary: true }));
   el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
   el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
   el.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -63,7 +63,7 @@ describe("A11Y-5: focus returns to the dialog's opener", () => {
     const trigger = await mount();
     container.tabIndex = -1;
     await act(async () => {
-      trigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      trigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, isPrimary: true }));
       container.focus();
       trigger.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
@@ -111,11 +111,13 @@ describe("A11Y-5: focus returns to the dialog's opener", () => {
     }],
     ["a right-click on the control", (el) => el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 2 })), { button: 2 }],
     ["a pen barrel-button press on the control", (el) => el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 2, pointerType: "pen" })), { button: 2, pointerType: "pen" }],
+    // A second finger (multi-touch) also reports button 0; only the primary contact activates.
+    ["a second touch contact on the control", (el) => el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerType: "touch" })), { pointerType: "touch", isPrimary: false }],
   ])("%s is not taken as the opener of a later programmatic dialog", async (_name, endGesture, down = {}) => {
     await mount();
     const other = container.querySelector("#other");
     await act(async () => {
-      other.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, ...down }));
+      other.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, isPrimary: true, ...down }));
       endGesture(other); // no primary click follows
     });
     expect(document.activeElement).toBe(document.body);

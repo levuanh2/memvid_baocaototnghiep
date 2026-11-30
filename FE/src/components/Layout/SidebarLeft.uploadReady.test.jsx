@@ -69,7 +69,7 @@ describe("SidebarLeft upload-trigger registration", () => {
     const input = container.querySelector('input[type="file"]');
     vi.spyOn(input, "click").mockImplementation(() => {});
 
-    cta.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    cta.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, isPrimary: true }));
     main.focus();
     trigger();
     input.dispatchEvent(new Event("cancel", { bubbles: true }));
