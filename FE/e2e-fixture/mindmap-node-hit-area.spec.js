@@ -83,3 +83,23 @@ test("an expanded caret paints no library background, and is fully opaque when f
   expect(await minus.evaluate((el) => ({ fv: el.matches(":focus-visible"), bg: getComputedStyle(el).backgroundImage, opacity: getComputedStyle(el).opacity })))
     .toEqual({ fv: true, bg: "none", opacity: "1" });
 });
+
+// Codex P2 on #225: the selected-node rule (`:has(> me-tpc.selected)`, higher specificity) must not
+// dim the focused expanded caret of that same node.
+test("the focused expanded caret of a selected node is fully opaque", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1024 });
+  await page.goto("/fixture-harness.html?map=depth");
+  await page.addStyleTag({ content: "*,*::before,*::after{transition:none!important;animation:none!important}" });
+  await page.locator(`[data-nodeid="me${MAP_ID}-root"]`).waitFor({ state: "visible" });
+  const minus = page.locator(".map-container me-parent:has(> me-tpc) > me-epd.mm-epd.minus").first();
+  const tpc = minus.locator("xpath=..").locator(":scope > me-tpc");
+  await tpc.click();
+  await expect(tpc).toHaveClass(/selected/);
+  // Tab would move the selection; focus with a visible focus indicator, as keyboard focus does.
+  await minus.evaluate((el) => el.focus({ focusVisible: true }));
+  expect(await minus.evaluate((el) => ({
+    fv: el.matches(":focus-visible"),
+    selected: el.parentElement.querySelector(":scope > me-tpc").classList.contains("selected"),
+    opacity: getComputedStyle(el).opacity,
+  }))).toEqual({ fv: true, selected: true, opacity: "1" });
+});
