@@ -9568,3 +9568,13 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   that a failing run, not a review comment. Lint before committing a mechanical rename: the first
   fix commit left a local `evidenceDir` shadowing the import in round6 (a parse error that stopped
   the whole run), caught by `eslint` only after a wasted suite run.
+- **Hardening after agy review of #227 (P2):** (1) the guard watched only tracked files, so a
+  spec writing a *new* file into `docs/` or `FE/src/` passed; it now also records untracked files
+  git would pick up (`git ls-files --cached --others --exclude-standard`). (2) `QA_EVIDENCE_DIR`
+  pointing inside the repo (`.`, `src`, `../docs/tmp`) wrote output into the repo; it is now
+  refused unless under `FE/test-results`, and a relative value resolves from `FE/` in both the JS
+  helper and the Python verifiers (before, Python resolved it from its own CWD). (3)
+  `qa/verify_exact_node_v2_pdf_artifacts.py` still defaulted to `FE/qa-artifacts/exact-node-v2`
+  after its spec moved to `artifactDir("exact-node-v2")`, so it ran on a missing directory; it
+  now uses the same location. Red: 6 new Vitest cases failed (`task3-p2-red.log`); green 21/21.
+  Prevention: when a writer moves, grep the old path for readers (`git grep qa-artifacts`).

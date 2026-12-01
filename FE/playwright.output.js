@@ -17,12 +17,21 @@ const UPDATE_DOCS = process.env.UPDATE_DOCS_EVIDENCE === "1";
 
 const inside = (root, p) => {
   const rel = path.relative(root, p);
-  return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 };
 
 // Root for everything a run writes: FE/test-results (Playwright empties it at the start of every
-// run), or QA_EVIDENCE_DIR when set, to keep a run's output (point it outside the repo).
-const outputRoot = () => path.resolve(process.env.QA_EVIDENCE_DIR || path.join(FE, "test-results"));
+// run), or QA_EVIDENCE_DIR when set, to keep a run's output. A relative QA_EVIDENCE_DIR is taken
+// from FE/, as the Python verifiers do. It must be outside the repo or under FE/test-results.
+const RESULTS = path.join(FE, "test-results");
+function outputRoot() {
+  const root = path.resolve(FE, process.env.QA_EVIDENCE_DIR || RESULTS);
+  const inRepo = root === REPO || inside(REPO, root);
+  if (inRepo && !(root === RESULTS || inside(RESULTS, root))) {
+    throw new Error(`QA_EVIDENCE_DIR ${root} is inside the repo; use a directory outside it or under ${RESULTS}`);
+  }
+  return root;
+}
 
 function under(root, rel, allowRoot) {
   const dir = path.resolve(root, rel);
@@ -41,9 +50,10 @@ export function artifactDir(rel = "") {
   return under(path.join(outputRoot(), "qa-artifacts"), rel, true);
 }
 
-// ponytail: mtime of every tracked file, a few thousand stats; hash contents if mtime ever lies.
+// ponytail: mtime of every tracked file and every untracked file git would pick up (not ignored),
+// a few thousand stats; hash contents if mtime ever lies.
 function trackedMtimes() {
-  const files = execFileSync("git", ["ls-files", "-z"], { cwd: REPO, encoding: "utf8", maxBuffer: 64 << 20 })
+  const files = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: REPO, encoding: "utf8", maxBuffer: 64 << 20 })
     .split("\0")
     .filter(Boolean);
   const stamps = new Map();
@@ -64,7 +74,7 @@ export default async function guardTrackedFiles() {
       .map(([file]) => file);
     if (touched.length) {
       throw new Error(
-        `This run wrote ${touched.length} git-tracked file(s). Write test output under FE/test-results/ ` +
+        `This run wrote ${touched.length} file(s) that git tracks or would pick up. Write test output under FE/test-results/ ` +
         `(evidenceDir in playwright.output.js); refresh docs/ only with UPDATE_DOCS_EVIDENCE=1.\n  ` +
         touched.slice(0, 20).join("\n  "),
       );

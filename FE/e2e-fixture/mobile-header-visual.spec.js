@@ -1,6 +1,6 @@
 // Visual + measurement QA for the global header across the release matrix. Same mocked-API
 // harness as mobile-header.spec.js. Writes captures and measurements.json to
-// MOBILE_HEADER_QA_DIR (default ./qa-artifacts/mobile-header). No generation, no provider.
+// MOBILE_HEADER_QA_DIR (default artifactDir("mobile-header")). No generation, no provider.
 import { test, expect } from "@playwright/test";
 import { artifactDir } from "../playwright.output.js";
 import { MODE_SELECT, chooseMode, waitForModeControl } from "./workspaceMode.js";

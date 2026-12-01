@@ -1,4 +1,5 @@
 // V9.3 Task 3: evidenceDir/artifactDir keep test output out of the repo unless opted in.
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -54,5 +55,44 @@ describe("artifactDir", () => {
   it.each(["..", "../docs-evidence", "../../src"])("refuses %j", async (rel) => {
     const { artifactDir } = await load({ UPDATE_DOCS_EVIDENCE: "", QA_EVIDENCE_DIR: "" });
     expect(() => artifactDir(rel)).toThrow(/is outside/);
+  });
+});
+
+describe("QA_EVIDENCE_DIR", () => {
+  it("resolves a relative value against FE/, as the Python verifiers do", async () => {
+    const { artifactDir } = await load({ UPDATE_DOCS_EVIDENCE: "", QA_EVIDENCE_DIR: "../../qa-out" });
+    expect(artifactDir("x")).toBe(path.resolve(FE, "..", "..", "qa-out", "qa-artifacts", "x"));
+  });
+
+  it.each(["..", "../docs/tmp", "qa-artifacts", "src"])("refuses %j, inside the repo but outside FE/test-results", async (dir) => {
+    const { artifactDir, evidenceDir } = await load({ UPDATE_DOCS_EVIDENCE: "", QA_EVIDENCE_DIR: dir });
+    expect(() => artifactDir("x")).toThrow(/QA_EVIDENCE_DIR/);
+    expect(() => evidenceDir("x")).toThrow(/QA_EVIDENCE_DIR/);
+  });
+
+  it("accepts a directory under FE/test-results", async () => {
+    const { artifactDir } = await load({ UPDATE_DOCS_EVIDENCE: "", QA_EVIDENCE_DIR: "test-results/keep" });
+    expect(artifactDir("x")).toBe(path.join(FE, "test-results", "keep", "qa-artifacts", "x"));
+  });
+});
+
+describe("path checks", () => {
+  it("accepts a name that only starts with two dots", async () => {
+    const { artifactDir } = await load({ UPDATE_DOCS_EVIDENCE: "", QA_EVIDENCE_DIR: "" });
+    expect(artifactDir("..cache")).toBe(path.join(FE, "test-results", "qa-artifacts", "..cache"));
+  });
+});
+
+describe("guardTrackedFiles", () => {
+  it("fails on a new file that git would pick up, not only on tracked files", async () => {
+    const { default: guard } = await load({ UPDATE_DOCS_EVIDENCE: "", QA_EVIDENCE_DIR: "" });
+    const probe = path.join(FE, "zz-guard-probe.txt");
+    const teardown = await guard();
+    fs.writeFileSync(probe, "probe");
+    try {
+      await expect(teardown()).rejects.toThrow(/FE\/zz-guard-probe\.txt/);
+    } finally {
+      fs.unlinkSync(probe);
+    }
   });
 });

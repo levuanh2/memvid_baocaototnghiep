@@ -1,5 +1,5 @@
 // Visual QA for the export entry and branch-selection UX on the fixture harness (fake data only).
-// Captures the states and records DOM measurements. Output goes to qa-artifacts/branch-export-ux.
+// Captures the states and records DOM measurements. Output goes to artifactDir("branch-export-ux") (FE/test-results/qa-artifacts/ by default).
 import { test, expect } from "@playwright/test";
 import { artifactDir } from "../playwright.output.js";
 import fs from "node:fs";

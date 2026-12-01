@@ -12,6 +12,7 @@ import base64
 import io
 import json
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -193,7 +194,8 @@ def main() -> None:
     parser.add_argument(
         "--artifact-dir",
         type=Path,
-        default=REPO_ROOT / "FE" / "qa-artifacts" / "exact-node-v2",
+        # Same location as artifactDir("exact-node-v2") in FE/playwright.output.js.
+        default=REPO_ROOT / "FE" / (os.environ.get("QA_EVIDENCE_DIR") or "test-results") / "qa-artifacts" / "exact-node-v2",
     )
     args = parser.parse_args()
     args.artifact_dir.mkdir(parents=True, exist_ok=True)

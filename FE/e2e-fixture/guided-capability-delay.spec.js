@@ -1,7 +1,7 @@
 // Guided create gate, with the capability response deliberately held open.
 // Same mocked-API harness as mobile-header-visual.spec.js. No backend, no
 // provider: every generation POST is counted and answered with 500, and the
-// suite asserts zero POSTs. Writes screenshots to qa-artifacts/guided-capability-delay.
+// suite asserts zero POSTs. Writes screenshots to artifactDir("guided-capability-delay").
 import { test, expect } from "@playwright/test";
 import { artifactDir } from "../playwright.output.js";
 import { chooseMode, waitForModeControl } from "./workspaceMode.js";
