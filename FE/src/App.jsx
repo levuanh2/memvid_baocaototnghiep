@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import { useTheme } from "./hooks/useTheme";
+import { useMotionPreference } from "./hooks/useMotionPreference";
 import { useAuth } from "./auth/useAuth";
 import ProtectedRoute from "./auth/ProtectedRoute";
 import Spinner from "./components/ui/Spinner";
@@ -50,6 +51,8 @@ export default function App() {
   // MainLayout and Landing also call useTheme() for their own toggles; the shared
   // truth is the `.dark` class on <html>, so the instances stay in sync.
   useTheme();
+  // V93-F4: mark <html data-motion> on every route from the saved motion choice (or the OS).
+  useMotionPreference();
   const { user } = useAuth();
 
   return (

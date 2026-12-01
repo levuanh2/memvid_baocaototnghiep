@@ -1420,3 +1420,31 @@
   background: var(--danger-bg); border: 1px solid var(--danger-line); border-radius: 8px;
   padding: 10px 12px; color: var(--text-primary);
 }
+
+/* V93-F4 (P13): "Giảm chuyển động" on the account page, saved in this browser. Same effect as the
+   OS reduced-motion setting, for every animation and transition in the app. */
+html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-motion="reduce"] *::after {
+  animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important; scroll-behavior: auto !important;
+}
+.appearance-options { display: flex; flex-wrap: wrap; gap: 10px; }
+.appearance-option {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-height: 44px; min-width: 148px;
+  max-width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border-color);
+  background: var(--bg-card); color: var(--text-primary); text-align: left;
+}
+.appearance-option[aria-checked="true"] { border: 2px solid var(--accent); padding: 9px 11px; }
+.appearance-option:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.appearance-option__label { font-size: 0.875rem; font-weight: 600; }
+.appearance-option[aria-checked="true"] .appearance-option__label::after { content: " ✓"; }
+.appearance-option__hint { font-size: 0.75rem; color: var(--text-secondary); max-width: 26ch; }
+.appearance-preview { display: block; width: 124px; height: 64px; border-radius: 7px; padding: 6px; background: #f6f7f9; border: 1px solid #d5d9e0; }
+.appearance-preview__bar { display: block; height: 8px; border-radius: 3px; background: #dfe3ea; margin-bottom: 6px; }
+.appearance-preview__card { display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 5px; background: #ffffff; }
+.appearance-preview__card span { display: block; height: 5px; border-radius: 2px; background: #9aa3b2; }
+.appearance-preview__card span + span { width: 60%; background: #3b6fd8; }
+.appearance-preview--dark { background: #15181e; border-color: #2c313b; }
+.appearance-preview--dark .appearance-preview__bar { background: #262b34; }
+.appearance-preview--dark .appearance-preview__card { background: #1e232b; }
+.appearance-preview--dark .appearance-preview__card span { background: #7d8697; }
+.appearance-preview--dark .appearance-preview__card span + span { background: #7aa2f2; }

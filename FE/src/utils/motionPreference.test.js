@@ -25,11 +25,11 @@ describe("motion preference", () => {
     expect(reducedMotionActive("system")).toBe(true);
   });
 
-  it("an explicit choice wins over the system either way", () => {
-    osReduce = true;
-    expect(reducedMotionActive("full")).toBe(false);
+  it("'reduce' reduces whatever the system says; there is no override that undoes the OS setting", () => {
     osReduce = false;
     expect(reducedMotionActive("reduce")).toBe(true);
+    localStorage.setItem(MOTION_KEY, "full");
+    expect(readMotionPreference()).toBe("system");
   });
 
   it("is saved in this browser and read back; unknown values fall back to system", () => {
@@ -50,7 +50,7 @@ describe("motion preference", () => {
   it("marks the document so CSS can stop animations", () => {
     applyMotionPreference("reduce");
     expect(document.documentElement.dataset.motion).toBe("reduce");
-    applyMotionPreference("full");
+    applyMotionPreference("system");
     expect(document.documentElement.dataset.motion).toBe("full");
     osReduce = true;
     applyMotionPreference("system");
