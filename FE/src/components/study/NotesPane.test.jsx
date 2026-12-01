@@ -257,3 +257,85 @@ describe("NotesPane delete confirmation focus", () => {
     expect(document.activeElement).toBe(button("Xoá ghi chú trên trình duyệt này"));
   });
 });
+
+// V93-F6 (P9): another tab saving the same note. No silent overwrite, both versions kept until the
+// user picks, other accounts' keys ignored.
+describe("NotesPane and another tab", () => {
+  const KEY = "studymap.notes.v1:u1:d1";
+  const otherTabSaves = async (text, key = KEY) => {
+    const newValue = JSON.stringify({ text, savedAt: new Date(Date.now() + 1000).toISOString() });
+    window.localStorage.setItem(key, newValue);
+    await act(async () => { window.dispatchEvent(new StorageEvent("storage", { key, newValue })); });
+  };
+  const conflict = () => container.querySelector("[data-notes-conflict]");
+
+  it("shows the other tab's text when this tab has no unsaved changes", async () => {
+    writeNote("u1", "d1", "cũ");
+    await render();
+    await otherTabSaves("tab khác viết");
+    expect(area().value).toBe("tab khác viết");
+    expect(conflict()).toBeNull();
+  });
+
+  it("with unsaved typing here, shows both versions and saves neither until the user picks", async () => {
+    writeNote("u1", "d1", "cũ");
+    await render();
+    await type("tab này đang gõ");
+    await otherTabSaves("tab khác viết");
+    expect(conflict().textContent).toContain("tab khác viết");
+    expect(area().value).toBe("tab này đang gõ");
+    await tick(5000);
+    expect(readNote("u1", "d1").text).toBe("tab khác viết");
+  });
+
+  it("'Giữ bản của tab này' saves this tab's text", async () => {
+    writeNote("u1", "d1", "cũ");
+    await render();
+    await type("tab này đang gõ");
+    await otherTabSaves("tab khác viết");
+    await act(async () => { button("Giữ bản của tab này").click(); });
+    expect(readNote("u1", "d1").text).toBe("tab này đang gõ");
+    expect(conflict()).toBeNull();
+  });
+
+  it("'Dùng bản của tab khác' takes the other text and drops this tab's unsaved typing", async () => {
+    writeNote("u1", "d1", "cũ");
+    await render();
+    await type("tab này đang gõ");
+    await otherTabSaves("tab khác viết");
+    await act(async () => { button("Dùng bản của tab khác").click(); });
+    expect(area().value).toBe("tab khác viết");
+    await tick(5000);
+    expect(readNote("u1", "d1").text).toBe("tab khác viết");
+  });
+
+  it("'Giữ cả hai' keeps both texts in the note", async () => {
+    writeNote("u1", "d1", "cũ");
+    await render();
+    await type("tab này đang gõ");
+    await otherTabSaves("tab khác viết");
+    await act(async () => { button("Giữ cả hai").click(); });
+    const saved = readNote("u1", "d1").text;
+    expect(saved).toContain("tab này đang gõ");
+    expect(saved).toContain("tab khác viết");
+  });
+
+  it("a save from this tab after another tab saved, with no event seen, becomes a conflict instead of an overwrite", async () => {
+    writeNote("u1", "d1", "cũ");
+    await render();
+    window.localStorage.setItem(KEY, JSON.stringify({ text: "tab khác lặng lẽ", savedAt: new Date(Date.now() + 1000).toISOString() }));
+    await type("tab này");
+    await tick();
+    expect(readNote("u1", "d1").text).toBe("tab khác lặng lẽ");
+    expect(conflict().textContent).toContain("tab khác lặng lẽ");
+  });
+
+  it("ignores storage events for another account's or another document's note", async () => {
+    writeNote("u1", "d1", "của u1");
+    await render();
+    await otherTabSaves("của u2", "studymap.notes.v1:u2:d1");
+    await otherTabSaves("tài liệu khác", "studymap.notes.v1:u1:d2");
+    expect(area().value).toBe("của u1");
+    expect(conflict()).toBeNull();
+  });
+});

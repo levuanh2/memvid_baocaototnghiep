@@ -5,7 +5,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   NOTE_MAX, noteKey, readNote, writeNote, deleteNote,
   setPendingNote, flushPendingNotes, forgetPendingNotes, hasPendingNotes, takeNotesLostNotice,
-  resolveWorkspaceDocument,
+  resolveWorkspaceDocument, writeNoteIfUnchanged,
 } from "./notesPreview";
 import { xoaDuLieuPhienNguoiDung } from "../auth/phienNguoiDung";
 
@@ -126,5 +126,28 @@ describe("resolveWorkspaceDocument", () => {
   it("asks when no source is selected or nothing matches", () => {
     expect(resolveWorkspaceDocument([], docs)).toEqual({ document: null, reason: "none" });
     expect(resolveWorkspaceDocument(["khac"], docs)).toEqual({ document: null, reason: "none" });
+  });
+});
+
+describe("writeNoteIfUnchanged (V93-F6 cross-tab conflicts)", () => {
+  it("writes when the stored note is still the one this tab loaded", () => {
+    const first = writeNote("u1", "d1", "bản đầu");
+    const r = writeNoteIfUnchanged("u1", "d1", "bản sửa", first.savedAt);
+    expect(r.ok).toBe(true);
+    expect(readNote("u1", "d1").text).toBe("bản sửa");
+  });
+
+  it("refuses, and keeps the other tab's text, when another tab saved since", () => {
+    const first = writeNote("u1", "d1", "bản đầu");
+    writeNote("u1", "d1", "tab khác đã lưu");
+    window.localStorage.setItem("studymap.notes.v1:u1:d1", JSON.stringify({ text: "tab khác đã lưu", savedAt: "2099-01-01T00:00:00.000Z" }));
+    const r = writeNoteIfUnchanged("u1", "d1", "bản của tab này", first.savedAt);
+    expect(r).toMatchObject({ ok: false, error: "conflict", current: { text: "tab khác đã lưu" } });
+    expect(readNote("u1", "d1").text).toBe("tab khác đã lưu");
+  });
+
+  it("treats a note created by another tab as a conflict for a tab that loaded none", () => {
+    writeNote("u1", "d1", "tab khác tạo");
+    expect(writeNoteIfUnchanged("u1", "d1", "tab này", null)).toMatchObject({ ok: false, error: "conflict" });
   });
 });
