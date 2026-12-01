@@ -9610,3 +9610,74 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   for an instance to exist; an exposed handle is not a settled component. Synthetic CPU load
   (12-32 busy threads) and a parallel Chromium suite did NOT reproduce the 1-3% rate: a race whose
   rate depends on host load needs a deterministic hold like the one above, not a load generator.
+
+## Mind-map caret hit area: missing in Chromium/Firefox, over the node in WebKit (NODE-HIT-1, fixed 2026-11-29)
+
+- **Symptom:** WebKit failed `mindmap-depth-presets.spec.js:262/271/392`: a click on node C was
+  intercepted by its own collapse caret `me-epd`, so in Safari a click on a short node collapsed
+  its branch instead of selecting it. New probe: in Chromium/Firefox a point 5-10px outside the
+  18px caret did not hit the caret at all, so the "40x40 hit target" never existed there.
+- **Root cause:** the 40px target was a `::before { inset: -11px }` on the masked caret host.
+  Chromium and Firefox clip hit-testing to the host's `mask-image`, so the pseudo-element was dead;
+  WebKit does not clip, and the symmetric inset reached over the centre of short nodes. z-index
+  cannot fix it: mind-elixir's `z-index: 9` makes the caret its own stacking context.
+- **Fix:** `mindmap.css`: the host is no longer masked; padding grows it to 40x40 away from its node
+  (down/sideways for bottom carets, outward for main-branch side carets), an equal negative margin
+  keeps the 18px box where mind-elixir puts it, and the glyph is a masked `::before` in the content
+  box. `mindmapImageExport.js` measures a caret's content box for the export frame, so the padding
+  never widens exports.
+  Review (agy P3): the keyboard focus `outline` on the host now drew around the padded 40px box,
+  off-centre (up to 22px past the glyph). The ring is now drawn by `::before` around the visible
+  18px glyph: on `:focus-visible` it grows to 28px (2px offset + 3px ring) with a second mask layer
+  (a rounded ring) and the `--focus` colour; an outline on `::before` would be clipped by its mask.
+  `::before` takes no hits (`pointer-events: none`); `forced-colors` keeps a system outline.
+  Review (agy P2 x2): unmasking the host exposed mind-elixir's expanded-state circle
+  (`me-epd.minus { background-image: ... !important }`), painted across the whole padded box on
+  every expanded caret (hover, selected, touch), not only on focus; it was visible in the first
+  screenshots and missed. `.minus` now clears it with `!important`. A `.minus:focus-visible` rule
+  also capped focus opacity at .8; focus is now 1 for both states. Codex P2: the selected-node .8
+  rule (`me-parent:has(> me-tpc.selected) ...`, specificity 0,4,3 because `:has()` takes its
+  argument's) still beat the focus rule; the focus rule now lists that state explicitly. Its test
+  uses `focus({ focusVisible: true })`, since Tab moves the mind-map selection.
+- **Regression:** `e2e-fixture/mindmap-node-hit-area.spec.js` (node centre hits the node, glyph and
+  the area just outside it hit the caret): red on all three engines before (WebKit: centre; Chromium
+  and Firefox: outside), green after; depth-presets green on WebKit. Second test: the focus ring is
+  28px and centred on the glyph, host outline none (red first: host outline solid, ring 18px).
+  Third test: an expanded caret has no background image, and is opaque when focused (red first:
+  the library circle). Screenshots: `remediation/xb7-focusring-shots/` (`*-minus-*` after the fix).
+- **Prevention:** never build a hit target from a pseudo-element of a masked or clipped element;
+  measure hit targets with `elementFromPoint` in every engine. Enlarging a control's box with
+  padding also moves its focus outline; check keyboard focus whenever a hit area changes. Removing a
+  mask also un-hides every background the library paints with `!important`: check each state.
+
+## Branch markers not re-placed after web fonts in WebKit (XB-7, fixed 2026-11-29)
+
+- **Symptom:** WebKit failed `mindmap-branch-marker.spec.js:83` (right-side markers 6-8px off after
+  late fonts).
+- **Root cause:** markers were re-placed on `document.fonts` `loadingdone`; Playwright WebKit on
+  Windows never fires it (probe: 0 events; Chromium 1, Firefox 2).
+- **Fix:** `mindmapBranchSelectionMode.js` also re-scans from a `ResizeObserver` on every topic, the
+  direct signal that a font re-flowed it. Review (Codex P3): every scan re-observed every topic and
+  never unobserved topics MindElixir replaced. Re-observing a target restarts its observation and
+  fires the callback again, which calls scan, so it could re-scan every frame; replaced topics
+  piled up until unmount. Each topic is now observed once (a Set), and disconnected ones are
+  unobserved. Delta review (Codex P3): pruning ran only while selection mode was active, and
+  `isConnected` kept a topic moved to another container. Now deactivation unobserves every topic
+  (re-observed on activation) and pruning uses `containerEl.contains(tpc)`.
+- **Regression:** the same spec, green on WebKit after; Chromium/Firefox unchanged.
+  `mindmapBranchSelectionMode.test.js` "observes each topic once and unobserves topics that were
+  replaced" (red first: 3 observe calls for one topic), and "unobserves a topic replaced while the
+  mode is inactive / moved out of this container" (2 red first).
+- **Timing note:** `marker-click-resolution.spec.js:113` at 1440px takes ~36s of its 45s budget on
+  Playwright WebKit (18 pans x 250ms plus 120ms per click); under machine load it times out. Same
+  ~36s with the 7695b4a and the current observer code (`remediation/xb7-r4-timing-*.log`).
+- **Prevention:** an observer callback that re-runs the code which calls `observe()` must not
+  re-observe targets it already watches.
+
+## font-loading.spec.js:65 measured Plex Mono against a font with the same metrics (XB-7, test fixed)
+
+- **Root cause (test):** `rendersWith` compared "Plex, monospace" with "monospace"; WebKit on Windows
+  maps `monospace` to Courier New, whose advance equals Plex Mono's (288.05 vs 288.00px), so a loaded
+  Plex looked absent. Plex was loaded (`document.fonts.check` true).
+- **Fix:** the fallback is `serif` (proportional, different width in all three engines). Same proof,
+  no assertion relaxed.
