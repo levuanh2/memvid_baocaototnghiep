@@ -9705,3 +9705,20 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   cause, tracked as ZOOM-1.
 - **Prevention:** never `setContent` test artifacts into a page that ran the app; render them in a
   fresh window (`about:blank` first, or a new page).
+
+## Unknown routes and other users' items: real 404 and a safe no-access state (V93-F5, 2026-12-02)
+
+- **Before:** `*` redirected to `/` (a mistyped or old link dropped the user on the landing page
+  with no explanation); a 403/404 for a document, quiz, attempt or review plan showed the generic
+  error with "Thử lại", which cannot succeed.
+- **Now (P2):** `*` renders `NotFoundPage` (the address shown, "Về trang chủ", "Mở không gian học"
+  when signed in). Study pages set `notFound` from `laKhongTimThay(e)` (403 or 404) on their load
+  error; `StudyShell` then shows "Không mở được nội dung này" with a way back and no retry. The
+  server already isolates users (#209); nothing about the item is shown. `laKhongTimThay` lives in
+  `utils/khongTimThay.js`, not `studyApi.js`: page tests mock the whole API module, and a helper
+  added there was `undefined` in them (QuizTaking.staleOpen crashed to an empty page).
+- **P14:** `StorageNotice` (one per page load, dismissible) says changes only last for this
+  session when local storage is blocked. Every app `setItem` was already in `try`; the only
+  uncaught "blocked" error seen came from the test's own init-script order.
+- **Regression:** `StudyShell.notFound.test.jsx`, `NotFoundPage.test.jsx`, `StorageNotice.test.jsx`,
+  `e2e-fixture/error-states.spec.js`. P15 (state matrix audit) moves to F7 ("full state matrix").

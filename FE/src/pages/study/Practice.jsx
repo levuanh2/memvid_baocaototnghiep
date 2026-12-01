@@ -16,6 +16,7 @@ import {
   submitPractice,
   moTaLoi,
 } from "../../utils/studyApi";
+import { laKhongTimThay } from "../../utils/khongTimThay";
 
 // The machine code of HetLuotChamLai (BE/app/application/attempts.py): no regrade is
 // left, so the offer ends. Any other failure (network, "đang được chấm") keeps it.
@@ -42,6 +43,8 @@ export default function Practice() {
   const [comparison, setComparison] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  // V93-F5 (P2): the item is not this user's (403) or gone (404).
+  const [khongTimThay, setKhongTimThay] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const submitKeyMemo = useRef(null);
   // "Chấm lại câu còn thiếu": one request at a time, even on a double click.
@@ -174,7 +177,7 @@ export default function Practice() {
         } catch { /* the comparison alone, as before */ }
       }
     } catch (e) {
-      if (!cu()) setError(moTaLoi(e, "Không tải được bài luyện tập."));
+      if (!cu()) { setKhongTimThay(laKhongTimThay(e)); setError(moTaLoi(e, "Không tải được bài luyện tập.")); }
     } finally {
       if (!cu()) setLoading(false);
     }
@@ -254,6 +257,7 @@ export default function Practice() {
       backTo="/app/study"
       loading={loading}
       error={error && !quiz ? error : null}
+      notFound={khongTimThay && Boolean(error) && !quiz}
       onRetry={load}
       width="max-w-[820px]"
       actions={

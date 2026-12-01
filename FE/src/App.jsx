@@ -11,6 +11,8 @@ import Spinner from "./components/ui/Spinner";
 // bundle chính là phần lớn 565KB của `index-*.js` (Phase 6, Step 1 — xem báo
 // cáo cuối phase để có số đo trước/sau thật).
 import Landing from "./pages/Landing";
+import NotFoundPage from "./pages/NotFoundPage";
+import StorageNotice from "./components/ui/StorageNotice";
 // Command Palette (Phase 7) — Ctrl+K từ bất kỳ trang nào trong /app/*. Mount
 // MỘT lần, cạnh <Routes> chứ không bên trong: đổi route không được unmount
 // (mất trạng thái mở giữa chừng) nó. Lazy: nó trả null cho khách CHƯA đăng
@@ -60,6 +62,7 @@ export default function App() {
         chunk, và nó không phải nội dung trang. */}
     {user && <Suspense fallback={null}><CommandPalette /></Suspense>}
     <Suspense fallback={<DangTaiTrang />}>
+      <StorageNotice />
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/login" element={<Login />} />
@@ -85,7 +88,8 @@ export default function App() {
         <Route path="/app/study/practice/:quizId" element={<ProtectedRoute><Practice /></ProtectedRoute>} />
         <Route path="/app/study/progress" element={<ProtectedRoute><LearningProgress /></ProtectedRoute>} />
         <Route path="/app/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        {/* V93-F5 (P2): a real 404 page, not a silent redirect to the landing page. */}
+        <Route path="*" element={<NotFoundPage signedIn={Boolean(user)} />} />
       </Routes>
     </Suspense>
     </>

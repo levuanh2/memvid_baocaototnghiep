@@ -27,6 +27,7 @@ import {
   listStudyMaps,
   moTaLoi,
 } from "../../utils/studyApi";
+import { laKhongTimThay } from "../../utils/khongTimThay";
 
 // Khớp NGUYÊN VĂN giá trị cứng trước Phase 2 (`zoom={0.8}` / `scaleExtent={{min:0.25,
 // max:2}}`) — bật zoom bàn phím không được đổi điểm bắt đầu hay biên kẹp đã có.
@@ -118,6 +119,8 @@ export default function StudyMapView() {
   const [selected, setSelected] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  // V93-F5 (P2): the item is not this user's (403) or gone (404).
+  const [khongTimThay, setKhongTimThay] = useState(false);
   const [starting, setStarting] = useState(false);
   const [dangDung, setDangDung] = useState(false);
   const canvasRef = useRef(null);
@@ -333,7 +336,7 @@ export default function StudyMapView() {
       // LLM với job thứ nhất.
       setDangDung(Boolean(maps.find((m) => m.status === "processing" || m.status === "pending")));
     } catch (e) {
-      if (!stale()) setError(moTaLoi(e, "Không tải được sơ đồ kiến thức."));
+      if (!stale()) { setKhongTimThay(laKhongTimThay(e)); setError(moTaLoi(e, "Không tải được sơ đồ kiến thức.")); }
     } finally {
       if (!stale()) setLoading(false);
     }
@@ -597,6 +600,7 @@ export default function StudyMapView() {
       breadcrumbDocumentLabel={doc?.title || doc?.filename}
       loading={loading}
       error={error && !map ? error : null}
+      notFound={khongTimThay && Boolean(error) && !map}
       onRetry={load}
       width="max-w-[1400px]"
       actions={

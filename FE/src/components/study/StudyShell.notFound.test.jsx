@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import StudyShell from "./StudyShell";
-import { laKhongTimThay } from "../../utils/studyApi";
+import { laKhongTimThay } from "../../utils/khongTimThay";
 
 vi.mock("../../study/useStudyContext", () => ({
   useStudyContext: () => ({ selectedDocument: null, selectedTopic: null, selectedEntity: null, selectedQuestion: null, selectionSource: null }),
@@ -20,7 +20,7 @@ async function render(props) {
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () => {
-    root.render(<MemoryRouter initialEntries={["/app/study/map/x"]}><StudyShell title="Bản đồ kiến thức" backTo="/app/study" backLabel="Về Thư viện" {...props}><p>nội dung</p></StudyShell></MemoryRouter>);
+    root.render(<MemoryRouter initialEntries={["/app/study/map/x"]}><StudyShell title="Bản đồ kiến thức" backTo="/app/study" backLabel="Về Thư viện" {...props}><p>CHILD-CONTENT</p></StudyShell></MemoryRouter>);
   });
 }
 
@@ -32,7 +32,7 @@ describe("StudyShell notFound", () => {
     expect(main.textContent).toContain("không tồn tại, đã bị xoá, hoặc thuộc tài khoản khác");
     expect([...main.querySelectorAll("button")].some((b) => b.textContent.includes("Thử lại"))).toBe(false);
     expect(main.querySelector("a[href='/app/study']").textContent).toBe("Về Thư viện");
-    expect(main.textContent).not.toContain("nội dung");
+    expect(main.textContent).not.toContain("CHILD-CONTENT");
   });
 
   it("keeps the ordinary error with retry for other failures", async () => {

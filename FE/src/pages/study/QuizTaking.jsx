@@ -12,6 +12,7 @@ import {
   submitAttempt,
   moTaLoi,
 } from "../../utils/studyApi";
+import { laKhongTimThay } from "../../utils/khongTimThay";
 import { taoSoNhap } from "../../utils/soNhap";
 import "./quizJourney.css";
 
@@ -30,6 +31,8 @@ export default function QuizTaking() {
   const [index, setIndex] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  // V93-F5 (P2): the item is not this user's (403) or gone (404).
+  const [khongTimThay, setKhongTimThay] = useState(false);
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -77,7 +80,7 @@ export default function QuizTaking() {
         navigate(`/app/study/result/${body.attempt_id}`, { replace: true });
       }
     } catch (e) {
-      if (!stale()) setError(moTaLoi(e, "Không mở được quiz."));
+      if (!stale()) { setKhongTimThay(laKhongTimThay(e)); setError(moTaLoi(e, "Không mở được quiz.")); }
     } finally {
       if (!stale()) setLoading(false);
     }
@@ -232,6 +235,7 @@ export default function QuizTaking() {
       backTo="/app/study"
       loading={loading}
       error={error && !quiz ? error : null}
+      notFound={khongTimThay && Boolean(error) && !quiz}
       onRetry={load}
       width="max-w-[1220px]"
       actions={

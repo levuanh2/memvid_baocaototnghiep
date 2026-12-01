@@ -3,7 +3,8 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import StorageNotice, { storageBlocked } from "./StorageNotice";
+import StorageNotice from "./StorageNotice";
+import { storageBlocked } from "../../utils/storageBlocked";
 
 let container, root;
 afterEach(() => { if (root) act(() => root.unmount()); container?.remove(); container = root = null; vi.restoreAllMocks(); });
