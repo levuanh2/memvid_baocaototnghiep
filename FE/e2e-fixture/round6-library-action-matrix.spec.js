@@ -1,8 +1,9 @@
 import { test, expect } from "@playwright/test";
+import { evidenceDir } from "../playwright.output.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-const evidenceDir = path.resolve(process.cwd(), "../docs/ui-ux-v4-design/round6-qa-evidence");
+const evidenceDir = evidenceDir("ui-ux-v4-design/round6-qa-evidence");
 const summaryIds = Array.from({ length: 42 }, (_, index) => `doc-${index + 1}`)
   .filter((id) => !["doc-1", "doc-8", "doc-15", "doc-22", "doc-29", "doc-36"].includes(id));
 const viewports = [
