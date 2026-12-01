@@ -14,11 +14,8 @@ import AppNav from "./AppNav";
  */
 export default function StudyShell({
   eyebrow = "StudyMap",
-  title,
-  subtitle,
   backTo = "/app/study",
   backLabel = "Tài liệu",
-  actions = null,
   loading = false,
   error = null,
   onRetry = null,
@@ -33,8 +30,17 @@ export default function StudyShell({
   // (StudyMapView — Study Context only has the stem) can fix the breadcrumb's
   // first segment. Undefined for every other caller keeps StudyBreadcrumb's
   // existing stem-based default exactly as it was.
-  breadcrumbDocumentLabel,
+  breadcrumbDocumentLabel: breadcrumbLabelProp,
+  title: titleProp,
+  actions: actionsProp = null,
+  subtitle: subtitleProp,
 }) {
+  // #233 review (Codex P2): on the not-found / no-access state nothing of a previous item stays on
+  // screen after client-side navigation: no title, actions, subtitle or breadcrumb label.
+  const title = notFound ? "Không tìm thấy nội dung" : titleProp;
+  const actions = notFound ? null : actionsProp;
+  const subtitle = notFound ? null : subtitleProp;
+  const breadcrumbDocumentLabel = notFound ? undefined : breadcrumbLabelProp;
   const headerLayout = stackActionsOnMobile
     ? "flex flex-wrap items-center gap-x-4 gap-y-3 md:flex-nowrap md:gap-4"
     // Wraps instead of squeezing: with several actions at 390px the title used to shrink

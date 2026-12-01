@@ -9729,3 +9729,6 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   the flag set and the notice never showed (login, register); it is mounted once outside Suspense
   with no flag. Pages reset `khongTimThay` at each load and no longer hide the state behind stale data
   from a previous item; QuizSetup (`?document=`) gets the state too.
+- **Review of #233 (Codex P2):** on the no-access state StudyShell also drops the previous item's
+  title, subtitle, actions and breadcrumb label (they sat outside the card); ReviewGuide treats a 404
+  as "no plan yet" only for the exact "Review plan not found" body.

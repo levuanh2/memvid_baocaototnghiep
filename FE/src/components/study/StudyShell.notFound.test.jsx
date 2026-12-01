@@ -35,6 +35,12 @@ describe("StudyShell notFound", () => {
     expect(main.textContent).not.toContain("CHILD-CONTENT");
   });
 
+  it("shows nothing of a previous item: no title, actions or breadcrumb label (#233 review, Codex P2)", async () => {
+    await render({ notFound: true, error: "x", title: "Tài liệu bí mật của người khác", breadcrumbDocumentLabel: "Tài liệu bí mật của người khác", actions: <button type="button">Dựng lại</button> });
+    expect(container.textContent).not.toContain("Tài liệu bí mật của người khác");
+    expect([...container.querySelectorAll("button")].some((x) => x.textContent === "Dựng lại")).toBe(false);
+  });
+
   it("keeps the ordinary error with retry for other failures", async () => {
     await render({ error: "Không kết nối được máy chủ.", onRetry: () => {} });
     expect([...container.querySelectorAll("button")].some((b) => b.textContent.includes("Thử lại"))).toBe(true);

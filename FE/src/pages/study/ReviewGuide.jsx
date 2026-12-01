@@ -61,7 +61,7 @@ export default function ReviewGuide() {
       // Chưa có plan (404) không phải lỗi — chỉ là chưa tạo. Trang tự tạo giúp.
       // agy review of #233: the server sends 404 both for a missing/foreign attempt and for an owned
       // attempt without a plan (review_plans.py); only "Review plan not found" means "no plan yet".
-      if (e?.status === 404 && e?.message !== "Attempt not found") setPlan(null);
+      if (e?.status === 404 && e?.message === "Review plan not found") setPlan(null);
       else { setKhongTimThay(laKhongTimThay(e)); setError(moTaLoi(e, "Không tải được kế hoạch ôn tập.")); }
     } finally {
       setLoading(false);
