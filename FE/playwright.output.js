@@ -1,6 +1,7 @@
 // Test output isolation (V9.3 Task 3). A Playwright run writes only under FE/test-results/.
 // The screenshots committed in docs/ are refreshed only on explicit opt-in:
 //   UPDATE_DOCS_EVIDENCE=1 npx playwright test ...
+// Keep a run's evidence across runs: QA_EVIDENCE_DIR=<dir outside the repo> npx playwright test ...
 // Default export is a globalSetup guard: it fails the run if any git-tracked file was written,
 // so a spec that writes into the repo is caught the first time it runs, not at review.
 import { execFileSync } from "node:child_process";
@@ -18,10 +19,14 @@ const inside = (root, p) => {
   return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
 };
 
-// Directory for evidence that docs/<rel> also keeps. Default FE/test-results/docs-evidence/<rel>;
-// docs/<rel> only with UPDATE_DOCS_EVIDENCE=1. Throws if <rel> resolves outside its root.
+// Directory for evidence that docs/<rel> also keeps. Default FE/test-results/docs-evidence/<rel>,
+// which Playwright empties at the start of every run: to keep a run's evidence, point
+// QA_EVIDENCE_DIR at a directory outside the repo. docs/<rel> only with UPDATE_DOCS_EVIDENCE=1.
+// Throws if <rel> resolves outside its root.
 export function evidenceDir(rel) {
-  const root = UPDATE_DOCS ? DOCS : path.join(FE, "test-results", "docs-evidence");
+  const root = UPDATE_DOCS
+    ? DOCS
+    : path.resolve(process.env.QA_EVIDENCE_DIR || path.join(FE, "test-results", "docs-evidence"));
   const dir = path.resolve(root, rel);
   if (!inside(root, dir)) throw new Error(`evidence path ${dir} is outside ${root}`);
   return dir;
