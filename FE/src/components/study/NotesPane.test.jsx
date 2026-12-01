@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { act } from "react-dom/test-utils";
 import { useLayoutEffect } from "react";
 import NotesPane from "./NotesPane";
-import { forgetPendingNotes, readNote, writeNote, NOTE_MAX } from "../../utils/notesPreview";
+import { forgetPendingNotes, readNote, writeNote, NOTE_MAX, appendToNote } from "../../utils/notesPreview";
 
 const DOCS = [
   { document_id: "d1", source_stem: "kinh_te", title: "Kinh tế vi mô.pdf", status: "ready" },
@@ -255,5 +255,28 @@ describe("NotesPane delete confirmation focus", () => {
     await act(async () => { button("Xoá ghi chú trên trình duyệt này").click(); });
     await act(async () => { button("Huỷ").click(); });
     expect(document.activeElement).toBe(button("Xoá ghi chú trên trình duyệt này"));
+  });
+});
+
+// V93-F1: Summary's "Lưu vào ghi chú" appends to the note while this pane holds it in memory.
+describe("NotesPane and a note written elsewhere", () => {
+  it("shows the appended text and never saves its older copy over it", async () => {
+    writeNote("u1", "d1", "của tôi");
+    await render();
+    await type("của tôi, đang gõ");
+    await act(async () => { appendToNote("u1", "d1", "Tóm tắt"); });
+    expect(area().value).toBe("của tôi, đang gõ\n\nTóm tắt");
+    await tick();
+    expect(readNote("u1", "d1").text).toBe("của tôi, đang gõ\n\nTóm tắt");
+    await type("của tôi, đang gõ\n\nTóm tắt và thêm");
+    await tick();
+    expect(readNote("u1", "d1").text).toBe("của tôi, đang gõ\n\nTóm tắt và thêm");
+  });
+
+  it("ignores a write to another document's note", async () => {
+    writeNote("u1", "d1", "của tôi");
+    await render();
+    await act(async () => { appendToNote("u1", "d2", "Tóm tắt khác"); });
+    expect(area().value).toBe("của tôi");
   });
 });
