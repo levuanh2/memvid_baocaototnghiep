@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import { act } from "react-dom/test-utils";
 import MindElixir from "mind-elixir";
 import { useMindMapController } from "./useMindMapController";
+import { isRootOnly, setRootOnly } from "../utils/mindElixirRootOnly";
 import { StudyContextProvider } from "../study/StudyContextProvider";
 
 beforeAll(() => {
@@ -94,6 +95,34 @@ describe("useMindMapController — jumpTo into a collapsed branch", () => {
 
     expect(mind.nodeData.children[0].expanded).not.toBe(false);
     expect(mindRef.current.selected?.id).toBe("a1");
+    mindContainer.remove();
+  });
+
+  it("leaves 'Chỉ chủ đề trung tâm' (root only) to select a branch node, and says so on the bus", async () => {
+    const mindRef = { current: null };
+    const data = { id: "map-r", title: "Map", nodes: [
+      { id: "root", parent: null, kind: "root", title: "Root" },
+      { id: "a", parent: "root", kind: "topic", title: "A" },
+    ], relations: [], sources: [] };
+    await renderController(data, mindRef);
+    const mindContainer = document.createElement("div");
+    mindContainer.style.width = "1200px";
+    mindContainer.style.height = "800px";
+    document.body.appendChild(mindContainer);
+    const mind = new MindElixir({ el: mindContainer, direction: MindElixir.SIDE, editable: false, keypress: false, toolBar: false, contextMenu: false });
+    mind.init({ nodeData: { id: "root", topic: "Root", expanded: true, children: [{ id: "a", topic: "A", children: [] }] }, arrows: [], summaries: [] });
+    mindRef.current.registerMindInstance(mind, new Map());
+    mind.bus.addListener("selectNodes", (nodes) => mindRef.current.onNodeSelected(nodes));
+    const expandEvents = [];
+    mind.bus.addListener("expandNode", () => expandEvents.push(1));
+    setRootOnly(mind, true);
+    expect(isRootOnly(mind)).toBe(true);
+
+    await act(async () => { mindRef.current.jumpTo("a"); });
+
+    expect(isRootOnly(mind)).toBe(false);
+    expect(mindRef.current.selected?.id).toBe("a");
+    expect(expandEvents.length).toBeGreaterThan(0);
     mindContainer.remove();
   });
 });

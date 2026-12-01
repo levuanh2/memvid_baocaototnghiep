@@ -160,6 +160,18 @@ export default function MindElixirView({ data, onRegenerate, regenerating, contr
   const [saving, setSaving] = useState(false);
   // V93-F3 (N9/P7): the linear concept list, a panel over the canvas (works without it).
   const [conceptListOpen, setConceptListOpen] = useState(false);
+  const conceptToggleRef = useRef(null);
+  const conceptPanelRef = useRef(null);
+  const conceptWasOpen = useRef(false);
+  // agy review of #231: focus enters the list when it opens and returns to the toggle on close.
+  useEffect(() => {
+    if (conceptListOpen) {
+      const panel = conceptPanelRef.current;
+      (panel?.querySelector('[role="treeitem"][tabindex="0"]') || panel?.querySelector("button"))?.focus();
+    }
+    else if (conceptWasOpen.current) conceptToggleRef.current?.focus();
+    conceptWasOpen.current = conceptListOpen;
+  }, [conceptListOpen]);
   const [zoom, setZoom] = useState(1);              // readout — nguồn sự thật là bus "scale"
   // Lỗi Lưu/Xuất PNG. Trước đây CHỈ có toast — toast tự tắt sau vài giây, mà lỗi lưu thì
   // map vẫn đang dirty: user quay đi quay lại là mất luôn lý do hỏng, tưởng đã lưu xong.
@@ -1306,6 +1318,7 @@ export default function MindElixirView({ data, onRegenerate, regenerating, contr
                   <Icon name="TriangleAlert" size={18} />
                   <span>{renderError || "Không thể dựng sơ đồ."}</span>
                   <button type="button" data-action="retry-mindmap-render" onClick={retryRender}>Thử lại</button>
+                  <button type="button" data-action="open-concept-list" onClick={() => setConceptListOpen(true)}>Xem danh sách khái niệm</button>
                 </>
               ) : (
                 <><Spinner size={14} /><span>Đang dựng sơ đồ…</span></>
@@ -1354,7 +1367,7 @@ export default function MindElixirView({ data, onRegenerate, regenerating, contr
           <button onClick={fitView} aria-label="Vừa khung" title="Vừa khung: thu/phóng để thấy toàn bộ sơ đồ (F)" className="icon-btn w-8 h-8">
             <Icon name="Scan" size={14} />
           </button>
-          <button type="button" onClick={() => setConceptListOpen((v) => !v)} aria-pressed={conceptListOpen}
+          <button type="button" ref={conceptToggleRef} onClick={() => setConceptListOpen((v) => !v)} aria-pressed={conceptListOpen}
             aria-controls="mm-concept-panel" aria-label="Danh sách khái niệm" title="Danh sách khái niệm: đọc sơ đồ theo thứ tự, dùng được bằng bàn phím" className="icon-btn w-8 h-8">
             <Icon name="AlignJustify" size={14} />
           </button>
@@ -1423,7 +1436,7 @@ export default function MindElixirView({ data, onRegenerate, regenerating, contr
           </div>
         )}
         {conceptListOpen && (
-          <aside id="mm-concept-panel" className="mm-concept-panel" aria-labelledby="mm-concept-panel-title"
+          <aside id="mm-concept-panel" ref={conceptPanelRef} className="mm-concept-panel" aria-labelledby="mm-concept-panel-title"
             onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setConceptListOpen(false); } }}>
             <div className="mm-concept-panel__head">
               <h2 id="mm-concept-panel-title">Danh sách khái niệm</h2>

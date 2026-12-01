@@ -9725,3 +9725,9 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   `e2e-fixture/concept-list.spec.js` (Chromium, Firefox, WebKit).
 - **Prevention:** any new interactive overlay inside `.mm-canvas-wrap` must be added to the pan
   handler's exclusion list; select map nodes through `revealMindNode`, never `findEle` directly.
+- **Review of #231 (agy P2):** "Chỉ chủ đề trung tâm" (root only) hides branches without collapsing
+  them, so `revealMindNode` leaves root-only first and fires `expandNode` on the bus so the depth
+  preset indicator re-derives. The error overlay covers the toolbar (z 30 over 6), so its card
+  offers "Xem danh sách khái niệm" too. Focus enters the list on open and returns to the toggle
+  on close (a combined `querySelector("a, b")` returns the first in DOM order: it picked the
+  close button, not the active row, until split).

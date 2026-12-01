@@ -34,7 +34,7 @@ test("keyboard only: Tab into the list, arrows move, Enter selects the node on t
   await page.getByRole("button", { name: "Danh sách khái niệm" }).focus();
   await page.keyboard.press("Enter");
   await expect(list(page)).toBeVisible();
-  await list(page).getByRole("treeitem").first().focus();
+  await expect(list(page).getByRole("treeitem").first()).toBeFocused();
   await page.keyboard.press("ArrowDown");
   const second = await page.evaluate(() => window.__STUDYMAP_FIXTURE__.mind.nodeData.children[0].id);
   await page.keyboard.press("Enter");
@@ -43,6 +43,19 @@ test("keyboard only: Tab into the list, arrows move, Enter selects the node on t
   await expect(list(page).getByRole("treeitem", { selected: true })).toHaveCount(1);
   await page.keyboard.press("Escape");
   await expect(list(page)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Danh sách khái niệm" })).toBeFocused();
+});
+
+test("with 'Chỉ chủ đề trung tâm' on, choosing a branch concept shows the map again and selects it", async ({ page }) => {
+  await openMap(page);
+  await page.getByRole("button", { name: "Thêm tùy chọn" }).click();
+  await page.getByRole("menuitem", { name: "Chỉ chủ đề trung tâm" }).click();
+  const first = await page.evaluate(() => window.__STUDYMAP_FIXTURE__.mind.nodeData.children[0]);
+  await expect(page.locator(`me-tpc[data-nodeid="me${first.id}"]`)).toHaveCount(0);
+  await openList(page);
+  await list(page).getByRole("treeitem", { name: first.topic, exact: true }).click();
+  await expect.poll(() => selected(page)).toBe(first.id);
+  await expect(page.locator(`me-tpc[data-nodeid="me${first.id}"]`)).toBeVisible();
 });
 
 test("choosing a concept inside a collapsed branch opens the branch and selects it", async ({ page }) => {
