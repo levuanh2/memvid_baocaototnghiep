@@ -8,8 +8,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import StudyShell from "./StudyShell";
 import { laKhongTimThay } from "../../utils/khongTimThay";
 
+// A document selected before client-side navigation to a foreign ID (Codex delta review of #233).
+const studyState = vi.hoisted(() => ({ selectedDocument: null }));
 vi.mock("../../study/useStudyContext", () => ({
-  useStudyContext: () => ({ selectedDocument: null, selectedTopic: null, selectedEntity: null, selectedQuestion: null, selectionSource: null }),
+  useStudyContext: () => ({ selectedDocument: studyState.selectedDocument, selectedTopic: null, selectedEntity: null, selectedQuestion: null, selectionSource: null }),
 }));
 
 let container, root;
@@ -39,6 +41,14 @@ describe("StudyShell notFound", () => {
     await render({ notFound: true, error: "x", title: "Tài liệu bí mật của người khác", breadcrumbDocumentLabel: "Tài liệu bí mật của người khác", actions: <button type="button">Dựng lại</button> });
     expect(container.textContent).not.toContain("Tài liệu bí mật của người khác");
     expect([...container.querySelectorAll("button")].some((x) => x.textContent === "Dựng lại")).toBe(false);
+  });
+
+  it("shows no breadcrumb from the study context on the not-found state", async () => {
+    studyState.selectedDocument = "tai-lieu-truoc";
+    await render({ notFound: true, error: "x" });
+    expect(container.querySelector('nav[aria-label="Đường dẫn học tập"]')).toBeNull();
+    expect(container.textContent).not.toContain("tai-lieu-truoc");
+    studyState.selectedDocument = null;
   });
 
   it("keeps the ordinary error with retry for other failures", async () => {

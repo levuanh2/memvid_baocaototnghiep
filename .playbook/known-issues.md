@@ -9732,3 +9732,5 @@ except `test_rollback_preflight.py`, written together with the module it tests.
 - **Review of #233 (Codex P2):** on the no-access state StudyShell also drops the previous item's
   title, subtitle, actions and breadcrumb label (they sat outside the card); ReviewGuide treats a 404
   as "no plan yet" only for the exact "Review plan not found" body.
+  The breadcrumb is not rendered at all on that state: with no label it fell back to the study
+  context's selected document (Codex delta review).

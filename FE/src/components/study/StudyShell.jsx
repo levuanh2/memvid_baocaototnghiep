@@ -88,7 +88,8 @@ export default function StudyShell({
         </div>
         {/* Phase 4B #8: chỉ hiện khi Study Context thật sự có lựa chọn — trang
             KHÔNG liên quan (chưa từng qua moBeMat) không tự vẽ ra một chặng giả. */}
-        <StudyBreadcrumb className={`${width} mx-auto px-5 pb-2.5`} documentLabel={breadcrumbDocumentLabel} />
+        {/* No breadcrumb on the no-access state: it falls back to the study context's selected document. */}
+        {!notFound && <StudyBreadcrumb className={`${width} mx-auto px-5 pb-2.5`} documentLabel={breadcrumbDocumentLabel} />}
       </header>
 
       <main id="main-content" ref={mainRef} tabIndex={-1} aria-busy={loading || undefined}
