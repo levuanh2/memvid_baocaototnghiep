@@ -1,17 +1,12 @@
 import { expect, test } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { resolveExportScopeFromRecord } from "../src/utils/mindmapExportScope";
 import { assertEveryNodeHasConnector } from "../src/utils/testHelpers/assertEveryNodeHasConnector";
 import { FIXTURE_EXACT_V3 } from "../src/dev/mindmapFixtures";
 
-const OUT = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "qa-artifacts",
-  "multi-branch-export-raster-connectors",
-);
+const OUT = artifactDir("multi-branch-export-raster-connectors");
 
 function deepRecord() {
   const nodes = [{ id: "root", kind: "root", title: "Deep mixed-side export", parent: null, order: 0 }];

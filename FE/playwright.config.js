@@ -14,6 +14,8 @@ const CI = Boolean(process.env.CI);
 
 export default defineConfig({
   testDir: "./e2e",
+  // V9.3 Task 3: fail the run if a spec writes a git-tracked file (see playwright.output.js).
+  globalSetup: "./playwright.output.js",
   timeout: 45_000,
   expect: { timeout: 10_000 },
   // ponytail: one worker. The suite shares one backend process and one

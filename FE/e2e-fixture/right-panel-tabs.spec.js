@@ -12,6 +12,7 @@
 // view, keyboard (arrows/Home/End/Tab), no inactive decorative tab (every
 // tab is a real, clickable control), legacy artifact block still disabled.
 import { test, expect } from "@playwright/test";
+import { evidenceDir } from "../playwright.output.js";
 import { mkdir } from "node:fs/promises";
 
 const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
@@ -21,8 +22,8 @@ const DOC = {
   ai: { index: "ready", summary: { state: "ready" }, quiz: { ready: false }, review: {} },
 };
 
-const EVIDENCE_DIR = "../docs/ui-ux-v4-1/evidence/w3-4";
-test.beforeAll(async () => { await mkdir(new URL(EVIDENCE_DIR, import.meta.url), { recursive: true }); });
+const EVIDENCE_DIR = evidenceDir("ui-ux-v4-1/evidence/w3-4");
+test.beforeAll(async () => { await mkdir(EVIDENCE_DIR, { recursive: true }); });
 
 async function openChatWithSource(page, { panelRightWidth } = {}) {
   await page.addInitScript((rightWidth) => {

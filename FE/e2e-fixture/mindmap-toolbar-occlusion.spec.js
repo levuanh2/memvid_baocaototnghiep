@@ -1,11 +1,12 @@
 import { test, expect } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PHASE = process.env.TOOLBAR_OCCLUSION_PHASE === "before" ? "before" : "after";
-const OUT = path.resolve(HERE, "..", "qa-artifacts", "mindmap-toolbar-occlusion");
+const OUT = artifactDir("mindmap-toolbar-occlusion");
 const VIEWPORTS = [
   { name: "desktop", width: 1440, height: 900 },
   { name: "tablet", width: 1024, height: 768 },

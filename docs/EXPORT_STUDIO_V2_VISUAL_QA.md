@@ -24,7 +24,7 @@ Ngày kiểm tra: 2026-10-01
 
 ## Viewports và states
 
-Artifacts nằm tại `FE/qa-artifacts/responsive/` và index tại `FE/qa-artifacts/responsive/INDEX.md`.
+Artifacts nằm tại `FE/test-results/qa-artifacts/responsive/` (hoặc `$QA_EVIDENCE_DIR/qa-artifacts/responsive/`) và index tại `.../responsive/INDEX.md`. Trước V9.3 Task 3 là `FE/qa-artifacts/responsive/`.
 
 - 1440×1024 light/dark: scope, format, appearance, review, running/error/done.
 - 1024×768 light/dark: cùng state set; footer trong viewport.

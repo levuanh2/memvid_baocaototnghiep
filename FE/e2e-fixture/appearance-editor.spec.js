@@ -5,12 +5,13 @@
 // all — see playwright.fixture.config.js's own header); everything else in
 // the flow (dialog, draft state, live preview, rollback) is real.
 import { test, expect } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ARTIFACT_DIR = path.join(__dirname, "..", "qa-artifacts");
+const ARTIFACT_DIR = artifactDir();
 fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
 
 const MAP_A_ID = "fixture-map-a";

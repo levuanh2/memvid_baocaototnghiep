@@ -9539,6 +9539,78 @@ except `test_rollback_preflight.py`, written together with the module it tests.
 - **Prevention:** normalise a value at the boundary where it is stored or compared, never rely on
   the browser's serialization of a form control.
 
+## Fixture runs rewrote committed docs evidence (TEST-OUT-1, fixed 2026-12-01)
+
+- **Symptom:** a full Firefox/WebKit fixture run on #225's merge left 58 tracked files modified:
+  screenshots and metrics JSON in `docs/ui-ux-v4-1/evidence/` and
+  `docs/ui-ux-v4-design/round6-qa-evidence/`, `round7-qa-evidence/`, now with other engines'
+  pixels. A `git add -A` would have replaced earlier QA rounds' evidence.
+- **Root cause:** five fixture specs (`knowledge-map-header`, `quiz-result-next-step`,
+  `right-panel-tabs`, `round6-library-action-matrix`, `round7-1-qa`) and `e2e/usage-visual.spec.js`
+  wrote straight into `docs/`. Nothing told a run apart from a deliberate evidence refresh, and
+  nothing checked that a run leaves the repo unchanged.
+- **Fix:** `FE/playwright.output.js`. Every run writes under one output root: `FE/test-results/`,
+  or `QA_EVIDENCE_DIR` when set (Playwright empties `test-results/` at the start of every run, so
+  point it outside the repo to keep a run's output). `evidenceDir(rel)` gives
+  `<root>/docs-evidence/<rel>`, or `docs/<rel>` only with `UPDATE_DOCS_EVIDENCE=1`;
+  `artifactDir(rel)` gives `<root>/qa-artifacts/<rel>` and replaces the 27 specs' own
+  `FE/qa-artifacts/` paths (ignored by git, but a second unmanaged output location). Both throw
+  if `rel` resolves outside their root. Its default export is a
+  `globalSetup` in both Playwright configs: it records the mtime of every `git ls-files` path and
+  fails the run if any changed (docs/ exempt only under the opt-in).
+- **Regression:** red `0aed2b3` (guard only): `quiz-result-next-step.spec.js` passed its 2 tests
+  and the run failed, naming the 4 docs PNGs it wrote. Green: the full Chromium fixture suite under
+  the guard wrote 0 tracked files and put the same 58 files under `QA_EVIDENCE_DIR`.
+  `FE/playwright.output.test.js` (Vitest, 13 tests) covers defaults, override, opt-in and path
+  refusal for both helpers.
+  `e2e/usage-visual.spec.js` needs the real backend: changed the same way, NOT RUN.
+- **Prevention:** a test writes under its output directory, never into the repo; the guard makes
+  that a failing run, not a review comment. Lint before committing a mechanical rename: the first
+  fix commit left a local `evidenceDir` shadowing the import in round6 (a parse error that stopped
+  the whole run), caught by `eslint` only after a wasted suite run.
+- **Hardening after agy review of #227 (P2):** (1) the guard watched only tracked files, so a
+  spec writing a *new* file into `docs/` or `FE/src/` passed; it now also records untracked files
+  git would pick up (`git ls-files --cached --others --exclude-standard`). (2) `QA_EVIDENCE_DIR`
+  pointing inside the repo (`.`, `src`, `../docs/tmp`) wrote output into the repo; it is now
+  refused unless under `FE/test-results`, and a relative value resolves from `FE/` in both the JS
+  helper and the Python verifiers (before, Python resolved it from its own CWD). (3)
+  `qa/verify_exact_node_v2_pdf_artifacts.py` still defaulted to `FE/qa-artifacts/exact-node-v2`
+  after its spec moved to `artifactDir("exact-node-v2")`, so it ran on a missing directory; it
+  now uses the same location. Red: 6 new Vitest cases failed (`task3-p2-red.log`); green 21/21.
+  Prevention: when a writer moves, grep the old path for readers (`git grep qa-artifacts`).
+
+## A fixture spec's zoom was overwritten by the initial fit (ZOOM-1, fixed 2026-12-01)
+
+- **Symptom:** `post-pr77-exact-selection.spec.js:58` on WebKit sometimes failed
+  `toContainText("69%")`: the toolbar read 100%. Rare on an idle host (about 0.1% of page loads),
+  1-3% while other suites and agents loaded the machine. Seen on integration `a835d13` and on
+  #225's merge alike, so it held #225 in an A/B study for most of a day.
+- **Root cause:** a test race, not a product defect. `MindElixirView.jsx:516` registers the mind
+  instance (the fixture harness exposes it as `window.__STUDYMAP_FIXTURE__.mind`) before the
+  initial fit poll starts (`:537-553`); the poll's first validated tick calls `mind.scaleFit()` and
+  then sets `data-mindmap-render-state="ready"` (`:355-362`). Four call sites in three specs called
+  `mind.scale(0.69)` as soon as `mind` existed; when the fit tick landed after that, it reset the
+  zoom.
+- **Fix:** `FE/e2e-fixture/mindmapZoom.js` `openMindAndZoom(page, value)` waits for
+  `data-mindmap-render-state="ready"` (no fit runs after it), then scales and checks `scaleVal`.
+  Used by `post-pr77-exact-selection` (2 sites), `exact-branch-artifact-gates`,
+  `exact-node-export-v3`. No timeout, sleep or assertion changed.
+- **Regression:** `mindmap-zoom-before-fit.spec.js` keeps `.me-container` at 0x0 (no fit can run)
+  until the first `mind.scale()` has completed, so an early zoom is followed by the fit; a timer
+  releases the hold 800 ms after exposure for the fixed helper, which never scales while held.
+  Limit: an old-style zoom arriving more than 800 ms after exposure would escape (Playwright's
+  evaluate takes milliseconds; red 3/3 and 9/9). Red
+  `ab8afd2` (helper with the old behaviour): 3/3 fail on Chromium (`scaleVal` 1 / 1 / 0.634).
+  Green: 15/15 (`--repeat-each=5`) on Chromium and WebKit; the three caller specs 16/16 Chromium,
+  15/16 WebKit, where the one failure is `post-pr77:58` timing out at 45 s waiting for a download:
+  TIMING-1 (the test does six export loops near the WebKit budget, same on A and B), still open.
+- **Product note:** a user zoom in the ~70 ms between mount and the first fit is also overwritten.
+  Not reported, not fixed here.
+- **Prevention:** a spec that drives the canvas waits for `data-mindmap-render-state="ready"`, not
+  for an instance to exist; an exposed handle is not a settled component. Synthetic CPU load
+  (12-32 busy threads) and a parallel Chromium suite did NOT reproduce the 1-3% rate: a race whose
+  rate depends on host load needs a deterministic hold like the one above, not a load generator.
+
 ## Mind-map caret hit area: missing in Chromium/Firefox, over the node in WebKit (NODE-HIT-1, fixed 2026-11-29)
 
 - **Symptom:** WebKit failed `mindmap-depth-presets.spec.js:262/271/392`: a click on node C was
