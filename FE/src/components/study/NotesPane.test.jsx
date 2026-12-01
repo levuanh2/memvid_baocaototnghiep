@@ -407,3 +407,20 @@ describe("NotesPane conflict, review of #234 (Codex P1/P2)", () => {
     expect(window.localStorage.getItem("studymap.notes.v1.recovered:u1:d1")).toBeNull();
   });
 });
+
+describe("NotesPane, review of #234 delta 2 (Codex P3)", () => {
+  it("switching to another document and back brings the unsaved draft back to the editor", async () => {
+    writeNote("u1", "d1", "đã lưu");
+    await render();
+    await type("đang gõ chưa lưu");
+    // Another tab saves this note: the draft cannot be saved over it and stays pending.
+    window.localStorage.setItem("studymap.notes.v1:u1:d1", JSON.stringify({ text: "tab khác", savedAt: "2099-01-01T00:00:00.000Z", rev: "r9" }));
+    await tick();
+    const select = container.querySelector("select");
+    await act(async () => { select.value = "d2"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    await act(async () => { select.value = "d1"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(area().value).toBe("đang gõ chưa lưu");
+    await tick();
+    expect(container.querySelector("[data-notes-conflict]").textContent).toContain("tab khác");
+  });
+});

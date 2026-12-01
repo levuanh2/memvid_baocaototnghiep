@@ -9729,5 +9729,10 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   newer save; they now write only over the version shown and refresh the conflict otherwise. A draft
   the session-end flush refuses is kept under `studymap.notes.v1.recovered:<user>:<doc>` and offered
   on the next visit ("Thêm bản nháp vào ghi chú" / "Bỏ bản nháp").
+- **Delta review of #234 (Codex P1/P2/P3):** a second refused session draft replaced the first
+  recovered one; it is now added after it. A refused draft that was kept for recovery is no longer
+  reported as lost on the login screen (`flushPendingNotes` returns `recovered`). Returning to a
+  document brings its still-pending draft back to the editor with the version it was typed over;
+  the next save re-checks it (conflict again if the other tab's version is newer).
 - **Regression:** `notesPreview.test.js` writeNoteIfUnchanged (3), `NotesPane.test.jsx` "another
   tab" (7), `e2e-fixture/notes-conflict.spec.js` (two real pages; Chromium, Firefox, WebKit).

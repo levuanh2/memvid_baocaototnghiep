@@ -7,7 +7,7 @@ import { listDocuments } from "../../utils/studyApi";
 import {
   NOTE_MAX, readNote, deleteNote,
   setPendingNote, clearPendingNote, resolveWorkspaceDocument, writeNoteIfUnchanged, noteKey,
-  readRecoveredDraft, clearRecoveredDraft,
+  readRecoveredDraft, clearRecoveredDraft, getPendingNote,
 } from "../../utils/notesPreview";
 
 const SAVE_DELAY_MS = 600;
@@ -95,6 +95,8 @@ export default function NotesPane({ active, userId, selectedSources = [], loadDo
     if (!c.dirty || !c.userId || !c.docId || conflictRef.current) return;
     c.dirty = !save(c.userId, c.docId, c.text).ok;
   }, [save]);
+  const flushNowRef = useRef(null);
+  flushNowRef.current = flushNow;
 
   // Load this user's note for this document; on the way out (document switch, account
   // switch, unmount at logout) write the previous one first.
@@ -105,6 +107,15 @@ export default function NotesPane({ active, userId, selectedSources = [], loadDo
     setStatus(r.error ? { kind: "error", error: "blocked" } : r.savedAt ? { kind: "saved", at: r.savedAt } : { kind: "idle" });
     current.current = { userId, docId, text: r.text, dirty: false, base: r.rev || null };
     setConflict(null);
+    // #234 delta review P3: a draft left unsaved here (e.g. by a conflict) comes back to the editor
+    // when the user returns, with the version it was typed over; the next save re-checks it.
+    const draft = getPendingNote(userId, docId);
+    if (draft && draft.text !== r.text) {
+      setText(draft.text);
+      current.current = { userId, docId, text: draft.text, dirty: true, base: draft.base ?? null };
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => flushNowRef.current?.(), SAVE_DELAY_MS);
+    }
     // #234 review (Codex P2): a draft an earlier session could not save over another tab's version.
     setRecovered(readRecoveredDraft(userId, docId));
     setLoaded({ userId, docId });

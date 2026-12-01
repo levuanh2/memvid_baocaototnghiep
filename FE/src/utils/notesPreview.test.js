@@ -165,8 +165,10 @@ describe("review of #234 (agy P1)", () => {
     const first = writeNote("u1", "d1", "bản đầu");
     setPendingNote("u1", "d1", "nháp tab này", first.rev ?? first.savedAt);
     writeNote("u1", "d1", "tab khác đã lưu");
-    expect(flushPendingNotes()).toEqual({ ok: false, failed: 1 });
+    // Since #234 delta review (Codex P2) the refused draft is kept for recovery, not counted lost.
+    expect(flushPendingNotes()).toEqual({ ok: true, recovered: 1 });
     expect(readNote("u1", "d1").text).toBe("tab khác đã lưu");
+    expect(readRecoveredDraft("u1", "d1").text).toBe("nháp tab này");
   });
 });
 
@@ -181,5 +183,28 @@ describe("review of #234 (Codex P2): a conflicted draft at session end stays rec
     expect(readRecoveredDraft("u2", "d1")).toBeNull();
     clearRecoveredDraft("u1", "d1");
     expect(readRecoveredDraft("u1", "d1")).toBeNull();
+  });
+});
+
+describe("review of #234 delta 2 (Codex P1/P2)", () => {
+  const conflictAtSessionEnd = (draft) => {
+    const base = writeNote("u1", "d1", "bản gốc").rev;
+    setPendingNote("u1", "d1", draft, base);
+    writeNote("u1", "d1", "tab khác");
+    return flushThenForgetPendingNotes();
+  };
+
+  it("a second refused session draft is added to the recovered one, never replacing it", () => {
+    conflictAtSessionEnd("nháp A");
+    conflictAtSessionEnd("nháp B");
+    const kept = readRecoveredDraft("u1", "d1").text;
+    expect(kept).toContain("nháp A");
+    expect(kept).toContain("nháp B");
+  });
+
+  it("does not announce a loss when the refused draft was kept for recovery", () => {
+    window.sessionStorage.clear();
+    conflictAtSessionEnd("nháp A");
+    expect(takeNotesLostNotice()).toBe(false);
   });
 });

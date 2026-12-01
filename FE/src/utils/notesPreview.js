@@ -88,12 +88,30 @@ export function clearPendingNote(userId, documentId) {
 
 export const hasPendingNotes = () => pending.size > 0;
 
+/** The draft still waiting to be saved for this note, if any: { text, base }. */
+export function getPendingNote(userId, documentId) {
+  const key = noteKey(userId, documentId);
+  const d = key ? pending.get(key) : null;
+  return d ? { text: d.text, base: d.base } : null;
+}
+
 const RECOVERED_PREFIX = "studymap.notes.v1.recovered";
 const recoveredKey = (userId, documentId) => (userId && documentId ? `${RECOVERED_PREFIX}:${userId}:${documentId}` : null);
 
+// Returns true when kept. A draft already waiting for this note is kept too: the new one is added
+// after it (#234 delta review P1), so no unresolved draft is ever replaced.
 function keepRecoveredDraft(userId, documentId, text) {
   const key = recoveredKey(userId, documentId);
-  try { if (key) window.localStorage.setItem(key, JSON.stringify({ text: String(text ?? ""), savedAt: new Date().toISOString() })); } catch { /* storage refused: the loss notice covers it */ }
+  if (!key) return false;
+  const prior = readRecoveredDraft(userId, documentId);
+  const draft = String(text ?? "");
+  const merged = prior && prior.text && prior.text !== draft ? `${prior.text}\n\n— Bản nháp sau —\n${draft}` : draft;
+  try {
+    window.localStorage.setItem(key, JSON.stringify({ text: merged, savedAt: new Date().toISOString() }));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** A draft from an earlier session that could not be saved over another tab's newer version. */
@@ -116,16 +134,18 @@ export function clearRecoveredDraft(userId, documentId) {
 /** Write every pending draft. { ok: true } or { ok: false, failed } (those stay pending). */
 export function flushPendingNotes() {
   let failed = 0;
+  let recovered = 0;
   for (const [key, d] of [...pending]) {
     const r = d.base === undefined ? writeNote(d.userId, d.documentId, d.text)
       : writeNoteIfUnchanged(d.userId, d.documentId, d.text, d.base);
     if (r.ok) pending.delete(key);
     // #234 review (Codex P2): a draft refused because another tab saved a newer version is kept for
     // the next visit (both versions preserved until the user resolves), not dropped at session end.
-    else if (r.error === "conflict") { keepRecoveredDraft(d.userId, d.documentId, d.text); failed += 1; }
+    else if (r.error === "conflict" && keepRecoveredDraft(d.userId, d.documentId, d.text)) { pending.delete(key); recovered += 1; }
     else failed += 1;
   }
-  return failed ? { ok: false, failed } : { ok: true };
+  if (failed) return recovered ? { ok: false, failed, recovered } : { ok: false, failed };
+  return recovered ? { ok: true, recovered } : { ok: true };
 }
 
 export function forgetPendingNotes() {
