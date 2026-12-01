@@ -9578,3 +9578,35 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   after its spec moved to `artifactDir("exact-node-v2")`, so it ran on a missing directory; it
   now uses the same location. Red: 6 new Vitest cases failed (`task3-p2-red.log`); green 21/21.
   Prevention: when a writer moves, grep the old path for readers (`git grep qa-artifacts`).
+
+## A fixture spec's zoom was overwritten by the initial fit (ZOOM-1, fixed 2026-12-01)
+
+- **Symptom:** `post-pr77-exact-selection.spec.js:58` on WebKit sometimes failed
+  `toContainText("69%")`: the toolbar read 100%. Rare on an idle host (about 0.1% of page loads),
+  1-3% while other suites and agents loaded the machine. Seen on integration `a835d13` and on
+  #225's merge alike, so it held #225 in an A/B study for most of a day.
+- **Root cause:** a test race, not a product defect. `MindElixirView.jsx:516` registers the mind
+  instance (the fixture harness exposes it as `window.__STUDYMAP_FIXTURE__.mind`) before the
+  initial fit poll starts (`:537-553`); the poll's first validated tick calls `mind.scaleFit()` and
+  then sets `data-mindmap-render-state="ready"` (`:355-362`). Four call sites in three specs called
+  `mind.scale(0.69)` as soon as `mind` existed; when the fit tick landed after that, it reset the
+  zoom.
+- **Fix:** `FE/e2e-fixture/mindmapZoom.js` `openMindAndZoom(page, value)` waits for
+  `data-mindmap-render-state="ready"` (no fit runs after it), then scales and checks `scaleVal`.
+  Used by `post-pr77-exact-selection` (2 sites), `exact-branch-artifact-gates`,
+  `exact-node-export-v3`. No timeout, sleep or assertion changed.
+- **Regression:** `mindmap-zoom-before-fit.spec.js` keeps `.me-container` at 0x0 (no fit can run)
+  until the first `mind.scale()` has completed, so an early zoom is followed by the fit; a timer
+  releases the hold 800 ms after exposure for the fixed helper, which never scales while held.
+  Limit: an old-style zoom arriving more than 800 ms after exposure would escape (Playwright's
+  evaluate takes milliseconds; red 3/3 and 9/9). Red
+  `ab8afd2` (helper with the old behaviour): 3/3 fail on Chromium (`scaleVal` 1 / 1 / 0.634).
+  Green: 15/15 (`--repeat-each=5`) on Chromium and WebKit; the three caller specs 16/16 Chromium,
+  15/16 WebKit, where the one failure is `post-pr77:58` timing out at 45 s waiting for a download:
+  TIMING-1 (the test does six export loops near the WebKit budget, same on A and B), still open.
+- **Product note:** a user zoom in the ~70 ms between mount and the first fit is also overwritten.
+  Not reported, not fixed here.
+- **Prevention:** a spec that drives the canvas waits for `data-mindmap-render-state="ready"`, not
+  for an instance to exist; an exposed handle is not a settled component. Synthetic CPU load
+  (12-32 busy threads) and a parallel Chromium suite did NOT reproduce the 1-3% rate: a race whose
+  rate depends on host load needs a deterministic hold like the one above, not a load generator.

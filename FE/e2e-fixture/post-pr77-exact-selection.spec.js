@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { artifactDir } from "../playwright.output.js";
 import fs from "node:fs";
 import path from "node:path";
+import { openMindAndZoom } from "./mindmapZoom.js";
 
 const OUT = artifactDir("post-pr77-exact-selection");
 fs.mkdirSync(OUT, { recursive: true });
@@ -10,8 +11,7 @@ const marker = (id) => `me-export-check[data-node-id="${id}"]`;
 
 async function openSelection(page) {
   await page.goto("/fixture-harness.html?map=post-pr77");
-  await expect.poll(() => page.evaluate(() => Boolean(window.__STUDYMAP_FIXTURE__?.mind))).toBe(true);
-  await page.evaluate(() => window.__STUDYMAP_FIXTURE__.mind.scale(0.69));
+  await openMindAndZoom(page, 0.69);
   await expect(page.locator(".mm-floating-toolbar button").nth(1)).toContainText("69%");
   await page.getByRole("button", { name: "Xuất sơ đồ" }).click();
   await page.locator('input[name="mm-export-scope"][value="selected_branches"]').check();
@@ -62,7 +62,7 @@ test("all six two-child pairs stay exact at 69% across mouse, Space, presets, re
     await openSelection(page);
     if (index === 1 || index === 5) await page.reload({ waitUntil: "networkidle" });
     if (index === 1 || index === 5) {
-      await page.evaluate(() => window.__STUDYMAP_FIXTURE__.mind.scale(0.69));
+      await openMindAndZoom(page, 0.69);
       await page.getByRole("button", { name: "Xuất sơ đồ" }).click();
       await page.locator('input[value="selected_branches"]').check();
       await page.locator(".export-inline-action").click();
