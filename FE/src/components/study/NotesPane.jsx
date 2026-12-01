@@ -5,8 +5,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listDocuments } from "../../utils/studyApi";
 import {
-  NOTE_MAX, readNote, writeNote, deleteNote,
+  NOTE_MAX, readNote, deleteNote,
   setPendingNote, clearPendingNote, resolveWorkspaceDocument, writeNoteIfUnchanged, noteKey,
+  readRecoveredDraft, clearRecoveredDraft,
 } from "../../utils/notesPreview";
 
 const SAVE_DELAY_MS = 600;
@@ -66,6 +67,7 @@ export default function NotesPane({ active, userId, selectedSources = [], loadDo
   // the user picks; autosave is paused meanwhile, so neither text is lost or silently replaced.
   const [conflict, setConflict] = useState(null); // { text, savedAt }
   const [conflictMsg, setConflictMsg] = useState("");
+  const [recovered, setRecovered] = useState(null); // { text, savedAt }
   useEffect(() => { if (!conflict) setConflictMsg(""); }, [conflict]);
   const conflictRef = useRef(null);
   conflictRef.current = conflict;
@@ -78,6 +80,7 @@ export default function NotesPane({ active, userId, selectedSources = [], loadDo
       clearPendingNote(uid, id);
       setStatus({ kind: "saved", at: r.savedAt });
     } else if (r.error === "conflict") {
+      setConfirming(false);
       setConflict(r.current);
     } else {
       setStatus({ kind: "error", error: r.error });
@@ -102,6 +105,8 @@ export default function NotesPane({ active, userId, selectedSources = [], loadDo
     setStatus(r.error ? { kind: "error", error: "blocked" } : r.savedAt ? { kind: "saved", at: r.savedAt } : { kind: "idle" });
     current.current = { userId, docId, text: r.text, dirty: false, base: r.rev || null };
     setConflict(null);
+    // #234 review (Codex P2): a draft an earlier session could not save over another tab's version.
+    setRecovered(readRecoveredDraft(userId, docId));
     setLoaded({ userId, docId });
     return () => flushNow();
   }, [userId, docId, flushNow]);
@@ -114,7 +119,7 @@ export default function NotesPane({ active, userId, selectedSources = [], loadDo
       if (!c.userId || !c.docId || e.key !== noteKey(c.userId, c.docId)) return;
       let theirs = { text: "", savedAt: null, rev: null };
       try { const v = e.newValue ? JSON.parse(e.newValue) : null; if (v) theirs = { text: String(v.text ?? ""), savedAt: v.savedAt || null, rev: v.rev || v.savedAt || null }; } catch { /* unreadable: treat as empty */ }
-      if (c.dirty || conflictRef.current) { setConflict(theirs); return; }
+      if (c.dirty || conflictRef.current) { setConfirming(false); setConflict(theirs); return; }
       setText(theirs.text);
       current.current = { ...c, text: theirs.text, base: theirs.rev };
       setStatus(theirs.savedAt ? { kind: "saved", at: theirs.savedAt } : { kind: "idle" });
@@ -122,6 +127,20 @@ export default function NotesPane({ active, userId, selectedSources = [], loadDo
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
   }, []);
+
+  const settleRecovered = (add) => {
+    const c = current.current;
+    if (add && recovered) {
+      const next = c.text ? `${c.text}\n\n— Bản nháp chưa lưu được ở phiên trước —\n${recovered.text}` : recovered.text;
+      if (next.length > NOTE_MAX) { setStatus({ kind: "error", error: "too_long" }); return; }
+      setText(next);
+      current.current = { ...c, text: next, dirty: true };
+      if (!save(c.userId, c.docId, next).ok) return;
+      current.current.dirty = false;
+    }
+    clearRecoveredDraft(c.userId, c.docId);
+    setRecovered(null);
+  };
 
   const resolveConflict = (choice) => {
     const c = current.current;
@@ -139,8 +158,10 @@ export default function NotesPane({ active, userId, selectedSources = [], loadDo
     }
     const next = choice === "both" ? `${c.text}\n\n— Bản đã lưu ở tab khác —\n${theirs.text}` : c.text;
     if (next.length > NOTE_MAX) { setConflictMsg(`Gộp cả hai sẽ vượt giới hạn ${soVN(NOTE_MAX)} ký tự. Chọn một bản, hoặc rút gọn rồi thử lại.`); return; }
-    // The user chose explicitly: write over the other tab's version.
-    const r = writeNote(c.userId, c.docId, next);
+    // The user chose explicitly over the version they were shown; a newer one saved since (a third
+    // tab, a delayed event) becomes the new conflict instead of being overwritten (#234 review P1).
+    const r = writeNoteIfUnchanged(c.userId, c.docId, next, theirs.rev);
+    if (!r.ok && r.error === "conflict") { setConflict(r.current); setConflictMsg("Tab khác vừa lưu một bản mới hơn. Xem lại rồi chọn lần nữa."); return; }
     if (!r.ok) { setStatus({ kind: "error", error: r.error }); return; }
     setText(next);
     current.current = { ...c, text: next, dirty: false, base: r.rev };
@@ -159,6 +180,7 @@ export default function NotesPane({ active, userId, selectedSources = [], loadDo
   };
 
   const remove = () => {
+    if (conflictRef.current) return; // never delete while another tab's version is unresolved
     clearTimeout(timer.current);
     const r = deleteNote(loaded.userId, loaded.docId);
     setConfirming(false);
@@ -219,6 +241,16 @@ export default function NotesPane({ active, userId, selectedSources = [], loadDo
 
             {doc && loaded.userId === userId && loaded.docId === docId && (
               <div className="flex flex-col gap-2">
+                {recovered && (
+                  <div data-notes-recovered="" role="region" aria-label="Bản nháp từ phiên trước" className="notes-pane__alert flex flex-col gap-2 text-small">
+                    <p>Phiên trước có bản nháp chưa lưu được vì tab khác đã lưu bản mới hơn. Bản nháp vẫn còn ở đây:</p>
+                    <blockquote className="whitespace-pre-wrap border-l-2 border-border pl-3 max-h-40 overflow-y-auto">{recovered.text || "(trống)"}</blockquote>
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" className="notes-pane__btn" onClick={() => settleRecovered(true)}>Thêm bản nháp vào ghi chú</button>
+                      <button type="button" className="notes-pane__btn" onClick={() => settleRecovered(false)}>Bỏ bản nháp</button>
+                    </div>
+                  </div>
+                )}
                 {conflict && (
                   <div data-notes-conflict="" role="region" aria-label="Ghi chú bị sửa ở tab khác"
                     className="notes-pane__alert flex flex-col gap-2 text-small">

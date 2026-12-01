@@ -88,6 +88,31 @@ export function clearPendingNote(userId, documentId) {
 
 export const hasPendingNotes = () => pending.size > 0;
 
+const RECOVERED_PREFIX = "studymap.notes.v1.recovered";
+const recoveredKey = (userId, documentId) => (userId && documentId ? `${RECOVERED_PREFIX}:${userId}:${documentId}` : null);
+
+function keepRecoveredDraft(userId, documentId, text) {
+  const key = recoveredKey(userId, documentId);
+  try { if (key) window.localStorage.setItem(key, JSON.stringify({ text: String(text ?? ""), savedAt: new Date().toISOString() })); } catch { /* storage refused: the loss notice covers it */ }
+}
+
+/** A draft from an earlier session that could not be saved over another tab's newer version. */
+export function readRecoveredDraft(userId, documentId) {
+  const key = recoveredKey(userId, documentId);
+  if (!key) return null;
+  try {
+    const v = JSON.parse(window.localStorage.getItem(key) || "null");
+    return v && typeof v.text === "string" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearRecoveredDraft(userId, documentId) {
+  const key = recoveredKey(userId, documentId);
+  try { if (key) window.localStorage.removeItem(key); } catch { /* nothing to clear */ }
+}
+
 /** Write every pending draft. { ok: true } or { ok: false, failed } (those stay pending). */
 export function flushPendingNotes() {
   let failed = 0;
@@ -95,6 +120,9 @@ export function flushPendingNotes() {
     const r = d.base === undefined ? writeNote(d.userId, d.documentId, d.text)
       : writeNoteIfUnchanged(d.userId, d.documentId, d.text, d.base);
     if (r.ok) pending.delete(key);
+    // #234 review (Codex P2): a draft refused because another tab saved a newer version is kept for
+    // the next visit (both versions preserved until the user resolves), not dropped at session end.
+    else if (r.error === "conflict") { keepRecoveredDraft(d.userId, d.documentId, d.text); failed += 1; }
     else failed += 1;
   }
   return failed ? { ok: false, failed } : { ok: true };

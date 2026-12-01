@@ -9723,5 +9723,11 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   flush writes it only over that version; a newer version from another tab is kept and the draft
   counts as not saved (the existing loss notice). Delete is disabled while a conflict is open;
   choosing the other tab's text reports it as saved.
+- **Review of #234 (Codex P1/P2):** a conflict arriving while the delete confirmation was open left
+  "Xoá" active (it deleted the other tab's version): the confirmation now closes and `remove()` refuses
+  during a conflict. "Giữ bản của tab này"/"Giữ cả hai" wrote unconditionally over a third tab's
+  newer save; they now write only over the version shown and refresh the conflict otherwise. A draft
+  the session-end flush refuses is kept under `studymap.notes.v1.recovered:<user>:<doc>` and offered
+  on the next visit ("Thêm bản nháp vào ghi chú" / "Bỏ bản nháp").
 - **Regression:** `notesPreview.test.js` writeNoteIfUnchanged (3), `NotesPane.test.jsx` "another
   tab" (7), `e2e-fixture/notes-conflict.spec.js` (two real pages; Chromium, Firefox, WebKit).

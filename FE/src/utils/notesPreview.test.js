@@ -5,7 +5,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   NOTE_MAX, noteKey, readNote, writeNote, deleteNote,
   setPendingNote, flushPendingNotes, forgetPendingNotes, hasPendingNotes, takeNotesLostNotice,
-  resolveWorkspaceDocument, writeNoteIfUnchanged,
+  resolveWorkspaceDocument, writeNoteIfUnchanged, flushThenForgetPendingNotes, readRecoveredDraft, clearRecoveredDraft,
 } from "./notesPreview";
 import { xoaDuLieuPhienNguoiDung } from "../auth/phienNguoiDung";
 
@@ -167,5 +167,19 @@ describe("review of #234 (agy P1)", () => {
     writeNote("u1", "d1", "tab khác đã lưu");
     expect(flushPendingNotes()).toEqual({ ok: false, failed: 1 });
     expect(readNote("u1", "d1").text).toBe("tab khác đã lưu");
+  });
+});
+
+describe("review of #234 (Codex P2): a conflicted draft at session end stays recoverable", () => {
+  it("keeps the refused draft under a recovery key instead of dropping it", () => {
+    const first = writeNote("u1", "d1", "bản đầu");
+    setPendingNote("u1", "d1", "nháp tab này", first.rev);
+    writeNote("u1", "d1", "tab khác đã lưu");
+    flushThenForgetPendingNotes();
+    expect(readNote("u1", "d1").text).toBe("tab khác đã lưu");
+    expect(readRecoveredDraft("u1", "d1")?.text).toBe("nháp tab này");
+    expect(readRecoveredDraft("u2", "d1")).toBeNull();
+    clearRecoveredDraft("u1", "d1");
+    expect(readRecoveredDraft("u1", "d1")).toBeNull();
   });
 });

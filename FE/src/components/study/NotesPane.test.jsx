@@ -365,3 +365,45 @@ describe("NotesPane conflict, review of #234 (agy P2)", () => {
     expect(container.querySelector("#notes-pane-status").textContent).toMatch(/Đã lưu/);
   });
 });
+
+describe("NotesPane conflict, review of #234 (Codex P1/P2)", () => {
+  const KEY = "studymap.notes.v1:u1:d1";
+  const save = (text, rev) => window.localStorage.setItem(KEY, JSON.stringify({ text, savedAt: new Date(Date.now() + 1000).toISOString(), rev }));
+  const otherTabSaves = async (text, rev) => {
+    save(text, rev);
+    await act(async () => { window.dispatchEvent(new StorageEvent("storage", { key: KEY, newValue: window.localStorage.getItem(KEY) })); });
+  };
+
+  it("a conflict arriving while the delete confirmation is open closes it, so nothing is deleted", async () => {
+    writeNote("u1", "d1", "cũ");
+    await render();
+    await type("tab này");
+    await act(async () => { button("Xoá ghi chú trên trình duyệt này").click(); });
+    await otherTabSaves("tab khác", "r2");
+    expect(button("Xoá")).toBeUndefined();
+    expect(readNote("u1", "d1").text).toBe("tab khác");
+  });
+
+  it("keeping this tab's text rechecks the version: a third tab's newer save becomes the new conflict, not overwritten", async () => {
+    writeNote("u1", "d1", "cũ");
+    await render();
+    await type("tab này");
+    await otherTabSaves("tab khác", "r2");
+    save("tab thứ ba", "r3"); // saved after the event this tab saw, no event delivered yet
+    await act(async () => { button("Giữ bản của tab này").click(); });
+    expect(readNote("u1", "d1").text).toBe("tab thứ ba");
+    expect(container.querySelector("[data-notes-conflict]").textContent).toContain("tab thứ ba");
+  });
+
+  it("shows a draft recovered from a previous session and lets the user add or discard it", async () => {
+    writeNote("u1", "d1", "đã lưu");
+    window.localStorage.setItem("studymap.notes.v1.recovered:u1:d1", JSON.stringify({ text: "nháp phiên trước", savedAt: "2026-12-01T00:00:00.000Z" }));
+    await render();
+    expect(container.querySelector("[data-notes-recovered]").textContent).toContain("nháp phiên trước");
+    await act(async () => { button("Thêm bản nháp vào ghi chú").click(); });
+    expect(readNote("u1", "d1").text).toContain("đã lưu");
+    expect(readNote("u1", "d1").text).toContain("nháp phiên trước");
+    expect(container.querySelector("[data-notes-recovered]")).toBeNull();
+    expect(window.localStorage.getItem("studymap.notes.v1.recovered:u1:d1")).toBeNull();
+  });
+});
