@@ -47,6 +47,15 @@ describe("motion preference", () => {
     expect(writeMotionPreference("reduce")).toBe(false);
   });
 
+  it("keeps a refused choice for this page, so the OS change listener and other readers still see it (#232 review P2)", () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("blocked", "SecurityError"); });
+    writeMotionPreference("reduce");
+    expect(readMotionPreference()).toBe("reduce");
+    osReduce = false;
+    applyMotionPreference(readMotionPreference());
+    expect(document.documentElement.dataset.motion).toBe("reduce");
+  });
+
   it("marks the document so CSS can stop animations", () => {
     applyMotionPreference("reduce");
     expect(document.documentElement.dataset.motion).toBe("reduce");

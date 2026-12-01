@@ -72,3 +72,19 @@ test("390px: the section fits without horizontal scrolling and says it is stored
     expect(box.height).toBeGreaterThanOrEqual(44);
   }
 });
+
+test("a saved 'Giảm chuyển động' is on the page before the app renders (#232 review P2)", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("studymap.motion.v1", "reduce");
+    // Record data-motion the moment the app's root element first gets content.
+    new MutationObserver((_, obs) => {
+      const root = document.getElementById("root");
+      if (root && root.childElementCount && window.__motionAtFirstRender === undefined) {
+        window.__motionAtFirstRender = document.documentElement.dataset.motion ?? null;
+        obs.disconnect();
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await openProfile(page);
+  expect(await page.evaluate(() => window.__motionAtFirstRender)).toBe("reduce");
+});

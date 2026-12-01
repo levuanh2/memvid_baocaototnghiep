@@ -9722,3 +9722,7 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   cannot undo. Only "system" and "reduce" are offered.
 - **Regression:** `motionPreference.test.js`, `ProfileSections.test.jsx` Appearance,
   `useTheme.test.jsx`, `e2e-fixture/appearance-settings.spec.js` (Chromium, Firefox, WebKit).
+- **Review of #232 (agy P2):** `data-motion` was set only in App's effect, after the first paint;
+  `main.jsx` now applies it before `createRoot` (e2e records it at first render: was `null`). A
+  choice the browser refused to store was lost to other readers and the OS change listener; it is
+  now kept in memory for the page and announced anyway.

@@ -7,7 +7,12 @@ export const MOTION_KEY = "studymap.motion.v1";
 const VALUES = new Set(["system", "reduce"]);
 const QUERY = "(prefers-reduced-motion: reduce)";
 
+// A choice the browser refused to store still holds for this page (#232 review P2): readers (the
+// OS change listener, other hook instances) get it from here instead of the empty storage.
+let unsaved = null;
+
 export function readMotionPreference() {
+  if (unsaved) return unsaved;
   try {
     const v = window.localStorage.getItem(MOTION_KEY);
     return VALUES.has(v) ? v : "system";
@@ -22,8 +27,10 @@ export function writeMotionPreference(value) {
   try {
     if (v === "system") window.localStorage.removeItem(MOTION_KEY);
     else window.localStorage.setItem(MOTION_KEY, v);
+    unsaved = null;
     return true;
   } catch {
+    unsaved = v;
     return false;
   }
 }

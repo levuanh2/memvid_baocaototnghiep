@@ -27,7 +27,8 @@ export function useMotionPreference() {
     setSaved(ok);
     setPref(value);
     applyMotionPreference(value);
-    if (ok) window.dispatchEvent(new Event(EVENT));
+    // Announce even when storage refused it: readMotionPreference() returns the unsaved choice.
+    window.dispatchEvent(new Event(EVENT));
   }, []);
 
   return { pref, choose, saved };
