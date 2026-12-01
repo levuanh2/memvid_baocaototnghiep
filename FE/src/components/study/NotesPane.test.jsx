@@ -339,3 +339,29 @@ describe("NotesPane and another tab", () => {
     expect(conflict()).toBeNull();
   });
 });
+
+describe("NotesPane conflict, review of #234 (agy P2)", () => {
+  const KEY = "studymap.notes.v1:u1:d1";
+  const otherTabSaves = async (text) => {
+    const newValue = JSON.stringify({ text, savedAt: new Date(Date.now() + 1000).toISOString(), rev: "other-rev" });
+    window.localStorage.setItem(KEY, newValue);
+    await act(async () => { window.dispatchEvent(new StorageEvent("storage", { key: KEY, newValue })); });
+  };
+
+  it("offers no delete while a conflict is open", async () => {
+    writeNote("u1", "d1", "cũ");
+    await render();
+    await type("tab này");
+    await otherTabSaves("tab khác");
+    expect(button("Xoá ghi chú trên trình duyệt này").disabled).toBe(true);
+  });
+
+  it("'Dùng bản của tab khác' reports the other version as saved", async () => {
+    writeNote("u1", "d1", "cũ");
+    await render();
+    await type("tab này");
+    await otherTabSaves("tab khác");
+    await act(async () => { button("Dùng bản của tab khác").click(); });
+    expect(container.querySelector("#notes-pane-status").textContent).toMatch(/Đã lưu/);
+  });
+});

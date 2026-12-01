@@ -21,7 +21,8 @@ export function readNote(userId, documentId) {
     const raw = window.localStorage.getItem(key);
     if (!raw) return { text: "", savedAt: null };
     const parsed = JSON.parse(raw);
-    return { text: typeof parsed?.text === "string" ? parsed.text : "", savedAt: parsed?.savedAt || null };
+    // `rev` is the version (unique per save); notes saved before V93-F6 have only `savedAt`.
+    return { text: typeof parsed?.text === "string" ? parsed.text : "", savedAt: parsed?.savedAt || null, rev: parsed?.rev || parsed?.savedAt || null };
   } catch {
     return { text: "", savedAt: null, error: "blocked" };
   }
@@ -33,24 +34,26 @@ export function writeNote(userId, documentId, text) {
   const value = String(text ?? "");
   if (value.length > NOTE_MAX) return { ok: false, error: "too_long" };
   const savedAt = new Date().toISOString();
+  // agy review of #234 (P1): two saves in the same millisecond must not share a version.
+  const rev = `${savedAt}~${Math.random().toString(36).slice(2, 10)}`;
   try {
-    window.localStorage.setItem(key, JSON.stringify({ text: value, savedAt }));
-    return { ok: true, savedAt };
+    window.localStorage.setItem(key, JSON.stringify({ text: value, savedAt, rev }));
+    return { ok: true, savedAt, rev };
   } catch {
     return { ok: false, error: "blocked" };
   }
 }
 
 /**
- * V93-F6 (P9): write only if the stored note is still the version this tab last loaded or saved
- * (`expectedSavedAt`, null when there was none). Otherwise another tab saved in between: nothing is
- * written and { ok: false, error: "conflict", current: { text, savedAt } } is returned.
+ * V93-F6 (P9): write only if the stored note is still the version (`rev`) this tab last loaded or
+ * saved (null when there was none). Otherwise another tab saved in between: nothing is written and
+ * { ok: false, error: "conflict", current: { text, savedAt, rev } } is returned.
  */
-export function writeNoteIfUnchanged(userId, documentId, text, expectedSavedAt) {
+export function writeNoteIfUnchanged(userId, documentId, text, expectedRev) {
   const stored = readNote(userId, documentId);
   if (stored.error) return { ok: false, error: stored.error };
-  if ((stored.savedAt || null) !== (expectedSavedAt || null)) {
-    return { ok: false, error: "conflict", current: { text: stored.text, savedAt: stored.savedAt } };
+  if ((stored.rev || null) !== (expectedRev || null)) {
+    return { ok: false, error: "conflict", current: { text: stored.text, savedAt: stored.savedAt, rev: stored.rev } };
   }
   return writeNote(userId, documentId, text);
 }
@@ -71,9 +74,11 @@ export function deleteNote(userId, documentId) {
 // ponytail: module-level map, one tab; a per-user store is not needed while a tab has one user.
 const pending = new Map();
 
-export function setPendingNote(userId, documentId, text) {
+// `base`: the version the draft was typed over (V93-F6). Given, the session-end flush writes only
+// over that version; a newer one from another tab is kept and the draft counts as not saved.
+export function setPendingNote(userId, documentId, text, base) {
   const key = noteKey(userId, documentId);
-  if (key) pending.set(key, { userId, documentId, text });
+  if (key) pending.set(key, { userId, documentId, text, base });
 }
 
 export function clearPendingNote(userId, documentId) {
@@ -87,7 +92,9 @@ export const hasPendingNotes = () => pending.size > 0;
 export function flushPendingNotes() {
   let failed = 0;
   for (const [key, d] of [...pending]) {
-    if (writeNote(d.userId, d.documentId, d.text).ok) pending.delete(key);
+    const r = d.base === undefined ? writeNote(d.userId, d.documentId, d.text)
+      : writeNoteIfUnchanged(d.userId, d.documentId, d.text, d.base);
+    if (r.ok) pending.delete(key);
     else failed += 1;
   }
   return failed ? { ok: false, failed } : { ok: true };

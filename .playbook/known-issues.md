@@ -9717,7 +9717,11 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   the other tab's text, pauses autosave, and the user picks "Giữ bản của tab này", "Dùng bản của
   tab khác" or "Giữ cả hai" (refused past the note limit). A save that finds a newer version with
   no event seen also becomes a conflict.
-- **Known limit:** a draft left pending while a conflict is open is still written by the session-end
-  flush (logout) over the other version; recorded for review.
+- **Review of #234 (agy P1/P2):** `savedAt` (ms) was the version: two saves in the same millisecond
+  shared it and a stale tab could overwrite. Each save now stores a unique `rev` (older notes fall
+  back to `savedAt`). A pending draft carries the version it was typed over, and the session-end
+  flush writes it only over that version; a newer version from another tab is kept and the draft
+  counts as not saved (the existing loss notice). Delete is disabled while a conflict is open;
+  choosing the other tab's text reports it as saved.
 - **Regression:** `notesPreview.test.js` writeNoteIfUnchanged (3), `NotesPane.test.jsx` "another
   tab" (7), `e2e-fixture/notes-conflict.spec.js` (two real pages; Chromium, Firefox, WebKit).

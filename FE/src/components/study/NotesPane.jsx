@@ -74,7 +74,7 @@ export default function NotesPane({ active, userId, selectedSources = [], loadDo
     // Only over the version this tab last loaded or saved (`base`); otherwise it is a conflict.
     const r = writeNoteIfUnchanged(uid, id, value, current.current.base);
     if (r.ok) {
-      current.current.base = r.savedAt;
+      current.current.base = r.rev;
       clearPendingNote(uid, id);
       setStatus({ kind: "saved", at: r.savedAt });
     } else if (r.error === "conflict") {
@@ -100,7 +100,7 @@ export default function NotesPane({ active, userId, selectedSources = [], loadDo
     setText(r.text);
     setConfirming(false);
     setStatus(r.error ? { kind: "error", error: "blocked" } : r.savedAt ? { kind: "saved", at: r.savedAt } : { kind: "idle" });
-    current.current = { userId, docId, text: r.text, dirty: false, base: r.savedAt || null };
+    current.current = { userId, docId, text: r.text, dirty: false, base: r.rev || null };
     setConflict(null);
     setLoaded({ userId, docId });
     return () => flushNow();
@@ -112,11 +112,11 @@ export default function NotesPane({ active, userId, selectedSources = [], loadDo
     const onStorage = (e) => {
       const c = current.current;
       if (!c.userId || !c.docId || e.key !== noteKey(c.userId, c.docId)) return;
-      let theirs = { text: "", savedAt: null };
-      try { const v = e.newValue ? JSON.parse(e.newValue) : null; if (v) theirs = { text: String(v.text ?? ""), savedAt: v.savedAt || null }; } catch { /* unreadable: treat as empty */ }
+      let theirs = { text: "", savedAt: null, rev: null };
+      try { const v = e.newValue ? JSON.parse(e.newValue) : null; if (v) theirs = { text: String(v.text ?? ""), savedAt: v.savedAt || null, rev: v.rev || v.savedAt || null }; } catch { /* unreadable: treat as empty */ }
       if (c.dirty || conflictRef.current) { setConflict(theirs); return; }
       setText(theirs.text);
-      current.current = { ...c, text: theirs.text, base: theirs.savedAt };
+      current.current = { ...c, text: theirs.text, base: theirs.rev };
       setStatus(theirs.savedAt ? { kind: "saved", at: theirs.savedAt } : { kind: "idle" });
     };
     window.addEventListener("storage", onStorage);
@@ -131,8 +131,9 @@ export default function NotesPane({ active, userId, selectedSources = [], loadDo
     timer.current = null;
     if (choice === "theirs") {
       setText(theirs.text);
-      current.current = { ...c, text: theirs.text, dirty: false, base: theirs.savedAt };
+      current.current = { ...c, text: theirs.text, dirty: false, base: theirs.rev };
       clearPendingNote(c.userId, c.docId);
+      setStatus(theirs.savedAt ? { kind: "saved", at: theirs.savedAt } : { kind: "idle" });
       setConflict(null);
       return;
     }
@@ -142,7 +143,7 @@ export default function NotesPane({ active, userId, selectedSources = [], loadDo
     const r = writeNote(c.userId, c.docId, next);
     if (!r.ok) { setStatus({ kind: "error", error: r.error }); return; }
     setText(next);
-    current.current = { ...c, text: next, dirty: false, base: r.savedAt };
+    current.current = { ...c, text: next, dirty: false, base: r.rev };
     clearPendingNote(c.userId, c.docId);
     setStatus({ kind: "saved", at: r.savedAt });
     setConflict(null);
@@ -152,7 +153,7 @@ export default function NotesPane({ active, userId, selectedSources = [], loadDo
     const value = e.target.value;
     setText(value);
     current.current = { ...current.current, userId: loaded.userId, docId: loaded.docId, text: value, dirty: true };
-    setPendingNote(loaded.userId, loaded.docId, value);
+    setPendingNote(loaded.userId, loaded.docId, value, current.current.base ?? null);
     clearTimeout(timer.current);
     timer.current = setTimeout(flushNow, SAVE_DELAY_MS);
   };
@@ -265,7 +266,7 @@ export default function NotesPane({ active, userId, selectedSources = [], loadDo
                 )}
                 <div className="flex flex-wrap items-center gap-2">
                   {!confirming ? (
-                    <button type="button" ref={deleteRef} className="notes-pane__btn" onClick={() => setConfirming(true)}>Xoá ghi chú trên trình duyệt này</button>
+                    <button type="button" ref={deleteRef} className="notes-pane__btn" disabled={Boolean(conflict)} onClick={() => setConfirming(true)}>Xoá ghi chú trên trình duyệt này</button>
                   ) : (
                     <div role="group" aria-label="Xác nhận xoá ghi chú" className="flex flex-wrap items-center gap-2 text-small"
                       onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); cancelDelete(); } }}>
