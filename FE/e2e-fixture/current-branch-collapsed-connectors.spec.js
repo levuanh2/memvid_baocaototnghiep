@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const OUT = path.join(HERE, "..", "qa-artifacts", "current-branch-collapsed-connectors");
+const OUT = artifactDir("current-branch-collapsed-connectors");
 const MAP = "fixture-map-a";
 const TARGET = `${MAP}-m2`;
 const nodeSelector = (id) => `[data-nodeid="me${id}"]`;

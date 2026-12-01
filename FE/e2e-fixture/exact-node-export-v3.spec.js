@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "qa-artifacts", "exact-node-export-v3");
+const OUT = artifactDir("exact-node-export-v3");
 const marker = (id) => `me-export-check[data-node-id="${id}"]`;
 
 async function openSelection(page, { map = "exact-v3", zoom = 0.69, initialAppearance = null } = {}) {
