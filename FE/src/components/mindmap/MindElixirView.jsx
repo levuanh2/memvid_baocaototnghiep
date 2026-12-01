@@ -29,6 +29,7 @@ import { resolveCanvasAppearance } from "../../utils/mindMapAppearanceV2";
 import { applyLiveCanvasAppearance } from "../../utils/mindMapAppearanceLiveApply";
 import Spinner from "../ui/Spinner";
 import OperationUsage from "../Layout/OperationUsage";
+import ConceptList from "./ConceptList";
 import "./mindmap.css";
 
 // Round 2: moved to mindElixirTheme.js (importing it FROM here inside
@@ -157,6 +158,8 @@ export default function MindElixirView({ data, onRegenerate, regenerating, contr
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  // V93-F3 (N9/P7): the linear concept list, a panel over the canvas (works without it).
+  const [conceptListOpen, setConceptListOpen] = useState(false);
   const [zoom, setZoom] = useState(1);              // readout — nguồn sự thật là bus "scale"
   // Lỗi Lưu/Xuất PNG. Trước đây CHỈ có toast — toast tự tắt sau vài giây, mà lỗi lưu thì
   // map vẫn đang dirty: user quay đi quay lại là mất luôn lý do hỏng, tưởng đã lưu xong.
@@ -828,7 +831,7 @@ export default function MindElixirView({ data, onRegenerate, regenerating, contr
       // target ME-EXPORT-CHECK, then mouseup/click both retarget to the
       // canvas wrap div. The CSS fix alone was necessary but not
       // sufficient; this exclusion is the other half.
-      if (e.button !== 0 || e.target.closest("me-tpc, me-epd, me-export-check, .mm-floating-toolbar, .mm-legend, .mm-fullscreen-corner, .mm-selection-bar")) return;
+      if (e.button !== 0 || e.target.closest("me-tpc, me-epd, me-export-check, .mm-floating-toolbar, .mm-legend, .mm-fullscreen-corner, .mm-selection-bar, .mm-concept-panel")) return;
       pan = { x: e.clientX, y: e.clientY, id: e.pointerId };
       wrap.setPointerCapture?.(e.pointerId);
     };
@@ -1351,6 +1354,10 @@ export default function MindElixirView({ data, onRegenerate, regenerating, contr
           <button onClick={fitView} aria-label="Vừa khung" title="Vừa khung: thu/phóng để thấy toàn bộ sơ đồ (F)" className="icon-btn w-8 h-8">
             <Icon name="Scan" size={14} />
           </button>
+          <button type="button" onClick={() => setConceptListOpen((v) => !v)} aria-pressed={conceptListOpen}
+            aria-controls="mm-concept-panel" aria-label="Danh sách khái niệm" title="Danh sách khái niệm: đọc sơ đồ theo thứ tự, dùng được bằng bàn phím" className="icon-btn w-8 h-8">
+            <Icon name="AlignJustify" size={14} />
+          </button>
           {/* Round 8 REDESIGN — one contextual branch toggle, shown only
               when a node WITH CHILDREN is selected (never for a leaf, never
               with nothing selected — global expand/collapse now lives
@@ -1414,6 +1421,19 @@ export default function MindElixirView({ data, onRegenerate, regenerating, contr
               onClick={() => { setSelectionModeActive(false); setExportOpen(true); }}>Tiếp tục</button>
             <button type="button" onClick={() => { setSelectionModeActive(false); setSelectedBranchIds(new Set()); setExportOpen(true); }}>Bỏ chọn và quay lại</button>
           </div>
+        )}
+        {conceptListOpen && (
+          <aside id="mm-concept-panel" className="mm-concept-panel" aria-labelledby="mm-concept-panel-title"
+            onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setConceptListOpen(false); } }}>
+            <div className="mm-concept-panel__head">
+              <h2 id="mm-concept-panel-title">Danh sách khái niệm</h2>
+              <button type="button" className="icon-btn w-8 h-8" aria-label="Đóng danh sách khái niệm" onClick={() => setConceptListOpen(false)}>
+                <Icon name="X" size={14} />
+              </button>
+            </div>
+            <p className="mm-concept-panel__hint">Chọn một khái niệm để chọn nút đó trên sơ đồ.</p>
+            <ConceptList nodes={data?.nodes} selectedId={controller?.selected?.id ?? null} onSelect={(id) => controller?.jumpTo?.(id)} />
+          </aside>
         )}
       </div>
 

@@ -16,6 +16,7 @@
 // definitions of its own keeps Vite's react-refresh plugin happy.
 import { useCallback, useMemo, useRef, useState } from "react";
 import MindElixirView from "../components/mindmap/MindElixirView";
+import { revealMindNode } from "../utils/revealMindNode";
 import { FIXTURE_MAP_A, FIXTURE_MAP_B, FIXTURE_SCOPE_A, FIXTURE_SCOPE_B, FIXTURE_COLLAPSED_NODE_IDS, FIXTURE_EXPORT_V3, FIXTURE_EXPORT_V3_COLLAPSED, FIXTURE_DEPTH, FIXTURE_SHALLOW3, FIXTURE_POST_PR77, FIXTURE_EXACT_V3 } from "./mindmapFixtures";
 
 const MAPS = [FIXTURE_MAP_A, FIXTURE_MAP_B, FIXTURE_SCOPE_A, FIXTURE_SCOPE_B, FIXTURE_EXPORT_V3, FIXTURE_DEPTH, FIXTURE_SHALLOW3, FIXTURE_POST_PR77, FIXTURE_EXACT_V3];
@@ -84,7 +85,9 @@ function useFixtureController() {
 
   const clearSelectedNode = useCallback(() => setSelected(null), []);
 
-  return { registerMindInstance, onNodeSelected, clearSelectedNode, selected, sidecarRef };
+  // V93-F3: the concept list selects through the same reveal-then-select as the app controller.
+  const jumpTo = useCallback((id) => { revealMindNode(mindRef.current, id); }, []);
+  return { registerMindInstance, onNodeSelected, clearSelectedNode, selected, sidecarRef, jumpTo };
 }
 
 export default function FixtureHarnessApp() {
