@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { listDocuments } from "../../utils/studyApi";
 import {
   NOTE_MAX, readNote, writeNote, deleteNote,
-  setPendingNote, clearPendingNote, resolveWorkspaceDocument,
+  setPendingNote, clearPendingNote, resolveWorkspaceDocument, NOTE_WRITTEN_EVENT,
 } from "../../utils/notesPreview";
 
 const SAVE_DELAY_MS = 600;
@@ -92,6 +92,23 @@ export default function NotesPane({ active, userId, selectedSources = [], loadDo
     setLoaded({ userId, docId });
     return () => flushNow();
   }, [userId, docId, flushNow]);
+
+  // V93-F1: a note written elsewhere in this tab (Summary's "Lưu vào ghi chú", which first writes
+  // any pending draft of ours) replaces the copy held here, so the timer never saves the old text.
+  useEffect(() => {
+    const onWritten = (e) => {
+      const c = current.current;
+      if (e.detail?.userId !== c.userId || e.detail?.documentId !== c.docId) return;
+      clearTimeout(timer.current);
+      timer.current = null;
+      const r = readNote(c.userId, c.docId);
+      setText(r.text);
+      current.current = { ...c, text: r.text, dirty: false };
+      setStatus(r.savedAt ? { kind: "saved", at: r.savedAt } : { kind: "idle" });
+    };
+    window.addEventListener(NOTE_WRITTEN_EVENT, onWritten);
+    return () => window.removeEventListener(NOTE_WRITTEN_EVENT, onWritten);
+  }, []);
 
   const onChange = (e) => {
     const value = e.target.value;

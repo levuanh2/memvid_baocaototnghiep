@@ -5,7 +5,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   NOTE_MAX, noteKey, readNote, writeNote, deleteNote,
   setPendingNote, flushPendingNotes, forgetPendingNotes, hasPendingNotes, takeNotesLostNotice,
-  resolveWorkspaceDocument,
+  resolveWorkspaceDocument, appendToNote, noteCandidates, NOTE_WRITTEN_EVENT,
 } from "./notesPreview";
 import { xoaDuLieuPhienNguoiDung } from "../auth/phienNguoiDung";
 
@@ -126,5 +126,67 @@ describe("resolveWorkspaceDocument", () => {
   it("asks when no source is selected or nothing matches", () => {
     expect(resolveWorkspaceDocument([], docs)).toEqual({ document: null, reason: "none" });
     expect(resolveWorkspaceDocument(["khac"], docs)).toEqual({ document: null, reason: "none" });
+  });
+});
+
+describe("appendToNote (V93-F1 save summary to note)", () => {
+  it("adds the block after the existing note, never replacing it", () => {
+    writeNote("u1", "d1", "ghi chú cũ");
+    const r = appendToNote("u1", "d1", "Tóm tắt mới");
+    expect(r.ok).toBe(true);
+    expect(readNote("u1", "d1").text).toBe("ghi chú cũ\n\nTóm tắt mới");
+  });
+
+  it("writes the block alone when there is no note yet, for that user and document only", () => {
+    expect(appendToNote("u1", "d1", "Tóm tắt").ok).toBe(true);
+    expect(readNote("u1", "d1").text).toBe("Tóm tắt");
+    expect(readNote("u2", "d1").text).toBe("");
+    expect(readNote("u1", "d2").text).toBe("");
+  });
+
+  it("first writes a draft still pending for that note, so the typed text is kept", () => {
+    writeNote("u1", "d1", "đã lưu");
+    setPendingNote("u1", "d1", "đã lưu và đang gõ");
+    expect(appendToNote("u1", "d1", "Tóm tắt").ok).toBe(true);
+    expect(readNote("u1", "d1").text).toBe("đã lưu và đang gõ\n\nTóm tắt");
+    expect(hasPendingNotes()).toBe(false);
+  });
+
+  it("refuses, and changes nothing, when the result would pass the note limit", () => {
+    writeNote("u1", "d1", "x".repeat(NOTE_MAX - 5));
+    expect(appendToNote("u1", "d1", "Tóm tắt dài")).toEqual({ ok: false, error: "too_long" });
+    expect(readNote("u1", "d1").text).toBe("x".repeat(NOTE_MAX - 5));
+  });
+
+  it("reports blocked storage and does not claim success", () => {
+    blockStorage();
+    expect(appendToNote("u1", "d1", "Tóm tắt")).toEqual({ ok: false, error: "blocked" });
+  });
+
+  it("needs a user and a document", () => {
+    expect(appendToNote(null, "d1", "x")).toEqual({ ok: false, error: "no_user" });
+  });
+
+  it("announces the write so an open Notes pane reloads instead of saving its stale copy", () => {
+    const seen = [];
+    const on = (e) => seen.push(e.detail);
+    window.addEventListener(NOTE_WRITTEN_EVENT, on);
+    appendToNote("u1", "d1", "Tóm tắt");
+    window.removeEventListener(NOTE_WRITTEN_EVENT, on);
+    expect(seen).toEqual([{ userId: "u1", documentId: "d1" }]);
+  });
+});
+
+describe("noteCandidates", () => {
+  const docs = [
+    { document_id: "d1", source_stem: "giai-tich" },
+    { document_id: "d2", source_stem: "giai-tich" },
+    { document_id: "d3", source_stem: "dai-so" },
+  ];
+  it("lists every caller document behind any of the summary's sources", () => {
+    expect(noteCandidates(["giai-tich"], docs).map((d) => d.document_id)).toEqual(["d1", "d2"]);
+    expect(noteCandidates(["dai-so", "giai-tich"], docs).map((d) => d.document_id)).toEqual(["d1", "d2", "d3"]);
+    expect(noteCandidates(["khac"], docs)).toEqual([]);
+    expect(noteCandidates([], docs)).toEqual([]);
   });
 });

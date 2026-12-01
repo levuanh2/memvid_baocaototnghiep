@@ -41,6 +41,37 @@ export function writeNote(userId, documentId, text) {
   }
 }
 
+// V93-F1: another part of the app (Summary's "Lưu vào ghi chú") wrote a note. An open Notes pane
+// reloads that note instead of later saving the copy it holds in memory over it.
+export const NOTE_WRITTEN_EVENT = "studymap:note-written";
+
+/**
+ * Add `block` at the end of this user's note for this document; never replaces what is there.
+ * A draft still pending for that note is written first, so text being typed is kept. Refuses
+ * (and writes nothing) past NOTE_MAX. { ok, savedAt } or { ok: false, error }.
+ */
+export function appendToNote(userId, documentId, block) {
+  const key = noteKey(userId, documentId);
+  if (!key) return { ok: false, error: "no_user" };
+  const draft = pending.get(key);
+  const current = draft ? { text: draft.text } : readNote(userId, documentId);
+  if (current.error) return { ok: false, error: current.error };
+  const addition = String(block ?? "");
+  const next = current.text ? `${current.text}\n\n${addition}` : addition;
+  if (next.length > NOTE_MAX) return { ok: false, error: "too_long" };
+  const result = writeNote(userId, documentId, next);
+  if (!result.ok) return result;
+  pending.delete(key);
+  window.dispatchEvent(new CustomEvent(NOTE_WRITTEN_EVENT, { detail: { userId, documentId } }));
+  return result;
+}
+
+/** The caller's documents behind any of these source stems, in list order. */
+export function noteCandidates(stems, documents) {
+  const wanted = new Set(stems || []);
+  return (documents || []).filter((d) => wanted.has(d?.source_stem));
+}
+
 export function deleteNote(userId, documentId) {
   const key = noteKey(userId, documentId);
   if (!key) return { ok: false, error: "no_user" };

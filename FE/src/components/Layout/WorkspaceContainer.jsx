@@ -94,7 +94,7 @@ export default function WorkspaceContainer({
 
       <div className={paneClass(mode === "summary")}>
         {hasSummary ? (
-          <SummaryPane data={summaryData} onContextChange={onSummaryContextChange}
+          <SummaryPane data={summaryData} onContextChange={onSummaryContextChange} noteUserId={notesProps?.userId ?? null}
             toolbarExtra={summaryLibrary && (
               <SummaryPicker items={summaryLibrary.items} selectedId={summaryData?.id ?? null}
                 onSelect={summaryLibrary.select} onCreate={summaryLibrary.create}

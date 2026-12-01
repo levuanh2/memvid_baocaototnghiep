@@ -9705,3 +9705,22 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   cause, tracked as ZOOM-1.
 - **Prevention:** never `setContent` test artifacts into a page that ran the app; render them in a
   fresh window (`about:blank` first, or a new page).
+
+## Summary "Lưu vào ghi chú" could be overwritten by an open Notes pane (V93-F1 design hazard, prevented 2026-12-02)
+
+- **Hazard:** NotesPane keeps the note it shows in memory (`current.text`) and a pending draft
+  in `notesPreview`'s module map, and saves that copy 600 ms after each keystroke. A second
+  writer in the same tab (Summary's "Lưu vào ghi chú") that only appended to localStorage would
+  have been silently overwritten by the pane's next save, or would itself have dropped text the
+  user was still typing.
+- **Design:** `appendToNote(userId, documentId, block)` builds on the pending draft when there is
+  one (else the stored note), refuses past `NOTE_MAX` without writing, writes, clears the draft,
+  then dispatches `NOTE_WRITTEN_EVENT`. NotesPane listens and, for its own user and document,
+  cancels its save timer and reloads from storage. Target document: `noteCandidates` (summary
+  source stems vs the caller's documents); one match saves, several ask the user, none refuses.
+  A save that finishes after the account or summary changed is dropped.
+- **Regression:** `notesPreview.test.js` (appendToNote x7, noteCandidates),
+  `NotesPane.test.jsx` "a note written elsewhere", `SummaryPane.actions.test.jsx` (12),
+  `e2e-fixture/summary-actions.spec.js` (Chromium, Firefox, WebKit).
+- **Prevention:** any new writer of a note goes through `appendToNote` (or dispatches
+  `NOTE_WRITTEN_EVENT`); never `writeNote` a note another component may hold in memory.
