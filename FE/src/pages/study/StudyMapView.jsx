@@ -321,7 +321,7 @@ export default function StudyMapView() {
   const load = useCallback(async () => {
     const stale = () => docIdRef.current !== documentId;
     setLoading(true);
-    setError(null);
+    setError(null); setKhongTimThay(false);
     try {
       const [d, maps] = await Promise.all([getDocument(documentId), listStudyMaps(documentId)]);
       if (stale()) return;
@@ -600,7 +600,7 @@ export default function StudyMapView() {
       breadcrumbDocumentLabel={doc?.title || doc?.filename}
       loading={loading}
       error={error && !map ? error : null}
-      notFound={khongTimThay && Boolean(error) && !map}
+      notFound={khongTimThay && Boolean(error)}
       onRetry={load}
       width="max-w-[1400px]"
       actions={

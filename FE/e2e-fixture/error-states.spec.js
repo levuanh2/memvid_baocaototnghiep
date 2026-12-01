@@ -34,6 +34,8 @@ test("an unknown address shows the 404 page with a way back, not the landing pag
 for (const [label, path, prefix, status] of [
   ["someone else's document map (404)", "/app/study/map/doc-other", "/api/documents/doc-other", 404],
   ["someone else's quiz (403)", "/app/study/quiz/quiz-other", "/api/quizzes/quiz-other", 403],
+  ["someone else's practice quiz (404)", "/app/study/practice/quiz-other", "/api/practice/quiz-other", 404],
+  ["someone else's quiz setup document (403)", "/app/study/quiz/new?document=doc-other", "/api/documents/doc-other", 403],
 ]) {
   test(`${label}: not-found / no-access state, no retry, nothing about the item`, async ({ page }) => {
     await mockApi(page, { notMine: [[prefix, status], ["/api/study-maps", status], ["/api/documents/doc-other/study-maps", status]] });
@@ -68,4 +70,30 @@ test("blocked storage: one notice, it can be dismissed, and no error reaches the
   await page.locator("[data-storage-notice]").getByRole("button", { name: "Đã hiểu" }).click();
   await expect(page.locator("[data-storage-notice]")).toHaveCount(0);
   expect(problems).toEqual([]);
+});
+
+// agy review of #233 (P1): the server answers 404 for a missing or foreign attempt AND for an
+// owned attempt without a plan; only the second means "no plan yet".
+test("someone else's review attempt: no-access state, not 'Lập kế hoạch ôn tập'", async ({ page }) => {
+  await mockApi(page, { notMine: [] });
+  await page.route(/localhost:8080\/api\/review-plans\/attempt-other/, (route) => route.fulfill(json({ error: "Attempt not found" }, 404)));
+  await page.goto("/app/study/review/attempt-other");
+  await expect(page.getByRole("heading", { name: "Không mở được nội dung này" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Lập kế hoạch ôn tập" })).toHaveCount(0);
+});
+
+test("an owned attempt with no plan yet still offers to make one", async ({ page }) => {
+  await mockApi(page, { notMine: [] });
+  await page.route(/localhost:8080\/api\/review-plans\/attempt-mine/, (route) => route.fulfill(json({ error: "Review plan not found" }, 404)));
+  await page.goto("/app/study/review/attempt-mine");
+  await expect(page.getByRole("button", { name: "Lập kế hoạch ôn tập" })).toBeVisible();
+});
+
+test("the blocked-storage notice also appears on a lazily loaded public page (login)", async ({ page }) => {
+  await mockApi(page, { signedIn: false });
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = function () { throw new DOMException("blocked", "SecurityError"); };
+  });
+  await page.goto("/login");
+  await expect(page.locator("[data-storage-notice]")).toHaveCount(1);
 });

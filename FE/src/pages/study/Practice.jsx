@@ -135,7 +135,7 @@ export default function Practice() {
     const cuaQuiz = quizId;
     const cu = () => quizRef.current !== cuaQuiz;
     setLoading(true);
-    setError(null);
+    setError(null); setKhongTimThay(false);
     // A new quiz id starts clean: no result, comparison or regrade state of the last one.
     setGraded(null);
     setComparison(null);
@@ -257,7 +257,7 @@ export default function Practice() {
       backTo="/app/study"
       loading={loading}
       error={error && !quiz ? error : null}
-      notFound={khongTimThay && Boolean(error) && !quiz}
+      notFound={khongTimThay && Boolean(error)}
       onRetry={load}
       width="max-w-[820px]"
       actions={

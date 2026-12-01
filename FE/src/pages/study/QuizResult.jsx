@@ -59,7 +59,7 @@ export default function QuizResult() {
   const [chamLai, setChamLai] = useState({ dangGui: false, loi: null, daThu: false });
 
   const load = useCallback(async ({ quiet = false } = {}) => {
-    if (!quiet) { setLoading(true); setError(null); }
+    if (!quiet) { setLoading(true); setError(null); setKhongTimThay(false); }
     try {
       const body = await getResult(attemptId);
       setResult(body);
@@ -202,7 +202,7 @@ export default function QuizResult() {
       backTo="/app/study"
       loading={loading}
       error={error && !result ? error : null}
-      notFound={khongTimThay && Boolean(error) && !result}
+      notFound={khongTimThay && Boolean(error)}
       onRetry={load}
       width={reviewingWrong ? "max-w-[1120px]" : "max-w-[1050px]"}
       actions={

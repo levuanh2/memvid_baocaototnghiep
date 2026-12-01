@@ -63,7 +63,7 @@ export default function QuizTaking() {
     setAttemptId(null);
     setAnswers({});
     setLoading(true);
-    setError(null);
+    setError(null); setKhongTimThay(false);
     try {
       // Mở quiz TẠO attempt ngay (FR-07.10); mở lại thì BE trả đúng attempt đang
       // dở nên đáp án nháp cũ hiện lại nguyên vẹn.
@@ -235,7 +235,7 @@ export default function QuizTaking() {
       backTo="/app/study"
       loading={loading}
       error={error && !quiz ? error : null}
-      notFound={khongTimThay && Boolean(error) && !quiz}
+      notFound={khongTimThay && Boolean(error)}
       onRetry={load}
       width="max-w-[1220px]"
       actions={

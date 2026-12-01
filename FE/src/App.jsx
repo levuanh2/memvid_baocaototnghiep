@@ -61,8 +61,8 @@ export default function App() {
         dùng được. `fallback=null`: palette không có gì để hiện trong lúc tải
         chunk, và nó không phải nội dung trang. */}
     {user && <Suspense fallback={null}><CommandPalette /></Suspense>}
+    <StorageNotice />
     <Suspense fallback={<DangTaiTrang />}>
-      <StorageNotice />
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/login" element={<Login />} />

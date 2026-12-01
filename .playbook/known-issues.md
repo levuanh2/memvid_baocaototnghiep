@@ -9722,3 +9722,10 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   uncaught "blocked" error seen came from the test's own init-script order.
 - **Regression:** `StudyShell.notFound.test.jsx`, `NotFoundPage.test.jsx`, `StorageNotice.test.jsx`,
   `e2e-fixture/error-states.spec.js`. P15 (state matrix audit) moves to F7 ("full state matrix").
+- **Review of #233 (agy P1/P2):** the server answers 404 both for a missing/foreign attempt
+  ("Attempt not found") and for an owned attempt with no review plan; ReviewGuide treated every 404 as
+  "no plan yet" and offered to build one. Now only "Review plan not found" means that. StorageNotice
+  used a render-time module flag inside `<Suspense>`: a lazy route suspending the first render left
+  the flag set and the notice never showed (login, register); it is mounted once outside Suspense
+  with no flag. Pages reset `khongTimThay` at each load and no longer hide the state behind stale data
+  from a previous item; QuizSetup (`?document=`) gets the state too.

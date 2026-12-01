@@ -12,7 +12,7 @@ const render = async () => {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
-  await act(async () => { root.render(<><StorageNotice /><StorageNotice /></>); });
+  await act(async () => { root.render(<StorageNotice />); });
 };
 const block = () => vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("blocked", "SecurityError"); });
 
@@ -28,7 +28,7 @@ describe("StorageNotice", () => {
     expect(container.querySelector("[data-storage-notice]")).toBeNull();
   });
 
-  it("shows a single notice when storage is blocked, and it can be dismissed for this session", async () => {
+  it("shows the notice when storage is blocked, and it can be dismissed for this session", async () => {
     block();
     await render();
     const notices = container.querySelectorAll("[data-storage-notice]");
