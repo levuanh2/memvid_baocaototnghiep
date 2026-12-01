@@ -42,23 +42,40 @@ const SAVE_ERRORS = {
 // replaces it; when the summary's source matches more than one document the user picks one.
 function SummaryActions({ rec, userId, loadDocuments }) {
   const [message, setMessage] = useState(null); // { text, error }
-  const [choice, setChoice] = useState(null); // { userId, docs, picked }
+  const [choice, setChoice] = useState(null); // { userId, summaryId, docs, picked }
   const [busy, setBusy] = useState(false);
   // A save belongs to the account and summary it started for; anything else drops its result.
   const scope = useRef({ userId, id: rec.id });
   scope.current = { userId, id: rec.id };
   useEffect(() => { setMessage(null); setChoice(null); setBusy(false); }, [userId, rec.id]);
+  // #229 review (Codex P2): a picker belongs to the summary and account it was opened for; until the
+  // effect above clears it, a mismatched one is neither shown nor usable.
+  const openChoice = choice && choice.userId === userId && choice.summaryId === rec.id ? choice : null;
+  const saveButtonRef = useRef(null);
+  const pickerRef = useRef(null);
+  const [focusTarget, setFocusTarget] = useState(null); // "picker" | "save"
+  useEffect(() => {
+    if (focusTarget === "picker") pickerRef.current?.focus();
+    else if (focusTarget === "save") saveButtonRef.current?.focus();
+    if (focusTarget) setFocusTarget(null);
+  }, [focusTarget]);
+  const closeChoice = () => { setChoice(null); setFocusTarget("save"); };
 
   const say = (text, error = false) => setMessage({ text, error });
 
   const copy = async () => {
+    const owner = userId;
+    const summaryId = rec.id;
+    let ok = true;
     try {
       if (!navigator.clipboard?.writeText) throw new Error("no clipboard");
       await navigator.clipboard.writeText(summaryToText(rec));
-      say("Đã sao chép tóm tắt.");
     } catch {
-      say("Chưa sao chép được: trình duyệt không cho truy cập bộ nhớ tạm. Dùng Tải TXT để lấy nội dung.", true);
+      ok = false;
     }
+    if (scope.current.userId !== owner || scope.current.id !== summaryId) return;
+    if (ok) say("Đã sao chép tóm tắt.");
+    else say("Chưa sao chép được: trình duyệt không cho truy cập bộ nhớ tạm. Dùng Tải TXT để lấy nội dung.", true);
   };
 
   const download = () => {
@@ -70,8 +87,8 @@ function SummaryActions({ rec, userId, loadDocuments }) {
     }
   };
 
-  const saveTo = (owner, doc) => {
-    if (scope.current.userId !== owner) return;
+  const saveTo = (owner, summaryId, doc) => {
+    if (scope.current.userId !== owner || scope.current.id !== summaryId) return;
     const stamp = new Date().toLocaleString("vi-VN", { hour12: false });
     const r = appendToNote(owner, doc.document_id, `[Tóm tắt thêm lúc ${stamp}]\n${summaryToText(rec)}`);
     setChoice(null);
@@ -98,12 +115,12 @@ function SummaryActions({ rec, userId, loadDocuments }) {
     if (scope.current.userId !== owner || scope.current.id !== summaryId) return;
     setBusy(false);
     const candidates = noteCandidates(rec.sources, docs);
-    if (candidates.length === 1) saveTo(owner, candidates[0]);
-    else if (candidates.length > 1) setChoice({ userId: owner, docs: candidates, picked: "" });
+    if (candidates.length === 1) saveTo(owner, summaryId, candidates[0]);
+    else if (candidates.length > 1) { setChoice({ userId: owner, summaryId, docs: candidates, picked: "" }); setFocusTarget("picker"); }
     else say("Không tìm thấy tài liệu của bản tóm tắt này trong Thư viện, nên chưa lưu.", true);
   };
 
-  const picked = choice?.docs.find((d) => d.document_id === choice.picked) || null;
+  const picked = openChoice?.docs.find((d) => d.document_id === openChoice.picked) || null;
 
   return (
     <div className="summary-actions mb-4 flex flex-col gap-2">
@@ -111,8 +128,8 @@ function SummaryActions({ rec, userId, loadDocuments }) {
         <button type="button" className="notes-pane__btn inline-flex items-center gap-1.5" onClick={copy}>
           <Icon name="Copy" size={14} />Sao chép
         </button>
-        <button type="button" className="notes-pane__btn inline-flex items-center gap-1.5" onClick={startSave}
-          disabled={!userId || busy || Boolean(choice)} aria-busy={busy || undefined}
+        <button type="button" ref={saveButtonRef} className="notes-pane__btn inline-flex items-center gap-1.5" onClick={startSave}
+          disabled={!userId || busy || Boolean(openChoice)} aria-busy={busy || undefined}
           title={userId ? undefined : "Đăng nhập để lưu vào ghi chú"}>
           <Icon name="Pencil" size={14} />Lưu vào ghi chú
         </button>
@@ -120,17 +137,17 @@ function SummaryActions({ rec, userId, loadDocuments }) {
           <Icon name="Download" size={14} />Tải TXT
         </button>
       </div>
-      {choice && (
+      {openChoice && (
         <div className="flex flex-wrap items-center gap-2 text-small" role="group" aria-label="Chọn tài liệu nhận ghi chú"
-          onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setChoice(null); } }}>
+          onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); closeChoice(); } }}>
           <span>Nguồn này khớp nhiều tài liệu. Thêm vào ghi chú của:</span>
-          <select aria-label="Tài liệu nhận ghi chú" className="notes-pane__select" value={choice.picked}
-            onChange={(e) => setChoice({ ...choice, picked: e.target.value })}>
+          <select ref={pickerRef} aria-label="Tài liệu nhận ghi chú" className="notes-pane__select max-w-full min-w-0" value={openChoice.picked}
+            onChange={(e) => setChoice({ ...openChoice, picked: e.target.value })}>
             <option value="">Chọn tài liệu…</option>
-            {choice.docs.map((d) => <option key={d.document_id} value={d.document_id}>{docName(d)}</option>)}
+            {openChoice.docs.map((d) => <option key={d.document_id} value={d.document_id}>{docName(d)}</option>)}
           </select>
-          <button type="button" className="notes-pane__btn" disabled={!picked} onClick={() => saveTo(choice.userId, picked)}>Lưu</button>
-          <button type="button" className="notes-pane__btn" onClick={() => setChoice(null)}>Huỷ</button>
+          <button type="button" className="notes-pane__btn" disabled={!picked} onClick={() => { saveTo(openChoice.userId, openChoice.summaryId, picked); setFocusTarget("save"); }}>Lưu</button>
+          <button type="button" className="notes-pane__btn" onClick={closeChoice}>Huỷ</button>
         </div>
       )}
       <p data-summary-action-status="" role={message?.error ? "alert" : "status"}

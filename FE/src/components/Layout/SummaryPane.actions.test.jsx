@@ -4,6 +4,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createRoot } from "react-dom/client";
 import { act } from "react-dom/test-utils";
+import { useLayoutEffect } from "react";
 import SummaryPane from "./SummaryPane";
 import { StudyContext } from "../../study/studyContext";
 import { forgetPendingNotes, readNote, writeNote, NOTE_MAX } from "../../utils/notesPreview";
@@ -160,5 +161,55 @@ describe("SummaryPane actions", () => {
     await act(async () => { resolve(DOCS); await Promise.resolve(); });
     expect(readNote("u1", "d1").text).toBe("");
     expect(readNote("u2", "d1").text).toBe("");
+  });
+});
+
+// Review of #229 (Codex P2, agy P2, Codex P3).
+describe("SummaryPane actions after review", () => {
+  // Records, at the first commit after a render, what the DOM shows: before any passive effect.
+  function Probe({ seen }) {
+    useLayoutEffect(() => { seen.push(Boolean(document.querySelector("select[aria-label='Tài liệu nhận ghi chú']"))); });
+    return null;
+  }
+  const renderWithProbe = async (props, seen) => {
+    await act(async () => {
+      root.render(
+        <StudyContext.Provider value={STUDY}>
+          <SummaryPane data={SUMMARY} noteUserId="u1" loadDocuments={() => Promise.resolve(DOCS)} {...props} />
+          <Probe seen={seen} />
+        </StudyContext.Provider>,
+      );
+    });
+  };
+
+  it("never shows the document picker of the previous summary, even in the first commit after a switch", async () => {
+    const seen = [];
+    await renderWithProbe({ data: { ...SUMMARY, sources: ["trung"] } }, seen);
+    await click("Lưu vào ghi chú");
+    expect(container.querySelector("select[aria-label='Tài liệu nhận ghi chú']")).not.toBeNull();
+    seen.length = 0;
+    await renderWithProbe({ data: { ...SUMMARY, id: "s2", title: "Bản khác", sources: ["trung"] } }, seen);
+    expect(seen[0]).toBe(false);
+  });
+
+  it("moves focus into the picker when it opens, and back to the save button on Escape and Huỷ", async () => {
+    await render({ data: { ...SUMMARY, sources: ["trung"] } });
+    await click("Lưu vào ghi chú");
+    expect(document.activeElement).toBe(container.querySelector("select[aria-label='Tài liệu nhận ghi chú']"));
+    await act(async () => { document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(document.activeElement).toBe(button("Lưu vào ghi chú"));
+    await click("Lưu vào ghi chú");
+    await click("Huỷ");
+    expect(document.activeElement).toBe(button("Lưu vào ghi chú"));
+  });
+
+  it("does not announce a copy result for a summary that is no longer open", async () => {
+    let finish;
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: () => new Promise((r) => { finish = r; }) }, configurable: true });
+    await render();
+    await act(async () => { button("Sao chép").click(); });
+    await render({ data: { ...SUMMARY, id: "s2", title: "Bản khác" } });
+    await act(async () => { finish(); await Promise.resolve(); });
+    expect(status()).toBe("");
   });
 });

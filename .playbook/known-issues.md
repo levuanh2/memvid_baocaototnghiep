@@ -9718,7 +9718,10 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   then dispatches `NOTE_WRITTEN_EVENT`. NotesPane listens and, for its own user and document,
   cancels its save timer and reloads from storage. Target document: `noteCandidates` (summary
   source stems vs the caller's documents); one match saves, several ask the user, none refuses.
-  A save that finishes after the account or summary changed is dropped.
+  A save that finishes after the account or summary changed is dropped, and the document picker
+  is bound to the summary and account it was opened for (#229 review, Codex P2: before that, a
+  picker could outlive a summary switch for one commit and append the new summary to a document
+  that matched only the old one). A late copy result is not announced for another summary.
 - **Regression:** `notesPreview.test.js` (appendToNote x7, noteCandidates),
   `NotesPane.test.jsx` "a note written elsewhere", `SummaryPane.actions.test.jsx` (12),
   `e2e-fixture/summary-actions.spec.js` (Chromium, Firefox, WebKit).

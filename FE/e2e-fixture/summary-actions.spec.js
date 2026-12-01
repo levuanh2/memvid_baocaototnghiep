@@ -13,7 +13,7 @@ const SUMMARY = {
 };
 const DOCS = [{ document_id: "doc-1", source_stem: "tai-lieu-1", title: "Hệ điều hành.pdf", status: "ready" }];
 
-async function openSummary(page, { width = 1440 } = {}) {
+async function openSummary(page, { width = 1440, docs = DOCS } = {}) {
   await page.setViewportSize({ width, height: 900 });
   await page.addInitScript(() => {
     localStorage.setItem("memvid-token", "fixture-token");
@@ -27,7 +27,7 @@ async function openSummary(page, { width = 1440 } = {}) {
     if (req.method() !== "GET") writes.push(`${req.method()} ${p}`);
     if (p === "/auth/me") return route.fulfill(json({ user: { id: "u1", email: "u1@example.test", display_name: "u1", provider: "local" } }));
     if (p === "/list-indexed") return route.fulfill(json({ sources: [{ video: "tai-lieu-1", video_stem: "tai-lieu-1", filename: "Hệ điều hành.pdf", status: "index_ready" }] }));
-    if (p === "/api/documents") return route.fulfill(json({ documents: DOCS }));
+    if (p === "/api/documents") return route.fulfill(json({ documents: docs }));
     if (p === "/summaries") return route.fulfill(json({ summaries: [SUMMARY] }));
     if (p === "/mindmaps") return route.fulfill(json({ mindmaps: [] }));
     return route.fulfill(json({}));
@@ -99,4 +99,25 @@ test("390px: the three actions fit without horizontal scrolling and are reachabl
   await page.getByRole("button", { name: "Sao chép" }).focus();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Lưu vào ghi chú" })).toBeFocused();
+});
+
+test("390px: the picker for a source shared by two documents fits, takes focus, and saves only the chosen one", async ({ page }) => {
+  const long = "Giáo trình hệ điều hành hiện đại, ấn bản có chú thích đầy đủ cho sinh viên năm hai";
+  const docs = [
+    { document_id: "doc-1", source_stem: "tai-lieu-1", title: `${long} (A).pdf`, status: "ready" },
+    { document_id: "doc-2", source_stem: "tai-lieu-1", title: `${long} (B).pdf`, status: "ready" },
+  ];
+  await openSummary(page, { width: 390, docs });
+  await page.getByRole("button", { name: "Lưu vào ghi chú" }).click();
+  const picker = page.getByRole("combobox", { name: "Tài liệu nhận ghi chú" });
+  await expect(picker).toBeFocused();
+  const box = await picker.boundingBox();
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await picker.selectOption("doc-2");
+  await page.getByRole("button", { name: "Lưu", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Lưu vào ghi chú" })).toBeFocused();
+  const stored = await page.evaluate(() => [localStorage.getItem("studymap.notes.v1:u1:doc-1"), localStorage.getItem("studymap.notes.v1:u1:doc-2")]);
+  expect(stored[0]).toBeNull();
+  expect(JSON.parse(stored[1]).text).toContain("Tóm tắt: Hệ điều hành");
 });
