@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { openMindAndZoom } from "./mindmapZoom.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ARTIFACT_DIR = path.join(__dirname, "..", "qa-artifacts", "exact-node-v2");
@@ -19,9 +20,7 @@ const marker = (id) => `me-export-check[data-node-id="${id}"]`;
 async function openSelectionAt69(page) {
   await page.goto("/fixture-harness.html");
   await expect(page.getByTestId("fixture-harness-root")).toBeVisible();
-  await expect.poll(() => page.evaluate(() => Boolean(window.__STUDYMAP_FIXTURE__?.mind))).toBe(true);
-  await page.evaluate(() => window.__STUDYMAP_FIXTURE__.mind.scale(0.69));
-  await expect.poll(() => page.evaluate(() => window.__STUDYMAP_FIXTURE__.mind.scaleVal)).toBeCloseTo(0.69, 5);
+  await openMindAndZoom(page, 0.69);
   await expect(page.locator(".mm-floating-toolbar button").nth(1)).toContainText("69%");
 
   await page.locator('[aria-label="Xuất sơ đồ"]').click();

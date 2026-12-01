@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { openMindAndZoom } from "./mindmapZoom.js";
 
 const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "qa-artifacts", "exact-node-export-v3");
 const marker = (id) => `me-export-check[data-node-id="${id}"]`;
@@ -9,9 +10,7 @@ const marker = (id) => `me-export-check[data-node-id="${id}"]`;
 async function openSelection(page, { map = "exact-v3", zoom = 0.69, initialAppearance = null } = {}) {
   const appearanceQuery = initialAppearance ? `&initialAppearance=${initialAppearance}` : "";
   await page.goto(`/fixture-harness.html?map=${map}${appearanceQuery}`);
-  await expect.poll(() => page.evaluate(() => Boolean(window.__STUDYMAP_FIXTURE__?.mind))).toBe(true);
-  await page.evaluate((value) => window.__STUDYMAP_FIXTURE__.mind.scale(value), zoom);
-  await expect.poll(() => page.evaluate(() => window.__STUDYMAP_FIXTURE__.mind.scaleVal)).toBeCloseTo(zoom, 5);
+  await openMindAndZoom(page, zoom);
   // V9.3 Task 6C: canvas geometry is only comparable once the web fonts have swapped in. A font
   // arriving between two reads re-flowed node A (74.9 -> 76.1px) and failed the "canvas not mutated"
   // check on a cold cache, though the export override changed nothing.
