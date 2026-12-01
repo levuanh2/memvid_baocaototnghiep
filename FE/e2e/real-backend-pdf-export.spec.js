@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
 import { waitForModeControl } from "../e2e-fixture/workspaceMode.js";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -13,7 +14,7 @@ import {
 } from "./fixtures.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const OUT = path.resolve(HERE, "..", "qa-artifacts", "real-backend-pdf-export");
+const OUT = artifactDir("real-backend-pdf-export");
 const VERIFY = path.join(HERE, "verify-real-backend-pdf.py");
 
 const TITLES = {

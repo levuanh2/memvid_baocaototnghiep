@@ -1,12 +1,13 @@
 // Visual QA for the export entry and branch-selection UX on the fixture harness (fake data only).
 // Captures the states and records DOM measurements. Output goes to qa-artifacts/branch-export-ux.
 import { test, expect } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const OUT = path.join(__dirname, "..", "qa-artifacts", "branch-export-ux");
+const OUT = artifactDir("branch-export-ux");
 fs.mkdirSync(OUT, { recursive: true });
 const MAP_A_ID = "fixture-map-a";
 const nodeSelector = (id) => `[data-nodeid="me${id}"]`;

@@ -2,12 +2,13 @@
 // 40px host covers some dots; a click on such a dot must still toggle that dot's own branch.
 // Each viewport is clicked at the start position and after two pans, so every dot is reached.
 import { test, expect } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const OUT = path.join(__dirname, "..", "qa-artifacts", "marker-screen-size");
+const OUT = artifactDir("marker-screen-size");
 fs.mkdirSync(OUT, { recursive: true });
 
 async function openSelection(page) {

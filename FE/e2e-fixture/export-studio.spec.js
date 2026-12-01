@@ -15,6 +15,7 @@
 // text is real XML and IS asserted directly against the downloaded file's
 // own markup, not the DOM.
 import { test, expect } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,7 +25,7 @@ import { fileURLToPath } from "node:url";
 const markupOnly = (svg) => svg.replace(/data:[^)"']*/g, "");
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ARTIFACT_DIR = path.join(__dirname, "..", "qa-artifacts");
+const ARTIFACT_DIR = artifactDir();
 fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
 
 const MAP_A_ID = "fixture-map-a";

@@ -1,4 +1,4 @@
-// V9.3 Task 3: evidenceDir keeps test output out of the repo's tracked docs unless opted in.
+// V9.3 Task 3: evidenceDir/artifactDir keep test output out of the repo unless opted in.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -22,7 +22,7 @@ describe("evidenceDir", () => {
   it("uses QA_EVIDENCE_DIR when set", async () => {
     const root = path.resolve(FE, "..", "..", "qa-out");
     const { evidenceDir } = await load({ UPDATE_DOCS_EVIDENCE: "", QA_EVIDENCE_DIR: root });
-    expect(evidenceDir("w2-1")).toBe(path.join(root, "w2-1"));
+    expect(evidenceDir("w2-1")).toBe(path.join(root, "docs-evidence", "w2-1"));
   });
 
   it("writes docs/ only with UPDATE_DOCS_EVIDENCE=1", async () => {
@@ -35,5 +35,24 @@ describe("evidenceDir", () => {
       const { evidenceDir } = await load({ UPDATE_DOCS_EVIDENCE, QA_EVIDENCE_DIR: "" });
       expect(() => evidenceDir(rel)).toThrow(/is outside/);
     }
+  });
+});
+
+describe("artifactDir", () => {
+  it("defaults under FE/test-results/qa-artifacts, root allowed", async () => {
+    const { artifactDir } = await load({ UPDATE_DOCS_EVIDENCE: "", QA_EVIDENCE_DIR: "" });
+    expect(artifactDir("responsive")).toBe(path.join(FE, "test-results", "qa-artifacts", "responsive"));
+    expect(artifactDir()).toBe(path.join(FE, "test-results", "qa-artifacts"));
+  });
+
+  it("follows QA_EVIDENCE_DIR and ignores the docs opt-in", async () => {
+    const root = path.resolve(FE, "..", "..", "qa-out");
+    const { artifactDir } = await load({ UPDATE_DOCS_EVIDENCE: "1", QA_EVIDENCE_DIR: root });
+    expect(artifactDir("responsive")).toBe(path.join(root, "qa-artifacts", "responsive"));
+  });
+
+  it.each(["..", "../docs-evidence", "../../src"])("refuses %j", async (rel) => {
+    const { artifactDir } = await load({ UPDATE_DOCS_EVIDENCE: "", QA_EVIDENCE_DIR: "" });
+    expect(() => artifactDir(rel)).toThrow(/is outside/);
   });
 });

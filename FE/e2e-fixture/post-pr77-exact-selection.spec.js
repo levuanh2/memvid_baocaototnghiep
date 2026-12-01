@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "qa-artifacts", "post-pr77-exact-selection");
+const OUT = artifactDir("post-pr77-exact-selection");
 fs.mkdirSync(OUT, { recursive: true });
 const CHILDREN = ["A", "B", "C", "D"];
 const marker = (id) => `me-export-check[data-node-id="${id}"]`;

@@ -1,4 +1,5 @@
-// Test output isolation (V9.3 Task 3). A Playwright run writes only under FE/test-results/.
+// Test output isolation (V9.3 Task 3). A Playwright run writes only under FE/test-results/
+// (or QA_EVIDENCE_DIR), through evidenceDir() and artifactDir() below.
 // The screenshots committed in docs/ are refreshed only on explicit opt-in:
 //   UPDATE_DOCS_EVIDENCE=1 npx playwright test ...
 // Keep a run's evidence across runs: QA_EVIDENCE_DIR=<dir outside the repo> npx playwright test ...
@@ -19,17 +20,25 @@ const inside = (root, p) => {
   return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
 };
 
-// Directory for evidence that docs/<rel> also keeps. Default FE/test-results/docs-evidence/<rel>,
-// which Playwright empties at the start of every run: to keep a run's evidence, point
-// QA_EVIDENCE_DIR at a directory outside the repo. docs/<rel> only with UPDATE_DOCS_EVIDENCE=1.
-// Throws if <rel> resolves outside its root.
-export function evidenceDir(rel) {
-  const root = UPDATE_DOCS
-    ? DOCS
-    : path.resolve(process.env.QA_EVIDENCE_DIR || path.join(FE, "test-results", "docs-evidence"));
+// Root for everything a run writes: FE/test-results (Playwright empties it at the start of every
+// run), or QA_EVIDENCE_DIR when set, to keep a run's output (point it outside the repo).
+const outputRoot = () => path.resolve(process.env.QA_EVIDENCE_DIR || path.join(FE, "test-results"));
+
+function under(root, rel, allowRoot) {
   const dir = path.resolve(root, rel);
-  if (!inside(root, dir)) throw new Error(`evidence path ${dir} is outside ${root}`);
+  if (!(inside(root, dir) || (allowRoot && dir === root))) throw new Error(`output path ${dir} is outside ${root}`);
   return dir;
+}
+
+// Evidence that docs/<rel> also keeps: <output root>/docs-evidence/<rel>, or docs/<rel> only with
+// UPDATE_DOCS_EVIDENCE=1. Throws if <rel> resolves outside its root.
+export function evidenceDir(rel) {
+  return under(UPDATE_DOCS ? DOCS : path.join(outputRoot(), "docs-evidence"), rel, false);
+}
+
+// Other QA output (screenshots, measurements, downloaded exports): <output root>/qa-artifacts/<rel>.
+export function artifactDir(rel = "") {
+  return under(path.join(outputRoot(), "qa-artifacts"), rel, true);
 }
 
 // ponytail: mtime of every tracked file, a few thousand stats; hash contents if mtime ever lies.

@@ -1,10 +1,11 @@
 // V5-A: the StudyMap mark replaces the retired "M" seal on the landing header and the app shell.
 // Below lg the shell hides the wordmark, so the mark alone carries the brand there.
 import { test, expect } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
 import fs from "node:fs";
 import path from "node:path";
 
-const OUT = process.env.BRAND_QA_DIR || path.join(process.cwd(), "qa-artifacts", "brand-mark");
+const OUT = process.env.BRAND_QA_DIR || artifactDir("brand-mark");
 fs.mkdirSync(OUT, { recursive: true });
 const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
 

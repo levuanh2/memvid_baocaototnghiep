@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from pathlib import Path
 
 import fitz
@@ -12,7 +13,8 @@ from PIL import Image
 from services.mindmap.export.pdf_serializer import serialize_pdf
 
 HERE = Path(__file__).resolve().parent
-ARTIFACTS = HERE.parent / "qa-artifacts" / "multi-branch-export-raster-connectors"
+# Same location as artifactDir() in FE/playwright.output.js.
+ARTIFACTS = Path(os.environ.get("QA_EVIDENCE_DIR") or HERE.parent / "test-results") / "qa-artifacts" / "multi-branch-export-raster-connectors"
 SCENARIOS = ("auto-context", "parent-suppressed", "parent-restored", "mixed-left-right")
 
 

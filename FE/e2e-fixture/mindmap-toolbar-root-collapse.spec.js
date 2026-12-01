@@ -1,8 +1,9 @@
 import { test, expect } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
 import fs from "node:fs";
 import path from "node:path";
 
-const ARTIFACT_DIR = path.join(process.cwd(), "qa-artifacts", "mindmap-toolbar-root-collapse");
+const ARTIFACT_DIR = artifactDir("mindmap-toolbar-root-collapse");
 fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
 
 const MAP_A = "fixture-map-a";
