@@ -9705,3 +9705,20 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   cause, tracked as ZOOM-1.
 - **Prevention:** never `setContent` test artifacts into a page that ran the app; render them in a
   fresh window (`about:blank` first, or a new page).
+
+## Reader passage to Notes: staged, never saved on arrival (V93-F2 design, 2026-12-02)
+
+- **Contract (N7):** "Ghi chú đoạn này" in the Reader toolbar sends the selected text (or, with no
+  selection, the cited paragraph) with its real source: document label, `Mục <order+1>: <section>`,
+  `đoạn <chunk_index+1>` or a range. MainLayout stores it as `noteHandoff` for the signed-in user
+  and switches to Notes with `setWorkspaceMode("notes")` (the same path as a Reader citation, so
+  the XB-5 `?tab=` echo rules apply). NotesPane picks the passage's own document and shows the
+  passage in a staged region; the note is untouched until "Thêm vào ghi chú", which appends the
+  quote and source and saves once. "Bỏ đoạn trích" discards. Refused past `NOTE_MAX`; another
+  account's hand-off is ignored and cleared on account change; a missing document is reported.
+- **Hazards avoided:** the button's `mousedown` is prevented, otherwise some browsers collapse the
+  selection before `click` and the hand-off reads nothing. The quote is built from the loaded
+  chunk metadata, never from free text, so the source cannot point at another document.
+- **Regression:** `readerNote.test.js` (5), `ReaderPane.test.jsx` "note hand-off" (4),
+  `NotesPane.test.jsx` "passage from the Reader" (6), `e2e-fixture/reader-to-notes.spec.js`
+  (Chromium, Firefox, WebKit).

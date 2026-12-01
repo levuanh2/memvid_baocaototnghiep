@@ -8,12 +8,13 @@ import {
   NOTE_MAX, readNote, writeNote, deleteNote,
   setPendingNote, clearPendingNote, resolveWorkspaceDocument,
 } from "../../utils/notesPreview";
+import { readerNoteBlock } from "../../utils/readerNote";
 
 const SAVE_DELAY_MS = 600;
 const soVN = (n) => n.toLocaleString("vi-VN");
 const gio = (iso) => new Date(iso).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", hour12: false });
 
-export default function NotesPane({ active, userId, selectedSources = [], loadDocuments = listDocuments }) {
+export default function NotesPane({ active, userId, selectedSources = [], loadDocuments = listDocuments, handoff = null, onHandoffDone }) {
   // Every piece of per-account state carries the account it belongs to, and is only used while
   // that is still the signed-in account: a direct account switch renders nothing of the previous
   // account, not even for the first commit before the reload effect runs (V9.3 Task 6A).
@@ -57,6 +58,20 @@ export default function NotesPane({ active, userId, selectedSources = [], loadDo
     load();
     return () => { docsRequest.current += 1; };
   }, [opened, userId, load]);
+
+  // V93-F2 (N7): a Reader passage for this account, staged until the user adds or discards it.
+  // It is never saved on arrival; "Thêm vào ghi chú" is the explicit confirmation.
+  const [settledNonce, setSettledNonce] = useState(null);
+  const [stagedError, setStagedError] = useState("");
+  const staged = handoff && handoff.userId === userId && handoff.nonce !== settledNonce ? handoff : null;
+  const stagedDoc = staged ? docs?.find((d) => d.document_id === staged.documentId) || null : null;
+  const pickedForHandoff = useRef(null);
+  useEffect(() => {
+    if (!staged || !stagedDoc || pickedForHandoff.current === staged.nonce) return;
+    pickedForHandoff.current = staged.nonce;
+    setStagedError("");
+    setPickedFor({ userId, id: staged.documentId });
+  }, [staged, stagedDoc, userId]);
 
   const resolved = docs ? resolveWorkspaceDocument(selectedSources, docs) : null;
   const docId = pickedId || resolved?.document?.document_id || "";
@@ -113,6 +128,27 @@ export default function NotesPane({ active, userId, selectedSources = [], loadDo
     setStatus({ kind: "idle" });
   };
   const cancelDelete = () => { setConfirming(false); returnFocus.current = true; };
+
+  const settleStaged = () => {
+    setSettledNonce(staged.nonce);
+    setStagedError("");
+    onHandoffDone?.();
+  };
+  const addStaged = () => {
+    const block = readerNoteBlock(staged);
+    const next = text ? `${text}\n\n${block}` : block;
+    if (next.length > NOTE_MAX) {
+      setStagedError(`Thêm đoạn trích sẽ vượt giới hạn ${soVN(NOTE_MAX)} ký tự của một ghi chú, nên chưa thêm. Rút gọn ghi chú rồi thử lại.`);
+      return;
+    }
+    clearTimeout(timer.current);
+    timer.current = null;
+    setText(next);
+    current.current = { userId: loaded.userId, docId: loaded.docId, text: next, dirty: true };
+    setPendingNote(loaded.userId, loaded.docId, next);
+    current.current.dirty = !save(loaded.userId, loaded.docId, next).ok;
+    settleStaged();
+  };
   // #210 review P3: focus goes into the confirmation (the safe choice) and back to the trigger.
   useEffect(() => {
     if (confirming) cancelRef.current?.focus();
@@ -160,6 +196,31 @@ export default function NotesPane({ active, userId, selectedSources = [], loadDo
                 <p className="text-caption text-text-secondary">Có nhiều tài liệu cùng tên nguồn này. Chọn đúng tài liệu để ghi chú.</p>
               )}
             </div>
+
+            {staged && (
+              <div data-notes-staged="" role="region" aria-label="Đoạn trích chờ thêm vào ghi chú"
+                className="notes-pane__staged flex flex-col gap-2 rounded-[8px] border border-border px-3 py-3 text-small">
+                {!stagedDoc ? (
+                  <p>Tài liệu của đoạn trích này không còn trong Thư viện, nên không thêm được vào ghi chú.</p>
+                ) : (
+                  <>
+                    <p className="text-text-secondary">Đoạn trích từ Đọc tài liệu, chưa lưu. Xem lại rồi chọn thêm hoặc bỏ.</p>
+                    <blockquote className="border-l-2 border-border pl-3 text-text-primary whitespace-pre-wrap">“{staged.text}”</blockquote>
+                    <p className="text-caption text-text-secondary">— {staged.source}</p>
+                    {docId !== staged.documentId && (
+                      <p className="text-caption text-text-secondary">Đoạn trích thuộc “{stagedDoc.title || stagedDoc.document_id}”. Chọn lại tài liệu đó để thêm.</p>
+                    )}
+                  </>
+                )}
+                {stagedError && <p role="alert" className="notes-pane__alert">{stagedError}</p>}
+                <div className="flex flex-wrap items-center gap-2">
+                  {stagedDoc && docId === staged.documentId && loaded.userId === userId && loaded.docId === docId && (
+                    <button type="button" className="notes-pane__btn" onClick={addStaged}>Thêm vào ghi chú</button>
+                  )}
+                  <button type="button" className="notes-pane__btn" onClick={settleStaged}>Bỏ đoạn trích</button>
+                </div>
+              </div>
+            )}
 
             {doc && loaded.userId === userId && loaded.docId === docId && (
               <div className="flex flex-col gap-2">

@@ -312,6 +312,17 @@ export default function MainLayout({
     setReaderCitation({ ...citation, nonce: Date.now() });
     setWorkspaceMode("reader");
   }, []);
+  // V93-F2 (N7): a Reader passage for the signed-in user's note, staged in Notes (never saved on
+  // arrival). Same mode switch as a citation, so the ?tab= echo rules (XB-5) apply unchanged.
+  const userIdForNotes = user?.id ?? null;
+  const [noteHandoff, setNoteHandoff] = useState(null);
+  useEffect(() => { setNoteHandoff(null); }, [userIdForNotes]);
+  const onReaderNote = useCallback((passage) => {
+    if (!userIdForNotes) return;
+    setNoteHandoff({ ...passage, userId: userIdForNotes, nonce: Date.now() });
+    setWorkspaceMode("notes");
+  }, [userIdForNotes]);
+  const onNoteHandoffDone = useCallback(() => setNoteHandoff(null), []);
   const openTimeline = useCallback(() => {
     setRightView("timeline");
     if (panel.drawer) openRight(); else setRightCollapsed(false);
@@ -1232,7 +1243,8 @@ export default function MainLayout({
             summaryListLoading={libraries.summaryInitialLoading}
             onSummaryContextChange={setSummaryContext}
             readerCitation={readerCitation}
-            notesProps={{ active: workspaceMode === "notes", userId: user?.id ?? null, selectedSources }}
+            notesProps={{ active: workspaceMode === "notes", userId: user?.id ?? null, selectedSources, handoff: noteHandoff, onHandoffDone: onNoteHandoffDone }}
+            onReaderNote={onReaderNote}
             controller={mindMapController}
           />
         </main>
