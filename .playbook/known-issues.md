@@ -9555,8 +9555,10 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   `data-mindmap-render-state="ready"` (no fit runs after it), then scales and checks `scaleVal`.
   Used by `post-pr77-exact-selection` (2 sites), `exact-branch-artifact-gates`,
   `exact-node-export-v3`. No timeout, sleep or assertion changed.
-- **Regression:** `mindmap-zoom-before-fit.spec.js` keeps `.me-container` at 0x0 until 800 ms after
-  `mind` is exposed, so the fit always lands after an early zoom (deterministic, not timed). Red
+- **Regression:** `mindmap-zoom-before-fit.spec.js` keeps `.me-container` at 0x0 (no fit can run)
+  until the first `mind.scale()` has completed, so an early zoom is always followed by the fit,
+  whatever the host speed; a timer releases the hold 800 ms after exposure for the fixed helper,
+  which never scales while held (hold made scale-triggered after Codex review, P3). Red
   `ab8afd2` (helper with the old behaviour): 3/3 fail on Chromium (`scaleVal` 1 / 1 / 0.634).
   Green: 15/15 (`--repeat-each=5`) on Chromium and WebKit; the three caller specs 16/16 Chromium,
   15/16 WebKit, where the one failure is `post-pr77:58` timing out at 45 s waiting for a download:

@@ -2,8 +2,10 @@
 // initial fit poll runs; the poll's first validated tick calls mind.scaleFit() and only then sets
 // data-mindmap-render-state="ready". A spec that zooms as soon as `mind` exists is overwritten when
 // that fit lands later, which on a loaded WebKit host happened in 1-3% of page loads
-// (post-pr77-exact-selection.spec.js:58). Here the canvas container is kept at 0x0 until 800 ms
-// after `mind` is exposed, so the fit always lands after an early zoom: deterministic, not timed.
+// (post-pr77-exact-selection.spec.js:58). Here the canvas container is kept at 0x0, so no fit can
+// run, until the first mind.scale() call has completed: a zoom issued before "ready" is therefore
+// always followed by the fit (fails every time, whatever the host speed). A spec that waits for
+// "ready" never scales while held, so a timer releases the hold 800 ms after `mind` is exposed.
 import { test, expect } from "@playwright/test";
 import { openMindAndZoom } from "./mindmapZoom.js";
 
@@ -18,7 +20,15 @@ test.beforeEach(async ({ page }) => {
       get: () => fixture,
       set: (value) => {
         fixture = value;
-        if (value?.mind && !window.__zoomHoldTimer) window.__zoomHoldTimer = setTimeout(() => hold.remove(), 800);
+        const mind = value?.mind;
+        if (!mind || window.__zoomHoldTimer) return;
+        window.__zoomHoldTimer = setTimeout(() => hold.remove(), 800);
+        const scale = mind.scale;
+        mind.scale = function (...args) {
+          const result = scale.apply(this, args);
+          hold.remove();
+          return result;
+        };
       },
     });
   });
