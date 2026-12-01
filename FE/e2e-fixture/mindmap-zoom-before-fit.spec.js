@@ -3,9 +3,9 @@
 // data-mindmap-render-state="ready". A spec that zooms as soon as `mind` exists is overwritten when
 // that fit lands later, which on a loaded WebKit host happened in 1-3% of page loads
 // (post-pr77-exact-selection.spec.js:58). Here the canvas container is kept at 0x0, so no fit can
-// run, until the first mind.scale() call has completed: a zoom issued before "ready" is therefore
-// always followed by the fit (fails every time, whatever the host speed). A spec that waits for
-// "ready" never scales while held, so a timer releases the hold 800 ms after `mind` is exposed.
+// run, until the first mind.scale() call has completed: a zoom issued before "ready" is then
+// followed by the fit. A spec that waits for "ready" never scales while held, so a timer releases
+// the hold 800 ms after `mind` is exposed; an old-style zoom later than that would escape the hold.
 import { test, expect } from "@playwright/test";
 import { openMindAndZoom } from "./mindmapZoom.js";
 

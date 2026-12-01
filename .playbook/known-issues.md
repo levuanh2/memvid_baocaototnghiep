@@ -9556,9 +9556,10 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   Used by `post-pr77-exact-selection` (2 sites), `exact-branch-artifact-gates`,
   `exact-node-export-v3`. No timeout, sleep or assertion changed.
 - **Regression:** `mindmap-zoom-before-fit.spec.js` keeps `.me-container` at 0x0 (no fit can run)
-  until the first `mind.scale()` has completed, so an early zoom is always followed by the fit,
-  whatever the host speed; a timer releases the hold 800 ms after exposure for the fixed helper,
-  which never scales while held (hold made scale-triggered after Codex review, P3). Red
+  until the first `mind.scale()` has completed, so an early zoom is followed by the fit; a timer
+  releases the hold 800 ms after exposure for the fixed helper, which never scales while held.
+  Limit: an old-style zoom arriving more than 800 ms after exposure would escape (Playwright's
+  evaluate takes milliseconds; red 3/3 and 9/9). Red
   `ab8afd2` (helper with the old behaviour): 3/3 fail on Chromium (`scaleVal` 1 / 1 / 0.634).
   Green: 15/15 (`--repeat-each=5`) on Chromium and WebKit; the three caller specs 16/16 Chromium,
   15/16 WebKit, where the one failure is `post-pr77:58` timing out at 45 s waiting for a download:
