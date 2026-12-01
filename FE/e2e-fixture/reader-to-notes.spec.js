@@ -5,10 +5,11 @@ import { test, expect } from "@playwright/test";
 
 const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
 const DOC = { document_id: "d1", source_stem: "alpha", title: "Hệ điều hành.md", status: "completed" };
-const SECTIONS = [{ section_id: "s1", title: "Tiến trình", level: 1, order_index: 0 }];
+const SECTIONS = [{ section_id: "s1", title: "Tiến trình", level: 1, order_index: 0 }, { section_id: "s2", title: "Bộ nhớ", level: 1, order_index: 1 }];
 const CHUNKS = [
   { chunk_id: "chunk-a", embedding_id: "301", chunk_index: 0, section_id: "s1", text: "Tiến trình là một chương trình đang chạy." },
   { chunk_id: "chunk-b", embedding_id: "302", chunk_index: 1, section_id: "s1", text: "Mỗi tiến trình có không gian địa chỉ riêng." },
+  { chunk_id: "chunk-c", embedding_id: "303", chunk_index: 2, section_id: "s2", text: "Bộ nhớ ảo tách địa chỉ khỏi bộ nhớ vật lý." },
 ];
 const NOTE_KEY = "studymap.notes.v1:u1:d1";
 
@@ -100,4 +101,19 @@ test("390px: the button fits the Reader toolbar without horizontal scrolling", a
   expect(box.x + box.width).toBeLessThanOrEqual(390);
   expect(box.height).toBeGreaterThanOrEqual(40);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("a passage running from one section into the next cites both sections", async ({ page }) => {
+  await openReader(page);
+  await page.evaluate(() => {
+    const a = document.querySelector("[data-reader-chunk='chunk-b'] p").firstChild;
+    const c = document.querySelector("[data-reader-chunk='chunk-c'] p").firstChild;
+    const range = document.createRange();
+    range.setStart(a, a.data.indexOf("không gian"));
+    range.setEnd(c, c.data.indexOf(" tách"));
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(range);
+  });
+  await page.getByRole("button", { name: "Ghi chú đoạn này" }).click();
+  await expect(staged(page)).toContainText("— Hệ điều hành.md · Mục 1: Tiến trình – Mục 2: Bộ nhớ · đoạn 2–3");
 });

@@ -225,9 +225,9 @@ export default function ReaderPane({ active = false, selectedSources = [], citat
       return;
     }
     setNoteHint("");
-    const section = first.section_id == null ? null
-      : sections.find((s) => String(s.section_id) === String(first.section_id)) || null;
-    onNote?.({ documentId: currentDocument.document_id, text, source: readerNoteSource({ document: currentDocument, section, first, last }) });
+    const sectionOf = (chunk) => (chunk?.section_id == null ? null
+      : sections.find((s) => String(s.section_id) === String(chunk.section_id)) || null);
+    onNote?.({ documentId: currentDocument.document_id, text, source: readerNoteSource({ document: currentDocument, section: sectionOf(first), lastSection: sectionOf(last), first, last }) });
   };
 
   if (!opened) return null;

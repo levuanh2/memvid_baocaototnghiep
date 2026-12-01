@@ -9722,3 +9722,8 @@ except `test_rollback_preflight.py`, written together with the module it tests.
 - **Regression:** `readerNote.test.js` (5), `ReaderPane.test.jsx` "note hand-off" (4),
   `NotesPane.test.jsx` "passage from the Reader" (6), `e2e-fixture/reader-to-notes.spec.js`
   (Chromium, Firefox, WebKit).
+- **Review of #230 (Codex P2/P3):** a selection from one section into the next was cited with the
+  first section only; the source now names both (`Mục 1: A – Mục 2: B`). Both ends of a selection
+  must be inside paragraphs: text from a heading or the file notice is refused (hint shown), never
+  cited as a paragraph. #229 and #230 both edit NotesPane: when both are integrated, keep the
+  `NOTE_WRITTEN_EVENT` listener and the staged region, and test an append while a passage is staged.

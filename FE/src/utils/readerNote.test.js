@@ -11,6 +11,10 @@ describe("readerNoteSource", () => {
     expect(readerNoteSource({ document: document_, section: { title: "Tiến trình", order_index: 1 }, first: { chunk_index: 4 }, last: { chunk_index: 4 } }))
       .toBe("Hệ điều hành.pdf · Mục 2: Tiến trình · đoạn 5");
   });
+  it("names both sections when the passage runs from one section into the next (#230 review P2)", () => {
+    expect(readerNoteSource({ document: document_, section: { title: "Tiến trình", order_index: 0 }, lastSection: { title: "Bộ nhớ", order_index: 1 }, first: { chunk_index: 3 }, last: { chunk_index: 4 } }))
+      .toBe("Hệ điều hành.pdf · Mục 1: Tiến trình – Mục 2: Bộ nhớ · đoạn 4–5");
+  });
   it("gives a range when the passage spans several paragraphs, and omits a missing section", () => {
     expect(readerNoteSource({ document: document_, section: null, first: { chunk_index: 4 }, last: { chunk_index: 6 } }))
       .toBe("Hệ điều hành.pdf · đoạn 5–7");
@@ -50,6 +54,18 @@ describe("selectionInReader", () => {
     const t5 = document.getElementById("p5").firstChild;
     expect(selectionInReader(root, select(t4, 0, t4, 10))).toEqual({ text: "Tiến trình", firstChunkId: "c4", lastChunkId: "c4" });
     expect(selectionInReader(root, select(t4, 11, t5, 4))).toMatchObject({ firstChunkId: "c4", lastChunkId: "c5" });
+  });
+
+  it("refuses a selection that starts or ends outside a paragraph (heading, notice) (#230 review P3)", () => {
+    document.body.innerHTML = `
+      <article id="reader">
+        <h2 id="h">Tiến trình</h2>
+        <div data-reader-chunk="c4"><p id="p4">Tiến trình là chương trình đang chạy.</p></div>
+      </article>`;
+    const root = document.getElementById("reader");
+    const h = document.getElementById("h").firstChild;
+    const t4 = document.getElementById("p4").firstChild;
+    expect(selectionInReader(root, select(h, 0, t4, 10))).toBeNull();
   });
 
   it("ignores no selection, a collapsed one, whitespace only, and a selection outside the reader", () => {
