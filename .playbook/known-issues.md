@@ -9539,6 +9539,46 @@ except `test_rollback_preflight.py`, written together with the module it tests.
 - **Prevention:** normalise a value at the boundary where it is stored or compared, never rely on
   the browser's serialization of a form control.
 
+## Fixture runs rewrote committed docs evidence (TEST-OUT-1, fixed 2026-12-01)
+
+- **Symptom:** a full Firefox/WebKit fixture run on #225's merge left 58 tracked files modified:
+  screenshots and metrics JSON in `docs/ui-ux-v4-1/evidence/` and
+  `docs/ui-ux-v4-design/round6-qa-evidence/`, `round7-qa-evidence/`, now with other engines'
+  pixels. A `git add -A` would have replaced earlier QA rounds' evidence.
+- **Root cause:** five fixture specs (`knowledge-map-header`, `quiz-result-next-step`,
+  `right-panel-tabs`, `round6-library-action-matrix`, `round7-1-qa`) and `e2e/usage-visual.spec.js`
+  wrote straight into `docs/`. Nothing told a run apart from a deliberate evidence refresh, and
+  nothing checked that a run leaves the repo unchanged.
+- **Fix:** `FE/playwright.output.js`. Every run writes under one output root: `FE/test-results/`,
+  or `QA_EVIDENCE_DIR` when set (Playwright empties `test-results/` at the start of every run, so
+  point it outside the repo to keep a run's output). `evidenceDir(rel)` gives
+  `<root>/docs-evidence/<rel>`, or `docs/<rel>` only with `UPDATE_DOCS_EVIDENCE=1`;
+  `artifactDir(rel)` gives `<root>/qa-artifacts/<rel>` and replaces the 27 specs' own
+  `FE/qa-artifacts/` paths (ignored by git, but a second unmanaged output location). Both throw
+  if `rel` resolves outside their root. Its default export is a
+  `globalSetup` in both Playwright configs: it records the mtime of every `git ls-files` path and
+  fails the run if any changed (docs/ exempt only under the opt-in).
+- **Regression:** red `0aed2b3` (guard only): `quiz-result-next-step.spec.js` passed its 2 tests
+  and the run failed, naming the 4 docs PNGs it wrote. Green: the full Chromium fixture suite under
+  the guard wrote 0 tracked files and put the same 58 files under `QA_EVIDENCE_DIR`.
+  `FE/playwright.output.test.js` (Vitest, 13 tests) covers defaults, override, opt-in and path
+  refusal for both helpers.
+  `e2e/usage-visual.spec.js` needs the real backend: changed the same way, NOT RUN.
+- **Prevention:** a test writes under its output directory, never into the repo; the guard makes
+  that a failing run, not a review comment. Lint before committing a mechanical rename: the first
+  fix commit left a local `evidenceDir` shadowing the import in round6 (a parse error that stopped
+  the whole run), caught by `eslint` only after a wasted suite run.
+- **Hardening after agy review of #227 (P2):** (1) the guard watched only tracked files, so a
+  spec writing a *new* file into `docs/` or `FE/src/` passed; it now also records untracked files
+  git would pick up (`git ls-files --cached --others --exclude-standard`). (2) `QA_EVIDENCE_DIR`
+  pointing inside the repo (`.`, `src`, `../docs/tmp`) wrote output into the repo; it is now
+  refused unless under `FE/test-results`, and a relative value resolves from `FE/` in both the JS
+  helper and the Python verifiers (before, Python resolved it from its own CWD). (3)
+  `qa/verify_exact_node_v2_pdf_artifacts.py` still defaulted to `FE/qa-artifacts/exact-node-v2`
+  after its spec moved to `artifactDir("exact-node-v2")`, so it ran on a missing directory; it
+  now uses the same location. Red: 6 new Vitest cases failed (`task3-p2-red.log`); green 21/21.
+  Prevention: when a writer moves, grep the old path for readers (`git grep qa-artifacts`).
+
 ## A fixture spec's zoom was overwritten by the initial fit (ZOOM-1, fixed 2026-12-01)
 
 - **Symptom:** `post-pr77-exact-selection.spec.js:58` on WebKit sometimes failed

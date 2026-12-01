@@ -1,13 +1,14 @@
 // Guided create gate, with the capability response deliberately held open.
 // Same mocked-API harness as mobile-header-visual.spec.js. No backend, no
 // provider: every generation POST is counted and answered with 500, and the
-// suite asserts zero POSTs. Writes screenshots to qa-artifacts/guided-capability-delay.
+// suite asserts zero POSTs. Writes screenshots to artifactDir("guided-capability-delay").
 import { test, expect } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
 import { chooseMode, waitForModeControl } from "./workspaceMode.js";
 import fs from "node:fs";
 import path from "node:path";
 
-const OUT = process.env.GUIDED_CAPABILITY_QA_DIR || path.join(process.cwd(), "qa-artifacts", "guided-capability-delay");
+const OUT = process.env.GUIDED_CAPABILITY_QA_DIR || artifactDir("guided-capability-delay");
 fs.mkdirSync(OUT, { recursive: true });
 
 const API = /localhost:8080\//;
