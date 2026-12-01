@@ -1,0 +1,49 @@
+// @vitest-environment jsdom
+// V93-F5 (P2): a document, quiz or attempt that is not the user's (403) or does not exist (404)
+// gets one safe "not found / no access" state: no retry, a way back, nothing about the item.
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import StudyShell from "./StudyShell";
+import { laKhongTimThay } from "../../utils/studyApi";
+
+vi.mock("../../study/useStudyContext", () => ({
+  useStudyContext: () => ({ selectedDocument: null, selectedTopic: null, selectedEntity: null, selectedQuestion: null, selectionSource: null }),
+}));
+
+let container, root;
+afterEach(() => { if (root) act(() => root.unmount()); container?.remove(); container = root = null; });
+
+async function render(props) {
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(async () => {
+    root.render(<MemoryRouter initialEntries={["/app/study/map/x"]}><StudyShell title="Bản đồ kiến thức" backTo="/app/study" backLabel="Về Thư viện" {...props}><p>nội dung</p></StudyShell></MemoryRouter>);
+  });
+}
+
+describe("StudyShell notFound", () => {
+  it("shows the not-found / no-access state with a way back and no retry", async () => {
+    await render({ notFound: true, error: "Tài nguyên không tồn tại hoặc bạn không có quyền truy cập.", onRetry: () => {} });
+    const main = container.querySelector("main");
+    expect(main.querySelector("h2").textContent).toBe("Không mở được nội dung này");
+    expect(main.textContent).toContain("không tồn tại, đã bị xoá, hoặc thuộc tài khoản khác");
+    expect([...main.querySelectorAll("button")].some((b) => b.textContent.includes("Thử lại"))).toBe(false);
+    expect(main.querySelector("a[href='/app/study']").textContent).toBe("Về Thư viện");
+    expect(main.textContent).not.toContain("nội dung");
+  });
+
+  it("keeps the ordinary error with retry for other failures", async () => {
+    await render({ error: "Không kết nối được máy chủ.", onRetry: () => {} });
+    expect([...container.querySelectorAll("button")].some((b) => b.textContent.includes("Thử lại"))).toBe(true);
+  });
+});
+
+describe("laKhongTimThay", () => {
+  it("is true only for 403 and 404", () => {
+    expect([403, 404, 401, 500, 0, undefined].map((status) => laKhongTimThay({ status }))).toEqual([true, true, false, false, false, false]);
+    expect(laKhongTimThay(null)).toBe(false);
+  });
+});
