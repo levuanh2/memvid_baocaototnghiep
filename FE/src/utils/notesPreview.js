@@ -41,6 +41,20 @@ export function writeNote(userId, documentId, text) {
   }
 }
 
+/**
+ * V93-F6 (P9): write only if the stored note is still the version this tab last loaded or saved
+ * (`expectedSavedAt`, null when there was none). Otherwise another tab saved in between: nothing is
+ * written and { ok: false, error: "conflict", current: { text, savedAt } } is returned.
+ */
+export function writeNoteIfUnchanged(userId, documentId, text, expectedSavedAt) {
+  const stored = readNote(userId, documentId);
+  if (stored.error) return { ok: false, error: stored.error };
+  if ((stored.savedAt || null) !== (expectedSavedAt || null)) {
+    return { ok: false, error: "conflict", current: { text: stored.text, savedAt: stored.savedAt } };
+  }
+  return writeNote(userId, documentId, text);
+}
+
 export function deleteNote(userId, documentId) {
   const key = noteKey(userId, documentId);
   if (!key) return { ok: false, error: "no_user" };

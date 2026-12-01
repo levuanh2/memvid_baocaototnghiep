@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { listDocuments } from "../../utils/studyApi";
 import {
   NOTE_MAX, readNote, writeNote, deleteNote,
-  setPendingNote, clearPendingNote, resolveWorkspaceDocument,
+  setPendingNote, clearPendingNote, resolveWorkspaceDocument, writeNoteIfUnchanged, noteKey,
 } from "../../utils/notesPreview";
 
 const SAVE_DELAY_MS = 600;
@@ -62,11 +62,23 @@ export default function NotesPane({ active, userId, selectedSources = [], loadDo
   const docId = pickedId || resolved?.document?.document_id || "";
   const doc = docs?.find((d) => d.document_id === docId) || null;
 
+  // V93-F6 (P9): another tab saving the same note. `conflict` holds the other tab's version until
+  // the user picks; autosave is paused meanwhile, so neither text is lost or silently replaced.
+  const [conflict, setConflict] = useState(null); // { text, savedAt }
+  const [conflictMsg, setConflictMsg] = useState("");
+  useEffect(() => { if (!conflict) setConflictMsg(""); }, [conflict]);
+  const conflictRef = useRef(null);
+  conflictRef.current = conflict;
+
   const save = useCallback((uid, id, value) => {
-    const r = writeNote(uid, id, value);
+    // Only over the version this tab last loaded or saved (`base`); otherwise it is a conflict.
+    const r = writeNoteIfUnchanged(uid, id, value, current.current.base);
     if (r.ok) {
+      current.current.base = r.savedAt;
       clearPendingNote(uid, id);
       setStatus({ kind: "saved", at: r.savedAt });
+    } else if (r.error === "conflict") {
+      setConflict(r.current);
     } else {
       setStatus({ kind: "error", error: r.error });
     }
@@ -77,7 +89,7 @@ export default function NotesPane({ active, userId, selectedSources = [], loadDo
     clearTimeout(timer.current);
     timer.current = null;
     const c = current.current;
-    if (!c.dirty || !c.userId || !c.docId) return;
+    if (!c.dirty || !c.userId || !c.docId || conflictRef.current) return;
     c.dirty = !save(c.userId, c.docId, c.text).ok;
   }, [save]);
 
@@ -88,15 +100,58 @@ export default function NotesPane({ active, userId, selectedSources = [], loadDo
     setText(r.text);
     setConfirming(false);
     setStatus(r.error ? { kind: "error", error: "blocked" } : r.savedAt ? { kind: "saved", at: r.savedAt } : { kind: "idle" });
-    current.current = { userId, docId, text: r.text, dirty: false };
+    current.current = { userId, docId, text: r.text, dirty: false, base: r.savedAt || null };
+    setConflict(null);
     setLoaded({ userId, docId });
     return () => flushNow();
   }, [userId, docId, flushNow]);
 
+  // Another tab wrote this user's note for this document (other keys are ignored): with nothing
+  // unsaved here, show its text; with unsaved typing here, keep both until the user picks.
+  useEffect(() => {
+    const onStorage = (e) => {
+      const c = current.current;
+      if (!c.userId || !c.docId || e.key !== noteKey(c.userId, c.docId)) return;
+      let theirs = { text: "", savedAt: null };
+      try { const v = e.newValue ? JSON.parse(e.newValue) : null; if (v) theirs = { text: String(v.text ?? ""), savedAt: v.savedAt || null }; } catch { /* unreadable: treat as empty */ }
+      if (c.dirty || conflictRef.current) { setConflict(theirs); return; }
+      setText(theirs.text);
+      current.current = { ...c, text: theirs.text, base: theirs.savedAt };
+      setStatus(theirs.savedAt ? { kind: "saved", at: theirs.savedAt } : { kind: "idle" });
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  const resolveConflict = (choice) => {
+    const c = current.current;
+    const theirs = conflictRef.current;
+    if (!theirs) return;
+    clearTimeout(timer.current);
+    timer.current = null;
+    if (choice === "theirs") {
+      setText(theirs.text);
+      current.current = { ...c, text: theirs.text, dirty: false, base: theirs.savedAt };
+      clearPendingNote(c.userId, c.docId);
+      setConflict(null);
+      return;
+    }
+    const next = choice === "both" ? `${c.text}\n\n— Bản đã lưu ở tab khác —\n${theirs.text}` : c.text;
+    if (next.length > NOTE_MAX) { setConflictMsg(`Gộp cả hai sẽ vượt giới hạn ${soVN(NOTE_MAX)} ký tự. Chọn một bản, hoặc rút gọn rồi thử lại.`); return; }
+    // The user chose explicitly: write over the other tab's version.
+    const r = writeNote(c.userId, c.docId, next);
+    if (!r.ok) { setStatus({ kind: "error", error: r.error }); return; }
+    setText(next);
+    current.current = { ...c, text: next, dirty: false, base: r.savedAt };
+    clearPendingNote(c.userId, c.docId);
+    setStatus({ kind: "saved", at: r.savedAt });
+    setConflict(null);
+  };
+
   const onChange = (e) => {
     const value = e.target.value;
     setText(value);
-    current.current = { userId: loaded.userId, docId: loaded.docId, text: value, dirty: true };
+    current.current = { ...current.current, userId: loaded.userId, docId: loaded.docId, text: value, dirty: true };
     setPendingNote(loaded.userId, loaded.docId, value);
     clearTimeout(timer.current);
     timer.current = setTimeout(flushNow, SAVE_DELAY_MS);
@@ -163,6 +218,23 @@ export default function NotesPane({ active, userId, selectedSources = [], loadDo
 
             {doc && loaded.userId === userId && loaded.docId === docId && (
               <div className="flex flex-col gap-2">
+                {conflict && (
+                  <div data-notes-conflict="" role="region" aria-label="Ghi chú bị sửa ở tab khác"
+                    className="notes-pane__alert flex flex-col gap-2 text-small">
+                    <p role="alert">Tab khác vừa lưu ghi chú này, trong khi tab này còn thay đổi chưa lưu. Chưa bản nào bị ghi đè: chọn bản giữ lại.</p>
+                    <div>
+                      <p className="text-caption text-text-secondary mb-1">Bản đã lưu ở tab khác</p>
+                      <blockquote className="whitespace-pre-wrap border-l-2 border-border pl-3 max-h-40 overflow-y-auto">{conflict.text || "(trống)"}</blockquote>
+                    </div>
+                    <p className="text-caption text-text-secondary">Bản của tab này là nội dung đang có trong ô bên dưới.</p>
+                    {conflictMsg && <p role="alert">{conflictMsg}</p>}
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" className="notes-pane__btn" onClick={() => resolveConflict("mine")}>Giữ bản của tab này</button>
+                      <button type="button" className="notes-pane__btn" onClick={() => resolveConflict("theirs")}>Dùng bản của tab khác</button>
+                      <button type="button" className="notes-pane__btn" onClick={() => resolveConflict("both")}>Giữ cả hai</button>
+                    </div>
+                  </div>
+                )}
                 <textarea
                   className="notes-pane__text"
                   aria-label={`Ghi chú cho ${doc.title || doc.document_id}`}

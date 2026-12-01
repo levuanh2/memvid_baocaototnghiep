@@ -9705,3 +9705,19 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   cause, tracked as ZOOM-1.
 - **Prevention:** never `setContent` test artifacts into a page that ran the app; render them in a
   fresh window (`about:blank` first, or a new page).
+
+## Notes: a second tab could silently overwrite the first (P9, fixed 2026-12-02, V93-F6)
+
+- **Symptom (design gap, scope P9):** two tabs on the same note; each saved its own copy 600 ms
+  after typing, so the later save replaced the other tab's text with no notice.
+- **Fix:** `writeNoteIfUnchanged(user, doc, text, base)` writes only over the version this tab last
+  loaded or saved (`savedAt`); otherwise it returns `conflict` and writes nothing. NotesPane keeps
+  `base`, listens to `storage` for its own key only (other accounts and documents ignored): with
+  nothing unsaved it shows the other text; with unsaved typing it opens a conflict region showing
+  the other tab's text, pauses autosave, and the user picks "Giữ bản của tab này", "Dùng bản của
+  tab khác" or "Giữ cả hai" (refused past the note limit). A save that finds a newer version with
+  no event seen also becomes a conflict.
+- **Known limit:** a draft left pending while a conflict is open is still written by the session-end
+  flush (logout) over the other version; recorded for review.
+- **Regression:** `notesPreview.test.js` writeNoteIfUnchanged (3), `NotesPane.test.jsx` "another
+  tab" (7), `e2e-fixture/notes-conflict.spec.js` (two real pages; Chromium, Firefox, WebKit).
