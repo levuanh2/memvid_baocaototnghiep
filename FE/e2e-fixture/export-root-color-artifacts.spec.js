@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { artifactDir } from "../playwright.output.js";
+import { renderArtifact } from "./renderArtifact.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -79,7 +80,7 @@ async function rasterColorMetrics(page, bytes, mime, target, region = null) {
 }
 
 async function rootRegionFromSvg(page, svg) {
-  await page.setContent(svg);
+  await renderArtifact(page, svg);
   return page.evaluate(() => {
     const scene = document.querySelector("body > svg");
     const node = document.querySelector('[data-nodeid="meROOT"]');

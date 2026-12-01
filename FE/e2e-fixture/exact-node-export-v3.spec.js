@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { artifactDir } from "../playwright.output.js";
+import { renderArtifact } from "./renderArtifact.js";
 import fs from "node:fs";
 import path from "node:path";
 import { openMindAndZoom } from "./mindmapZoom.js";
@@ -46,7 +47,7 @@ async function selectAndDownloadRaster(page, ids, format, filename) {
 
 async function rasterMetrics(page, filePath, mime) {
   const data = fs.readFileSync(filePath).toString("base64");
-  await page.setContent(`<img id="artifact" src="data:${mime};base64,${data}">`);
+  await renderArtifact(page, `<img id="artifact" src="data:${mime};base64,${data}">`);
   return page.locator("#artifact").evaluate(async (image) => {
     await image.decode();
     const canvas = document.createElement("canvas");
@@ -66,7 +67,7 @@ async function rasterMetrics(page, filePath, mime) {
 }
 
 async function inspectSvg(page, svg, ids) {
-  await page.setContent(svg);
+  await renderArtifact(page, svg);
   return page.evaluate((nodeIds) => Object.fromEntries(nodeIds.map((id) => {
     const topic = document.querySelector(`me-tpc[data-nodeid="me${id}"]`);
     const rect = topic.getBoundingClientRect();
@@ -121,7 +122,7 @@ test("selected left-side siblings keep their source direction, order and parent 
   const svg = fs.readFileSync(svgPath, "utf8");
   expect([...svg.matchAll(/data-nodeid="me([^" ]+)"/g)].map((match) => match[1]).sort()).toEqual(["A", "B", "P"]);
 
-  await page.setContent(svg);
+  await renderArtifact(page, svg);
   const exported = await page.evaluate(() => Object.fromEntries(["P", "A", "B"].map((id) => {
     const topic = document.querySelector(`me-tpc[data-nodeid="me${id}"]`);
     const rect = topic.getBoundingClientRect();
@@ -169,7 +170,7 @@ test("turning automatic parent inclusion off exports disconnected explicit nodes
   const svg = fs.readFileSync(svgPath, "utf8");
   expect([...svg.matchAll(/data-nodeid="me([^" ]+)"/g)].map((match) => match[1]).sort()).toEqual(["A", "B"]);
   expect(svg).not.toContain("__studymap_export_anchor__");
-  await page.setContent(svg);
+  await renderArtifact(page, svg);
   expect(await page.locator("svg.lines path, svg.subLines path").count()).toBe(0);
   const disconnected = await page.evaluate(() => ["A", "B"].map((id) => {
     const rect = document.querySelector(`me-tpc[data-nodeid="me${id}"]`).getBoundingClientRect();
@@ -326,7 +327,7 @@ test("all hierarchical auto-parent contract cases produce exact connected SVG id
       const actual = [...svg.matchAll(/data-nodeid="me([^" ]+)"/g)].map((match) => match[1]).sort();
       expect(actual, `case ${index + 1}`).toEqual([...scenario.rendered].sort());
       await timed(index, "render+check", async () => {
-        await page.setContent(svg);
+        await renderArtifact(page, svg);
         expect(await page.locator("svg.lines path, svg.subLines path").count(), `connectors in case ${index + 1}`).toBe(scenario.rendered.length - 1);
       });
     }

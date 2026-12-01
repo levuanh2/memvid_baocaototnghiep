@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { artifactDir } from "../playwright.output.js";
+import { renderArtifact } from "./renderArtifact.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -94,7 +95,7 @@ async function exportMixedBranchSvg(page, ids) {
 }
 
 async function inspectExportedTopology(page, svg, edges) {
-  await page.setContent(svg);
+  await renderArtifact(page, svg);
   return page.evaluate((expectedEdges) => {
     const nodeRects = Object.fromEntries([...document.querySelectorAll("me-tpc[data-nodeid]")].map((topic) => {
       const rect = topic.getBoundingClientRect();
