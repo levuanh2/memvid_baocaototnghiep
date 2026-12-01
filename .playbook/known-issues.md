@@ -9731,3 +9731,7 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   offers "Xem danh sách khái niệm" too. Focus enters the list on open and returns to the toggle
   on close (a combined `querySelector("a, b")` returns the first in DOM order: it picked the
   close button, not the active row, until split).
+- **Review of #231 (Codex P2/P3):** the list read the saved record, so an unsaved canvas edit (rename,
+  new node) was missing from it; it now reads the live tree through `liveRecordForExport` (the
+  export's own source) and re-renders on each canvas `operation`. Orphans go under the root as on
+  the canvas; `aria-expanded` dropped (no collapse control).

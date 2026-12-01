@@ -34,7 +34,6 @@ export default function ConceptList({ nodes, selectedId = null, onSelect }) {
       {rows.map((row, index) => (
         <li key={row.id} role="treeitem" ref={(el) => { if (el) refs.current.set(row.id, el); else refs.current.delete(row.id); }}
           aria-level={row.level} aria-posinset={row.posinset} aria-setsize={row.setsize}
-          aria-expanded={row.hasChildren ? "true" : undefined}
           aria-selected={row.id === selectedId ? "true" : "false"}
           tabIndex={row.id === tabId ? 0 : -1}
           className={`concept-list__item${row.id === selectedId ? " is-selected" : ""}`}

@@ -31,7 +31,8 @@ describe("ConceptList", () => {
       ["Ngữ cảnh", "3", "1", "1"],
       ["Bộ nhớ", "2", "2", "2"],
     ]);
-    expect(items()[1].getAttribute("aria-expanded")).toBe("true");
+    // No collapse control exists, so no aria-expanded (Codex review of #231, P3).
+    expect(items()[1].hasAttribute("aria-expanded")).toBe(false);
     expect(items()[2].hasAttribute("aria-expanded")).toBe(false);
   });
 

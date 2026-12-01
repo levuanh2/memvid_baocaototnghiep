@@ -30,6 +30,7 @@ import { applyLiveCanvasAppearance } from "../../utils/mindMapAppearanceLiveAppl
 import Spinner from "../ui/Spinner";
 import OperationUsage from "../Layout/OperationUsage";
 import ConceptList from "./ConceptList";
+import { liveConceptNodes } from "../../utils/conceptList";
 import "./mindmap.css";
 
 // Round 2: moved to mindElixirTheme.js (importing it FROM here inside
@@ -160,6 +161,7 @@ export default function MindElixirView({ data, onRegenerate, regenerating, contr
   const [saving, setSaving] = useState(false);
   // V93-F3 (N9/P7): the linear concept list, a panel over the canvas (works without it).
   const [conceptListOpen, setConceptListOpen] = useState(false);
+  const [, setCanvasEditTick] = useState(0);
   const conceptToggleRef = useRef(null);
   const conceptPanelRef = useRef(null);
   const conceptWasOpen = useRef(false);
@@ -508,6 +510,7 @@ export default function MindElixirView({ data, onRegenerate, regenerating, contr
       });
       mind.bus.addListener("operation", () => {
         setDirty(true);
+        setCanvasEditTick((v) => v + 1); // V93-F3: the open concept list follows unsaved canvas edits
         reapplyRootOnly(mind);
       });
       // Clicking a per-node caret calls mind-elixir's own `expandNode`,
@@ -1445,7 +1448,7 @@ export default function MindElixirView({ data, onRegenerate, regenerating, contr
               </button>
             </div>
             <p className="mm-concept-panel__hint">Chọn một khái niệm để chọn nút đó trên sơ đồ.</p>
-            <ConceptList nodes={data?.nodes} selectedId={controller?.selected?.id ?? null} onSelect={(id) => controller?.jumpTo?.(id)} />
+            <ConceptList nodes={liveConceptNodes(mindRef.current, data)} selectedId={controller?.selected?.id ?? null} onSelect={(id) => controller?.jumpTo?.(id)} />
           </aside>
         )}
       </div>
