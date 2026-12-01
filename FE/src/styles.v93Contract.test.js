@@ -105,8 +105,10 @@ describe("V9.3 consumers", () => {
   });
 
   // Composite controls whose ring is drawn on a child or by a box-shadow (reviewed).
+  // The mind-map caret draws its ring on ::before around the visible glyph (NODE-HIT-1: the host is
+  // a padded hit box); e2e-fixture/mindmap-node-hit-area.spec.js proves the 28px ring is drawn.
   const RING_ON_CHILD = [".panel-divider:focus-visible", "me-export-check:focus-visible",
-    "me-export-check:focus,"];
+    "me-export-check:focus,", "me-epd.mm-epd:focus-visible"];
   it("no :focus-visible rule removes the outline without drawing a replacement", () => {
     const bad = [];
     for (const f of CSS_FILES) {

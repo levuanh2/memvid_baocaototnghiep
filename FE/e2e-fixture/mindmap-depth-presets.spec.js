@@ -20,10 +20,11 @@
 // (useMindMapController.selectionLifecycle.test.jsx,
 // MindElixirView.selectionInstance.test.jsx) -- not re-asserted here.
 import { test, expect } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
 import fs from "node:fs";
 import path from "node:path";
 
-const ARTIFACT_DIR = path.join(process.cwd(), "qa-artifacts", "mindmap-depth-presets");
+const ARTIFACT_DIR = artifactDir("mindmap-depth-presets");
 fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
 
 const MAP_ID = "fixture-depth";

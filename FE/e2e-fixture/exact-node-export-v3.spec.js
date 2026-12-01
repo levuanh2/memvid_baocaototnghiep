@@ -1,18 +1,17 @@
 import { expect, test } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
 import { renderArtifact } from "./renderArtifact.js";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { openMindAndZoom } from "./mindmapZoom.js";
 
-const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "qa-artifacts", "exact-node-export-v3");
+const OUT = artifactDir("exact-node-export-v3");
 const marker = (id) => `me-export-check[data-node-id="${id}"]`;
 
 async function openSelection(page, { map = "exact-v3", zoom = 0.69, initialAppearance = null } = {}) {
   const appearanceQuery = initialAppearance ? `&initialAppearance=${initialAppearance}` : "";
   await page.goto(`/fixture-harness.html?map=${map}${appearanceQuery}`);
-  await expect.poll(() => page.evaluate(() => Boolean(window.__STUDYMAP_FIXTURE__?.mind))).toBe(true);
-  await page.evaluate((value) => window.__STUDYMAP_FIXTURE__.mind.scale(value), zoom);
-  await expect.poll(() => page.evaluate(() => window.__STUDYMAP_FIXTURE__.mind.scaleVal)).toBeCloseTo(zoom, 5);
+  await openMindAndZoom(page, zoom);
   // V9.3 Task 6C: canvas geometry is only comparable once the web fonts have swapped in. A font
   // arriving between two reads re-flowed node A (74.9 -> 76.1px) and failed the "canvas not mutated"
   // check on a cold cache, though the export override changed nothing.
@@ -254,7 +253,10 @@ test("saved appearance and an export-only leaf override preserve the source role
   await page.getByRole("button", { name: "Chữ nhật tròn góc", exact: true }).click();
   const leafFill = page.locator('[data-testid="appearance-mode-section"] input[type="color"]').first();
   await leafFill.fill("#A1B2C3");
-  await expect(leafFill).toHaveValue("#a1b2c3");
+  // The DOM value of <input type=color> is the engine's own serialization (WebKit: upper case,
+  // Chromium/Firefox: lower case). Case-insensitive here only; storage and API stay strict
+  // upper case (XB-6, owner decision 2026-11-30).
+  await expect(leafFill).toHaveValue(/^#a1b2c3$/i);
   const sourceDuringOverride = await nodeGeometry(page, ["A"]);
   expect(sourceDuringOverride.A).toEqual(sourceBefore.A);
   const waiting = page.waitForEvent("download");

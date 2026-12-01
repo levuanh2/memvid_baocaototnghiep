@@ -3,6 +3,7 @@
 // auto-included the moment two children are ticked, not only after opening
 // the dialog, and to be able to suppress it right there.
 import { expect, test } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
 
 const marker = (id) => `me-export-check[data-node-id="${id}"]`;
 
@@ -65,8 +66,7 @@ test("the live canvas suppression carries into the export (P excluded, A+B still
   const download = await waiting;
   const fs = await import("node:fs");
   const path = await import("node:path");
-  const { fileURLToPath } = await import("node:url");
-  const out = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "qa-artifacts", "auto-context-marker");
+  const out = artifactDir("auto-context-marker");
   fs.mkdirSync(out, { recursive: true });
   const target = path.join(out, "live-suppressed-a-b.svg");
   await download.saveAs(target);

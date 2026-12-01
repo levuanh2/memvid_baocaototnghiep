@@ -2,12 +2,13 @@
 // Measures real layout: indicator size, 40x40 hitbox, side placement, click and keyboard toggle,
 // and that a tick leaves the canvas transform untouched.
 import { test, expect } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SHOT_DIR = path.join(__dirname, "..", "qa-artifacts", "branch-marker");
+const SHOT_DIR = artifactDir("branch-marker");
 fs.mkdirSync(SHOT_DIR, { recursive: true });
 
 const MAP_A_ID = "fixture-map-a";
