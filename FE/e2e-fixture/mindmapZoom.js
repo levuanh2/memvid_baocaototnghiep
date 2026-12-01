@@ -1,8 +1,11 @@
 // ZOOM-1: set the canvas zoom for a fixture spec. Shared so every spec drives zoom the same way.
 import { expect } from "@playwright/test";
 
+// The mind instance is exposed before MindElixirView's initial fit poll runs, and that poll's first
+// validated tick calls mind.scaleFit() just before it sets data-mindmap-render-state="ready". A zoom
+// set earlier is overwritten (ZOOM-1), so wait for "ready" first: no fit runs after it.
 export async function openMindAndZoom(page, value) {
-  await expect.poll(() => page.evaluate(() => Boolean(window.__STUDYMAP_FIXTURE__?.mind))).toBe(true);
+  await expect(page.locator("[data-mindmap-render-state]")).toHaveAttribute("data-mindmap-render-state", "ready");
   await page.evaluate((v) => window.__STUDYMAP_FIXTURE__.mind.scale(v), value);
   await expect.poll(() => page.evaluate(() => window.__STUDYMAP_FIXTURE__.mind.scaleVal)).toBeCloseTo(value, 5);
 }
