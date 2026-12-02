@@ -9866,3 +9866,22 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   only over its version.
 - **Regression:** `notesPreview.test.js` writeNoteIfUnchanged (3), `NotesPane.test.jsx` "another
   tab" (7), `e2e-fixture/notes-conflict.spec.js` (two real pages; Chromium, Firefox, WebKit).
+
+## Quiz focus and touch targets (V93-F7 P11/P3, fixed 2026-12-02)
+
+- **P11 symptom:** moving to another question in QuizTaking left focus on the "Câu sau" button, so a
+  screen reader never announced the new question; the result page put focus nowhere.
+- **Fix:** the question heading (`tabIndex -1`) takes focus on every question change (not on the
+  first open); `StudyShell focusTitle` focuses the page title once content is in (QuizResult).
+  Red `be4a1ea` (4/4), `e2e-fixture/quiz-focus.spec.js` at 390 and 1440 px.
+- **P3:** at <=1024 px the global-header controls were 40x40 (Tailwind `w-10 h-10`); scope P3 asks
+  44x44 on touch widths (desktop 40 px accepted by the owner). One rule in index.css lifts them
+  with `min-width/min-height: 44px`. The extra 4 px per control overflowed the header at 360-375 px
+  (382 > 375); 341-400 px now uses gap 0 like <=340 px. `header-touch-targets.spec.js` measures
+  every visible header control at 320-1440 px plus overflow; the existing laptop/mobile header
+  specs (195) stay green.
+- **Prevention:** a width change to a header control must run the laptop/mobile header specs at
+  320, 360, 375 and 390 px; a test that measures sizes must cover every width the layout specs do.
+- **Harness note:** two Playwright runs on the same port share one Vite server
+  (`reuseExistingServer`); when the first ends, the second gets ERR_CONNECTION_REFUSED. Give
+  concurrent runs different `E2E_FIXTURE_PORT`s.
