@@ -6,6 +6,7 @@ import {
   NOTE_MAX, noteKey, readNote, writeNote, deleteNote,
   setPendingNote, flushPendingNotes, forgetPendingNotes, hasPendingNotes, takeNotesLostNotice,
   resolveWorkspaceDocument, appendToNote, noteCandidates, NOTE_WRITTEN_EVENT,
+  writeNoteIfUnchanged, flushThenForgetPendingNotes, readRecoveredDraft, clearRecoveredDraft,
 } from "./notesPreview";
 import { xoaDuLieuPhienNguoiDung } from "../auth/phienNguoiDung";
 
@@ -188,5 +189,95 @@ describe("noteCandidates", () => {
     expect(noteCandidates(["dai-so", "giai-tich"], docs).map((d) => d.document_id)).toEqual(["d1", "d2", "d3"]);
     expect(noteCandidates(["khac"], docs)).toEqual([]);
     expect(noteCandidates([], docs)).toEqual([]);
+  });
+});
+
+describe("writeNoteIfUnchanged (V93-F6 cross-tab conflicts)", () => {
+  it("writes when the stored note is still the one this tab loaded", () => {
+    const first = writeNote("u1", "d1", "bản đầu");
+    const r = writeNoteIfUnchanged("u1", "d1", "bản sửa", first.rev);
+    expect(r.ok).toBe(true);
+    expect(readNote("u1", "d1").text).toBe("bản sửa");
+  });
+
+  it("refuses, and keeps the other tab's text, when another tab saved since", () => {
+    const first = writeNote("u1", "d1", "bản đầu");
+    writeNote("u1", "d1", "tab khác đã lưu");
+    window.localStorage.setItem("studymap.notes.v1:u1:d1", JSON.stringify({ text: "tab khác đã lưu", savedAt: "2099-01-01T00:00:00.000Z" }));
+    const r = writeNoteIfUnchanged("u1", "d1", "bản của tab này", first.rev);
+    expect(r).toMatchObject({ ok: false, error: "conflict", current: { text: "tab khác đã lưu" } });
+    expect(readNote("u1", "d1").text).toBe("tab khác đã lưu");
+  });
+
+  it("treats a note created by another tab as a conflict for a tab that loaded none", () => {
+    writeNote("u1", "d1", "tab khác tạo");
+    expect(writeNoteIfUnchanged("u1", "d1", "tab này", null)).toMatchObject({ ok: false, error: "conflict" });
+  });
+});
+
+describe("review of #234 (agy P1)", () => {
+  it("two saves in the same millisecond still get different versions, so a stale tab cannot overwrite", () => {
+    vi.spyOn(Date.prototype, "toISOString").mockReturnValue("2026-12-02T00:00:00.000Z");
+    const mine = writeNote("u1", "d1", "bản đầu");
+    writeNote("u1", "d1", "tab khác cùng mili giây");
+    expect(writeNoteIfUnchanged("u1", "d1", "tab này", mine.rev ?? mine.savedAt)).toMatchObject({ ok: false, error: "conflict" });
+    expect(readNote("u1", "d1").text).toBe("tab khác cùng mili giây");
+  });
+
+  it("a pending draft written at session end never overwrites a newer version from another tab", () => {
+    const first = writeNote("u1", "d1", "bản đầu");
+    setPendingNote("u1", "d1", "nháp tab này", first.rev ?? first.savedAt);
+    writeNote("u1", "d1", "tab khác đã lưu");
+    // Since #234 delta review (Codex P2) the refused draft is kept for recovery, not counted lost.
+    expect(flushPendingNotes()).toEqual({ ok: true, recovered: 1 });
+    expect(readNote("u1", "d1").text).toBe("tab khác đã lưu");
+    expect(readRecoveredDraft("u1", "d1").text).toBe("nháp tab này");
+  });
+});
+
+describe("review of #234 (Codex P2): a conflicted draft at session end stays recoverable", () => {
+  it("keeps the refused draft under a recovery key instead of dropping it", () => {
+    const first = writeNote("u1", "d1", "bản đầu");
+    setPendingNote("u1", "d1", "nháp tab này", first.rev);
+    writeNote("u1", "d1", "tab khác đã lưu");
+    flushThenForgetPendingNotes();
+    expect(readNote("u1", "d1").text).toBe("tab khác đã lưu");
+    expect(readRecoveredDraft("u1", "d1")?.text).toBe("nháp tab này");
+    expect(readRecoveredDraft("u2", "d1")).toBeNull();
+    clearRecoveredDraft("u1", "d1");
+    expect(readRecoveredDraft("u1", "d1")).toBeNull();
+  });
+});
+
+describe("review of #234 delta 2 (Codex P1/P2)", () => {
+  const conflictAtSessionEnd = (draft) => {
+    const base = writeNote("u1", "d1", "bản gốc").rev;
+    setPendingNote("u1", "d1", draft, base);
+    writeNote("u1", "d1", "tab khác");
+    return flushThenForgetPendingNotes();
+  };
+
+  it("a second refused session draft is added to the recovered one, never replacing it", () => {
+    conflictAtSessionEnd("nháp A");
+    conflictAtSessionEnd("nháp B");
+    const kept = readRecoveredDraft("u1", "d1").text;
+    expect(kept).toContain("nháp A");
+    expect(kept).toContain("nháp B");
+  });
+
+  it("does not announce a loss when the refused draft was kept for recovery", () => {
+    window.sessionStorage.clear();
+    conflictAtSessionEnd("nháp A");
+    expect(takeNotesLostNotice()).toBe(false);
+  });
+});
+
+describe("F1 + F6 integration: appendToNote and another tab", () => {
+  it("does not write a stale pending draft plus the summary over another tab's newer version", () => {
+    const base = writeNote("u1", "d1", "bản gốc").rev;
+    setPendingNote("u1", "d1", "nháp cũ của tab này", base);
+    writeNote("u1", "d1", "tab khác đã lưu");
+    expect(appendToNote("u1", "d1", "Tóm tắt")).toMatchObject({ ok: false, error: "conflict" });
+    expect(readNote("u1", "d1").text).toBe("tab khác đã lưu");
   });
 });

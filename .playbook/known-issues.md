@@ -9829,3 +9829,34 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   must be inside paragraphs: text from a heading or the file notice is refused (hint shown), never
   cited as a paragraph. #229 and #230 both edit NotesPane: when both are integrated, keep the
   `NOTE_WRITTEN_EVENT` listener and the staged region, and test an append while a passage is staged.
+
+## Notes: a second tab could silently overwrite the first (P9, fixed 2026-12-02, V93-F6)
+
+- **Symptom (design gap, scope P9):** two tabs on the same note; each saved its own copy 600 ms
+  after typing, so the later save replaced the other tab's text with no notice.
+- **Fix:** `writeNoteIfUnchanged(user, doc, text, base)` writes only over the version this tab last
+  loaded or saved (`savedAt`); otherwise it returns `conflict` and writes nothing. NotesPane keeps
+  `base`, listens to `storage` for its own key only (other accounts and documents ignored): with
+  nothing unsaved it shows the other text; with unsaved typing it opens a conflict region showing
+  the other tab's text, pauses autosave, and the user picks "Giữ bản của tab này", "Dùng bản của
+  tab khác" or "Giữ cả hai" (refused past the note limit). A save that finds a newer version with
+  no event seen also becomes a conflict.
+- **Review of #234 (agy P1/P2):** `savedAt` (ms) was the version: two saves in the same millisecond
+  shared it and a stale tab could overwrite. Each save now stores a unique `rev` (older notes fall
+  back to `savedAt`). A pending draft carries the version it was typed over, and the session-end
+  flush writes it only over that version; a newer version from another tab is kept and the draft
+  counts as not saved (the existing loss notice). Delete is disabled while a conflict is open;
+  choosing the other tab's text reports it as saved.
+- **Review of #234 (Codex P1/P2):** a conflict arriving while the delete confirmation was open left
+  "Xoá" active (it deleted the other tab's version): the confirmation now closes and `remove()` refuses
+  during a conflict. "Giữ bản của tab này"/"Giữ cả hai" wrote unconditionally over a third tab's
+  newer save; they now write only over the version shown and refresh the conflict otherwise. A draft
+  the session-end flush refuses is kept under `studymap.notes.v1.recovered:<user>:<doc>` and offered
+  on the next visit ("Thêm bản nháp vào ghi chú" / "Bỏ bản nháp").
+- **Delta review of #234 (Codex P1/P2/P3):** a second refused session draft replaced the first
+  recovered one; it is now added after it. A refused draft that was kept for recovery is no longer
+  reported as lost on the login screen (`flushPendingNotes` returns `recovered`). Returning to a
+  document brings its still-pending draft back to the editor with the version it was typed over;
+  the next save re-checks it (conflict again if the other tab's version is newer).
+- **Regression:** `notesPreview.test.js` writeNoteIfUnchanged (3), `NotesPane.test.jsx` "another
+  tab" (7), `e2e-fixture/notes-conflict.spec.js` (two real pages; Chromium, Firefox, WebKit).

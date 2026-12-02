@@ -35,6 +35,8 @@ const docName = (d) => d?.title || d?.filename || d?.document_id || "tài liệu
 const SAVE_ERRORS = {
   blocked: "Chưa lưu được: trình duyệt đang chặn lưu cục bộ.",
   no_user: "Đăng nhập để lưu vào ghi chú.",
+  // V93-F6 integration: another tab saved this note over the draft typed here.
+  conflict: "Ghi chú này vừa được sửa ở tab khác. Mở chế độ Ghi chú để chọn bản giữ lại, rồi thử lại.",
 };
 
 // V93-F1 (N6): copy, save to the document's note, TXT. Client-side only; the document list is
