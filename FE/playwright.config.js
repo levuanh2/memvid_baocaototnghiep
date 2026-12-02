@@ -64,10 +64,11 @@ export default defineConfig({
     {
       // Real production build (FE/dist, built by the CI step right before
       // this config runs with VITE_API_URL pointed at the server above) —
-      // `-s` gives SPA history-mode fallback so a hard reload on a deep
-      // route (e.g. /app/study/map/:id, exercised by the reload-persistence
-      // spec) doesn't 404 against a plain static file server.
-      command: `npx serve -s dist -l ${FE_PORT}`,
+      // `vite preview` (locked in package-lock, unlike the removed `serve`,
+      // DEP-1) serves dist with SPA history-mode fallback, so a hard reload on
+      // a deep route (e.g. /app/study/map/:id, exercised by the
+      // reload-persistence spec) returns index.html instead of a 404.
+      command: `npx vite preview --port ${FE_PORT} --strictPort --host 127.0.0.1`,
       url: `http://127.0.0.1:${FE_PORT}`,
       timeout: 30_000,
       reuseExistingServer: !CI,
