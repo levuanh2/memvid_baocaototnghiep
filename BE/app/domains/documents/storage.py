@@ -232,6 +232,13 @@ def list_keys(prefix: str = "", *, page: int = 1000) -> list:
 NON_DOCUMENT_PREFIXES = ("index/", "_index_persistence_probe/")
 
 
+def document_id_of(key: str) -> str:
+    """The document-id part of `{user_id}/{document_id}/{filename}`; never the user or file name,
+    so it is safe to log."""
+    parts = str(key).split("/")
+    return parts[1] if len(parts) >= 3 else "?"
+
+
 def orphan_keys(keys, file_paths) -> list:
     """Document-object keys that no document row points to (V93-SEC-4 reconciliation)."""
     known = {p for p in file_paths if p}

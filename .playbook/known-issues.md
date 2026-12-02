@@ -9877,11 +9877,16 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   result, but `delete()` never raises and returns False on failure.
 - **Fix:** the attempted key is deleted on every upload exception (production 503 and the dev
   fallback); `_xoa_object_upload_hong` reads the delete result and logs
-  `STORAGE_ORPHAN key=<key>` when it fails. `storage.list_keys()` + `storage.orphan_keys()` and the
+  `STORAGE_ORPHAN document_id=<id>` when it fails (document id only: the key also holds the user
+  id and the file name, which can be personal; Codex P2 on #239). The script prints document ids
+  only. `storage.list_keys()` + `storage.orphan_keys()` and the
   read-only `scripts/doi_soat_object_storage.py` list objects that no row (soft-deleted included)
   points to, skipping `index/` and `_index_persistence_probe/`. Nothing is deleted automatically.
+  Residual race (accepted): a slow upload can commit after the clean-up delete already saw 404;
+  the reconciliation script lists what is really in the bucket and still finds it.
 - **Regression:** `BE/tests/test_storage_orphans.py` (in-memory store; 4 handler tests red on the
   old main.py). Needs `TEST_DATABASE_URL` (the upload reserves usage first).
 - **Prevention:** any call to a best-effort helper that returns a status (`delete() -> bool`)
   must read it; a compensating action after a remote write must assume the write may have
-  succeeded even when the call raised.
+  succeeded even when the call raised; never log a storage key, which embeds user id and
+  file name.

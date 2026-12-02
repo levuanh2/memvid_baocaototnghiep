@@ -97,7 +97,8 @@ def test_failed_clean_up_after_upload_error_is_reported_with_the_key(monkeypatch
     assert r.status_code == 503
     key = store.deleted[0]
     out = capsys.readouterr().out
-    assert f"STORAGE_ORPHAN key={key}" in out
+    assert f"STORAGE_ORPHAN document_id={st.document_id_of(key)}" in out
+    assert "bai_giang" not in out and "u-1/" not in out, "no file name or user id in the log"
 
 
 def test_failed_clean_up_after_row_error_is_reported_with_the_key(monkeypatch, tmp_path, capsys):
@@ -106,7 +107,44 @@ def test_failed_clean_up_after_row_error_is_reported_with_the_key(monkeypatch, t
     assert r.status_code == 500 and not rows, "Flask turns the row error into a 500"
     assert len(store.objects) == 1, "delete reported failure, so the object is still there"
     key = next(iter(store.objects))
-    assert f"STORAGE_ORPHAN key={key}" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert f"STORAGE_ORPHAN document_id={st.document_id_of(key)}" in out
+    assert "bai_giang" not in out
+
+
+def test_row_failure_deletes_the_stored_object(monkeypatch, tmp_path, capsys):
+    store = FakeStore()
+    r, rows = _upload(monkeypatch, tmp_path, store, create_no=RuntimeError("row insert failed"))
+    assert r.status_code == 500 and not rows
+    assert store.objects == {} and len(store.deleted) == 1
+    assert "STORAGE_ORPHAN" not in capsys.readouterr().out
+
+
+def test_ensure_bucket_failure_cleans_up_and_refuses(monkeypatch, tmp_path, capsys):
+    store = FakeStore()
+
+    def bucket_down():
+        raise RuntimeError("bucket API 500")
+
+    monkeypatch.setattr(st, "ensure_bucket", bucket_down)
+    monkeypatch.setattr(st, "is_configured", lambda: True)
+    import app.main as be
+    from app.domains.documents import provenance as prov
+    from app.domains.documents import repository as _docs
+    monkeypatch.setattr(_docs, "create", lambda **kw: pytest.fail("no row when the bucket is down"))
+    monkeypatch.setattr(be, "INPUT_DIR", str(tmp_path))
+    monkeypatch.setattr(be, "_current_user_id", lambda: "u-1")
+    monkeypatch.setattr(be, "_require_app_user", lambda: ("u-1", None))
+    monkeypatch.setattr(prov, "nguon_ingest", lambda: "production")
+    monkeypatch.setattr(st, "upload", store.upload)
+    monkeypatch.setattr(st, "delete", store.delete)
+    r = be.app.test_client().post(
+        "/upload-file",
+        data={"file": (_io.BytesIO(b"noi dung"), "bai giang.txt")},
+        content_type="multipart/form-data")
+    assert r.status_code == 503
+    assert store.objects == {} and len(store.deleted) == 1
+    assert "STORAGE_ORPHAN" not in capsys.readouterr().out
 
 
 # ── Reconciliation (read-only): which objects does no document row point to? ───────────────
@@ -136,6 +174,35 @@ def test_list_keys_walks_folders(monkeypatch):
     monkeypatch.setattr(st, "_secret", lambda: "synthetic")
     monkeypatch.setattr(st.requests, "post", post)
     assert sorted(st.list_keys()) == ["u1/d1/a.pdf", "u2/d9/b.txt", "u2/d9/c.txt"]
+
+
+def test_list_keys_reads_every_page(monkeypatch):
+    names = [{"name": f"f{i}.txt", "id": f"x{i}"} for i in range(5)]
+    seen = []
+
+    class Resp:
+        status_code = 200
+
+        def __init__(self, body):
+            self._body = body
+
+        def json(self):
+            return self._body
+
+    def post(url, headers=None, json=None, timeout=None):
+        seen.append(json["offset"])
+        return Resp(names[json["offset"]:json["offset"] + json["limit"]] if json["prefix"] == "u1/d1/" else [])
+
+    monkeypatch.setattr(st, "_base_url", lambda: "http://store.test/storage/v1")
+    monkeypatch.setattr(st, "_secret", lambda: "synthetic")
+    monkeypatch.setattr(st.requests, "post", post)
+    assert st.list_keys("u1/d1/", page=2) == [f"u1/d1/f{i}.txt" for i in range(5)]
+    assert seen == [0, 2, 4]
+
+
+def test_document_id_of_logs_no_user_or_file_name():
+    assert st.document_id_of("user-9/doc-7/Ho_so_Nguyen_Van_A.pdf") == "doc-7"
+    assert st.document_id_of("odd-key") == "?"
 
 
 def test_orphan_keys_are_objects_without_a_document_row():

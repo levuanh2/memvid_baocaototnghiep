@@ -2923,15 +2923,19 @@ def _xoa_object_upload_hong(key: str) -> None:
     """V93-SEC-4: delete the object of a failed upload; report the key when that fails.
 
     `storage.delete` never raises and returns False on failure, so the result must be read.
-    A key that could not be deleted is logged as `STORAGE_ORPHAN key=<key>` for
-    `scripts/doi_soat_object_storage.py` (read-only reconciliation) to confirm."""
+    A key that could not be deleted is logged as `STORAGE_ORPHAN document_id=<id>` for
+    `scripts/doi_soat_object_storage.py` (read-only reconciliation) to confirm. Only the
+    document id: the key also holds the user id and the file name, which can be personal
+    (Codex P2 on #239). Residual race: a slow upload may commit AFTER this delete saw 404; the
+    reconciliation script, which lists what is really in the bucket, still finds it."""
     from app.domains.documents import storage as _storage
     try:
         ok = _storage.delete(key)
     except Exception:  # pragma: no cover - delete() itself never raises
         ok = False
     if not ok:
-        print(f"⚠️ [Storage] STORAGE_ORPHAN key={key} (upload hỏng, xoá object thất bại)")
+        print(f"⚠️ [Storage] STORAGE_ORPHAN document_id={_storage.document_id_of(key)} "
+              "(upload hỏng, xoá object thất bại)")
 
 
 def _go_file_tam(duong_dan: str) -> None:

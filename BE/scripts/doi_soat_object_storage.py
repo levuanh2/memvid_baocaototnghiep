@@ -9,7 +9,7 @@ object key in the bucket (skipping the vector index and the storage probe) and p
 deliberate operator action.
 
 Reads SUPABASE_URL / SUPABASE_SECRET_KEY / SUPABASE_STORAGE_BUCKET and the app database URL
-from the environment. Prints keys and counts only, never secrets.
+from the environment. Prints counts and document ids only: never secrets, user ids or file names.
 """
 
 from __future__ import annotations
@@ -32,8 +32,10 @@ def main() -> int:
         paths = list(session.execute(select(Document.file_path)).scalars())
     orphans = storage.orphan_keys(keys, paths)
     print(f"objects={len(keys)} document_rows={len(paths)} orphans={len(orphans)}")
+    # Document ids only: keys also hold the user id and the file name (Codex P2 on #239).
+    # An operator who must act looks the object up by document id in the storage dashboard.
     for key in orphans:
-        print(f"ORPHAN {key}")
+        print(f"ORPHAN document_id={storage.document_id_of(key)}")
     return 0
 
 
