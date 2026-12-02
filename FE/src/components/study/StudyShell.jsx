@@ -22,6 +22,9 @@ export default function StudyShell({
   // V93-F5 (P2): 403/404 for the page's item. Shows the not-found / no-access state: no retry,
   // a way back, nothing about the item itself.
   notFound = false,
+  // V93-F7 (P11): put focus on the page title once the content is in (e.g. a quiz result after
+  // hand-in), so keyboard and screen-reader users start at the top of the new page.
+  focusTitle = false,
   children,
   width = "max-w-[980px]",
   skeleton = null,
@@ -41,6 +44,13 @@ export default function StudyShell({
   const actions = notFound ? null : actionsProp;
   const subtitle = notFound ? null : subtitleProp;
   const breadcrumbDocumentLabel = notFound ? undefined : breadcrumbLabelProp;
+  const titleRef = useRef(null);
+  const titleFocused = useRef(false);
+  useEffect(() => {
+    if (!focusTitle || loading || error || notFound || titleFocused.current) return;
+    titleFocused.current = true;
+    titleRef.current?.focus({ preventScroll: true });
+  }, [focusTitle, loading, error, notFound]);
   const headerLayout = stackActionsOnMobile
     ? "flex flex-wrap items-center gap-x-4 gap-y-3 md:flex-nowrap md:gap-4"
     // Wraps instead of squeezing: with several actions at 390px the title used to shrink
@@ -80,7 +90,7 @@ export default function StudyShell({
             <div className="font-mono text-metadata uppercase text-text-muted">
               {eyebrow}
             </div>
-            <h1 className="font-display text-h3 font-semibold text-text-primary truncate">
+            <h1 ref={titleRef} tabIndex={focusTitle ? -1 : undefined} className="font-display text-h3 font-semibold text-text-primary truncate">
               {title}
             </h1>
           </div>

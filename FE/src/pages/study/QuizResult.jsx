@@ -198,6 +198,7 @@ export default function QuizResult() {
   return (
     <StudyShell
       eyebrow="Kết quả"
+      focusTitle
       title={result?.quiz_title || "Kết quả bài làm"}
       backTo="/app/study"
       loading={loading}

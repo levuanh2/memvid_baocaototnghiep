@@ -29,6 +29,13 @@ export default function QuizTaking() {
   const [attemptId, setAttemptId] = useState(null);
   const [answers, setAnswers] = useState({});
   const [index, setIndex] = useState(0);
+  // V93-F7 (P11): moving to another question puts focus on that question (not on the first open).
+  const questionRef = useRef(null);
+  const shownIndex = useRef(null);
+  useEffect(() => {
+    if (shownIndex.current !== null && shownIndex.current !== index) questionRef.current?.focus({ preventScroll: false });
+    shownIndex.current = index;
+  }, [index]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   // V93-F5 (P2): the item is not this user's (403) or gone (404).
@@ -312,7 +319,7 @@ export default function QuizTaking() {
               ))}
             </div>
 
-            <h2 className="font-display text-h3 text-text-primary mb-5">
+            <h2 ref={questionRef} tabIndex={-1} className="font-display text-h3 text-text-primary mb-5">
               {current.question_text}
             </h2>
 
