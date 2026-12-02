@@ -4469,3 +4469,12 @@ never ships to users. Moving the plugin to `devDependencies` cut production advi
 Vite plugins) go in devDependencies; check `npm audit --omit=dev` when adding one; edit
 package.json by hand and run `npm install --package-lock-only` (`npm install --save-dev <pkg>` on an
 existing dependency bumps its range instead of moving it).
+
+## A scenario that needs a timer not to have fired must own the clock (V93-NOTES-TIMING, 2026-12-03)
+
+`notes-conflict.spec.js` needed "B has unsaved typing" when A saves, while B's autosave runs 600 ms
+after typing. On a fast machine three Playwright actions fit inside 600 ms; on WebKit under load
+they took 790 ms and the app (correctly) produced the mirror-image conflict in the other tab. The
+assertion was right; the precondition was a race. Pause `context.clock` for the window instead of
+hoping the browser is fast, and prove it with a probe that adds the delay on purpose (red before,
+green after) rather than with repeat runs on one machine.

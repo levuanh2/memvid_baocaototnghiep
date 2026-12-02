@@ -9932,3 +9932,19 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   must read it; a compensating action after a remote write must assume the write may have
   succeeded even when the call raised; never log a storage key, which embeds user id and
   file name.
+
+## notes-conflict e2e depended on the browser being faster than the autosave (V93-NOTES-TIMING, fixed 2026-12-03)
+
+- **Symptom (Phase 6 full WebKit run on integ 130c5f7):** `notes-conflict.spec.js:44` failed 3/3 on
+  WebKit, also on the F6 PR head that had passed four times: no `[data-notes-conflict]` in tab B.
+- **Root cause, test timing (not a product bug):** the test needs B's typing to be unsaved when A
+  saves, but B's autosave fires 600 ms after typing. The trace showed 790 ms from B's fill to A's
+  blur (WebKit with other load on the machine), so B saved first and the conflict correctly opened in
+  tab A (screenshot: "Bản đã lưu ở tab khác: bản của tab B" in A). Deterministic repro: a probe with
+  700 ms between B's fill and A's fill fails the old test on Chromium too.
+- **Fix (test only):** the test installs the context clock and pauses it for the B-types / A-saves
+  window, so no timer in either tab fires until it resumes. No sleep added, no assertion changed.
+  The same 700 ms probe passes on Chromium, Firefox and WebKit (probe kept as evidence in
+  `remediation/phase6/probe-notes-slow.spec.js`).
+- **Prevention:** a test whose scenario depends on a timer NOT having fired yet must control that
+  timer (Playwright `clock`), never rely on the browser finishing several actions inside its delay.
