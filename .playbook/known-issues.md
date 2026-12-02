@@ -9895,6 +9895,10 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   so a second result got no focus. It now takes the item id (`QuizResult` passes `attemptId`) and
   focuses once per id; a quiet reload of the same id does not take focus back
   (`StudyShell.focusTitle.test.jsx`, red 1/4 before the fix).
+  Codex delta P2: on an A -> B route change the first render still shows A with loading false,
+  so the per-id guard focused A's title and recorded B. `QuizResult` now passes `focusTitle`
+  only when `result.attempt_id` equals the route's `attemptId` (`QuizResult.titleFocus.test.jsx`,
+  real StudyShell, B held then released; red before the fix).
 - **Prevention:** a width change to a header control must run the laptop/mobile header specs at
   320, 360, 375 and 390 px on all three engines, and someone must look at a screenshot: a
   size/overflow test passes a layout that only fits by removing all spacing.

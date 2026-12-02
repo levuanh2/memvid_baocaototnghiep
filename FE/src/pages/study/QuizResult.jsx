@@ -198,7 +198,9 @@ export default function QuizResult() {
   return (
     <StudyShell
       eyebrow="Kết quả"
-      focusTitle={attemptId}
+      // Only once the shown result is this attempt's: after an A -> B route change the first
+      // render still shows A with loading false (Codex P2 on the #237 delta).
+      focusTitle={result && String(result.attempt_id) === String(attemptId) ? attemptId : null}
       title={result?.quiz_title || "Kết quả bài làm"}
       backTo="/app/study"
       loading={loading}
