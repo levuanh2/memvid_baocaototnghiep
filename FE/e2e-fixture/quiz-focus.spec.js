@@ -36,6 +36,8 @@ async function openQuiz(page, width) {
 for (const width of [390, 1440]) {
   test(`${width}px: the next and previous question take focus on the question itself`, async ({ page }) => {
     await openQuiz(page, width);
+    // Opening the quiz does not move focus onto question 1 (only a change of question does).
+    await expect(page.getByRole("heading", { name: "Câu hỏi số 1 về tiến trình?" })).not.toBeFocused();
     await page.getByRole("button", { name: /Câu sau/ }).click();
     await expect(page.getByRole("heading", { name: "Câu hỏi số 2 về tiến trình?" })).toBeFocused();
     await page.getByRole("button", { name: /Câu trước/ }).click();

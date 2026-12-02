@@ -36,7 +36,7 @@ const headerControls = (page) => page.evaluate(() => {
     });
 });
 
-for (const [width, floor] of [[320, 44], [360, 44], [375, 44], [389, 44], [390, 44], [400, 44], [412, 44], [768, 44], [1024, 44], [1280, 40], [1440, 40]]) {
+for (const [width, floor] of [[320, 44], [360, 44], [375, 44], [389, 44], [390, 44], [400, 44], [412, 44], [481, 44], [500, 44], [536, 44], [560, 44], [600, 44], [640, 44], [768, 44], [1024, 44], [1280, 40], [1440, 40]]) {
   test(`${width}px: every visible header control is at least ${floor}x${floor} and the header has one row`, async ({ page }) => {
     await openApp(page, width);
     const controls = await headerControls(page);

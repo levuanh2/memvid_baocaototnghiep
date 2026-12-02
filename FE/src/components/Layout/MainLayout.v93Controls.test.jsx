@@ -165,7 +165,7 @@ describe("Nguồn / Dẫn chứng controls", () => {
   });
 });
 
-describe("Phone tools menu (no room for the header buttons at <=480px)", () => {
+describe("Phone tools menu (no room for the header buttons at <=559px)", () => {
   const openMenu = async () => { await click(container.querySelector("button[aria-label='Mở công cụ học']")); };
   const item = (name) => [...container.querySelectorAll("[role='menuitemcheckbox']")].find((el) => el.textContent.trim() === name);
 

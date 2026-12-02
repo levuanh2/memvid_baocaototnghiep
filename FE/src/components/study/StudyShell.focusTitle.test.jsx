@@ -58,5 +58,7 @@ describe("StudyShell focusTitle", () => {
     expect(document.activeElement).not.toBe(h1());
     await rerender({ title: "Bài A", loading: false, focusTitle: "a", error: "Lỗi" });
     expect(document.activeElement).not.toBe(h1());
+    await rerender({ title: "Bài A", loading: false, focusTitle: "a", notFound: true, error: "Không có" });
+    expect(document.activeElement).not.toBe(h1());
   });
 });

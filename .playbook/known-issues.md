@@ -9886,6 +9886,10 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   overflowed by 2 px). Spacing stays as before (8 px edges). `header-touch-targets.spec.js` measures
   controls at 320-1440 px incl. 389/390/400, overflow, edge/gap spacing (>=4 px above 340 px), the
   menu entry at 360/375/389 and the header link at 390/412.
+- **481-559 px overflow (agy P2 on #237):** above 480 px the header also showed Nguồn, Dẫn chứng
+  and Tập trung; with 40 px controls the row already overflowed at 481-511 px (pre-existing), with
+  44 px it needed ~532 px (481 px overflowed by 51). Those three now hide up to 559 px (was 480);
+  the tools menu always offers all three. Spec covers 481/500/536/560/600/640 px.
 - **Per-item title focus (Codex P3 on #237):** `StudyShell focusTitle` took a boolean and a
   once-per-mount guard; the router reuses `/app/study/result/:attemptId` when only the id changes,
   so a second result got no focus. It now takes the item id (`QuizResult` passes `attemptId`) and

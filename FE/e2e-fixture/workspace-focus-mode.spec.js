@@ -38,7 +38,7 @@ async function openWorkspace(page, { width, dark = false }) {
 }
 
 const toggle = (page) => page.locator("button[data-focus-toggle]");
-// Phones (<=480px) enter from the "Công cụ học" menu; wider screens from the header toggle.
+// Phones (<=559px, V93-F7) enter from the "Công cụ học" menu; wider screens from the header toggle.
 async function enterFocus(page) {
   if (await toggle(page).isVisible()) return toggle(page).click();
   await page.getByRole("button", { name: "Mở công cụ học" }).click();

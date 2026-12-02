@@ -1283,12 +1283,14 @@
 .workspace-focus-toggle:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 /* Phones: no room in the 56px header for the enter toggle (mobile-header.spec.js, 375/390px);
    entering is in the "Công cụ học" menu, and the exit toggle shows once focus is on. */
-@media (max-width: 480px) { .workspace-focus-toggle[aria-pressed="false"] { display: none; } }
+/* V93-F7 (P3, agy P2 on #237): 559 px, not 480: with 44 px controls the full row needs ~532 px
+   (481-511 px already overflowed with 40 px). The tools menu always offers all three. */
+@media (max-width: 559px) { .workspace-focus-toggle[aria-pressed="false"] { display: none; } }
 /* V9.3 P4b: "Nguồn" / "Dẫn chứng". Phones open them from the "Công cụ học" menu (no room in
    the 56px header); the pressed state reads from aria-expanded. */
 .workspace-panel-toggle[aria-expanded="true"] { color: var(--text-primary); background: var(--bg-card); border-color: var(--border-strong, var(--border-color)); }
 .workspace-panel-toggle:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-@media (max-width: 480px) {
+@media (max-width: 559px) {
   .workspace-panel-toggle { display: none; }
   /* Focus Mode empties the phone header, so "Dẫn chứng" comes back next to the exit button. */
   .workspace-shell[data-focus="true"] .workspace-panel-toggle[data-panel-toggle="evidence"] { display: inline-flex; }
