@@ -9785,3 +9785,25 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   as "no plan yet" only for the exact "Review plan not found" body.
   The breadcrumb is not rendered at all on that state: with no label it fell back to the study
   context's selected document (Codex delta review).
+
+## Summary "Lưu vào ghi chú" could be overwritten by an open Notes pane (V93-F1 design hazard, prevented 2026-12-02)
+
+- **Hazard:** NotesPane keeps the note it shows in memory (`current.text`) and a pending draft
+  in `notesPreview`'s module map, and saves that copy 600 ms after each keystroke. A second
+  writer in the same tab (Summary's "Lưu vào ghi chú") that only appended to localStorage would
+  have been silently overwritten by the pane's next save, or would itself have dropped text the
+  user was still typing.
+- **Design:** `appendToNote(userId, documentId, block)` builds on the pending draft when there is
+  one (else the stored note), refuses past `NOTE_MAX` without writing, writes, clears the draft,
+  then dispatches `NOTE_WRITTEN_EVENT`. NotesPane listens and, for its own user and document,
+  cancels its save timer and reloads from storage. Target document: `noteCandidates` (summary
+  source stems vs the caller's documents); one match saves, several ask the user, none refuses.
+  A save that finishes after the account or summary changed is dropped, and the document picker
+  is bound to the summary and account it was opened for (#229 review, Codex P2: before that, a
+  picker could outlive a summary switch for one commit and append the new summary to a document
+  that matched only the old one). A late copy result is not announced for another summary.
+- **Regression:** `notesPreview.test.js` (appendToNote x7, noteCandidates),
+  `NotesPane.test.jsx` "a note written elsewhere", `SummaryPane.actions.test.jsx` (12),
+  `e2e-fixture/summary-actions.spec.js` (Chromium, Firefox, WebKit).
+- **Prevention:** any new writer of a note goes through `appendToNote` (or dispatches
+  `NOTE_WRITTEN_EVENT`); never `writeNote` a note another component may hold in memory.
