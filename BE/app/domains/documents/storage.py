@@ -233,10 +233,20 @@ NON_DOCUMENT_PREFIXES = ("index/", "_index_persistence_probe/")
 
 
 def document_id_of(key: str) -> str:
-    """The document-id part of `{user_id}/{document_id}/{filename}`; never the user or file name,
-    so it is safe to log."""
+    """Safe-to-log label for a key: the document UUID of `{user_id}/{document_id}/{filename}`.
+
+    Any other shape (legacy or foreign object) gets `sha256:<12 hex>` of the whole key, never a
+    path segment, which could be a person's name (Codex P2 on the #239 delta)."""
+    import hashlib
+    import uuid
+
     parts = str(key).split("/")
-    return parts[1] if len(parts) >= 3 else "?"
+    if len(parts) == 3:
+        try:
+            return str(uuid.UUID(parts[1]))
+        except ValueError:
+            pass
+    return "sha256:" + hashlib.sha256(str(key).encode("utf-8")).hexdigest()[:12]
 
 
 def orphan_keys(keys, file_paths) -> list:

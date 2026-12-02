@@ -201,8 +201,25 @@ def test_list_keys_reads_every_page(monkeypatch):
 
 
 def test_document_id_of_logs_no_user_or_file_name():
-    assert st.document_id_of("user-9/doc-7/Ho_so_Nguyen_Van_A.pdf") == "doc-7"
-    assert st.document_id_of("odd-key") == "?"
+    doc = "0b6f7c1e-4a2d-4c8e-9f10-2b3c4d5e6f70"
+    assert st.document_id_of(f"user-9/{doc}/Ho_so_Nguyen_Van_A.pdf") == doc
+    for odd in ("legacy/Nguyen_Van_A/report.pdf", "Nguyen_Van_A.pdf", "a/b/c/d.pdf"):
+        label = st.document_id_of(odd)
+        assert label.startswith("sha256:") and "Nguyen" not in label and "legacy" not in label
+
+
+def test_naming_refusal_deletes_the_stored_object(monkeypatch, tmp_path, capsys):
+    import app.main as be
+
+    def no_name(original, releases):
+        raise be.StemOwnershipUnavailable("document owner view unavailable")
+
+    monkeypatch.setattr(be, "_choose_and_lock_display_filename", no_name)
+    store = FakeStore()
+    r, rows = _upload(monkeypatch, tmp_path, store)
+    assert r.status_code == 503 and not rows
+    assert store.objects == {} and len(store.deleted) == 1
+    assert "STORAGE_ORPHAN" not in capsys.readouterr().out
 
 
 def test_orphan_keys_are_objects_without_a_document_row():

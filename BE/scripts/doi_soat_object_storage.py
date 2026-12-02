@@ -3,7 +3,7 @@
     python -m scripts.doi_soat_object_storage
 
 A failed upload deletes its object and, when that delete fails, logs
-`STORAGE_ORPHAN key=<key>`. This script confirms such keys against the database: it lists every
+`STORAGE_ORPHAN document_id=<id>`. This script confirms such keys against the database: it lists every
 object key in the bucket (skipping the vector index and the storage probe) and prints the ones no
 `documents.file_path` refers to (soft-deleted rows included). It deletes nothing; removing a confirmed orphan is a separate,
 deliberate operator action.
@@ -34,6 +34,7 @@ def main() -> int:
     print(f"objects={len(keys)} document_rows={len(paths)} orphans={len(orphans)}")
     # Document ids only: keys also hold the user id and the file name (Codex P2 on #239).
     # An operator who must act looks the object up by document id in the storage dashboard.
+    # A key that is not `{user}/{uuid}/{file}` prints as sha256:<12 hex> (storage.document_id_of).
     for key in orphans:
         print(f"ORPHAN document_id={storage.document_id_of(key)}")
     return 0

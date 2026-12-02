@@ -9879,7 +9879,8 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   fallback); `_xoa_object_upload_hong` reads the delete result and logs
   `STORAGE_ORPHAN document_id=<id>` when it fails (document id only: the key also holds the user
   id and the file name, which can be personal; Codex P2 on #239). The script prints document ids
-  only. `storage.list_keys()` + `storage.orphan_keys()` and the
+  only; a key not shaped `{user}/{uuid}/{file}` prints as `sha256:<12 hex>`, never a path
+  segment (Codex P2 on the #239 delta: a legacy key's middle segment can be a person's name). `storage.list_keys()` + `storage.orphan_keys()` and the
   read-only `scripts/doi_soat_object_storage.py` list objects that no row (soft-deleted included)
   points to, skipping `index/` and `_index_persistence_probe/`. Nothing is deleted automatically.
   Residual race (accepted): a slow upload can commit after the clean-up delete already saw 404;
