@@ -9877,11 +9877,15 @@ except `test_rollback_preflight.py`, written together with the module it tests.
 - **P3:** at <=1024 px the global-header controls were 40x40 (Tailwind `w-10 h-10`); scope P3 asks
   44x44 on touch widths (desktop 40 px accepted by the owner). One rule in index.css lifts them
   with `min-width/min-height: 44px`. The extra 4 px per control overflowed the header at 360-375 px
-  (382 > 375); 341-400 px now uses gap 0 like <=340 px. `header-touch-targets.spec.js` measures
-  every visible header control at 320-1440 px plus overflow; the existing laptop/mobile header
-  specs (195) stay green.
+  (382 > 375). A first fix (gap 0 and padding 0 at 341-400 px) passed every size/overflow test but
+  put the controls against the screen edges and each other (screenshots; flagged by a side-agent
+  review, Firefox still overflowed 4 px at 360). Final fix: at <=400 px the standalone Library link
+  moves into the tools menu (was <=340 px), spacing stays as before (8 px edges, >=18 px gaps).
+  `header-touch-targets.spec.js` measures every visible control at 320-1440 px, overflow, edge and
+  gap spacing (>=4 px above 340 px), and the Library menu entry at 375/390 px.
 - **Prevention:** a width change to a header control must run the laptop/mobile header specs at
-  320, 360, 375 and 390 px; a test that measures sizes must cover every width the layout specs do.
+  320, 360, 375 and 390 px on all three engines, and someone must look at a screenshot: a
+  size/overflow test passes a layout that only fits by removing all spacing.
 - **Harness note:** two Playwright runs on the same port share one Vite server
   (`reuseExistingServer`); when the first ends, the second gets ERR_CONNECTION_REFUSED. Give
   concurrent runs different `E2E_FIXTURE_PORT`s.

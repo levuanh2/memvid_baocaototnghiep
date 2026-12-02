@@ -1002,7 +1002,7 @@ export default function MainLayout({
             <StudyToolsMenu open={headerSurface === "study-tools"} onClose={closeHeaderSurface} onSelect={openStudyTool}
               triggerRef={studyToolsTriggerRef}
               extraActions={[
-                ...(viewportWidth <= 340 ? [{ key: "library", label: "Thư viện học tập", icon: "BookOpen", onSelect: () => navigate("/app/study") }] : []),
+                ...(viewportWidth <= 400 ? [{ key: "library", label: "Thư viện học tập", icon: "BookOpen", onSelect: () => navigate("/app/study") }] : []),
                 // V9.3 P4b: the same two controls as the header buttons (which have no room at
                 // <=480px), named alike and reporting whether their panel is open.
                 { key: "sources", label: "Nguồn", icon: "FolderOpen", onSelect: toggleSources, checked: sourcesOpen },

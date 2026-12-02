@@ -1165,7 +1165,6 @@
 
 @media (max-width: 340px) {
   .workspace-global-header { gap: 0 !important; padding-inline: 0 !important; }
-  .workspace-global-header > .study-library-link { display: none !important; }
   .workspace-header-actions { gap: 0 !important; }
 }
 
@@ -1468,8 +1467,9 @@ html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-mo
 @media (max-width: 1024px) {
   .workspace-global-header :is(button, a[href], select, [role="tab"]) { min-width: 44px; min-height: 44px; }
 }
-/* The 4 px per control that 44 px adds no longer fit at 341-400 px with 6 px gaps (375 px overflowed
-   by 7 px): tighter gaps there keep one row. <=340 px already uses gap 0. */
-@media (min-width: 341px) and (max-width: 400px) {
-  .workspace-global-header { gap: 0 !important; padding-inline: 4px !important; }
+/* V93-F7 (P3): with 44 px controls the full row no longer fits phones up to 400 px without
+   touching the screen edges, so the standalone Library link moves into the tools menu there (it
+   was <=340 px only). The bottom nav and the tools menu both still lead to the Library. */
+@media (max-width: 400px) {
+  .workspace-global-header > .study-library-link { display: none !important; }
 }

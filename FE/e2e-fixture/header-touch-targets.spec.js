@@ -45,5 +45,34 @@ for (const [width, floor] of [[320, 44], [360, 44], [375, 44], [390, 44], [412, 
     expect(small, `controls under ${floor}px at ${width}px`).toEqual([]);
     const overflow = await page.evaluate(() => { const h = document.querySelector("header"); return h.scrollWidth - h.clientWidth; });
     expect(overflow).toBeLessThanOrEqual(0);
+    // Above 340 px the bigger controls must not buy their size by touching the screen edges or
+    // each other (side-agent review: gap 0 / padding 0 at 341-400 px passed the size check).
+    if (width > 340) {
+      const spacing = await page.evaluate(() => {
+        const rects = [...document.querySelector("header").querySelectorAll("button, a[href], select")]
+          .filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.height && getComputedStyle(e).visibility !== "hidden"; })
+          .map((e) => e.getBoundingClientRect())
+          .filter((r, i, all) => !all.some((o, j) => j !== i && o.left <= r.left && o.right >= r.right && o.top <= r.top && o.bottom >= r.bottom && (o.width > r.width || j < i)))
+          .sort((a, b) => a.left - b.left);
+        return {
+          left: rects[0].left,
+          right: innerWidth - Math.max(...rects.map((r) => r.right)),
+          minGap: Math.min(...rects.slice(1).map((r, i) => r.left - rects[i].right)),
+        };
+      });
+      expect(spacing.left, "space before the first header control").toBeGreaterThanOrEqual(4);
+      expect(spacing.right, "space after the last header control").toBeGreaterThanOrEqual(4);
+      expect(spacing.minGap, "smallest gap between header controls").toBeGreaterThanOrEqual(4);
+    }
+  });
+}
+
+for (const width of [375, 390]) {
+  test(`${width}px: the Library link moves into the tools menu and still opens the Library`, async ({ page }) => {
+    await openApp(page, width);
+    await expect(page.locator("header .study-library-link")).toBeHidden();
+    await page.locator('header button[aria-label="Mở công cụ học"]').click();
+    await page.getByRole("menuitem", { name: "Thư viện học tập" }).click();
+    await expect(page).toHaveURL(/\/app\/study$/);
   });
 }
