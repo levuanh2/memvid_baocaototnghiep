@@ -192,6 +192,14 @@ export default function NotesPane({ active, userId, selectedSources = [], loadDo
     clearTimeout(timer.current);
     timer.current = null;
     if (choice === "theirs") {
+      // Integration review (Codex P2): the shown version may be stale (a third tab saved since, its
+      // event not yet delivered). Re-read storage: a newer one becomes the conflict instead.
+      const now = readNote(c.userId, c.docId);
+      if ((now.rev || null) !== (theirs.rev || null)) {
+        setConflict({ text: now.text, savedAt: now.savedAt, rev: now.rev });
+        setConflictMsg("Tab khác vừa lưu một bản mới hơn. Xem lại rồi chọn lần nữa.");
+        return;
+      }
       setText(theirs.text);
       current.current = { ...c, text: theirs.text, dirty: false, base: theirs.rev };
       clearPendingNote(c.userId, c.docId);

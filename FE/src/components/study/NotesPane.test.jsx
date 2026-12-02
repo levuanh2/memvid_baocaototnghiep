@@ -532,3 +532,20 @@ describe("NotesPane: F1 + F2 + F6 together (integration)", () => {
     expect(container.querySelector("[data-notes-conflict]")).toBeNull();
   });
 });
+
+describe("NotesPane conflict, integration review (Codex P2)", () => {
+  const KEY = "studymap.notes.v1:u1:d1";
+  const store = (text, rev) => window.localStorage.setItem(KEY, JSON.stringify({ text, savedAt: new Date(Date.now() + 1000).toISOString(), rev }));
+  it("'Dùng bản của tab khác' rereads storage: a third tab's newer save becomes the conflict, not a stale copy shown as saved", async () => {
+    writeNote("u1", "d1", "cũ");
+    await render();
+    await type("tab này");
+    store("tab khác", "rB");
+    await act(async () => { window.dispatchEvent(new StorageEvent("storage", { key: KEY, newValue: window.localStorage.getItem(KEY) })); });
+    store("tab thứ ba", "rC"); // no event delivered yet
+    await act(async () => { button("Dùng bản của tab khác").click(); });
+    expect(area().value).not.toBe("tab khác");
+    expect(container.querySelector("[data-notes-conflict]").textContent).toContain("tab thứ ba");
+    expect(readNote("u1", "d1").text).toBe("tab thứ ba");
+  });
+});

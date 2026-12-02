@@ -9858,5 +9858,11 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   reported as lost on the login screen (`flushPendingNotes` returns `recovered`). Returning to a
   document brings its still-pending draft back to the editor with the version it was typed over;
   the next save re-checks it (conflict again if the other tab's version is newer).
+- **Integration review (Codex P2, after #229/#230/#234 were merged):** "Dùng bản của tab khác"
+  copied the version shown in the conflict without re-reading storage, so a third tab's newer save
+  (event not yet delivered) was hidden and the stale text reported as saved. It now re-reads and,
+  if the version changed, shows the newer one as the conflict. Merge notes: F1's append listener
+  records the new version; F2's staged add keeps the version; `appendToNote` writes a pending draft
+  only over its version.
 - **Regression:** `notesPreview.test.js` writeNoteIfUnchanged (3), `NotesPane.test.jsx` "another
   tab" (7), `e2e-fixture/notes-conflict.spec.js` (two real pages; Chromium, Firefox, WebKit).
