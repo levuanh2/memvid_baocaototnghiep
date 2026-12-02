@@ -23,8 +23,9 @@ export default function StudyShell({
   // a way back, nothing about the item itself.
   notFound = false,
   // V93-F7 (P11): put focus on the page title once the content is in (e.g. a quiz result after
-  // hand-in), so keyboard and screen-reader users start at the top of the new page.
-  focusTitle = false,
+  // hand-in), so keyboard and screen-reader users start at the top of the new page. Pass the item's
+  // id: the router reuses this page when only the id changes, and a new id takes focus again.
+  focusTitle = null,
   children,
   width = "max-w-[980px]",
   skeleton = null,
@@ -45,10 +46,10 @@ export default function StudyShell({
   const subtitle = notFound ? null : subtitleProp;
   const breadcrumbDocumentLabel = notFound ? undefined : breadcrumbLabelProp;
   const titleRef = useRef(null);
-  const titleFocused = useRef(false);
+  const titleFocusedFor = useRef(null);
   useEffect(() => {
-    if (!focusTitle || loading || error || notFound || titleFocused.current) return;
-    titleFocused.current = true;
+    if (!focusTitle || loading || error || notFound || titleFocusedFor.current === focusTitle) return;
+    titleFocusedFor.current = focusTitle;
     titleRef.current?.focus({ preventScroll: true });
   }, [focusTitle, loading, error, notFound]);
   const headerLayout = stackActionsOnMobile

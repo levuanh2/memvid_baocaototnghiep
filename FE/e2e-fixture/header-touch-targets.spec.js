@@ -36,7 +36,7 @@ const headerControls = (page) => page.evaluate(() => {
     });
 });
 
-for (const [width, floor] of [[320, 44], [360, 44], [375, 44], [390, 44], [412, 44], [768, 44], [1024, 44], [1280, 40], [1440, 40]]) {
+for (const [width, floor] of [[320, 44], [360, 44], [375, 44], [389, 44], [390, 44], [400, 44], [412, 44], [768, 44], [1024, 44], [1280, 40], [1440, 40]]) {
   test(`${width}px: every visible header control is at least ${floor}x${floor} and the header has one row`, async ({ page }) => {
     await openApp(page, width);
     const controls = await headerControls(page);
@@ -67,12 +67,22 @@ for (const [width, floor] of [[320, 44], [360, 44], [375, 44], [390, 44], [412, 
   });
 }
 
-for (const width of [375, 390]) {
+for (const width of [360, 375, 389]) {
   test(`${width}px: the Library link moves into the tools menu and still opens the Library`, async ({ page }) => {
     await openApp(page, width);
     await expect(page.locator("header .study-library-link")).toBeHidden();
     await page.locator('header button[aria-label="Mở công cụ học"]').click();
     await page.getByRole("menuitem", { name: "Thư viện học tập" }).click();
     await expect(page).toHaveURL(/\/app\/study$/);
+  });
+}
+
+for (const width of [390, 412]) {
+  test(`${width}px: the Library link stays in the header and the tools menu does not repeat it`, async ({ page }) => {
+    await openApp(page, width);
+    await expect(page.locator("header .study-library-link")).toBeVisible();
+    await page.locator('header button[aria-label="Mở công cụ học"]').click();
+    await expect(page.getByRole("menuitem").first()).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Thư viện học tập" })).toHaveCount(0);
   });
 }

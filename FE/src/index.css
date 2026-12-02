@@ -1467,9 +1467,10 @@ html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-mo
 @media (max-width: 1024px) {
   .workspace-global-header :is(button, a[href], select, [role="tab"]) { min-width: 44px; min-height: 44px; }
 }
-/* V93-F7 (P3): with 44 px controls the full row no longer fits phones up to 400 px without
+/* V93-F7 (P3): with 44 px controls the full row no longer fits 341-389 px phones (360, 375, 384) without
    touching the screen edges, so the standalone Library link moves into the tools menu there (it
-   was <=340 px only). The bottom nav and the tools menu both still lead to the Library. */
-@media (max-width: 400px) {
+   was <=340 px only). The bottom nav and the tools menu both still lead to the Library. From 390 px
+   (390 px phones) the link stays in the header: e2e/study-library-navigation.spec.js. */
+@media (max-width: 389px) {
   .workspace-global-header > .study-library-link { display: none !important; }
 }

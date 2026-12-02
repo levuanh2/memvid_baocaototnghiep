@@ -9879,13 +9879,23 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   with `min-width/min-height: 44px`. The extra 4 px per control overflowed the header at 360-375 px
   (382 > 375). A first fix (gap 0 and padding 0 at 341-400 px) passed every size/overflow test but
   put the controls against the screen edges and each other (screenshots; flagged by a side-agent
-  review, Firefox still overflowed 4 px at 360). Final fix: at <=400 px the standalone Library link
-  moves into the tools menu (was <=340 px), spacing stays as before (8 px edges, >=18 px gaps).
-  `header-touch-targets.spec.js` measures every visible control at 320-1440 px, overflow, edge and
-  gap spacing (>=4 px above 340 px), and the Library menu entry at 375/390 px.
+  review, Firefox still overflowed 4 px at 360). Second fix hid the Library link at <=400 px; it
+  broke the critical-flow contract `e2e/study-library-navigation.spec.js` (390 px keeps a separate,
+  hit-testable Library link in the header), found only by PR CI. Final: at <=389 px (360/375/384
+  phones) the Library link moves into the tools menu (was <=340 px); from 390 px it stays (380 px
+  overflowed by 2 px). Spacing stays as before (8 px edges). `header-touch-targets.spec.js` measures
+  controls at 320-1440 px incl. 389/390/400, overflow, edge/gap spacing (>=4 px above 340 px), the
+  menu entry at 360/375/389 and the header link at 390/412.
+- **Per-item title focus (Codex P3 on #237):** `StudyShell focusTitle` took a boolean and a
+  once-per-mount guard; the router reuses `/app/study/result/:attemptId` when only the id changes,
+  so a second result got no focus. It now takes the item id (`QuizResult` passes `attemptId`) and
+  focuses once per id; a quiet reload of the same id does not take focus back
+  (`StudyShell.focusTitle.test.jsx`, red 1/4 before the fix).
 - **Prevention:** a width change to a header control must run the laptop/mobile header specs at
   320, 360, 375 and 390 px on all three engines, and someone must look at a screenshot: a
   size/overflow test passes a layout that only fits by removing all spacing.
+  Hiding or moving a header control must also run `e2e/` critical flows (or grep `e2e/` for the
+  control's name): the fixture specs do not hold every product contract.
 - **Harness note:** two Playwright runs on the same port share one Vite server
   (`reuseExistingServer`); when the first ends, the second gets ERR_CONNECTION_REFUSED. Give
   concurrent runs different `E2E_FIXTURE_PORT`s.
