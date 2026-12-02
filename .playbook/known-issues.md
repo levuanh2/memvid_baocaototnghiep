@@ -9907,3 +9907,28 @@ except `test_rollback_preflight.py`, written together with the module it tests.
 - **Harness note:** two Playwright runs on the same port share one Vite server
   (`reuseExistingServer`); when the first ends, the second gets ERR_CONNECTION_REFUSED. Give
   concurrent runs different `E2E_FIXTURE_PORT`s.
+
+## Failed upload could leave an untracked private storage object (V93-SEC-4, fixed 2026-12-02)
+
+- **Symptom (review of #209, indep-209-r2.md P3):** a private object in the bucket that no
+  `documents` row points to, so normal document clean-up never finds it.
+- **Root cause:** (1) when the store committed the upload but the client got an error or a timeout,
+  `_ingest_uploaded_file_reserved` removed only the local temp file and never deleted the attempted
+  key; (2) after a naming/row failure the clean-up called `storage.delete()` and ignored its
+  result, but `delete()` never raises and returns False on failure.
+- **Fix:** the attempted key is deleted on every upload exception (production 503 and the dev
+  fallback); `_xoa_object_upload_hong` reads the delete result and logs
+  `STORAGE_ORPHAN document_id=<id>` when it fails (document id only: the key also holds the user
+  id and the file name, which can be personal; Codex P2 on #239). The script prints document ids
+  only; a key not shaped `{user}/{uuid}/{file}` prints as `sha256:<12 hex>`, never a path
+  segment (Codex P2 on the #239 delta: a legacy key's middle segment can be a person's name). `storage.list_keys()` + `storage.orphan_keys()` and the
+  read-only `scripts/doi_soat_object_storage.py` list objects that no row (soft-deleted included)
+  points to, skipping `index/` and `_index_persistence_probe/`. Nothing is deleted automatically.
+  Residual race (accepted): a slow upload can commit after the clean-up delete already saw 404;
+  the reconciliation script lists what is really in the bucket and still finds it.
+- **Regression:** `BE/tests/test_storage_orphans.py` (in-memory store; 4 handler tests red on the
+  old main.py). Needs `TEST_DATABASE_URL` (the upload reserves usage first).
+- **Prevention:** any call to a best-effort helper that returns a status (`delete() -> bool`)
+  must read it; a compensating action after a remote write must assume the write may have
+  succeeded even when the call raised; never log a storage key, which embeds user id and
+  file name.

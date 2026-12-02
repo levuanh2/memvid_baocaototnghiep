@@ -2865,13 +2865,16 @@ def _ingest_uploaded_file_reserved(
     # bản local CHÍNH LÀ kho lưu nên không bị xoá. Xem `_don_file_tam`.
     stored_path = save_path
     if _storage.is_configured():
+        obj = _storage.object_path(uid or "anonymous", source_id, original)
         try:
             _storage.ensure_bucket()
-            obj = _storage.object_path(uid or "anonymous", source_id, original)
             with open(save_path, "rb") as fh:
                 _storage.upload(obj, fh.read())
             stored_path = obj
         except Exception as exc:
+            # V93-SEC-4: the store may have committed the object before the client saw an
+            # error (e.g. a read timeout). Remove the attempted key either way.
+            _xoa_object_upload_hong(obj)
             if bat_buoc_ben:
                 _go_file_tam(save_path)
                 raise DurableStorageRequired(
@@ -2894,10 +2897,7 @@ def _ingest_uploaded_file_reserved(
         # Naming refused (503) or the row failed: nothing of this upload may stay behind.
         _go_file_tam(save_path)
         if stored_path != save_path:
-            try:
-                _storage.delete(stored_path)
-            except Exception as exc:  # pragma: no cover - best effort clean-up
-                print(f"⚠️ [Storage] Không xoá được object của lượt upload hỏng: {exc}")
+            _xoa_object_upload_hong(stored_path)
         raise
     finally:
         for release in reversed(releases):
@@ -2917,6 +2917,25 @@ def _ingest_uploaded_file_reserved(
         'progress': 0.0,
         'can_query': False,
     }
+
+
+def _xoa_object_upload_hong(key: str) -> None:
+    """V93-SEC-4: delete the object of a failed upload; report the key when that fails.
+
+    `storage.delete` never raises and returns False on failure, so the result must be read.
+    A key that could not be deleted is logged as `STORAGE_ORPHAN document_id=<id>` for
+    `scripts/doi_soat_object_storage.py` (read-only reconciliation) to confirm. Only the
+    document id: the key also holds the user id and the file name, which can be personal
+    (Codex P2 on #239). Residual race: a slow upload may commit AFTER this delete saw 404; the
+    reconciliation script, which lists what is really in the bucket, still finds it."""
+    from app.domains.documents import storage as _storage
+    try:
+        ok = _storage.delete(key)
+    except Exception:  # pragma: no cover - delete() itself never raises
+        ok = False
+    if not ok:
+        print(f"⚠️ [Storage] STORAGE_ORPHAN document_id={_storage.document_id_of(key)} "
+              "(upload hỏng, xoá object thất bại)")
 
 
 def _go_file_tam(duong_dan: str) -> None:
