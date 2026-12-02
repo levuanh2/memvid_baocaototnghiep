@@ -9705,3 +9705,33 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   cause, tracked as ZOOM-1.
 - **Prevention:** never `setContent` test artifacts into a page that ran the app; render them in a
   fresh window (`about:blank` first, or a new page).
+
+## jumpTo did nothing for a node inside a collapsed branch (fixed 2026-12-02, V93-F3)
+
+- **Symptom:** the new concept list (and any other `jumpTo` caller: timeline, Chat to map) could
+  name a node whose branch is collapsed; selecting it silently did nothing.
+- **Root cause:** `useMindMapController.jumpTo` called `mind.findEle(id)`; a node under a collapsed
+  ancestor has no element until the branch is opened (`findEle` throws / returns nothing).
+- **Fix:** `utils/revealMindNode.js` opens collapsed ancestors top-down with
+  `expandNode(el, true)` (mind-elixir's own reveal sequence), then selects and scrolls. Used by the
+  app controller and the fixture harness controller (new `jumpTo` there).
+- **Second bug found on the way (panel clicks):** the concept panel sits inside `.mm-canvas-wrap`;
+  the background-pan `pointerdown` handler called `setPointerCapture(wrap)`, which retargets the
+  following `click` to the wrap, so mouse clicks on list rows never ran (keyboard worked). Red was
+  the e2e "collapsed branch" test (selected node stayed ""). Fix: `.mm-concept-panel` joins the
+  exclusion list next to `.mm-floating-toolbar`/`.mm-legend` (same hazard as `me-export-check`).
+- **Regression:** `useMindMapController.selectionLifecycle.test.jsx` "jumpTo into a collapsed
+  branch" (real Mind Elixir, red `b4c39f6`); `ConceptList.test.jsx`; `conceptList.test.js`;
+  `e2e-fixture/concept-list.spec.js` (Chromium, Firefox, WebKit).
+- **Prevention:** any new interactive overlay inside `.mm-canvas-wrap` must be added to the pan
+  handler's exclusion list; select map nodes through `revealMindNode`, never `findEle` directly.
+- **Review of #231 (agy P2):** "Chỉ chủ đề trung tâm" (root only) hides branches without collapsing
+  them, so `revealMindNode` leaves root-only first and fires `expandNode` on the bus so the depth
+  preset indicator re-derives. The error overlay covers the toolbar (z 30 over 6), so its card
+  offers "Xem danh sách khái niệm" too. Focus enters the list on open and returns to the toggle
+  on close (a combined `querySelector("a, b")` returns the first in DOM order: it picked the
+  close button, not the active row, until split).
+- **Review of #231 (Codex P2/P3):** the list read the saved record, so an unsaved canvas edit (rename,
+  new node) was missing from it; it now reads the live tree through `liveRecordForExport` (the
+  export's own source) and re-renders on each canvas `operation`. Orphans go under the root as on
+  the canvas; `aria-expanded` dropped (no collapse control).

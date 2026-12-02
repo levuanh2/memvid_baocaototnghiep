@@ -1002,3 +1002,27 @@ html.dark .me-container { --mm-relation: #7e90c4; }
   min-width: 40px;
   min-height: 40px;
 }
+
+/* V93-F3 (N9/P7): linear concept list. A panel over the canvas (right side), above the render
+   overlay (z 30) so it stays usable when the canvas is not ready or failed. Full width on phones. */
+.mm-concept-panel {
+  position: absolute; top: 12px; right: 12px; bottom: 12px; z-index: 35;
+  width: min(340px, calc(100% - 24px)); display: flex; flex-direction: column;
+  background: var(--bg-card); color: var(--text-primary);
+  border: 1px solid var(--border-color); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+.mm-concept-panel__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 4px 14px; }
+.mm-concept-panel__head h2 { font: 600 0.9375rem/1.3 var(--font-display); margin: 0; }
+.mm-concept-panel__hint { padding: 0 14px 8px; font-size: 0.75rem; color: var(--text-secondary); border-bottom: 1px solid var(--border-color); }
+.mm-concept-panel .concept-list { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 6px; list-style: none; }
+.mm-concept-panel .concept-list__empty { padding: 14px; }
+.concept-list__item {
+  min-height: 40px; display: flex; align-items: center; padding-block: 6px; padding-inline-end: 10px;
+  border-radius: 7px; font-size: 0.875rem; line-height: 1.35; cursor: pointer; color: var(--text-primary);
+}
+.concept-list__item:hover { background: var(--bg-elevated, var(--bg-base)); }
+.concept-list__item.is-selected { background: color-mix(in srgb, var(--accent) 14%, transparent); font-weight: 600; }
+.concept-list__item:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+@media (max-width: 560px) {
+  .mm-concept-panel { top: 52px; right: 8px; left: 8px; bottom: 8px; width: auto; }
+}
