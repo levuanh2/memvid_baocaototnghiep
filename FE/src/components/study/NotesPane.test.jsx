@@ -278,5 +278,64 @@ describe("NotesPane and a note written elsewhere", () => {
     await render();
     await act(async () => { appendToNote("u1", "d2", "Tóm tắt khác"); });
     expect(area().value).toBe("của tôi");
+
+// V93-F2 (N7): a Reader passage arrives as a staged draft; nothing is saved until confirmed.
+describe("NotesPane passage from the Reader", () => {
+  const HANDOFF = { userId: "u1", documentId: "d2", text: "Nhà Lý dời đô năm 1010.", source: "Lịch sử.pdf · Mục 1: Nhà Lý · đoạn 3", nonce: 1 };
+  const staged = () => container.querySelector("[data-notes-staged]");
+
+  it("opens the passage's own document and shows the passage and its source, unsaved", async () => {
+    writeNote("u1", "d2", "ghi chú cũ");
+    await render({ handoff: HANDOFF });
+    expect(container.querySelector("select").value).toBe("d2");
+    expect(staged().textContent).toContain("Nhà Lý dời đô năm 1010.");
+    expect(staged().textContent).toContain("Lịch sử.pdf · Mục 1: Nhà Lý · đoạn 3");
+    expect(area().value).toBe("ghi chú cũ");
+    await tick(5000);
+    expect(readNote("u1", "d2").text).toBe("ghi chú cũ");
+  });
+
+  it("adds the passage after the note only on 'Thêm vào ghi chú', and saves it then", async () => {
+    const done = vi.fn();
+    writeNote("u1", "d2", "ghi chú cũ");
+    await render({ handoff: HANDOFF, onHandoffDone: done });
+    await act(async () => { button("Thêm vào ghi chú").click(); });
+    const expected = "ghi chú cũ\n\n“Nhà Lý dời đô năm 1010.”\n— Lịch sử.pdf · Mục 1: Nhà Lý · đoạn 3";
+    expect(area().value).toBe(expected);
+    expect(readNote("u1", "d2").text).toBe(expected);
+    expect(staged()).toBeNull();
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it("'Bỏ đoạn trích' discards it and leaves the note untouched", async () => {
+    const done = vi.fn();
+    writeNote("u1", "d2", "ghi chú cũ");
+    await render({ handoff: HANDOFF, onHandoffDone: done });
+    await act(async () => { button("Bỏ đoạn trích").click(); });
+    expect(staged()).toBeNull();
+    expect(readNote("u1", "d2").text).toBe("ghi chú cũ");
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses to add past the note limit and keeps the passage staged", async () => {
+    writeNote("u1", "d2", "x".repeat(NOTE_MAX - 10));
+    await render({ handoff: HANDOFF });
+    await act(async () => { button("Thêm vào ghi chú").click(); });
+    expect(container.querySelector("[data-notes-staged] [role='alert']").textContent).toMatch(/vượt giới hạn/);
+    expect(readNote("u1", "d2").text).toBe("x".repeat(NOTE_MAX - 10));
+    expect(staged()).not.toBeNull();
+  });
+
+  it("ignores a passage handed over for another account", async () => {
+    await render({ handoff: { ...HANDOFF, userId: "u2" } });
+    expect(staged()).toBeNull();
+    expect(container.querySelector("select").value).toBe("d1");
+  });
+
+  it("says so when the passage's document is no longer in the library", async () => {
+    await render({ handoff: { ...HANDOFF, documentId: "gone" } });
+    expect(staged().textContent).toMatch(/không còn trong Thư viện/);
+    expect(button("Thêm vào ghi chú")).toBeUndefined();
+    expect(button("Bỏ đoạn trích")).toBeDefined();
   });
 });
