@@ -42,11 +42,17 @@ test("a tab with nothing unsaved shows the other tab's saved text", async ({ con
 });
 
 test("unsaved typing in one tab and a save in the other: both kept, the user picks", async ({ context }) => {
+  // The scenario needs B's typing to be still unsaved when A saves. B's autosave fires 600 ms after
+  // typing, and three browser actions can take longer than that (WebKit under load: ~790 ms), so a
+  // real clock let B save first and the conflict correctly opened in A instead. The context clock is
+  // paused for that window: no timer in either tab fires until it resumes, however slow the browser.
+  await context.clock.install();
   const a = await context.newPage();
   const b = await context.newPage();
   const noteA = await openNotes(a);
   const noteB = await openNotes(b);
   // B types but has not saved yet (autosave waits 600 ms); A saves at once (blur).
+  await context.clock.pauseAt(Date.now() + 1000);
   await noteB.fill("bản của tab B");
   await noteA.fill("bản của tab A");
   await noteA.blur();
@@ -55,6 +61,7 @@ test("unsaved typing in one tab and a save in the other: both kept, the user pic
   await expect(noteB).toHaveValue("bản của tab B");
   await noteB.blur(); // blur saves at once: B must still not overwrite while the conflict is open
   expect(JSON.parse(await b.evaluate((k) => localStorage.getItem(k), KEY)).text).toBe("bản của tab A");
+  await context.clock.resume();
 
   await b.getByRole("button", { name: "Giữ cả hai" }).click();
   await expect(conflict).toHaveCount(0);
