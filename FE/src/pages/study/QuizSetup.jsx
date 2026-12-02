@@ -17,6 +17,7 @@ import {
   listSections,
   moTaLoi,
 } from "../../utils/studyApi";
+import { laKhongTimThay } from "../../utils/khongTimThay";
 
 export default function QuizSetup() {
   const navigate = useNavigate();
@@ -28,6 +29,8 @@ export default function QuizSetup() {
   const [sections, setSections] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  // V93-F5 (P2): the chosen document is not this user's (403) or gone (404).
+  const [khongTimThay, setKhongTimThay] = useState(false);
 
   const [count, setCount] = useState(10);
   const [difficulty, setDifficulty] = useState("mixed");
@@ -64,6 +67,7 @@ export default function QuizSetup() {
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setKhongTimThay(false);
     try {
       if (!documentId) {
         setDocuments(await listDocuments());
@@ -73,6 +77,7 @@ export default function QuizSetup() {
         setSections(s);
       }
     } catch (e) {
+      setKhongTimThay(laKhongTimThay(e));
       setError(moTaLoi(e, "Không tải được tài liệu."));
     } finally {
       setLoading(false);
@@ -171,6 +176,7 @@ export default function QuizSetup() {
       subtitle="Đề được ra từ chính tài liệu này. Mỗi câu hỏi giữ liên kết tới đoạn văn nguồn."
       loading={loading}
       error={error}
+      notFound={khongTimThay && Boolean(error)}
       onRetry={load}
       width="max-w-[760px]"
     >

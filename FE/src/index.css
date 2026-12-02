@@ -1448,3 +1448,16 @@ html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-mo
 .appearance-preview--dark .appearance-preview__card { background: #1e232b; }
 .appearance-preview--dark .appearance-preview__card span { background: #7d8697; }
 .appearance-preview--dark .appearance-preview__card span + span { background: #7aa2f2; }
+
+/* V93-F5 (P14): one notice when the browser blocks local storage. */
+.storage-notice {
+  position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 80; margin: 0 auto; max-width: 640px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px;
+  background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border-color);
+  border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14); font-size: 0.875rem;
+}
+.storage-notice button {
+  min-height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--border-color);
+  background: transparent; color: var(--text-primary); font-weight: 600;
+}
+.storage-notice button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }

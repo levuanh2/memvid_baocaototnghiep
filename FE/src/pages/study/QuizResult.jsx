@@ -16,6 +16,7 @@ import {
   regradeAttempt,
   submitAttempt,
 } from "../../utils/studyApi";
+import { laKhongTimThay } from "../../utils/khongTimThay";
 import { MAX_CONSECUTIVE_FETCH_FAILURES } from "../../utils/jobPoller";
 import "./quizJourney.css";
 
@@ -39,6 +40,8 @@ export default function QuizResult() {
   const [masteries, setMasteries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  // V93-F5 (P2): the item is not this user's (403) or gone (404).
+  const [khongTimThay, setKhongTimThay] = useState(false);
   // Lỗi của lần hỏi NỀN (đang chờ chấm tự luận) tách khỏi lỗi của lần tải đầu: một cú
   // poll trượt mạng không được biến cả trang kết quả đã chấm thành thẻ đỏ.
   const [loiNen, setLoiNen] = useState(null);
@@ -56,7 +59,7 @@ export default function QuizResult() {
   const [chamLai, setChamLai] = useState({ dangGui: false, loi: null, daThu: false });
 
   const load = useCallback(async ({ quiet = false } = {}) => {
-    if (!quiet) { setLoading(true); setError(null); }
+    if (!quiet) { setLoading(true); setError(null); setKhongTimThay(false); }
     try {
       const body = await getResult(attemptId);
       setResult(body);
@@ -69,7 +72,7 @@ export default function QuizResult() {
     } catch (e) {
       truotRef.current += 1;
       if (quiet) setLoiNen(moTaLoi(e, "Chưa hỏi lại được trạng thái chấm bài."));
-      else setError(moTaLoi(e, "Không tải được kết quả."));
+      else { setKhongTimThay(laKhongTimThay(e)); setError(moTaLoi(e, "Không tải được kết quả.")); }
       return null;
     } finally {
       if (!quiet) setLoading(false);
@@ -199,6 +202,7 @@ export default function QuizResult() {
       backTo="/app/study"
       loading={loading}
       error={error && !result ? error : null}
+      notFound={khongTimThay && Boolean(error)}
       onRetry={load}
       width={reviewingWrong ? "max-w-[1120px]" : "max-w-[1050px]"}
       actions={

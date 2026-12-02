@@ -14,14 +14,14 @@ import AppNav from "./AppNav";
  */
 export default function StudyShell({
   eyebrow = "StudyMap",
-  title,
-  subtitle,
   backTo = "/app/study",
   backLabel = "Tài liệu",
-  actions = null,
   loading = false,
   error = null,
   onRetry = null,
+  // V93-F5 (P2): 403/404 for the page's item. Shows the not-found / no-access state: no retry,
+  // a way back, nothing about the item itself.
+  notFound = false,
   children,
   width = "max-w-[980px]",
   skeleton = null,
@@ -30,8 +30,17 @@ export default function StudyShell({
   // (StudyMapView — Study Context only has the stem) can fix the breadcrumb's
   // first segment. Undefined for every other caller keeps StudyBreadcrumb's
   // existing stem-based default exactly as it was.
-  breadcrumbDocumentLabel,
+  breadcrumbDocumentLabel: breadcrumbLabelProp,
+  title: titleProp,
+  actions: actionsProp = null,
+  subtitle: subtitleProp,
 }) {
+  // #233 review (Codex P2): on the not-found / no-access state nothing of a previous item stays on
+  // screen after client-side navigation: no title, actions, subtitle or breadcrumb label.
+  const title = notFound ? "Không tìm thấy nội dung" : titleProp;
+  const actions = notFound ? null : actionsProp;
+  const subtitle = notFound ? null : subtitleProp;
+  const breadcrumbDocumentLabel = notFound ? undefined : breadcrumbLabelProp;
   const headerLayout = stackActionsOnMobile
     ? "flex flex-wrap items-center gap-x-4 gap-y-3 md:flex-nowrap md:gap-4"
     // Wraps instead of squeezing: with several actions at 390px the title used to shrink
@@ -79,7 +88,8 @@ export default function StudyShell({
         </div>
         {/* Phase 4B #8: chỉ hiện khi Study Context thật sự có lựa chọn — trang
             KHÔNG liên quan (chưa từng qua moBeMat) không tự vẽ ra một chặng giả. */}
-        <StudyBreadcrumb className={`${width} mx-auto px-5 pb-2.5`} documentLabel={breadcrumbDocumentLabel} />
+        {/* No breadcrumb on the no-access state: it falls back to the study context's selected document. */}
+        {!notFound && <StudyBreadcrumb className={`${width} mx-auto px-5 pb-2.5`} documentLabel={breadcrumbDocumentLabel} />}
       </header>
 
       <main id="main-content" ref={mainRef} tabIndex={-1} aria-busy={loading || undefined}
@@ -95,6 +105,12 @@ export default function StudyShell({
               <Spinner size={15} /> Đang tải…
             </div>
           )
+        ) : notFound ? (
+          <div className="surface-card flex flex-col items-start gap-3" role="alert">
+            <h2 className="font-display text-title font-semibold text-text-primary">Không mở được nội dung này</h2>
+            <p className="text-body text-text-secondary">Nội dung không tồn tại, đã bị xoá, hoặc thuộc tài khoản khác.</p>
+            <Link to={backTo} className="btn-secondary text-small">{backLabel}</Link>
+          </div>
         ) : error ? (
           <div className="surface-card flex flex-col items-start gap-3">
             <div role="alert" className="flex items-center gap-2 text-body" style={{ color: "var(--err)" }}>
