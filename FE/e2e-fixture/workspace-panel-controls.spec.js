@@ -92,7 +92,7 @@ for (const width of [320, 375, 390, 640, 700, 768, 1024, 1440]) {
       await composer(page).fill(draft);
       await shot(page, `controls-${width}-${dark ? "dark" : "light"}`);
 
-      if (width <= 480) {
+      if (width <= 559) {
         // Phones: no room in the header; both panels open from the tools menu.
         await expect(sourcesButton(page)).toBeHidden();
         await expect(evidenceButton(page)).toBeHidden();

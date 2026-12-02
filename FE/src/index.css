@@ -1165,7 +1165,6 @@
 
 @media (max-width: 340px) {
   .workspace-global-header { gap: 0 !important; padding-inline: 0 !important; }
-  .workspace-global-header > .study-library-link { display: none !important; }
   .workspace-header-actions { gap: 0 !important; }
 }
 
@@ -1284,12 +1283,14 @@
 .workspace-focus-toggle:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 /* Phones: no room in the 56px header for the enter toggle (mobile-header.spec.js, 375/390px);
    entering is in the "Công cụ học" menu, and the exit toggle shows once focus is on. */
-@media (max-width: 480px) { .workspace-focus-toggle[aria-pressed="false"] { display: none; } }
+/* V93-F7 (P3, agy P2 on #237): 559 px, not 480: with 44 px controls the full row needs ~532 px
+   (481-511 px already overflowed with 40 px). The tools menu always offers all three. */
+@media (max-width: 559px) { .workspace-focus-toggle[aria-pressed="false"] { display: none; } }
 /* V9.3 P4b: "Nguồn" / "Dẫn chứng". Phones open them from the "Công cụ học" menu (no room in
    the 56px header); the pressed state reads from aria-expanded. */
 .workspace-panel-toggle[aria-expanded="true"] { color: var(--text-primary); background: var(--bg-card); border-color: var(--border-strong, var(--border-color)); }
 .workspace-panel-toggle:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-@media (max-width: 480px) {
+@media (max-width: 559px) {
   .workspace-panel-toggle { display: none; }
   /* Focus Mode empties the phone header, so "Dẫn chứng" comes back next to the exit button. */
   .workspace-shell[data-focus="true"] .workspace-panel-toggle[data-panel-toggle="evidence"] { display: inline-flex; }
@@ -1461,3 +1462,17 @@ html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-mo
   background: transparent; color: var(--text-primary); font-weight: 600;
 }
 .storage-notice button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* V93-F7 (P3): touch widths (<=1024px) give every global-header control at least 44x44 px
+   (WCAG 2.5.5 target size; owner: 40 px stays on desktop). min-* lifts the 40 px Tailwind boxes
+   without changing their layout logic. */
+@media (max-width: 1024px) {
+  .workspace-global-header :is(button, a[href], select, [role="tab"]) { min-width: 44px; min-height: 44px; }
+}
+/* V93-F7 (P3): with 44 px controls the full row no longer fits 341-389 px phones (360, 375, 384) without
+   touching the screen edges, so the standalone Library link moves into the tools menu there (it
+   was <=340 px only). The bottom nav and the tools menu both still lead to the Library. From 390 px
+   (390 px phones) the link stays in the header: e2e/study-library-navigation.spec.js. */
+@media (max-width: 389px) {
+  .workspace-global-header > .study-library-link { display: none !important; }
+}
