@@ -4459,3 +4459,13 @@ after a newer user action. Tell echoes from external navigations explicitly (rec
 key the effect on `location.key`), and test it by holding the commit back in a unit test: real
 browsers only show the race by timing (WebKit ~50%, Chromium 0/6), which makes E2E alone a poor
 red test.
+
+## A build plugin in dependencies pulls its peers into production (V93-DEP-4, 2026-12-02)
+
+`@tailwindcss/typography` sat in `dependencies`; its peer `tailwindcss` and the whole Tailwind tree
+were then counted as production, so `npm audit --omit=dev` reported a critical (`cross-spawn`) that
+never ships to users. Moving the plugin to `devDependencies` cut production advisories 11 -> 2 with
+0 version changes and a byte-identical bundle. Prevention: build-time plugins (Tailwind, PostCSS,
+Vite plugins) go in devDependencies; check `npm audit --omit=dev` when adding one; edit
+package.json by hand and run `npm install --package-lock-only` (`npm install --save-dev <pkg>` on an
+existing dependency bumps its range instead of moving it).
