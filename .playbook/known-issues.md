@@ -9735,3 +9735,24 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   new node) was missing from it; it now reads the live tree through `liveRecordForExport` (the
   export's own source) and re-renders on each canvas `operation`. Orphans go under the root as on
   the canvas; `aria-expanded` dropped (no collapse control).
+
+## Appearance settings: theme instances and a motion choice the OS cannot be overridden by (V93-F4, 2026-12-02)
+
+- **Design (P1/P13):** the account page has "Giao diện": light/dark previews (radiogroup,
+  `aria-checked` pressed state) and "Chuyển động" (Theo hệ thống / Giảm chuyển động), saved in this
+  browser only (`memvid-theme`, `studymap.motion.v1`) and said so on the page. App marks
+  `<html data-motion>`; index.css stops animations and transitions under `reduce`. Owner brief F4
+  supersedes the V6 "one theme control, in the header" decision (test changed accordingly; the
+  no-second-sign-out assertion kept).
+- **Hazard 1 (fixed):** each `useTheme()` call had its own state; a change on the account page left
+  the header toggle's icon stale. Instances now announce a change (`studymap:theme`) and re-read
+  the stored choice. Red: `useTheme.test.jsx` "instances stay in sync".
+- **Hazard 2 (avoided):** a "full motion" option that overrides the OS would be a false promise:
+  existing CSS honours the OS through `@media (prefers-reduced-motion: reduce)`, which a page
+  cannot undo. Only "system" and "reduce" are offered.
+- **Regression:** `motionPreference.test.js`, `ProfileSections.test.jsx` Appearance,
+  `useTheme.test.jsx`, `e2e-fixture/appearance-settings.spec.js` (Chromium, Firefox, WebKit).
+- **Review of #232 (agy P2):** `data-motion` was set only in App's effect, after the first paint;
+  `main.jsx` now applies it before `createRoot` (e2e records it at first render: was `null`). A
+  choice the browser refused to store was lost to other readers and the OS change listener; it is
+  now kept in memory for the page and announced anyway.

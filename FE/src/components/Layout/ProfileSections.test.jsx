@@ -91,12 +91,43 @@ describe("ProfileSections", () => {
     expect(host.textContent).toContain("15%");
   });
 
-  it("adds no second theme control and no second sign-out (owner decision: one of each, in the header)", async () => {
+  // V9.3 F4 (owner brief, scope P1/P13) supersedes the V6 "one theme control, in the header"
+  // decision: the account page now has an Appearance section. Sign-out stays in the menu only.
+  it("adds no second sign-out (the account menu has it)", async () => {
     await render({ laNks: true });
-    expect(host.querySelector('[role="radio"]')).toBeNull();
-    expect(host.textContent).not.toContain("Nền sáng");
-    expect(host.textContent).not.toContain("Nền tối");
     expect(button("Đăng xuất")).toBeUndefined();
+  });
+
+  describe("Appearance (V93-F4)", () => {
+    const radio = (name) => [...host.querySelectorAll('[role="radio"]')].find((r) => r.textContent.includes(name));
+    const click = async (el) => { await act(async () => { el.click(); }); };
+
+    it("offers light and dark as previews with a pressed state, and switches the app theme", async () => {
+      await render();
+      expect(host.querySelector('section[aria-labelledby] h2#profile-appearance')?.textContent).toBe("Giao diện");
+      expect(radio("Nền sáng").getAttribute("aria-checked")).toBe("true");
+      expect(radio("Nền tối").getAttribute("aria-checked")).toBe("false");
+      await click(radio("Nền tối"));
+      expect(radio("Nền tối").getAttribute("aria-checked")).toBe("true");
+      expect(document.documentElement.classList.contains("dark")).toBe(true);
+      expect(localStorage.getItem("memvid-theme")).toBe("dark");
+    });
+
+    it("has a motion choice that follows the system by default, is saved in this browser, and marks the page", async () => {
+      window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+      await render();
+      expect(radio("Theo hệ thống").getAttribute("aria-checked")).toBe("true");
+      await click(radio("Giảm chuyển động"));
+      expect(radio("Giảm chuyển động").getAttribute("aria-checked")).toBe("true");
+      expect(localStorage.getItem("studymap.motion.v1")).toBe("reduce");
+      expect(document.documentElement.dataset.motion).toBe("reduce");
+    });
+
+    it("says these choices stay in this browser and are not synced to the account", async () => {
+      await render();
+      expect(host.textContent).toContain("Chỉ lưu trên trình duyệt này");
+      expect(host.textContent).not.toMatch(/đồng bộ (với|theo) tài khoản/i);
+    });
   });
 
   it("a local account has no password section at all", async () => {
