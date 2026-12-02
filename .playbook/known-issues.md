@@ -9866,3 +9866,22 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   only over its version.
 - **Regression:** `notesPreview.test.js` writeNoteIfUnchanged (3), `NotesPane.test.jsx` "another
   tab" (7), `e2e-fixture/notes-conflict.spec.js` (two real pages; Chromium, Firefox, WebKit).
+
+## Failed upload could leave an untracked private storage object (V93-SEC-4, fixed 2026-12-02)
+
+- **Symptom (review of #209, indep-209-r2.md P3):** a private object in the bucket that no
+  `documents` row points to, so normal document clean-up never finds it.
+- **Root cause:** (1) when the store committed the upload but the client got an error or a timeout,
+  `_ingest_uploaded_file_reserved` removed only the local temp file and never deleted the attempted
+  key; (2) after a naming/row failure the clean-up called `storage.delete()` and ignored its
+  result, but `delete()` never raises and returns False on failure.
+- **Fix:** the attempted key is deleted on every upload exception (production 503 and the dev
+  fallback); `_xoa_object_upload_hong` reads the delete result and logs
+  `STORAGE_ORPHAN key=<key>` when it fails. `storage.list_keys()` + `storage.orphan_keys()` and the
+  read-only `scripts/doi_soat_object_storage.py` list objects that no row (soft-deleted included)
+  points to, skipping `index/` and `_index_persistence_probe/`. Nothing is deleted automatically.
+- **Regression:** `BE/tests/test_storage_orphans.py` (in-memory store; 4 handler tests red on the
+  old main.py). Needs `TEST_DATABASE_URL` (the upload reserves usage first).
+- **Prevention:** any call to a best-effort helper that returns a status (`delete() -> bool`)
+  must read it; a compensating action after a remote write must assume the write may have
+  succeeded even when the call raised.
