@@ -151,12 +151,15 @@ class FakeCursor:
     def __init__(self, row, sysid="111"):
         self.row, self.sysid, self.sql = row, sysid, []
         self.connection = self
+        self.rolled_back = False
 
     def rollback(self):
-        pass
+        self.rolled_back = True
 
     def execute(self, q, params=None):
         self.sql.append(q)
+        if "pg_control_system" in q and self.sysid is None:
+            raise PermissionError("permission denied for function pg_control_system")
 
     def fetchone(self):
         return (self.sysid,) if "pg_control_system" in self.sql[-1] else self.row
@@ -238,3 +241,20 @@ def test_main_skips_restore_when_the_dump_lacks_a_table(monkeypatch, tmp_path, c
     report = next(tmp_path.glob("*.json")).read_text(encoding="utf-8")
     assert PW not in out.out + out.err + report
     assert "documents has no data entry" in report
+
+
+def test_denied_system_id_keeps_the_snapshot_transaction():
+    cur = FakeCursor(None, sysid=None)
+    assert d._system_id(cur) is None
+    assert cur.rolled_back is False  # the exporting transaction is still open
+    assert cur.sql[-1] == "rollback to savepoint drill_sysid"
+    ok = FakeCursor(None, sysid="42")
+    assert d._system_id(ok) == "42" and ok.sql[-1] == "release savepoint drill_sysid"
+
+
+def test_restore_refuses_a_target_without_readable_identity(no_db):
+    use, f = no_db
+    calls = use(("gate1_restore_test", 0, False), sysid=None)
+    with pytest.raises(d.DrillRefused):
+        d.restore(LOCAL_DST, f, "", env(), ("999", "app_test"))
+    assert calls == []

@@ -224,12 +224,18 @@ def dump(source_url: str, dump_file: Path, pg_bin: str) -> dict:
 
 
 def _system_id(cur):
+    """Cluster identifier, or None when the role may not read it. A SAVEPOINT keeps the
+    surrounding transaction (on the source: the one that exported the snapshot) alive when
+    the query is refused (Codex #250 re-review)."""
+    cur.execute("savepoint drill_sysid")
     try:
         cur.execute("select system_identifier::text from pg_control_system()")
-        return cur.fetchone()[0]
-    except Exception:  # not permitted on some managed servers: identity falls back to host/db
-        cur.connection.rollback()
+        value = cur.fetchone()[0]
+    except Exception:
+        cur.execute("rollback to savepoint drill_sysid")
         return None
+    cur.execute("release savepoint drill_sysid")
+    return value
 
 
 def dump_tables(dump_file: Path, pg_bin: str) -> set:
@@ -254,7 +260,15 @@ def restore(target_url: str, dump_file: Path, pg_bin: str, env, source_identity=
                     " + (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace"
                     "   where n.nspname = 'public')"
                     " + (select count(*) from pg_type t join pg_namespace n on n.oid = t.typnamespace"
-                    "   where n.nspname = 'public' and t.typtype in ('e', 'd', 'r')), "
+                    "   where n.nspname = 'public' and t.typtype in ('e', 'd', 'r'))"
+                    " + (select count(*) from pg_collation x join pg_namespace n on n.oid = x.collnamespace"
+                    "   where n.nspname = 'public')"
+                    " + (select count(*) from pg_operator x join pg_namespace n on n.oid = x.oprnamespace"
+                    "   where n.nspname = 'public')"
+                    " + (select count(*) from pg_conversion x join pg_namespace n on n.oid = x.connamespace"
+                    "   where n.nspname = 'public')"
+                    " + (select count(*) from pg_ts_config x join pg_namespace n on n.oid = x.cfgnamespace"
+                    "   where n.nspname = 'public'), "
                     "exists (select 1 from pg_roles where rolname = any(%s))",
                     (list(HOSTED_MARKER_ROLES),))
         live_db, n, hosted = cur.fetchone()
@@ -262,6 +276,10 @@ def restore(target_url: str, dump_file: Path, pg_bin: str, env, source_identity=
     _guard(target_url, CHE_DO_TEST, env, live_db_name=live_db)
     if hosted:
         raise DrillRefused("restore target is a Supabase-managed server (tunnel?); refusing")
+    if identity[0] is None:
+        # A local disposable server always lets its owner read this; without it the drill
+        # cannot prove the target is not the source behind a tunnel (Codex #250 re-review).
+        raise DrillRefused("cannot read the target cluster identifier (pg_control_system); refusing")
     if source_identity and identity[0] and identity == tuple(source_identity):
         raise DrillRefused("restore target is physically the source database")
     if n:
