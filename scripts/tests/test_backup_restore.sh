@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# No real Docker. Exercises scripts/backup.sh and scripts/restore.sh against a
+# temporary data directory and a docker shim that only logs its arguments.
+# Set MEMVID_TEST_ROOT to test a mutated temporary copy.
+set -euo pipefail
+
+ROOT="${MEMVID_TEST_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+SHIM_DIR="$TMP/bin"
+DOCKER_LOG="$TMP/docker.log"
+OUTPUT="$TMP/output.log"
+ENV_FILE="$TMP/deploy.env"
+DATA_DIR="$TMP/opt/data"
+BACKUP_DIR="$TMP/backups"
+PY="${PYTHON:-python3}"
+
+fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+pass() { printf 'PASS: %s\n' "$*"; }
+
+mkdir -p "$SHIM_DIR" "$BACKUP_DIR"
+cat >"$SHIM_DIR/docker" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >>"$DOCKER_LOG"
+EOF
+chmod +x "$SHIM_DIR/docker"
+: >"$ENV_FILE"
+
+run() { # run <script> [args...]: exit status in $status, output in $OUTPUT
+  local script="$1"; shift
+  set +e
+  PATH="$SHIM_DIR:$PATH" MEMVID_ENV_FILE="$ENV_FILE" MEMVID_DATA_DIR="$DATA_DIR" \
+    MEMVID_BACKUP_DIR="$BACKUP_DIR" bash "$ROOT/scripts/$script" "$@" >"$OUTPUT" 2>&1
+  status=$?
+  set -e
+}
+
+seed_data() { # a live-looking data dir: index files + WAL-mode SQLite with uncheckpointed rows
+  rm -rf "$DATA_DIR"
+  mkdir -p "$DATA_DIR/index" "$DATA_DIR/memory" "$DATA_DIR/input_docs"
+  printf 'vectors-v1' >"$DATA_DIR/index/faiss.bin"
+  printf 'doc' >"$DATA_DIR/input_docs/a.pdf"
+  "$PY" - "$DATA_DIR/memory" <<'PYEOF'
+import sqlite3, sys, pathlib
+d = pathlib.Path(sys.argv[1])
+for name in ("checkpoints.sqlite", "jobs.sqlite"):
+    c = sqlite3.connect(d / name)
+    c.execute("PRAGMA journal_mode=WAL")
+    c.execute("PRAGMA wal_autocheckpoint=0")
+    c.execute("CREATE TABLE t (v TEXT)")
+    c.executemany("INSERT INTO t VALUES (?)", [(f"row{i}",) for i in range(50)])
+    c.commit()
+    # leave the connection open so the rows stay only in the -wal file
+    globals().setdefault("keep", []).append(c)
+import os
+sys.stdout.flush()
+os._exit(0)  # no close, no checkpoint: the main files lack the rows
+PYEOF
+}
+
+rows() { "$PY" -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("select count(*) from t").fetchone()[0])' "$1"; }
+
+latest_archive() { ls -1t "$BACKUP_DIR"/memvid-data-*.tar.gz | head -1; }
+
+# 1. Backup of a live WAL database, then restore: every row survives, archive has a checksum.
+seed_data
+run backup.sh
+[ "$status" -eq 0 ] || { cat "$OUTPUT" >&2; fail "backup.sh exited $status"; }
+ARCHIVE="$(latest_archive)"
+[ -f "$ARCHIVE.sha256" ] || fail "backup wrote no checksum file"
+if tar -tzf "$ARCHIVE" | grep -Eq -- '-(wal|shm)$'; then fail "archive carries raw -wal/-shm files"; fi
+rm -rf "$DATA_DIR"/memory/*
+printf 'changed' >"$DATA_DIR/index/faiss.bin"
+: >"$DOCKER_LOG"
+run restore.sh "$ARCHIVE" --yes
+[ "$status" -eq 0 ] || { cat "$OUTPUT" >&2; fail "restore.sh exited $status"; }
+[ "$(rows "$DATA_DIR/memory/checkpoints.sqlite")" = 50 ] || fail "restored checkpoints.sqlite lost WAL rows"
+[ "$(rows "$DATA_DIR/memory/jobs.sqlite")" = 50 ] || fail "restored jobs.sqlite lost WAL rows"
+[ "$(cat "$DATA_DIR/index/faiss.bin")" = vectors-v1 ] || fail "index not restored"
+grep -q ' stop' "$DOCKER_LOG" && grep -q ' up -d' "$DOCKER_LOG" || fail "restore did not stop and start the stack"
+ls -d "$DATA_DIR".pre-restore-* >/dev/null 2>&1 || fail "previous data dir not kept aside"
+pass "live WAL backup restores every row, with checksum"
+
+restore_refused() { # restore_refused <archive> <label>: must fail before touching the stack or data
+  local before
+  before="$(cd "$DATA_DIR" && find . -type f | sort | xargs cat | cksum)"
+  : >"$DOCKER_LOG"
+  rm -rf "$DATA_DIR".pre-restore-*
+  run restore.sh "$1" --yes
+  [ "$status" -ne 0 ] || fail "$2: restore accepted a bad archive"
+  [ ! -s "$DOCKER_LOG" ] || { cat "$DOCKER_LOG" >&2; fail "$2: stack touched before the archive was validated"; }
+  ! ls -d "$DATA_DIR".pre-restore-* >/dev/null 2>&1 || fail "$2: data dir moved aside"
+  [ "$(cd "$DATA_DIR" && find . -type f | sort | xargs cat | cksum)" = "$before" ] || fail "$2: data dir changed"
+  pass "$2: refused, stack and data untouched"
+}
+
+seed_data
+GOOD="$(latest_archive)"
+
+# 2. Truncated archive.
+head -c 200 "$GOOD" >"$BACKUP_DIR/memvid-data-truncated.tar.gz"
+restore_refused "$BACKUP_DIR/memvid-data-truncated.tar.gz" "truncated archive"
+
+# 3. Checksum mismatch.
+cp "$GOOD" "$BACKUP_DIR/memvid-data-tampered.tar.gz"
+printf '%s  %s\n' 0000000000000000000000000000000000000000000000000000000000000000 \
+  memvid-data-tampered.tar.gz >"$BACKUP_DIR/memvid-data-tampered.tar.gz.sha256"
+restore_refused "$BACKUP_DIR/memvid-data-tampered.tar.gz" "checksum mismatch"
+
+# 4. Member outside data/ (path escape).
+mkdir -p "$TMP/evil/data/memory" "$TMP/evil/etc"
+cp "$DATA_DIR/memory/checkpoints.sqlite" "$TMP/evil/data/memory/"
+printf x >"$TMP/evil/etc/cron"
+tar -czf "$BACKUP_DIR/memvid-data-escape.tar.gz" -C "$TMP/evil" data etc
+restore_refused "$BACKUP_DIR/memvid-data-escape.tar.gz" "member outside data/"
+
+# 5. Required file missing.
+mkdir -p "$TMP/nockpt/data/index"
+printf x >"$TMP/nockpt/data/index/faiss.bin"
+tar -czf "$BACKUP_DIR/memvid-data-nockpt.tar.gz" -C "$TMP/nockpt" data
+restore_refused "$BACKUP_DIR/memvid-data-nockpt.tar.gz" "missing checkpoints.sqlite"
+
+# 6. Corrupt SQLite inside a well-formed archive.
+mkdir -p "$TMP/badsql/data/memory"
+head -c 4096 /dev/urandom >"$TMP/badsql/data/memory/checkpoints.sqlite"
+tar -czf "$BACKUP_DIR/memvid-data-badsql.tar.gz" -C "$TMP/badsql" data
+restore_refused "$BACKUP_DIR/memvid-data-badsql.tar.gz" "corrupt SQLite"
