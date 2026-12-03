@@ -295,7 +295,7 @@ jobs:
           rc=0
           npx playwright test -c playwright.crossbrowser.config.js --project=firefox --workers=1             --reporter=list,json --output=test-results-firefox "${specs[@]}" || rc=$?
           echo "playwright exit code: $rc (the verdict below decides)"
-          node scripts/xb-smoke-verdict.mjs playwright-firefox-report.json firefox
+          node scripts/xb-smoke-verdict.mjs playwright-firefox-report.json firefox "${specs[@]}"
 
       - name: Upload Firefox report & traces
         if: always()
@@ -352,7 +352,7 @@ jobs:
           rc=0
           npx playwright test -c playwright.crossbrowser.config.js --project=webkit --workers=1             --reporter=list,json --output=test-results-webkit "${specs[@]}" || rc=$?
           echo "playwright exit code: $rc (the verdict below decides)"
-          node scripts/xb-smoke-verdict.mjs playwright-webkit-report.json webkit
+          node scripts/xb-smoke-verdict.mjs playwright-webkit-report.json webkit "${specs[@]}"
 
       - name: Upload WebKit report & traces
         if: always()

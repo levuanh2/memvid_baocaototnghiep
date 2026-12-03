@@ -14,8 +14,8 @@ const LANDING = "keyboard order is header, then the hero actions";
 const report = (rows) => ({
   suites: [...new Set(rows.map((r) => r.file))].map((file) => ({
     title: file, file,
-    specs: rows.filter((r) => r.file === file && !r.describe).map((r) => ({ title: r.title, file, tests: [{ projectName: r.project, status: r.status }] })),
-    suites: rows.filter((r) => r.file === file && r.describe).map((r) => ({ title: r.describe, file, specs: [{ title: r.title, file, tests: [{ projectName: r.project, status: r.status }] }] })),
+    specs: rows.filter((r) => r.file === file && !r.describe).map((r) => ({ title: r.title, file, tests: [{ projectName: r.project, status: r.status, expectedStatus: r.expectedStatus ?? "passed" }] })),
+    suites: rows.filter((r) => r.file === file && r.describe).map((r) => ({ title: r.describe, file, specs: [{ title: r.title, file, tests: [{ projectName: r.project, status: r.status, expectedStatus: r.expectedStatus ?? "passed" }] }] })),
   })),
 });
 const row = (title, status, project = "firefox", file = "landing-v6.spec.js", describe) => ({ title, status, project, file, describe });
@@ -57,5 +57,30 @@ describe("xb smoke verdict", () => {
       expect(k.bug).toMatch(/^[A-Z0-9]+-[A-Z0-9]+$/);
       expect(smoke.has(k.test.split(" › ")[0])).toBe(true);
     }
+  });
+
+  // Codex/agy #242 P1: an incomplete or broken run must never read as green.
+  it("fails when nothing actually ran: all skipped, or only an explicit test.skip", () => {
+    expect(verdict(report([row("a", "skipped"), row("b", "skipped")]), "firefox", KNOWN).ok).toBe(false);
+    const onlyExplicit = report([{ ...row("a", "skipped"), expectedStatus: "skipped" }]);
+    expect(verdict(onlyExplicit, "firefox", KNOWN).ok).toBe(false);
+  });
+
+  it("fails on runner-level errors even when the tests that ran passed", () => {
+    const r = report([row("other", "expected")]);
+    r.errors = [{ message: "Error: Cannot find module './gone.js'" }];
+    expect(verdict(r, "firefox", KNOWN).ok).toBe(false);
+  });
+
+  it("fails on an interrupted (unexpectedly skipped) test or an unknown status, but not on an explicit test.skip", () => {
+    expect(verdict(report([row("a", "expected"), row("b", "skipped")]), "firefox", KNOWN).ok).toBe(false);
+    expect(verdict(report([row("a", "expected"), row("b", "weird")]), "firefox", KNOWN).ok).toBe(false);
+    expect(verdict(report([row("a", "expected"), { ...row("b", "skipped"), expectedStatus: "skipped" }]), "firefox", KNOWN).ok).toBe(true);
+  });
+
+  it("fails when a smoke spec produced no test for the engine", () => {
+    const r = report([row("a", "expected", "firefox", "landing-v6.spec.js")]);
+    expect(verdict(r, "firefox", KNOWN, ["e2e-fixture/landing-v6.spec.js"]).ok).toBe(true);
+    expect(verdict(r, "firefox", KNOWN, ["e2e-fixture/landing-v6.spec.js", "e2e-fixture/mode-hint.spec.js"]).ok).toBe(false);
   });
 });

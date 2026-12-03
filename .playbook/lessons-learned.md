@@ -4504,3 +4504,16 @@ Prevention: a dependency or UI change is not verified until all three engines ra
   the whole tree (`taskkill /T`), use a lock directory and unique ports/output dirs per run.
 - Validate a generated PR body before `gh pr edit --body-file` (an encode error once produced an
   empty file that wiped #239's body), and re-read the head SHA after retargeting a PR.
+
+## A verdict script that overrides the runner's exit code must re-check everything the exit code meant (V9.3 PROC-2 review, 2026-12-03)
+
+The Firefox/WebKit smoke jobs keep Playwright's exit code (known open defects make it 1) and let
+`xb-smoke-verdict.mjs` decide. The first version only looked for unlisted failed/flaky tests, so
+an all-skipped report, a report with runner-level `errors` (spec import failure, globalSetup /
+teardown error) or a run that never reached one smoke spec would have been green (Codex P1, agy P2).
+Engine output dirs `FE/test-results-<engine>/` were also not gitignored, so `guardTrackedFiles()`
+would have thrown in teardown on any failure. Now the verdict fails on report `errors`, on tests
+that did not run (skipped without an explicit `test.skip`) or have an unknown status, on zero
+executed tests, and on any given smoke spec with no test for the engine; outputs are ignored.
+Prevention: when a script replaces an exit code, list every way the runner signals failure and
+add a regression test for each (`scripts/xb-smoke-verdict.test.js`).
