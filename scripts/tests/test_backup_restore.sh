@@ -19,18 +19,24 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 pass() { printf 'PASS: %s\n' "$*"; }
 
 mkdir -p "$SHIM_DIR" "$BACKUP_DIR"
+FAIL_UP_ONCE="$TMP/fail-up-once"
 cat >"$SHIM_DIR/docker" <<EOF
 #!/usr/bin/env bash
 printf '%s\n' "\$*" >>"$DOCKER_LOG"
+case "\$*" in *" up -d"*) if [ -f "$FAIL_UP_ONCE" ]; then rm -f "$FAIL_UP_ONCE"; exit 1; fi ;; esac
 EOF
 chmod +x "$SHIM_DIR/docker"
+LOCK_FILE="$TMP/deploy.lock"
+if ! command -v flock >/dev/null; then  # Git Bash on Windows only; CI uses the real flock
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$SHIM_DIR/flock"; chmod +x "$SHIM_DIR/flock"; NO_FLOCK=1
+fi
 : >"$ENV_FILE"
 
 run() { # run <script> [args...]: exit status in $status, output in $OUTPUT
   local script="$1"; shift
   set +e
   PATH="$SHIM_DIR:$PATH" MEMVID_ENV_FILE="$ENV_FILE" MEMVID_DATA_DIR="$DATA_DIR" \
-    MEMVID_BACKUP_DIR="$BACKUP_DIR" bash "$ROOT/scripts/$script" "$@" >"$OUTPUT" 2>&1
+    MEMVID_BACKUP_DIR="$BACKUP_DIR" MEMVID_LOCK_FILE="$LOCK_FILE" bash "$ROOT/scripts/$script" "$@" >"$OUTPUT" 2>&1
   status=$?
   set -e
 }
@@ -125,3 +131,37 @@ mkdir -p "$TMP/badsql/data/memory"
 head -c 4096 /dev/urandom >"$TMP/badsql/data/memory/checkpoints.sqlite"
 tar -czf "$BACKUP_DIR/memvid-data-badsql.tar.gz" -C "$TMP/badsql" data
 restore_refused "$BACKUP_DIR/memvid-data-badsql.tar.gz" "corrupt SQLite"
+
+# 7. Link member (symlink to a file outside data/) in a well-formed archive.
+"$PY" - "$BACKUP_DIR/memvid-data-link.tar.gz" "$DATA_DIR/memory/checkpoints.sqlite" <<'PYEOF'
+import sys, tarfile
+with tarfile.open(sys.argv[1], "w:gz") as t:
+    d = tarfile.TarInfo("data"); d.type = tarfile.DIRTYPE; t.addfile(d)
+    m = tarfile.TarInfo("data/memory"); m.type = tarfile.DIRTYPE; t.addfile(m)
+    l = tarfile.TarInfo("data/memory/checkpoints.sqlite"); l.type = tarfile.SYMTYPE
+    l.linkname = sys.argv[2]; t.addfile(l)
+PYEOF
+restore_refused "$BACKUP_DIR/memvid-data-link.tar.gz" "symlink member"
+
+# 8. Activation fails after the stack was stopped: previous data goes back, stack restarted.
+seed_data
+before="$(cd "$DATA_DIR" && find . -type f | sort | xargs cat | cksum)"
+: >"$DOCKER_LOG"; : >"$FAIL_UP_ONCE"
+run restore.sh "$GOOD" --yes
+[ "$status" -ne 0 ] || fail "activation failure reported success"
+[ "$(cd "$DATA_DIR" && find . -type f | sort | xargs cat | cksum)" = "$before" ] || fail "previous data not put back"
+[ "$(grep -c ' up -d' "$DOCKER_LOG")" -eq 2 ] || { cat "$DOCKER_LOG" >&2; fail "stack not restarted after rollback"; }
+ls -d "$DATA_DIR".failed-restore-* >/dev/null 2>&1 || fail "failed restore copy not kept"
+pass "activation failure: previous data back, stack restarted"
+
+# 9. Concurrent deploy/restore holds the lock: backup and restore refuse.
+if [ -z "${NO_FLOCK:-}" ]; then
+  exec 8>"$LOCK_FILE"; flock -n 8
+  run backup.sh; [ "$status" -ne 0 ] || fail "backup ran while the deploy lock was held"
+  : >"$DOCKER_LOG"; run restore.sh "$GOOD" --yes
+  [ "$status" -ne 0 ] && [ ! -s "$DOCKER_LOG" ] || fail "restore ran while the deploy lock was held"
+  exec 8>&-
+  pass "deploy lock held: backup and restore refuse"
+else
+  printf 'NOTE: flock unavailable on this machine; lock scenario runs in CI only\n'
+fi

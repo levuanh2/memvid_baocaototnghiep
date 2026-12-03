@@ -21,6 +21,8 @@ require_file "$ARCHIVE"
 require_compose_file
 require_env_file
 command -v python3 >/dev/null || die "python3 is required to check SQLite integrity"
+LOCK_FILE="${MEMVID_LOCK_FILE:-/opt/memvid/deploy.lock}"
+acquire_deploy_lock "$LOCK_FILE"
 
 DATA_NAME="$(basename "$DATA_DIR")"
 PARENT="$(dirname "$DATA_DIR")"
@@ -37,6 +39,10 @@ MEMBERS="$(tar -tzf "$ARCHIVE")" || die "archive is not a readable .tar.gz: $ARC
 BAD="$(printf '%s\n' "$MEMBERS" | grep -Ev "^${DATA_NAME}(/|$)" || true)"
 [ -z "$BAD" ] || die "archive has members outside ${DATA_NAME}/: $(printf '%s' "$BAD" | head -3 | tr '\n' ' ')"
 if printf '%s\n' "$MEMBERS" | grep -Eq '(^|/)\.\.(/|$)'; then die "archive has '..' members"; fi
+# Only plain files and directories: a symlink or hard link member could point the restored
+# data/ at a file outside it (Codex #249).
+LINKS="$(tar -tvzf "$ARCHIVE" | grep -Ev '^[-d]' || true)"
+[ -z "$LINKS" ] || die "archive has link or special members; refusing"
 
 mkdir -p "$PARENT"
 STAGE="$(mktemp -d "$PARENT/.restore-XXXXXX")"
@@ -66,17 +72,30 @@ if [ "$CONFIRM" != "--yes" ]; then
   esac
 fi
 
-log "stopping services"
-compose stop
-
 STAMP="$(date '+%Y%m%d-%H%M%S')"
+ASIDE=""
+# After `compose stop` every failure puts the previous data back and restarts (Codex #249).
+activation_failed() {
+  log "ERROR: activation failed; putting the previous data back"
+  if [ -n "$ASIDE" ] && [ -d "$ASIDE" ]; then
+    [ ! -e "$DATA_DIR" ] || mv "$DATA_DIR" "${DATA_DIR}.failed-restore-${STAMP}"
+    mv "$ASIDE" "$DATA_DIR"
+  fi
+  compose up -d || log "ERROR: the stack did not start; data in $DATA_DIR is the previous data"
+  die "restore failed during activation; previous data is back in $DATA_DIR"
+}
+
+log "stopping services"
+compose stop || activation_failed
+
 if [ -d "$DATA_DIR" ]; then
-  log "moving current data dir aside: ${DATA_DIR}.pre-restore-${STAMP}"
-  mv "$DATA_DIR" "${DATA_DIR}.pre-restore-${STAMP}"
+  ASIDE="${DATA_DIR}.pre-restore-${STAMP}"
+  log "moving current data dir aside: $ASIDE"
+  mv "$DATA_DIR" "$ASIDE" || activation_failed
 fi
-mv "$STAGE/$DATA_NAME" "$DATA_DIR"
+mv "$STAGE/$DATA_NAME" "$DATA_DIR" || activation_failed
 
 log "starting services"
-compose up -d
+compose up -d || activation_failed
 
-log "restore complete — previous data kept at ${DATA_DIR}.pre-restore-${STAMP}"
+log "restore complete — previous data kept at ${ASIDE:-<none>}"

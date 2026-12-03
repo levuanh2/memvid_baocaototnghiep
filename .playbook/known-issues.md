@@ -10009,3 +10009,8 @@ decode path (json object hook AND msgpack ext hook), not only the one the adviso
 - **Not covered:** Postgres and Supabase Storage. Production is on the Supabase Free plan (owner,
   2026-12-03): no managed backup, no PITR. A logical `pg_dump` + Storage export is a manual owner
   step before a migrating release.
+- **Codex #249 follow-up (same day):** symlink/hard-link members are refused (a link could point
+  `data/memory/checkpoints.sqlite` outside `data/` and pass the integrity check); any failure after
+  `compose stop` moves the new data to `data.failed-restore-<stamp>`, puts the previous data back
+  and restarts; backup and restore take the deploy lock, so neither runs during a deploy, rollback
+  or the other. Regression: scenarios 7–9 of `scripts/tests/test_backup_restore.sh`.

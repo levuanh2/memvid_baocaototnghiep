@@ -17,6 +17,9 @@ source "$SCRIPT_DIR/_lib.sh"
 
 [ -d "$DATA_DIR" ] || die "data directory not found: $DATA_DIR"
 command -v python3 >/dev/null || die "python3 is required for consistent SQLite snapshots"
+# The deploy/rollback/restore lock: no restore or deploy can swap data/ mid-backup (Codex #249).
+LOCK_FILE="${MEMVID_LOCK_FILE:-/opt/memvid/deploy.lock}"
+acquire_deploy_lock "$LOCK_FILE"
 
 mkdir -p "$BACKUP_DIR"
 STAMP="$(date '+%Y%m%d-%H%M%S')"
