@@ -4572,3 +4572,13 @@ that did not run (skipped without an explicit `test.skip`) or have an unknown st
 executed tests, and on any given smoke spec with no test for the engine; outputs are ignored.
 Prevention: when a script replaces an exit code, list every way the runner signals failure and
 add a regression test for each (`scripts/xb-smoke-verdict.test.js`).
+
+## A deletion runbook step is code: give it a tested script mode (V9.4 SEC-4, 2026-12-03)
+
+The V9.3 SEC-4 runbook had the operator paste a Python loop that printed keys and then call
+`storage.delete(key)` by hand, with the in-flight, grace-period and revalidation checks done by eye.
+None of it was tested, and a typo deletes the wrong user's file. `doi_soat_object_storage --delete`
+now re-reads Storage and the DB in the same run and refuses unless the label is a UUID with exactly
+one unreferenced object, no documents row, no pending/running job and Storage `created_at` > 24 h;
+dry run by default, `--yes` deletes, then re-lists. Prevention: when a runbook says "check X, then
+delete", put X in a pure function with a test per refusal, and keep keys out of every output.

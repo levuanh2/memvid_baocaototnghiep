@@ -201,10 +201,11 @@ def signed_url(path: str, ttl: int = 3600) -> str:
     return _base_url().rsplit("/storage/v1", 1)[0] + "/storage/v1" + signed
 
 
-def list_keys(prefix: str = "", *, page: int = 1000) -> list:
-    """Every object key under `prefix` (read-only). Folders come back with `id` null and are
-    walked; used by the SEC-4 reconciliation script, never by request handlers."""
-    keys: list = []
+def list_objects(prefix: str = "", *, page: int = 1000) -> list:
+    """Every object under `prefix` as {"key", "created_at"} (read-only; `created_at` is the
+    Storage API's ISO time or None). Folders come back with `id` null and are walked; used by
+    the SEC-4 reconciliation script, never by request handlers."""
+    out: list = []
     offset = 0
     while True:
         r = requests.post(
@@ -219,12 +220,17 @@ def list_keys(prefix: str = "", *, page: int = 1000) -> list:
         for item in items:
             name = f"{prefix}{item['name']}"
             if item.get("id") is None:
-                keys.extend(list_keys(f"{name}/", page=page))
+                out.extend(list_objects(f"{name}/", page=page))
             else:
-                keys.append(name)
+                out.append({"key": name, "created_at": item.get("created_at")})
         if len(items) < page:
-            return keys
+            return out
         offset += page
+
+
+def list_keys(prefix: str = "", *, page: int = 1000) -> list:
+    """Every object key under `prefix` (read-only)."""
+    return [o["key"] for o in list_objects(prefix, page=page)]
 
 
 # Top-level prefixes that hold no user document: the vector index (vectorstore/persistence.py,
