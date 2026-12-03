@@ -12,8 +12,13 @@ deliberate, owner-approved action.
 
 ## 1. Detect (read-only)
 
+Run it inside the running backend container on the app host (its working directory is `/app`,
+the contents of `BE/`; the `SUPABASE_*` variables and the database URL come from its environment),
+from the deploy checkout, with the same compose file and env file the deploy scripts use
+(`scripts/_lib.sh`):
+
 ```bash
-cd BE && python -m scripts.doi_soat_object_storage
+docker compose -f docker-compose.prod.yml --env-file /opt/memvid/env/.env exec -T backend python -m scripts.doi_soat_object_storage
 ```
 
 It lists every object key in the bucket (skipping `index/` and the storage probe prefix) and
@@ -26,13 +31,13 @@ last run.
 ## 1b. Resolve labels to exact keys (private, operator's terminal only)
 
 The owner approves labels; only the operator holds the exact key each label maps to, because a key
-contains a user id and a file name. Resolve it on the app host, inside the backend container (the
-`SUPABASE_*` variables come from its environment; a bare host shell fails closed), in the
+contains a user id and a file name. Resolve it on the app host, inside the backend container (same
+command prefix as §1; a bare host shell has no `SUPABASE_*` variables and fails closed), in the
 operator's terminal, and keep it there: never paste a key into the audit log, a ticket, chat or a
 PR.
 
 ```bash
-cd BE && python - <<'PY'
+docker compose -f docker-compose.prod.yml --env-file /opt/memvid/env/.env exec -T backend python - <<'PY'
 from app.domains.documents import storage
 labels = {"<label from step 1>", "<another label>"}   # document ids or sha256:<12 hex>
 for key in storage.list_keys():
