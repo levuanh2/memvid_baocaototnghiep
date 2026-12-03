@@ -4572,3 +4572,13 @@ that did not run (skipped without an explicit `test.skip`) or have an unknown st
 executed tests, and on any given smoke spec with no test for the engine; outputs are ignored.
 Prevention: when a script replaces an exit code, list every way the runner signals failure and
 add a regression test for each (`scripts/xb-smoke-verdict.test.js`).
+
+## `pg_dump --schema=public` restores only into a database without `public` (V9.4 GATE-1 drill, 2026-12-03)
+
+PG15+ `pg_dump -n public` emits `CREATE SCHEMA public`; every new database already has it, so a
+plain `pg_restore` into a fresh database fails ("schema public already exists"). Thanks to
+`--single-transaction --exit-on-error` the target stayed empty. `scripts/pg_restore_drill.py`
+restores with `--use-list` minus the `SCHEMA - public` entry (and its COMMENT). Prevention: a
+restore drill runs end to end on a real server before it is documented; take the dump's row counts
+from the SAME snapshot (`pg_export_snapshot` + `pg_dump --snapshot`), or a live source makes the
+comparison meaningless.

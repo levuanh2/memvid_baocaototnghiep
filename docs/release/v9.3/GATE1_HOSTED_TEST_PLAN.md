@@ -68,15 +68,31 @@ three must accept the hosted test project (both refs checked) for G8 to upload f
 ## 5. Backup, restore and PITR
 
 - Supabase Free plan: no managed daily backups and no PITR. Pro plan: daily backups; PITR is a
-  paid add-on. **The disposable test project should stay on Free (no cost)**, so GATE-1 verifies
-  the restore *procedure* with a logical backup:
-  1. `pg_dump --format=custom` of the test project as owner (session pooler).
-  2. Restore into local PG17 `gate1_restore_test` (`pg_restore --no-owner`), then into a second
-     schema-empty test database if approved.
-  3. Verify: Alembic head equal, contract-table row counts equal (G4 method), app smoke on the
-     restored copy (G8 against local).
-- Production backup/PITR capability is a **separate owner check** on the production plan (is
-  PITR enabled, retention, last successful backup time). It is recorded, not tested, here.
+  paid add-on. **Production is on the Free plan (owner, 2026-12-03)**, so nothing backs up
+  production Postgres or Storage automatically. **The disposable test project should stay on
+  Free (no cost)**, so GATE-1 verifies the restore *procedure* with a logical backup.
+- Tool (V9.4): `python -m scripts.pg_restore_drill` (from `BE/`). One REPEATABLE READ snapshot
+  gives the Alembic revision and the row count of every `public` table, and `pg_dump --snapshot`
+  dumps exactly that state; the drill restores into an **empty loopback `*_test`** database
+  (`pg_restore --no-owner --no-acl --single-transaction`) and requires the same revision and the
+  same row count in every table. Refusals (exit 2): target not loopback / not `*_test` / equal to
+  the source or `DATABASE_URL` / not empty; hosted-test source without distinct refs or not the
+  owner on the session pooler; production source not matching `ALEMBIC_PRODUCTION_HOST/DB`;
+  `--out` inside the repository; `DATABASE_URL` named as source or target. URLs come only from
+  env vars named on the command line and are never printed with a password.
+  1. G9 (hosted test project): `--source-label hosted-test --source-env GATE1_OWNER_URL
+     --expect-ref <test ref> --deny-ref <production ref> --target-env RESTORE_URL --out <private dir>`.
+  2. Restored copy: `python -m scripts.db_roles apply --moi-truong test` (grants are not in the
+     dump), `verify`, `python -m scripts.verify_db_schema`, then the Critical Flows against it.
+  3. Local rehearsal done 2026-12-03 on `c4b203f` (PG17, synthetic data): PASS, see the V9.4 QA
+     record `04-backup-restore-validation.md`.
+- **Production pre-release backup (owner, before merging #198):** `--source-label production
+  --source-env PROD_OWNER_URL --out <private dir>` = dump only; production rows are never restored
+  by this tool. It checks the dump's table of contents (`pg_restore --list`) has a data entry for
+  every source table and records the sha256. Keep the file off the repository and off shared
+  drives (personal data). Storage has no backup on the Free plan: export the bucket listing with
+  `scripts.doi_soat_object_storage` and download the objects separately if a full copy is wanted.
+- Production PITR: **not available** on the Free plan. "PITR PASS" cannot be claimed.
 
 ## 6. Test data isolation
 
