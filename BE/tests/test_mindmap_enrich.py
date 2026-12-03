@@ -14,11 +14,19 @@ def _input_and_skeleton():
     return mm, nodes
 
 
+def _first_branch(prompt) -> bool:
+    """Branches are enriched in parallel and merged as they complete, so a fake that gives
+    every branch the same children makes two nodes with one title, in either order. Only
+    branch "1. Khái niệm" (allowed key "0") gets children here."""
+    return "Nhánh: 1. Khái niệm" in str(prompt)
+
+
 def test_enrich_merges_llm_children_with_valid_chunk_refs(monkeypatch):
     monkeypatch.delenv("SKIP_MODEL_LOAD", raising=False)
     def fake_ask(prompt, system_prompt=None, model=None, feature=None, options=None, **kw):
-        return json.dumps({"title": "Khái niệm A", "note": "Tóm 1 câu.",
-                           "children": [{"title": "Định nghĩa", "note": "n", "chunk_keys": ["0", "BỊA"]}]})
+        kids = [{"title": "Định nghĩa", "note": "n", "chunk_keys": ["0", "BỊA"]}] if _first_branch(prompt) else []
+        return json.dumps({"title": "Khái niệm A" if _first_branch(prompt) else "Phương pháp B",
+                           "note": "Tóm 1 câu.", "children": kids})
     monkeypatch.setattr(en, "ask_ai", fake_ask)
     mm, skeleton = _input_and_skeleton()
     nodes, degraded = en.enrich_branches(mm, skeleton, model="m", timeout_sec=5)
@@ -56,6 +64,8 @@ def test_enrich_respects_cancel(monkeypatch):
 def test_enrich_nested_children_become_detail_nodes(monkeypatch):
     monkeypatch.delenv("SKIP_MODEL_LOAD", raising=False)
     def fake_ask(prompt, system_prompt=None, model=None, feature=None, options=None, **kw):
+        if not _first_branch(prompt):
+            return json.dumps({"title": "Phương pháp B", "note": "Tóm.", "children": []})
         return json.dumps({"title": "Khái niệm A", "note": "Tóm.", "children": [
             {"title": "Định nghĩa", "note": "n", "chunk_keys": ["0"], "children": [
                 {"title": "Ví dụ cụ thể", "note": "vd", "chunk_keys": ["0", "BỊA"]},
@@ -76,8 +86,8 @@ def test_enrich_numeric_chunk_keys_stored_as_strings(monkeypatch):
     # codex #3: model trả chunk_keys dạng số [0] → chunk_refs phải là chuỗi "0"
     monkeypatch.delenv("SKIP_MODEL_LOAD", raising=False)
     def fake_ask(*a, **kw):
-        return json.dumps({"title": "T", "note": "", "children": [
-            {"title": "Con", "note": "", "chunk_keys": [0]}]})
+        kids = [{"title": "Con", "note": "", "chunk_keys": [0]}] if _first_branch(a[0]) else []
+        return json.dumps({"title": "T", "note": "", "children": kids})
     monkeypatch.setattr(en, "ask_ai", fake_ask)
     mm, skeleton = _input_and_skeleton()
     nodes, _ = en.enrich_branches(mm, skeleton, model="m", timeout_sec=5)
@@ -163,3 +173,20 @@ def test_enrich_off_taxonomy_node_type_defaults_to_concept(monkeypatch):
     assert branch["node_type"] == "concept"
     kid = next(n for n in nodes if n["title"] == "Y")
     assert kid["node_type"] == "concept"  # field omitted entirely by the model
+
+
+def test_merged_titles_are_unique_per_branch_in_these_tests(monkeypatch):
+    """Guard for the fakes above: the second branch really gets no children (else the
+    `next(... title ...)` lookups would again depend on which thread finished first)."""
+    monkeypatch.delenv("SKIP_MODEL_LOAD", raising=False)
+    prompts = []
+
+    def fake_ask(prompt, *a, **kw):
+        prompts.append(prompt)
+        kids = [{"title": "Con", "note": "", "chunk_keys": ["0"]}] if _first_branch(prompt) else []
+        return json.dumps({"title": "T", "note": "", "children": kids})
+    monkeypatch.setattr(en, "ask_ai", fake_ask)
+    mm, skeleton = _input_and_skeleton()
+    nodes, _ = en.enrich_branches(mm, skeleton, model="m", timeout_sec=5)
+    assert sum(_first_branch(p) for p in prompts) == 1 and len(prompts) == 2
+    assert [n["title"] for n in nodes].count("Con") == 1
