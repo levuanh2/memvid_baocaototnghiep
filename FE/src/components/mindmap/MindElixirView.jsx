@@ -852,6 +852,9 @@ export default function MindElixirView({ data, onRegenerate, regenerating, contr
     };
     const onMove = (e) => {
       if (!pan || e.pointerId !== pan.id) return;
+      // No button held: the pointerup was lost (released outside the window, or a browser that
+      // drops it off-viewport). End the pan instead of letting a plain hover drag the canvas.
+      if (e.pointerType === "mouse" && e.buttons === 0) { onUp(e); return; }
       const dx = e.clientX - pan.x;
       const dy = e.clientY - pan.y;
       pan.x = e.clientX;

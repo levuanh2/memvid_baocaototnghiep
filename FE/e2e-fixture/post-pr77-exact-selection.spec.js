@@ -55,21 +55,24 @@ async function exportSvg(page, pair, index) {
   expect(raw).toContain("viewBox=");
 }
 
-test("all six two-child pairs stay exact at 69% across mouse, Space, presets, reopen and cache reload", async ({ page }) => {
-  const pairs = [];
-  for (let i = 0; i < CHILDREN.length; i += 1) for (let j = i + 1; j < CHILDREN.length; j += 1) pairs.push([CHILDREN[i], CHILDREN[j]]);
-  for (let index = 0; index < pairs.length; index += 1) {
+// One test per pair (TIMING-1): the six pairs ran in one 45 s test and took 43-44 s on WebKit.
+// Each pair already started from a fresh page; splitting keeps every step and assertion.
+const PAIRS = [];
+for (let i = 0; i < CHILDREN.length; i += 1) for (let j = i + 1; j < CHILDREN.length; j += 1) PAIRS.push([CHILDREN[i], CHILDREN[j]]);
+PAIRS.forEach((pair, index) => {
+  const via = `${index % 2 === 1 ? "Space" : "mouse"}${index === 1 || index === 5 ? " after cache reload" : ""}`;
+  test(`two-child pair ${pair.join("+")} stays exact at 69% (${via})`, async ({ page }) => {
     await openSelection(page);
-    if (index === 1 || index === 5) await page.reload({ waitUntil: "networkidle" });
     if (index === 1 || index === 5) {
+      await page.reload({ waitUntil: "networkidle" });
       await openMindAndZoom(page, 0.69);
       await page.getByRole("button", { name: "Xuất sơ đồ" }).click();
       await page.locator('input[value="selected_branches"]').check();
       await page.locator(".export-inline-action").click();
     }
-    await selectPair(page, pairs[index], index % 2 === 1);
-    await exportSvg(page, pairs[index], index);
-  }
+    await selectPair(page, pair, index % 2 === 1);
+    await exportSvg(page, pair, index);
+  });
 });
 
 test("checking then unchecking parent never selects descendants", async ({ page }) => {
