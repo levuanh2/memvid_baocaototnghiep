@@ -4478,3 +4478,29 @@ they took 790 ms and the app (correctly) produced the mirror-image conflict in t
 assertion was right; the precondition was a race. Pause `context.clock` for the window instead of
 hoping the browser is fast, and prove it with a probe that adds the delay on purpose (red before,
 green after) rather than with repeat runs on one machine.
+
+## Green Chromium CI said nothing about Safari or Firefox (V93-PROC-2, 2026-12-03)
+
+CI installed only Chromium, so 12/12 green PRs (#236-#240) shipped with WebKit/Firefox state known
+only from manual full runs, and a WebKit-only test race (notes-conflict) surfaced overnight instead
+of on the PR. Now `fixture-smoke-firefox` and `fixture-smoke-webkit` run the same smoke specs per
+engine, are required by `CI / required` (`scripts/ci_required_gate.py`), and fail on any failed or
+flaky test not listed by exact browser + file + title in `FE/e2e-fixture/xb-known-failures.json`.
+That list holds OPEN defects with bug ids, printed on every run, never "accepted"; an entry whose
+test passes is flagged for removal. The full Firefox/WebKit suite is a manual dispatch of Fixture
+Audit (`cross_browser=true`), never scheduled.
+CI also runs for PRs into `integ/v6-trial` and on `edited`, so retargeting a PR re-runs CI against
+the new base instead of leaving checks from a run against the old base as the latest evidence.
+Prevention: a dependency or UI change is not verified until all three engines ran on that SHA.
+
+## Local test runs: one run, real node_modules, stop the whole process tree (V93 Task 8, 2026-12-03)
+
+- A worktree whose `FE/node_modules` is a junction to another checkout makes Vite refuse the
+  @fontsource files ("outside of Vite serving allow list"): fonts fall back and layout and timing
+  results are not comparable. Run `npm ci` in the worktree for any browser measurement.
+- On Windows, stopping a backgrounded `sh script.sh` ended only the outer shell; the script and its
+  Playwright/Vite children kept running and a second run wrote into the same output directory.
+  Before a rerun: check no fixture port (99xx) is listening and no old script process remains, kill
+  the whole tree (`taskkill /T`), use a lock directory and unique ports/output dirs per run.
+- Validate a generated PR body before `gh pr edit --body-file` (an encode error once produced an
+  empty file that wiped #239's body), and re-read the head SHA after retargeting a PR.

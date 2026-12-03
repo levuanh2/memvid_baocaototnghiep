@@ -13,6 +13,11 @@ on:
   schedule:
     - cron: "17 3 * * 1" # Mondays 03:17 UTC
   workflow_dispatch:
+    inputs:
+      cross_browser:
+        description: "V9.3 PROC-2 release validation: also run the full suite on Firefox and WebKit (one job each, about 1-1.5 h each). Manual only; the Monday schedule stays Chromium-only."
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -57,4 +62,52 @@ jobs:
           path: |
             FE/playwright-fixture-report/
             FE/test-results/
+          retention-days: 14
+
+  # Full suite on Firefox / WebKit for release validation. Never scheduled: it runs
+  # only from a manual dispatch with cross_browser=true. Failures are reported per
+  # test; reconcile them against e2e-fixture/xb-known-failures.json and the V9.3
+  # open-issues list by exact test id.
+  fixture-full-xb:
+    name: Fixture Full Suite (${{ matrix.browser }})
+    if: github.event_name == 'workflow_dispatch' && inputs.cross_browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    defaults:
+      run:
+        working-directory: FE
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: FE/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright ${{ matrix.browser }}
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+
+      - name: Run full fixture suite on ${{ matrix.browser }}
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: playwright-${{ matrix.browser }}-full.json
+        run: npx playwright test -c playwright.crossbrowser.config.js --project=${{ matrix.browser }} --workers=1 --reporter=list,json --output=test-results-${{ matrix.browser }}
+
+      - name: Upload ${{ matrix.browser }} report & traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-fixture-full-${{ matrix.browser }}
+          path: |
+            FE/playwright-${{ matrix.browser }}-full.json
+            FE/test-results-${{ matrix.browser }}/
           retention-days: 14
