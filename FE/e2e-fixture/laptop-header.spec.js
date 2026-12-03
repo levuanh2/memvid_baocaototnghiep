@@ -12,8 +12,9 @@ const OUT = process.env.HEADER_SHOTS_DIR || "";
 const API = /localhost:8080\//;
 const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
 const MODES = ["Trò chuyện", "Đọc nguồn", "Sơ đồ tư duy", "Tóm tắt", "Ghi chú"];
-// A wide stand-in for the Linux fallback (DejaVu Sans): Be Vietnam Pro is never loaded, so CI
-// renders system-ui = DejaVu, which made a Windows-fitting header overflow on Linux before.
+// A wide stand-in for a fallback font: Be Vietnam Pro ships with the app (@fontsource, imported in
+// index.css), but a slow or blocked font file falls back to the system face, and on Linux that is
+// DejaVu Sans, which made a Windows-fitting header overflow before. Verdana/DejaVu is the wide case.
 const WIDE_FONT = "body,button,select,input,textarea,a,span{font-family:Verdana,'DejaVu Sans',sans-serif!important}";
 const DOC = { document_id: "d1", title: "Hệ điều hành.md", status: "completed", ingest_status: "index_ready", progress: 1, source_stem: "alpha" };
 
