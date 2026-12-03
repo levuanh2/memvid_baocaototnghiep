@@ -17,9 +17,30 @@ cd BE && python -m scripts.doi_soat_object_storage
 ```
 
 It lists every object key in the bucket (skipping `index/` and the storage probe prefix) and
-prints the keys no `documents.file_path` refers to, **soft-deleted rows included**. Output is
-counts and document ids only: no secrets, user ids or file names. Also search the app log for
-`STORAGE_ORPHAN document_id=<id>` since the last run.
+reports the objects no `documents.file_path` refers to, **soft-deleted rows included**. It never
+prints a key: keys are `{user_id}/{document_id}/{file name}`, so it prints a **label** per orphan,
+`ORPHAN document_id=<uuid>`, or `sha256:<12 hex>` for a key of any other shape. Output is safe to
+paste into the audit log. Also search the app log for `STORAGE_ORPHAN document_id=<id>` since the
+last run.
+
+## 1b. Resolve labels to exact keys (private, operator's terminal only)
+
+Approval and deletion need the exact key, which contains a user id and a file name. Resolve it on
+the app host, in the operator's terminal, and keep it there: never paste a key into the audit log,
+a ticket, chat or a PR.
+
+```bash
+cd BE && python - <<'PY'
+from app.domains.documents import storage
+labels = {"<label from step 1>", "<another label>"}   # document ids or sha256:<12 hex>
+for key in storage.list_keys():
+    if storage.document_id_of(key) in labels:
+        print(key)
+PY
+```
+
+Each label must resolve to exactly one key. A label with no key (already gone) or with several
+keys is not deleted in this run; note it in the audit log by label.
 
 ## 2. Before any deletion (every step, every candidate)
 
@@ -30,10 +51,14 @@ counts and document ids only: no secrets, user ids or file names. Also search th
    queued/running ingest job (`jobs` table) or guided job referring to it.
 3. **Grace period:** the object is older than **24 hours** (its creation time in the Storage
    dashboard; the script does not print it). Younger objects are left for the next run.
-4. **Revalidate:** run the script again immediately before deleting; the candidate must still be
-   listed.
-5. **Owner approval:** the owner approves the exact list of keys (count + document ids) in writing.
-6. Delete only the approved keys, one by one, through the Storage API with the app's secret key.
+4. **Revalidate:** run the script again immediately before deleting; the label must still be
+   listed, and step 1b must still resolve it to the same single key.
+5. **Owner approval:** the owner approves the exact list of **labels** (count + labels) in writing.
+   The operator, not the approver, holds the resolved keys.
+6. Delete only the keys resolved from approved labels, one by one, from the same terminal:
+   `storage.delete(key)` (the app's own client, secret key from the app environment; it returns
+   `False` instead of raising, so check it). Re-run step 1:
+   the deleted labels must be gone.
 
 ## 3. Audit log
 
