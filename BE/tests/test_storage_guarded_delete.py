@@ -192,3 +192,25 @@ def test_active_job_texts_reads_the_legacy_sqlite_store(tmp_path, monkeypatch):
     texts = ds._active_job_texts()
     assert any(D1 in t for t in texts) and any(D3 in t for t in texts)
     assert not any(D2 in t for t in texts)
+
+
+def test_unreadable_job_store_stops_the_run(tmp_path, monkeypatch):
+    """Fail closed: a guided ledger that cannot be queried, or a legacy jobs.sqlite that cannot
+    be read, raises instead of reporting "no active job"."""
+    from app.domains.jobs import guided_store, jobs_store
+
+    class Broken:
+        def connect(self):
+            raise RuntimeError("durable_store_unavailable")
+
+    monkeypatch.setattr(guided_store, "use_postgres", lambda: True)
+    monkeypatch.setattr(guided_store, "_get_engine", lambda: Broken())
+    with pytest.raises(RuntimeError):
+        ds._active_job_texts()
+
+    bad = tmp_path / "jobs.sqlite"
+    bad.write_bytes(b"this is not a sqlite database at all" * 64)
+    monkeypatch.setattr(guided_store, "use_postgres", lambda: False)
+    monkeypatch.setattr(jobs_store, "db_path", lambda: bad)
+    with pytest.raises(Exception):
+        ds._active_job_texts()
