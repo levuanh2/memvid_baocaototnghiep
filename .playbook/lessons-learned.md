@@ -4516,3 +4516,41 @@ flow, JSON that cites only the ids/labels the prompt offers, so the app's own va
 it. Tests run the real parsers and validators (`tests/test_fake_llm.py`, red on b3e1f4c).
 Prevention: a fake provider's test asserts the flow's success outcome (accepted questions,
 non-degraded map, non-empty summary), never only that the output is JSON.
+## Green Chromium CI said nothing about Safari or Firefox (V93-PROC-2, 2026-12-03)
+
+CI installed only Chromium, so 12/12 green PRs (#236-#240) shipped with WebKit/Firefox state known
+only from manual full runs, and a WebKit-only test race (notes-conflict) surfaced overnight instead
+of on the PR. Now `fixture-smoke-firefox` and `fixture-smoke-webkit` run the same smoke specs per
+engine, are required by `CI / required` (`scripts/ci_required_gate.py`), and fail on any failed or
+flaky test not listed by exact browser + file + title in `FE/e2e-fixture/xb-known-failures.json`.
+That list holds OPEN defects with bug ids, printed on every run, never "accepted"; an entry whose
+test passes is flagged for removal. The full Firefox/WebKit suite is a manual dispatch of Fixture
+Audit (`cross_browser=true`), never scheduled.
+CI also runs for PRs into `integ/v6-trial` and on `edited`, so retargeting a PR re-runs CI against
+the new base instead of leaving checks from a run against the old base as the latest evidence.
+Prevention: a dependency or UI change is not verified until all three engines ran on that SHA.
+
+## Local test runs: one run, real node_modules, stop the whole process tree (V93 Task 8, 2026-12-03)
+
+- A worktree whose `FE/node_modules` is a junction to another checkout makes Vite refuse the
+  @fontsource files ("outside of Vite serving allow list"): fonts fall back and layout and timing
+  results are not comparable. Run `npm ci` in the worktree for any browser measurement.
+- On Windows, stopping a backgrounded `sh script.sh` ended only the outer shell; the script and its
+  Playwright/Vite children kept running and a second run wrote into the same output directory.
+  Before a rerun: check no fixture port (99xx) is listening and no old script process remains, kill
+  the whole tree (`taskkill /T`), use a lock directory and unique ports/output dirs per run.
+- Validate a generated PR body before `gh pr edit --body-file` (an encode error once produced an
+  empty file that wiped #239's body), and re-read the head SHA after retargeting a PR.
+
+## A verdict script that overrides the runner's exit code must re-check everything the exit code meant (V9.3 PROC-2 review, 2026-12-03)
+
+The Firefox/WebKit smoke jobs keep Playwright's exit code (known open defects make it 1) and let
+`xb-smoke-verdict.mjs` decide. The first version only looked for unlisted failed/flaky tests, so
+an all-skipped report, a report with runner-level `errors` (spec import failure, globalSetup /
+teardown error) or a run that never reached one smoke spec would have been green (Codex P1, agy P2).
+Engine output dirs `FE/test-results-<engine>/` were also not gitignored, so `guardTrackedFiles()`
+would have thrown in teardown on any failure. Now the verdict fails on report `errors`, on tests
+that did not run (skipped without an explicit `test.skip`) or have an unknown status, on zero
+executed tests, and on any given smoke spec with no test for the engine; outputs are ignored.
+Prevention: when a script replaces an exit code, list every way the runner signals failure and
+add a regression test for each (`scripts/xb-smoke-verdict.test.js`).
