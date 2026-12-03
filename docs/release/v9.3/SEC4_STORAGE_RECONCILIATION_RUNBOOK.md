@@ -25,17 +25,22 @@ last run.
 
 ## 1b. Resolve labels to exact keys (private, operator's terminal only)
 
-Approval and deletion need the exact key, which contains a user id and a file name. Resolve it on
-the app host, in the operator's terminal, and keep it there: never paste a key into the audit log,
-a ticket, chat or a PR.
+The owner approves labels; only the operator holds the exact key each label maps to, because a key
+contains a user id and a file name. Resolve it on the app host, inside the backend container (the
+`SUPABASE_*` variables come from its environment; a bare host shell fails closed), in the
+operator's terminal, and keep it there: never paste a key into the audit log, a ticket, chat or a
+PR.
 
 ```bash
 cd BE && python - <<'PY'
 from app.domains.documents import storage
 labels = {"<label from step 1>", "<another label>"}   # document ids or sha256:<12 hex>
 for key in storage.list_keys():
-    if storage.document_id_of(key) in labels:
-        print(key)
+    if key.startswith(storage.NON_DOCUMENT_PREFIXES):
+        continue
+    label = storage.document_id_of(key)
+    if label in labels:
+        print(label, key)
 PY
 ```
 
