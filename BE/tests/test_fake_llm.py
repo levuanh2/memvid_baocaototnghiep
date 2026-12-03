@@ -131,3 +131,68 @@ def test_a_local_reranker_is_not_treated_as_remote():
 def test_the_fpt_reranker_is_refused():
     r = _child("from app.clients import llm_factory", RERANK_BACKEND="fpt")
     assert r.returncode != 0 and "E2E_FAKE_LLM" in r.stderr
+
+
+# V9.3 Task 4: the fake must drive each flow's SUCCESS path through the app's own parsers and
+# validators (no degraded skeleton, no "model failed"), still offline.
+CHUNKS = [{"chunk_id": f"id-{i}", "chunk_keys": [f"k{i}"], "heading": f"Mục {i}",
+           "text": f"Nội dung đoạn {i} về hệ điều hành và lập lịch tiến trình."} for i in range(4)]
+
+
+def test_quiz_generation_passes_validation_with_the_fake():
+    r = _child(f"""
+        from app.domains.quiz.generator import build_context, generate_questions
+        from app.domains.ai_validation.rules import validate_questions
+        ctx, ref_map = build_context({CHUNKS!r})
+        qs, err, calls = generate_questions(ctx, {{"question_count": 5, "question_types": ["multiple_choice"]}})
+        assert err is None and calls == 1, (err, calls)
+        ok, bad = validate_questions(qs, allowed_chunk_refs=list(ref_map), allowed_types=["multiple_choice"])
+        assert len(ok) == 5 and not bad, (len(ok), bad)
+        print("ok")
+    """)
+    assert r.returncode == 0 and "ok" in r.stdout, r.stdout + r.stderr
+
+
+def test_mind_map_outline_enrich_and_relations_succeed_with_the_fake():
+    r = _child(f"""
+        from services.mindmap.pipeline.outline import build_outline
+        from services.mindmap.pipeline.enrich import enrich_branches
+        from services.mindmap.pipeline.relations import extract_relations
+        mm = {{"title": "Hệ điều hành", "chunks": {CHUNKS!r}}}
+        nodes = build_outline(mm, model="fake")
+        assert nodes and sum(n["kind"] == "section" for n in nodes) == 3, nodes
+        enriched, degraded = enrich_branches(mm, nodes, model="fake")
+        assert degraded is False, "enrich degraded"
+        assert any(n.get("note") for n in enriched), enriched
+        rels, rel_degraded = extract_relations(enriched, model="fake")
+        assert rel_degraded is False and rels == [], (rels, rel_degraded)
+        print("ok")
+    """)
+    assert r.returncode == 0 and "ok" in r.stdout, r.stdout + r.stderr
+
+
+def test_summary_sections_and_overview_succeed_with_the_fake():
+    r = _child(f"""
+        from services.summary.pipeline.summarize import summarize_sections
+        from services.summary.pipeline.synthesize import synthesize
+        mm = {{"title": "Hệ điều hành", "chunks": {CHUNKS!r}}}
+        sections = [{{"id": "s1", "title": "Lập lịch", "chunk_refs": ["k0", "k1"]}},
+                    {{"id": "s2", "title": "Bộ nhớ", "chunk_refs": ["k2"]}}]
+        out, missing = summarize_sections(mm, sections)
+        assert missing == [] and all(s["summary"] for s in out), (missing, out)
+        meta, degraded = synthesize(out, doc_title="Hệ điều hành")
+        assert degraded is False and meta["overview"], (meta, degraded)
+        print("ok")
+    """)
+    assert r.returncode == 0 and "ok" in r.stdout, r.stdout + r.stderr
+
+
+def test_without_the_fake_skip_model_load_still_skips_the_model():
+    r = _child("""
+        from services.mindmap.pipeline.outline import build_outline
+        from app.clients.llm_factory import llm_disabled
+        assert llm_disabled() is True
+        assert build_outline({"chunks": [{"chunk_keys": ["k0"], "text": "x"}]}, model="m") is None
+        print("ok")
+    """, E2E_FAKE_LLM="")
+    assert r.returncode == 0 and "ok" in r.stdout, r.stdout + r.stderr

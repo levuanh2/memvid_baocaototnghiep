@@ -4503,3 +4503,16 @@ Task63 (Codex BLOCK on the Supabase test-project plan):
   unknown `--strict-env` flag also exits 2. The test now requires the refusal text and
   forbids "unrecognized arguments".
 - Prevention: a subprocess exit-code test must assert WHY it exited, not only the code.
+
+## An offline fake model must reach each flow's success path, not just "parse" (V9.3 Task 4, 2026-12-03)
+
+#199's E2E_FAKE_LLM answered every JSON prompt with `{}`. That parses, but quiz generation then
+failed ("no `questions` array"), and mind-map outline/enrich/relations and summary
+summarize/synthesize never called the model at all: they return a degraded skeleton whenever
+`SKIP_MODEL_LOAD=1`, which the E2E server always sets. A GATE-1 hosted run would have
+"passed" without ever writing a quiz or an enriched map. Now `llm_factory.llm_disabled()`
+(SKIP_MODEL_LOAD=1 and not E2E_FAKE_LLM) gates those LLM calls, and `fake_reply` returns, per
+flow, JSON that cites only the ids/labels the prompt offers, so the app's own validators accept
+it. Tests run the real parsers and validators (`tests/test_fake_llm.py`, red on b3e1f4c).
+Prevention: a fake provider's test asserts the flow's success outcome (accepted questions,
+non-degraded map, non-empty summary), never only that the output is JSON.
