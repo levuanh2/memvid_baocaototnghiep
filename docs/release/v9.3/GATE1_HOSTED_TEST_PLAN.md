@@ -21,7 +21,7 @@ Tooling reviewed against the integration tree (integ `65d0dae`):
 | Storage requires all of URL, secret key and bucket, or none (strict env) | `test_storage_strict_env.py` |
 | E2E server: loopback `*_test` only in V9.3; hosted branch refused by `kiem_tra_dich` | `BE/scripts/run_e2e_server.py` |
 | Fake model refuses to start beside any real provider key, outside the E2E harness, or without a verified test database | `llm_factory` `E2E_FAKE_LLM` block |
-| Deploy scripts refuse E2E flags | `scripts/_lib.sh`, `test_deploy_pinning.sh` |
+| Deploy scripts refuse E2E flags | `scripts/_lib.sh`, `scripts/tests/test_deploy_pinning.sh` |
 
 Operator rule: the test project lives in a **separate Supabase organization or at least a
 separately named project**, and its env file is a separate file (`.env.gate1-test`) never
@@ -53,9 +53,10 @@ loaded by the app's normal startup.
 | G10 rollback | `python -m scripts.rollback_preflight --moi-truong test`, then a rollback rehearsal to the previous SHA | preflight line parsed; rehearsal refuses or proceeds exactly as documented |
 | G11 cleanup | section 7 | nothing left |
 
-Note: enabling G8 against the hosted test project needs a one-line change to the V9.3 E2E guard
-(allow the hosted branch only with `E2E_HOSTED_TEST=1` and both refs). That change is part of
-the GATE-1 approval, not done now.
+Note: enabling G8 against the hosted test project is a code change, part of the GATE-1 approval
+and not done now. `shared/e2e_guard.py` already understands `E2E_HOSTED_TEST=1`, but
+`run_e2e_server.py` keeps two local-only database checks and blanks the Storage URL and key; all
+three must accept the hosted test project (both refs checked) for G8 to upload files.
 
 ## 4. Session vs transaction pooler
 
