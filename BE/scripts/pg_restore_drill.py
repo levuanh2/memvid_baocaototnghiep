@@ -42,17 +42,20 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from urllib.parse import unquote, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, unquote, urlsplit, urlunsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from shared.e2e_guard import LOOPBACK, REF, pooler_url_problems  # noqa: E402
 from shared.migration_guard import (  # noqa: E402
-    CHE_DO_PRODUCTION, CHE_DO_TEST, LIBPQ_TARGET_VARS, MigrationTargetRejected, danh_tinh,
-    kiem_tra_dich, sanitize)
+    ALLOWED_TEST_QUERY_KEYS, CHE_DO_PRODUCTION, CHE_DO_TEST, LIBPQ_TARGET_VARS,
+    MigrationTargetRejected, danh_tinh, kiem_tra_dich, sanitize)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LABELS = ("local-test", "hosted-test", "production")
+#: A cluster with these roles is a Supabase-managed server, whatever host name reached it
+#: (for example a loopback tunnel): never a restore target (Codex #250).
+HOSTED_MARKER_ROLES = ("supabase_admin", "supabase_auth_admin", "supabase_storage_admin")
 
 
 class DrillRefused(RuntimeError):
@@ -66,16 +69,39 @@ def _guard(url: str, mode: str, env, live_db_name=None) -> None:
         raise DrillRefused(str(e)) from None
 
 
+def _query_ok(url: str, what: str) -> None:
+    """Only sslmode / connect_timeout / application_name: any other query key could move the
+    target or carry a secret into pg_dump/pg_restore argv (Codex #250 P1)."""
+    keys = sorted({k.lower() for k, _ in parse_qsl(urlsplit(url).query, keep_blank_values=True)}
+                  - ALLOWED_TEST_QUERY_KEYS)
+    if keys or urlsplit(url).fragment:
+        raise DrillRefused(f"{what} URL has query keys {keys or ['#fragment']}; "
+                           f"only {sorted(ALLOWED_TEST_QUERY_KEYS)} are allowed")
+
+
+def _same_db(a: str, b: str) -> bool:
+    """Host+database identity with every loopback alias treated as one host."""
+    (ha, da), (hb, db) = danh_tinh(a), danh_tinh(b)
+    ha = "loopback" if ha in LOOPBACK else ha
+    hb = "loopback" if hb in LOOPBACK else hb
+    return (ha, da) == (hb, db)
+
+
 def check_target(url: str, source_url: str, env) -> None:
+    _query_ok(url, "target")
     host, _ = danh_tinh(url)
     if host not in LOOPBACK:
         raise DrillRefused(f"restore target must be loopback, got {sanitize(url)}")
     _guard(url, CHE_DO_TEST, env)
-    if danh_tinh(url) == danh_tinh(source_url):
+    if _same_db(url, source_url):
         raise DrillRefused("restore target is the source database")
+    prod = env.get("DATABASE_URL") or ""
+    if prod and _same_db(url, prod):
+        raise DrillRefused("restore target is DATABASE_URL")
 
 
 def check_source(label: str, url: str, env, *, expect_ref: str, deny_ref: str) -> None:
+    _query_ok(url, "source")
     if label == "local-test":
         if danh_tinh(url)[0] not in LOOPBACK:
             raise DrillRefused(f"local-test source must be loopback, got {sanitize(url)}")
@@ -183,13 +209,23 @@ def dump(source_url: str, dump_file: Path, pg_bin: str) -> dict:
         conn.read_only = True
         with conn.cursor() as cur:
             cur.execute("select pg_export_snapshot(), current_database()")
-            snapshot, _ = cur.fetchone()
+            snapshot, db = cur.fetchone()
             state = _state(cur)
+            state["identity"] = (_system_id(cur), db)
             _run([_tool(pg_bin, "pg_dump"), "--format=custom", "--schema=public",
                   f"--snapshot={snapshot}", f"--file={dump_file}", f"--dbname={dsn}"], child)
         conn.rollback()
     os.chmod(dump_file, 0o600)
     return state
+
+
+def _system_id(cur):
+    try:
+        cur.execute("select system_identifier::text from pg_control_system()")
+        return cur.fetchone()[0]
+    except Exception:  # not permitted on some managed servers: identity falls back to host/db
+        cur.connection.rollback()
+        return None
 
 
 def dump_tables(dump_file: Path, pg_bin: str) -> set:
@@ -205,11 +241,19 @@ def dump_tables(dump_file: Path, pg_bin: str) -> set:
     return out
 
 
-def restore(target_url: str, dump_file: Path, pg_bin: str, env) -> None:
+def restore(target_url: str, dump_file: Path, pg_bin: str, env, source_identity=None) -> None:
     with _connect(target_url) as conn, conn.cursor() as cur:
-        cur.execute("select current_database(), count(*) from pg_tables where schemaname = 'public'")
-        live_db, n = cur.fetchone()
+        cur.execute("select current_database(), "
+                    "(select count(*) from pg_tables where schemaname = 'public'), "
+                    "exists (select 1 from pg_roles where rolname = any(%s))",
+                    (list(HOSTED_MARKER_ROLES),))
+        live_db, n, hosted = cur.fetchone()
+        identity = (_system_id(cur), live_db)
     _guard(target_url, CHE_DO_TEST, env, live_db_name=live_db)
+    if hosted:
+        raise DrillRefused("restore target is a Supabase-managed server (tunnel?); refusing")
+    if source_identity and identity[0] and identity == tuple(source_identity):
+        raise DrillRefused("restore target is physically the source database")
     if n:
         raise DrillRefused(f"restore target is not empty ({n} public tables); "
                            "use a new empty *_test database")
@@ -275,10 +319,12 @@ def main(argv=None) -> int:
                       rows=sum(src["tables"].values()))
         problems = [f"table {t} has no data entry in the dump"
                     for t in sorted(set(src["tables"]) - dump_tables(dump_file, a.pg_bin))]
-        if mode == "drill":
+        if mode == "drill" and problems:
+            report["restore_skipped"] = "dump failed its table-of-contents check"
+        elif mode == "drill":
             report["target"] = sanitize(target_url)
             t1 = time.monotonic()
-            restore(target_url, dump_file, a.pg_bin, env)
+            restore(target_url, dump_file, a.pg_bin, env, src.get("identity"))
             report["restore_seconds"] = round(time.monotonic() - t1, 2)
             t2 = time.monotonic()
             problems += compare(src, target_state(target_url))

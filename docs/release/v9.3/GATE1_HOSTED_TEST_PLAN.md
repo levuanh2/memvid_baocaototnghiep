@@ -84,8 +84,11 @@ three must accept the hosted test project (both refs checked) for G8 to upload f
      --expect-ref <test ref> --deny-ref <production ref> --target-env RESTORE_URL --out <private dir>`.
   2. Restored copy: `python -m scripts.db_roles apply --moi-truong test` (grants are not in the
      dump), `verify`, `python -m scripts.verify_db_schema`, then the Critical Flows against it.
-  3. Local rehearsal done 2026-12-03 on `c4b203f` (PG17, synthetic data): PASS, see the V9.4 QA
-     record `04-backup-restore-validation.md`.
+  3. Local rehearsal 2026-12-03 on `c4b203f` (PG17, synthetic data, no hosted system): drill
+     PASS (27 tables, 490 rows, same revision); roles and `verify_db_schema` ok on the restored
+     copy; Critical Flows on the restored copy: protected auth 51/51, default auth 50 passed +
+     1 designed skip on the second attempt (the first never ran a test: the E2E web server missed
+     its 60 s start window). Details: V9.4 QA record `04-backup-restore-validation.md`.
 - **Production pre-release backup (owner, before merging #198):** `--source-label production
   --source-env PROD_OWNER_URL --out <private dir>` = dump only; production rows are never restored
   by this tool. It checks the dump's table of contents (`pg_restore --list`) has a data entry for

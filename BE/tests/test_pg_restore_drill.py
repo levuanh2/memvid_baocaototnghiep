@@ -107,3 +107,121 @@ def test_toc_filter_drops_only_the_public_schema_entry():
     out = d.without_public_schema(toc)
     assert "SCHEMA - public" not in out and "COMMENT - SCHEMA public" not in out
     assert len(out.splitlines()) == 4 and "TABLE public public_notes" in out
+
+
+# ---- execution paths (Codex #250 P3): fake connection / subprocess, no database ----
+
+@pytest.mark.parametrize("url", [
+    f"postgresql://owner@127.0.0.1:55500/x_test?password={PW}",
+    f"postgresql://owner:{PW}@127.0.0.1:55500/x_test?options=-c%20search_path%3Devil",
+])
+def test_urls_with_unsafe_query_keys_are_refused(url):
+    with pytest.raises(d.DrillRefused) as e:
+        d.plan("local-test", url, None, env(), expect_ref="", deny_ref="")
+    assert PW not in str(e.value)
+    with pytest.raises(d.DrillRefused):
+        d.check_target(url, LOCAL_SRC, env())
+    prod = f"postgresql://postgres.{PROD_REF}:{PW}@{PROD_HOST}:5432/postgres?sslpassword={PW}"
+    with pytest.raises(d.DrillRefused):
+        d.check_source("production", prod, env(), expect_ref="", deny_ref="")
+
+
+def test_loopback_aliases_count_as_the_same_database():
+    alias = LOCAL_DST.replace("127.0.0.1", "localhost")
+    with pytest.raises(d.DrillRefused):
+        d.check_target(LOCAL_DST, alias, env())
+    with pytest.raises(d.DrillRefused):
+        d.check_target(LOCAL_DST, LOCAL_SRC, env(DATABASE_URL=alias))
+
+
+class FakeCursor:
+    def __init__(self, row, sysid="111"):
+        self.row, self.sysid, self.sql = row, sysid, []
+        self.connection = self
+
+    def rollback(self):
+        pass
+
+    def execute(self, q, params=None):
+        self.sql.append(q)
+
+    def fetchone(self):
+        return (self.sysid,) if "pg_control_system" in self.sql[-1] else self.row
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+class FakeConn(FakeCursor):
+    def cursor(self):
+        return self.cur
+
+    def __init__(self, cur):
+        self.cur = cur
+
+
+@pytest.fixture
+def no_db(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(d, "_run", lambda argv, child: calls.append((argv, child)))
+    monkeypatch.setattr(d, "_tool", lambda pg_bin, name: name)
+
+    class R:
+        stdout = "220; 1259 1 TABLE public users o\n"
+    monkeypatch.setattr(d.subprocess, "run", lambda *a, **k: R())
+
+    def use(row, sysid="111"):
+        monkeypatch.setattr(d, "_connect", lambda url: FakeConn(FakeCursor(row, sysid)))
+        return calls
+    f = tmp_path / "x.dump"
+    f.write_bytes(b"x")
+    return use, f
+
+
+@pytest.mark.parametrize("row,source_identity,why", [
+    (("gate1_restore_test", 3, False), None, "not empty"),
+    (("other_test", 0, False), None, "live name differs from URL"),
+    (("gate1_restore_test", 0, True), None, "Supabase-managed server"),
+    (("gate1_restore_test", 0, False), ("111", "gate1_restore_test"), "physically the source"),
+])
+def test_restore_guards_run_before_any_write(no_db, row, source_identity, why):
+    use, f = no_db
+    calls = use(row)
+    with pytest.raises(d.DrillRefused):
+        d.restore(LOCAL_DST, f, "", env(), source_identity)
+    assert calls == [], why
+
+
+def test_restore_is_one_transaction_without_owner_acl_or_password_in_argv(no_db):
+    use, f = no_db
+    calls = use(("gate1_restore_test", 0, False))
+    d.restore(LOCAL_DST, f, "", env(), ("999", "app_test"))
+    (argv, child), = calls
+    for flag in ("--single-transaction", "--exit-on-error", "--no-owner", "--no-acl"):
+        assert flag in argv
+    assert any(a.startswith("--use-list=") for a in argv)
+    assert PW not in " ".join(argv) and child["PGPASSWORD"] == PW
+
+
+def test_main_skips_restore_when_the_dump_lacks_a_table(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("DRILL_SRC", LOCAL_SRC)
+    monkeypatch.setenv("DRILL_DST", LOCAL_DST)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+
+    def fake_dump(url, path, pg_bin):
+        path.write_bytes(b"dump")
+        return {"alembic": "r1", "tables": {"users": 2, "documents": 1}, "identity": ("1", "app_test")}
+    restored = []
+    monkeypatch.setattr(d, "dump", fake_dump)
+    monkeypatch.setattr(d, "dump_tables", lambda f, b: {"users"})
+    monkeypatch.setattr(d, "restore", lambda *a: restored.append(a))
+    rc = d.main(["--source-label", "local-test", "--source-env", "DRILL_SRC",
+                 "--target-env", "DRILL_DST", "--out", str(tmp_path)])
+    out = capsys.readouterr()
+    assert rc == 1 and restored == []
+    report = next(tmp_path.glob("*.json")).read_text(encoding="utf-8")
+    assert PW not in out.out + out.err + report
+    assert "documents has no data entry" in report

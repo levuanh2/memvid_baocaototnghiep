@@ -4582,3 +4582,10 @@ restores with `--use-list` minus the `SCHEMA - public` entry (and its COMMENT). 
 restore drill runs end to end on a real server before it is documented; take the dump's row counts
 from the SAME snapshot (`pg_export_snapshot` + `pg_dump --snapshot`), or a live source makes the
 comparison meaningless.
+Codex #250 follow-up: a production URL's query string (e.g. `sslpassword=`, `options=`) passed the
+production guard and reached `--dbname` in argv; host/db string equality missed `localhost` vs
+`127.0.0.1`; a loopback tunnel to a hosted database passed the loopback check; a dump failing its
+TOC check was still restored. Now: only `sslmode`/`connect_timeout`/`application_name` query keys;
+loopback aliases compared as one host; target refused when its cluster has Supabase roles or the
+same `pg_control_system()` identifier + database as the source; TOC failure skips the restore.
+Execution-path tests drive `restore()`/`main()` with a fake connection and assert no write.
