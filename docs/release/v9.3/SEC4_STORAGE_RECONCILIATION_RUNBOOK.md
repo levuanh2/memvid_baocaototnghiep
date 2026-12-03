@@ -42,12 +42,17 @@ PY
 Each label must resolve to exactly one key. A label with no key (already gone) or with several
 keys is not deleted in this run; note it in the audit log by label.
 
+**`sha256:` labels are never deleted by this runbook.** They mark a key that is not
+`{user_id}/{document_id}/{file}`, so there is no document id for the in-flight check in §2. Record
+them in the audit log by label and hand them to the owner for investigation (who wrote the object,
+and when). Only `document_id=` labels continue to §2.
+
 ## 2. Before any deletion (every step, every candidate)
 
 1. **Recheck DB references**, soft-deleted rows included (the script already does; re-run it).
    An object a soft-deleted document still points to is a deletion question for that user, not
    an orphan.
-2. **In-flight check:** the candidate's document id has no `uploaded` or `processing` row and no
+2. **In-flight check** (`document_id=` labels only): the candidate's document id has no `uploaded` or `processing` row and no
    queued/running ingest job (`jobs` table) or guided job referring to it.
 3. **Grace period:** the object is older than **24 hours** (its creation time in the Storage
    dashboard; the script does not print it). Younger objects are left for the next run.
