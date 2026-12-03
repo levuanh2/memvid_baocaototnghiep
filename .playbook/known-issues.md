@@ -9981,9 +9981,11 @@ Regression: `tests/test_checkpoint_serde_hardening.py` (4 new cases red on bea01
 Codex #243 P2 (same day): msgpack-mode checkpoints bypassed the json allowlist; the stock
 `_msgpack_ext_hook` imports and calls any module/name an extension payload names. Only a raw
 checkpoint write can plant one (post-compromise), but `HardenedJsonPlusSerializer.loads_typed`
-now decodes msgpack with a guarded hook: target must be a class in a trusted module (stdlib value
-types, langgraph, langchain_core, app/services/shared) or `re.compile`; the only method is
-datetime `fromisoformat`; refused payloads load as None. Regression: msgpack cases in
+now decodes msgpack with a guarded hook and an EXACT allowlist (stdlib value types the encoder
+writes, langgraph Send/Interrupt, langchain_core Document; a module-prefix rule still let any app
+class be constructed, Codex re-review); the only method is datetime `fromisoformat`; refused
+payloads load as None. 15,250 local checkpoint rows decode identically with the stock and the
+guarded hook (only Document and Interrupt occur). Regression: msgpack cases in
 `tests/test_checkpoint_serde_hardening.py` (7 red before), plus a msgpack round trip of every
 type the app's graph state uses. Prevention: when hardening a deserializer, enumerate every
 decode path (json object hook AND msgpack ext hook), not only the one the advisory names.
