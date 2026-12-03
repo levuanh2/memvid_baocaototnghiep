@@ -49,24 +49,34 @@ def build_graph(saver):
     return g.compile(checkpointer=saver)
 
 
-def test_legacy_checkpoint_rows_load_and_resume(tmp_path):
-    from langgraph.types import Command
-
+def _legacy_graph(tmp_path):
     from app.graphs.sqlite_checkpointer import sqlite_saver_from_path
 
     db = tmp_path / "checkpoints.sqlite"
     shutil.copyfile(FIXTURE, db)
-    graph = build_graph(sqlite_saver_from_path(db))
+    return build_graph(sqlite_saver_from_path(db))
 
-    state = graph.get_state(CONFIG)
+
+# Three tests, not one, so CI reports each property on its own (SEC-3 compatibility report).
+def test_legacy_checkpoint_state_loads(tmp_path):
+    state = _legacy_graph(tmp_path).get_state(CONFIG)
     assert state.next == ("review",)
     assert state.values["question"] == QUESTION
     doc = state.values["docs"][0]
     assert type(doc).__name__ == "Document"
     assert doc.page_content == PAGE and doc.metadata == {"source": "chuong1.pdf", "page": 3}
+
+
+def test_legacy_pending_interrupt_is_visible(tmp_path):
+    state = _legacy_graph(tmp_path).get_state(CONFIG)
     interrupts = [i for t in state.tasks for i in t.interrupts]
     assert [i.value for i in interrupts] == [{"question": QUESTION, "n_docs": 1}]
 
+
+def test_legacy_paused_thread_resumes_to_the_end(tmp_path):
+    from langgraph.types import Command
+
+    graph = _legacy_graph(tmp_path)
     out = graph.invoke(Command(resume="approved"), CONFIG)
     assert out["answer"] == "approved:3"
     assert graph.get_state(CONFIG).next == ()
