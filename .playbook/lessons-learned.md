@@ -4479,6 +4479,43 @@ assertion was right; the precondition was a race. Pause `context.clock` for the 
 hoping the browser is fast, and prove it with a probe that adds the delay on purpose (red before,
 green after) rather than with repeat runs on one machine.
 
+
+## 2026-11-22 — A project guard by substring is not a guard; exit 2 from argparse is not a refusal
+
+Task63 (Codex BLOCK on the Supabase test-project plan):
+- The first probe accepted any URL that merely contained the test project ref. An empty ref
+  matched everything. `--local` checked nothing. Every failure still exited 0.
+- Root cause: each check tested text, not structure. Results were written to JSON and never
+  turned into an exit code.
+- Fix: `BE/scripts/supabase_test_probe.py` parses each URL. It requires a pooler host, a
+  port per mode, user exactly `<role>.<ref>`, database `postgres` and no query. It requires
+  20-letter refs and refuses the production ref anywhere. `--local` accepts loopback
+  `*_test` only. Every case has a verdict, and any failure exits 1.
+- Related fixes on the same branch:
+  - `verify_supabase_storage --strict-env` refuses before `.env` can refill a missing
+    variable.
+  - `E2E_FAKE_LLM=1` is a fake at the `llm_factory` seam that refuses to start beside a
+    real key.
+  - `run_e2e_server E2E_REAL_GRAPHS=1` keeps the real graphs and ingest.
+- Regression: the red runs of `tests/test_supabase_test_probe.py`,
+  `test_storage_strict_env.py` and `test_fake_llm.py`.
+- While writing the red tests, the strict-env cases first passed: argparse rejecting the
+  unknown `--strict-env` flag also exits 2. The test now requires the refusal text and
+  forbids "unrecognized arguments".
+- Prevention: a subprocess exit-code test must assert WHY it exited, not only the code.
+
+## An offline fake model must reach each flow's success path, not just "parse" (V9.3 Task 4, 2026-12-03)
+
+#199's E2E_FAKE_LLM answered every JSON prompt with `{}`. That parses, but quiz generation then
+failed ("no `questions` array"), and mind-map outline/enrich/relations and summary
+summarize/synthesize never called the model at all: they return a degraded skeleton whenever
+`SKIP_MODEL_LOAD=1`, which the E2E server always sets. A GATE-1 hosted run would have
+"passed" without ever writing a quiz or an enriched map. Now `llm_factory.llm_disabled()`
+(SKIP_MODEL_LOAD=1 and not E2E_FAKE_LLM) gates those LLM calls, and `fake_reply` returns, per
+flow, JSON that cites only the ids/labels the prompt offers, so the app's own validators accept
+it. Tests run the real parsers and validators (`tests/test_fake_llm.py`, red on b3e1f4c).
+Prevention: a fake provider's test asserts the flow's success outcome (accepted questions,
+non-degraded map, non-empty summary), never only that the output is JSON.
 ## Green Chromium CI said nothing about Safari or Firefox (V93-PROC-2, 2026-12-03)
 
 CI installed only Chromium, so 12/12 green PRs (#236-#240) shipped with WebKit/Firefox state known

@@ -9,6 +9,10 @@ is ALSO faked, but not the way conftest.py fakes it (see `_fast_ingest`'s
 own docstring in `main()` below for why a real-browser flow needs a
 different fake than a pytest-fixture flow does here).
 
+Two modes. Default: the mocks above. `E2E_REAL_GRAPHS=1` (task63, V9.3 Task 4): the REAL
+graphs and ingest run, and only the model calls are replaced by the offline fake
+(`E2E_FAKE_LLM`, `llm_factory.fake_reply`); still loopback `*_test` database only in V9.3.
+
 This is deliberately NOT `app.main:app` run directly under gunicorn (that
 would use the real graphs and try to reach FPT/Ollama). It is the one place
 CI runs a real, network-bound HTTP server against a browser, so it must be
@@ -58,6 +62,11 @@ os.environ.setdefault("OLLAMA_HOST", "http://127.0.0.1:11434")
 # separate Postgres-backed worker + heartbeat.
 os.environ.setdefault("GUIDED_MINDMAP_V3_ENABLED", "true")
 os.environ.setdefault("GUIDED_JOB_STORE_BACKEND", "sqlite")
+# Task63 (F1): E2E_REAL_GRAPHS=1 keeps the real query/mind-map graphs and the real ingest,
+# so their database writes run (as studymap_app on the test project). The only fake is
+# the model itself, at the llm_factory seam (E2E_FAKE_LLM), which refuses to start
+# beside a real provider key. No network model, no cost.
+E2E_REAL_GRAPHS = os.environ.get("E2E_REAL_GRAPHS", "").strip() == "1"
 # Same ephemeral Postgres the rest of CI already uses (backend-integration-and-smoke).
 os.environ.setdefault("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/studymap_test")
 # Empty, not popped: `load_dotenv` (run when the app is imported) fills every variable
@@ -84,6 +93,23 @@ if _db.hostname not in {"localhost", "127.0.0.1", "::1"} or not _db_name.endswit
 # load_project_env(override=False) in app.main fills it from BE/.env, bringing back a
 # developer's real store paths or provider keys (Codex task39 191-2). CI has no .env.
 os.environ["SKIP_DOTENV"] = "1"
+# Integration of #199 onto integ (V9.3 Task 4): the strict local-only rules above stay, so
+# E2E_REAL_GRAPHS runs only against a loopback *_test database here; the hosted-test branch
+# of e2e_database_problems is refused by kiem_tra_dich below until GATE-1 is approved.
+if E2E_REAL_GRAPHS:
+    # Codex task63 recheck P0: real graphs and ingest write through the real repositories,
+    # so the database is checked before the app is imported. Loopback *_test, or the
+    # hosted TEST project as studymap_app with E2E_HOSTED_TEST=1 + expected/denied refs.
+    from shared.e2e_guard import e2e_database_problems  # noqa: E402
+
+    _problems = e2e_database_problems(os.environ)
+    if _problems:
+        for _p in _problems:
+            print(f"DỪNG: run_e2e_server (E2E_REAL_GRAPHS): {_p}", file=sys.stderr)
+        raise SystemExit(2)
+    os.environ["E2E_FAKE_LLM"] = "1"
+    os.environ["E2E_PROCESS"] = "run_e2e_server"
+    os.environ["RERANK_BACKEND"] = "identity"   # local, offline; an inherited value is replaced
 os.environ.setdefault("QUEUE_ENABLED", "")
 
 # Only a disposable database: the same test-target rule as migrations (loopback or CI
@@ -213,8 +239,9 @@ E2E_STUBS = {"e2e_server": True, "diagnostic_ai_stub": False,
 def main() -> None:
     import app.main as be_main  # noqa: E402  (env must be set first, see above)
 
-    be_main.QUERY_GRAPH = MockQueryGraph()
-    be_main.MINDMAP_GRAPH = MockMindmapGraph()
+    if not E2E_REAL_GRAPHS:
+        be_main.QUERY_GRAPH = MockQueryGraph()
+        be_main.MINDMAP_GRAPH = MockMindmapGraph()
 
     if os.environ.get("E2E_PRACTICE_AI_STUB", "").strip().lower() in {
         "1", "true", "yes", "on",
@@ -436,13 +463,15 @@ def main() -> None:
             capabilities={"chunk_query": True},
         )
 
-    be_main._trigger_background_ingest = (
-        lambda sid, fp, fn, usage_context_data=None: _fast_ingest(sid, fp, fn)
-    )
+    if not E2E_REAL_GRAPHS:
+        be_main._trigger_background_ingest = (
+            lambda sid, fp, fn, usage_context_data=None: _fast_ingest(sid, fp, fn)
+        )
     Path(be_main.INPUT_DIR).mkdir(parents=True, exist_ok=True)
 
     port = int(os.environ.get("PORT", "8080"))
-    print(f"[run_e2e_server] listening on 0.0.0.0:{port} (SKIP_MODEL_LOAD=1, mocked graphs)", flush=True)
+    mode = "real graphs, fake model" if E2E_REAL_GRAPHS else "mocked graphs"
+    print(f"[run_e2e_server] listening on 0.0.0.0:{port} (SKIP_MODEL_LOAD=1, {mode})", flush=True)
     be_main.app.run(host="0.0.0.0", port=port, threaded=True, use_reloader=False)
 
 

@@ -8,6 +8,8 @@ LLM và embedding factory — LangChain (thay ai_provider / ollama_utils).
 from __future__ import annotations
 
 import hashlib
+import json
+import re
 import os
 import threading
 from collections import OrderedDict
@@ -48,6 +50,30 @@ if has_gemini:
 
 if has_groq:
     PROVIDERS.append("groq")
+
+# Task63: offline fake model for E2E and the Supabase test project (never production).
+# E2E_FAKE_LLM=1 replaces EVERY provider, the gRPC gateway included, so the real graphs,
+# ingest and repositories run with no network and no cost. It refuses to start beside a
+# real provider key: an environment that can reach a paid model is not a test environment.
+E2E_FAKE_LLM = (os.getenv("E2E_FAKE_LLM") or "").strip() == "1"
+if E2E_FAKE_LLM:
+    # Codex task63 recheck: refuse every remote inference path (direct keys, Cohere, a
+    # remote reranker), and only inside the E2E harness, which sets E2E_PROCESS itself.
+    # A leaked flag in a production env therefore stops the service instead of quietly
+    # serving fake answers.
+    _remote = has_any_remote or bool((os.getenv("COHERE_API_KEY") or "").strip())
+    _rerank = (os.getenv("RERANK_BACKEND") or "").strip().lower()
+    if _remote or _rerank in ("fpt", "cohere"):   # rerank.py's _REMOTE_BACKENDS
+        raise RuntimeError("E2E_FAKE_LLM=1 next to a real provider key or a remote reranker; "
+                           "refusing to start (unset the key or the flag)")
+    if (os.getenv("E2E_PROCESS") or "").strip() != "run_e2e_server":
+        raise RuntimeError("E2E_FAKE_LLM=1 outside scripts/run_e2e_server.py; refusing to start")
+    # The marker is only text: also require the verified test database (Codex recheck2).
+    from shared.e2e_guard import e2e_database_problems as _e2e_db_problems
+    if _e2e_db_problems(os.environ):
+        raise RuntimeError("E2E_FAKE_LLM=1 without a verified test database "
+                           "(loopback *_test, or the hosted test project with its refs); refusing to start")
+    PROVIDERS[:] = ["fake"]
 
 print("Active providers:", PROVIDERS)
 
@@ -801,6 +827,8 @@ def get_llm(
     cho mọi tác vụ sinh nội dung nặng; dựng thêm một vòng fallback thứ hai ở đây là
     hai luật cùng nói về một chuyện.
     """
+    if E2E_FAKE_LLM:
+        return FakeChatModel()
     loi: Exception | None = None
     if usage_context is not None and not usage_attempt_id:
         raise ValueError("usage_attempt_id is required with usage_context")
@@ -1303,6 +1331,8 @@ def ask_ai(
         pass
     if usage_context is not None and not usage_attempt_id:
         raise ValueError("usage_attempt_id is required with usage_context")
+    if E2E_FAKE_LLM:
+        return fake_reply(prompt, system_prompt or "", feature)
     _addr = _gateway_addr()
     if _addr:
         # Định tuyến qua llm-gateway. Temperature resolve theo `feature` ở PHÍA SERVER
@@ -1429,3 +1459,88 @@ def summarize_results(
         usage_context=usage_context,
         usage_attempt_id=usage_attempt_id,
     )
+
+
+# ── E2E_FAKE_LLM (task63) ─────────────────────────────────────────────────────────────
+from langchain_core.language_models.chat_models import BaseChatModel as _BaseChatModel  # noqa: E402
+from langchain_core.messages import AIMessage as _AIMessage  # noqa: E402
+from langchain_core.outputs import ChatGeneration as _ChatGeneration, ChatResult as _ChatResult  # noqa: E402
+
+
+def llm_disabled() -> bool:
+    """SKIP_MODEL_LOAD=1 means "no model in this process", so pipelines skip their LLM calls;
+    under E2E_FAKE_LLM the offline fake IS the model, so they run (V9.3 Task 4)."""
+    return os.getenv("SKIP_MODEL_LOAD") == "1" and not E2E_FAKE_LLM
+
+
+def _fake_ids(prompt: str) -> list:
+    m = re.search(r"Danh sách id hợp lệ:\s*([^\n]*)", prompt)
+    return [x.strip() for x in (m.group(1).split(",") if m else []) if x.strip()]
+
+
+def fake_reply(prompt: str, system_prompt: str = "", feature: str = "chat") -> str:
+    """Deterministic, offline, shaped like a good answer for the success path of each flow
+    the E2E harness drives (V9.3 Task 4): quiz generation, mind-map outline / branch
+    enrichment / relations. Anything else that asks for JSON gets `{}` (its parser's own
+    fallback runs); plain prompts get one labelled sentence citing source [1].
+    Fixtures cite only ids/labels the prompt itself offers, so the app's validators accept
+    them for the right reason. ponytail: add a shape here when another flow needs one."""
+    both = f"{system_prompt} {prompt}"
+    if feature == "quiz" and "question_text" in system_prompt:
+        n = int((re.search(r"Số câu:\s*(\d+)", prompt) or [0, 3])[1])
+        labels = re.findall(r"^\[(c\d+)\]", prompt, flags=re.M) or ["c0"]
+        typ = "true_false" if "multiple_choice" not in system_prompt and "true_false" in system_prompt else "multiple_choice"
+        qs = []
+        for i in range(max(1, min(n, 20))):
+            ref = labels[i % len(labels)]
+            q = {"question_text": f"Câu hỏi thử nghiệm số {i + 1} về đoạn {ref} (E2E_FAKE_LLM)?",
+                 "question_type": typ, "explanation": f"Giải thích thử nghiệm cho câu {i + 1}, dựa trên đoạn {ref}.",
+                 "chunk_refs": [ref], "concept_tags": [f"khái niệm {i + 1}"], "difficulty": "easy"}
+            if typ == "multiple_choice":
+                q["options"] = [f"Đáp án đúng {i + 1}", f"Phương án sai A{i + 1}", f"Lựa chọn khác B{i + 1}", f"Ý không liên quan C{i + 1}"]
+                q["correct_answer"] = q["options"][0]
+            else:
+                q["correct_answer"] = "true"
+            qs.append(q)
+        return json.dumps({"questions": qs}, ensure_ascii=False)
+    ids = _fake_ids(prompt)
+    if '"sections"' in system_prompt and ids:
+        return json.dumps({"sections": [
+            {"title": f"Mục thử nghiệm {k + 1}",
+             "children": [{"title": f"Ý con thử nghiệm {k + 1}", "chunk_keys": [ids[k % len(ids)]]}]}
+            for k in range(3)]}, ensure_ascii=False)
+    if '"node_type"' in system_prompt and ids:
+        branch = (re.search(r"Nhánh:\s*([^\n]*)", prompt) or [None, "Nhánh thử nghiệm"])[1].strip()
+        return json.dumps({"title": branch[:60] or "Nhánh thử nghiệm", "node_type": "concept",
+                           "note": "Vai trò của nhánh này trong tài liệu (dữ liệu thử nghiệm).",
+                           "children": [{"title": f"Ý con {k + 1} của nhánh", "node_type": "definition",
+                                         "note": "Ý nghĩa thử nghiệm.", "chunk_keys": [ids[k % len(ids)]], "children": []}
+                                        for k in range(2)]}, ensure_ascii=False)
+    if '"summary": "tóm tắt markdown"' in system_prompt:
+        out = {"summary": "Tóm tắt thử nghiệm của mục này (E2E_FAKE_LLM).",
+               "key_points": ["Ý chính thử nghiệm 1", "Ý chính thử nghiệm 2"],
+               "chunk_keys": ids[:1]}
+        if '"facts"' in system_prompt:
+            out["facts"] = {"key_points": ["Ý chính thử nghiệm 1"], "definitions": [], "formulas": [], "examples": [],
+                            "important_terms": [], "common_mistakes": [], "open_questions": []}
+        return json.dumps(out, ensure_ascii=False)
+    if '"overview"' in system_prompt and '"entities"' in system_prompt:
+        return json.dumps({"title": "Tài liệu thử nghiệm", "overview": "Tổng quan thử nghiệm của tài liệu (E2E_FAKE_LLM).",
+                           "entities": ["Khái niệm thử nghiệm"]}, ensure_ascii=False)
+    if '"relations"' in system_prompt and "source_group" not in system_prompt:
+        return json.dumps({"relations": []})
+    if "json" in both.lower():
+        return "{}"
+    return "Câu trả lời thử nghiệm (E2E_FAKE_LLM, không gọi mô hình thật) [1]."
+
+
+class FakeChatModel(_BaseChatModel):
+    @property
+    def _llm_type(self) -> str:
+        return "studymap-e2e-fake"
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        system = " ".join(str(m.content) for m in messages if getattr(m, "type", "") == "system")
+        user = " ".join(str(m.content) for m in messages if getattr(m, "type", "") != "system")
+        text = fake_reply(user, system)
+        return _ChatResult(generations=[_ChatGeneration(message=_AIMessage(content=text))])
