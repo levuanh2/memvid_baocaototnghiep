@@ -9,6 +9,10 @@ is ALSO faked, but not the way conftest.py fakes it (see `_fast_ingest`'s
 own docstring in `main()` below for why a real-browser flow needs a
 different fake than a pytest-fixture flow does here).
 
+Two modes. Default: the mocks above. `E2E_REAL_GRAPHS=1` (task63, V9.3 Task 4): the REAL
+graphs and ingest run, and only the model calls are replaced by the offline fake
+(`E2E_FAKE_LLM`, `llm_factory.fake_reply`); still loopback `*_test` database only in V9.3.
+
 This is deliberately NOT `app.main:app` run directly under gunicorn (that
 would use the real graphs and try to reach FPT/Ollama). It is the one place
 CI runs a real, network-bound HTTP server against a browser, so it must be
