@@ -9948,3 +9948,27 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   `remediation/phase6/probe-notes-slow.spec.js`).
 - **Prevention:** a test whose scenario depends on a timer NOT having fired yet must control that
   timer (Playwright `clock`), never rely on the browser finishing several actions inside its delay.
+
+## V93-SEC-3: checkpoint load could call any Python callable (CVE-2025-64439 class), fixed by serde hardening (2026-12-03)
+
+- **Symptom (local probe, benign payload):** a graph state holding user text with a lone surrogate
+  (`"\ud800"`, which a JSON request body can carry) is written by langgraph-checkpoint 2.0.21 in
+  "json" mode (msgpack raises UnicodeEncodeError). On load, `JsonPlusSerializer._reviver` imports
+  and CALLS whatever `{"lc": 2, "type": "constructor", "id": [module..., name], "method", "args",
+  "kwargs"}` names, with no allowlist: the probe's `["os", "getcwd"]` was executed by
+  `graph.get_state()` (the path `main._detect_query_interrupt` takes after every query).
+- **Root cause:** GHSA-wwqv-p2pp-99h5 / CVE-2025-64439 in langgraph-checkpoint < 3; the fix
+  upstream is a major upgrade (blocked on this dev machine: langgraph 1.x pulls ormsgpack, see the
+  ormsgpack entry). Reaching RCE also needs an attacker-shaped dict inside graph state; no such
+  path was demonstrated, but it was not ruled out either, so it is treated as reachable.
+- **Fix:** `app/graphs/sqlite_checkpointer.py` builds every SqliteSaver with
+  `HardenedJsonPlusSerializer`: json-mode constructors are revived only for the stdlib/langgraph
+  types the encoder itself writes (datetime family, ZoneInfo, UUID, Decimal, set/frozenset/deque,
+  Send) and only with the method it writes; anything else stays a plain dict. msgpack mode is
+  unchanged.
+- **Regression:** `tests/test_checkpoint_serde_hardening.py` (4 fail on the old saver, 8 pass):
+  json-mode precondition, crafted constructor not called, other callables/methods refused, encoder
+  types still round-trip, msgpack unchanged, `graph.get_state()` does not revive.
+- **Prevention:** never deserialize stored state with a reviver that imports by name; when the
+  langgraph major upgrade lands (SEC-3 experimental branch), drop the subclass only after the
+  same tests pass against the new serializer.
