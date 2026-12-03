@@ -26,13 +26,17 @@ _SAFE_CONSTRUCTORS = {
     ("builtins", "set"): {None},
     ("builtins", "frozenset"): {None},
     ("collections", "deque"): {None},
-    ("langgraph.types", "Send"): {None},
+    ("langgraph.types", "Send"): {None}, ("langgraph.types", "Interrupt"): {None},
     ("langgraph.constants", "Send"): {None},
 }
 
 
 class HardenedJsonPlusSerializer(JsonPlusSerializer):
     def _reviver(self, value: dict[str, Any]) -> Any:
+        # lc=1 goes to langchain_core's Reviver: "secret" reads os.environ, "not_implemented"
+        # raises. A checkpoint never legitimately holds either; keep them as plain data.
+        if value.get("lc") == 1 and value.get("type") in ("secret", "not_implemented"):
+            return value
         if value.get("lc") == 2 and value.get("type") == "constructor":
             ident = value.get("id")
             if not isinstance(ident, list) or len(ident) < 2 or not all(isinstance(p, str) for p in ident):

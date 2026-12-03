@@ -95,3 +95,35 @@ def test_graph_get_state_does_not_revive(saver):
     graph.invoke({"q": LONE_SURROGATE, "meta": [CRAFTED]}, config=cfg)
     meta = graph.get_state(cfg).values["meta"]
     assert meta == [CRAFTED]
+
+
+# agy #243 P2: lc=1 dicts go to langchain_core's Reviver, which resolves "secret" ids from the
+# process environment and raises on "not_implemented". Neither may come back from a checkpoint.
+@pytest.mark.parametrize("payload", [
+    {"lc": 1, "type": "secret", "id": ["SEC3_TEST_SECRET"]},
+    {"lc": 1, "type": "secret", "id": []},
+    {"lc": 1, "type": "not_implemented", "id": ["x"]},
+])
+def test_lc1_secret_and_not_implemented_stay_plain_data(saver, monkeypatch, payload):
+    monkeypatch.setenv("SEC3_TEST_SECRET", "must-not-leak")
+    mode, blob = saver.serde.dumps_typed({"q": LONE_SURROGATE, "x": payload})
+    back = saver.serde.loads_typed((mode, blob))
+    assert back["x"] == payload
+    assert "must-not-leak" not in repr(back)
+
+
+def test_lc1_langchain_document_still_revives(saver):
+    from langchain_core.documents import Document
+    doc = Document(page_content="đoạn văn", metadata={"page": 1})
+    mode, blob = saver.serde.dumps_typed({"q": LONE_SURROGATE, "docs": [doc]})
+    assert saver.serde.loads_typed((mode, blob))["docs"][0] == doc
+
+
+# agy #243 P3: a paused query's Interrupt must keep its review payload in json mode.
+def test_interrupt_round_trips_in_json_mode(saver):
+    from langgraph.types import Interrupt
+    intr = Interrupt(value={"type": "review", "answer": LONE_SURROGATE, "job_id": "j1"})
+    mode, blob = saver.serde.dumps_typed({"q": LONE_SURROGATE, "i": [intr]})
+    assert mode == "json"
+    back = saver.serde.loads_typed((mode, blob))["i"][0]
+    assert isinstance(back, Interrupt) and back.value["job_id"] == "j1"

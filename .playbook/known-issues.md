@@ -9972,3 +9972,9 @@ except `test_rollback_preflight.py`, written together with the module it tests.
 - **Prevention:** never deserialize stored state with a reviver that imports by name; when the
   langgraph major upgrade lands (SEC-3 experimental branch), drop the subclass only after the
   same tests pass against the new serializer.
+
+V93-SEC-3 review follow-up (2026-12-03, agy #243): `lc: 1` dicts bypassed the constructor allowlist
+and reached langchain_core's Reviver, which resolves `{"type": "secret"}` ids from `os.environ`
+and raises on `not_implemented`. Both now stay plain data. `langgraph.types.Interrupt` was missing
+from the allowlist, so a json-mode checkpoint dropped a paused query's review payload; added.
+Regression: `tests/test_checkpoint_serde_hardening.py` (4 new cases red on bea01a7).
