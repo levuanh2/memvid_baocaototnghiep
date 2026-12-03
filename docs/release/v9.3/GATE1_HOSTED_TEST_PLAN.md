@@ -90,8 +90,9 @@ three must accept the hosted test project (both refs checked) for G8 to upload f
   --source-env PROD_OWNER_URL --out <private dir>` = dump only; production rows are never restored
   by this tool. It checks the dump's table of contents (`pg_restore --list`) has a data entry for
   every source table and records the sha256. Keep the file off the repository and off shared
-  drives (personal data). Storage has no backup on the Free plan: export the bucket listing with
-  `scripts.doi_soat_object_storage` and download the objects separately if a full copy is wanted.
+  drives (personal data). Storage has no backup on the Free plan and the repository has **no
+  Storage export tool** (`scripts.doi_soat_object_storage` prints labels, not keys or bytes): a
+  copy of the bucket is an open owner item (dashboard download or a reviewed read-only script).
 - Production PITR: **not available** on the Free plan. "PITR PASS" cannot be claimed.
 
 ## 6. Test data isolation
