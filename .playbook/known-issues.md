@@ -9951,12 +9951,10 @@ except `test_rollback_preflight.py`, written together with the module it tests.
 
 ## V93-SEC-3: checkpoint load could call any Python callable (CVE-2025-64439 class), fixed by serde hardening (2026-12-03)
 
-- **Symptom (local probe, benign payload):** a graph state holding user text with a lone surrogate
-  (`"\ud800"`, which a JSON request body can carry) is written by langgraph-checkpoint 2.0.21 in
-  "json" mode (msgpack raises UnicodeEncodeError). On load, `JsonPlusSerializer._reviver` imports
-  and CALLS whatever `{"lc": 2, "type": "constructor", "id": [module..., name], "method", "args",
-  "kwargs"}` names, with no allowlist: the probe's `["os", "getcwd"]` was executed by
-  `graph.get_state()` (the path `main._detect_query_interrupt` takes after every query).
+- **Symptom (local probe, benign payload):** a checkpoint written in langgraph-checkpoint 2.0.21's
+  "json" mode is revived on load by importing and CALLING whatever a constructor-shaped dict names,
+  with no allowlist; a benign probe callable was executed through `graph.get_state()`. The
+  app-side trigger and route are kept in the private QA record (public repository).
 - **Root cause:** GHSA-wwqv-p2pp-99h5 / CVE-2025-64439 in langgraph-checkpoint < 3; the fix
   upstream is a major upgrade (blocked on this dev machine: langgraph 1.x pulls ormsgpack, see the
   ormsgpack entry). Reaching RCE also needs an attacker-shaped dict inside graph state; no such

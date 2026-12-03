@@ -12,11 +12,10 @@ from langgraph.checkpoint.serde import jsonplus as _jp
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.checkpoint.sqlite import SqliteSaver
 
-# V93-SEC-3 (GHSA-wwqv-p2pp-99h5 / CVE-2025-64439): langgraph-checkpoint 2.0.21 falls back to
-# "json" mode when msgpack cannot encode the state (e.g. user text with a lone surrogate), and on
-# load it imports and CALLS whatever {"lc": 2, "type": "constructor", "id": [...]} names. Revive
-# only the stdlib / langgraph types JsonPlusSerializer itself writes, with the method it writes;
-# anything else stays plain data. Removable once langgraph-checkpoint >= 3 (see SEC-3 matrix).
+# V93-SEC-3 (GHSA-wwqv-p2pp-99h5 / CVE-2025-64439): langgraph-checkpoint 2.0.21 can write a
+# checkpoint in "json" mode, and on load it imports and CALLS whatever a constructor-shaped dict
+# names. Revive only the stdlib / langgraph types JsonPlusSerializer itself writes, with the method
+# it writes; anything else stays plain data. Removable once langgraph-checkpoint >= 3 (SEC-3 matrix).
 _SAFE_CONSTRUCTORS = {
     ("datetime", "datetime"): {"fromisoformat"},
     ("datetime", "date"): {None},
