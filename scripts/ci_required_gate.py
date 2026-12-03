@@ -35,6 +35,9 @@ REQUIRED_WHEN = {
     "frontend-tests": ("frontend", "shared"),
     "frontend-build": ("frontend", "shared"),
     "fixture-smoke": ("frontend", "shared"),
+    # V9.3 PROC-2: the same smoke specs on Firefox and WebKit
+    "fixture-smoke-firefox": ("frontend", "shared"),
+    "fixture-smoke-webkit": ("frontend", "shared"),
     "backend-contracts-and-unit": ("backend", "shared"),
     "backend-integration-and-smoke": ("backend", "shared"),
     "e2e-critical": ("frontend", "backend", "shared"),
