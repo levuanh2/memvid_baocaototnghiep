@@ -127,3 +127,72 @@ def test_interrupt_round_trips_in_json_mode(saver):
     assert mode == "json"
     back = saver.serde.loads_typed((mode, blob))["i"][0]
     assert isinstance(back, Interrupt) and back.value["job_id"] == "j1"
+
+
+# Codex #243 P2: msgpack checkpoints carry extension types the stock loader turns into
+# import-and-call. Only a raw checkpoint write can plant one (post-compromise), but the saver
+# boundary refuses untrusted targets in msgpack mode too.
+def _ext(code, *tup):
+    import msgpack
+    return msgpack.ExtType(code, msgpack.packb(tup))
+
+
+CALLS = []
+
+
+def _record(*args, **kwargs):
+    CALLS.append((args, kwargs))
+    return "called"
+
+
+class _Recorder:
+    def __init__(self, *args, **kwargs):
+        CALLS.append((args, kwargs))
+
+    @classmethod
+    def now(cls, *args):
+        CALLS.append(args)
+        return "called"
+
+
+@pytest.mark.parametrize("ext", [
+    (0, __name__, "_record", "a"),             # a plain function, untrusted module
+    (1, __name__, "_record", ["a"]),
+    (2, __name__, "_record", {"k": "v"}),
+    (1, __name__, "_Recorder", ["a"]),         # a class, but not in a trusted module
+    (3, __name__, "_Recorder", "a", "now"),    # method call on an untrusted class
+    (3, "datetime", "datetime", "2026-01-01", "now"),  # trusted class, method not allowed
+    (0, "builtins", "eval", "1+1"),            # builtins beyond set/frozenset
+])
+def test_msgpack_untrusted_extension_is_not_called(saver, ext):
+    import msgpack
+    CALLS.clear()
+    code, *tup = ext
+    back = saver.serde.loads_typed(("msgpack", msgpack.packb({"x": _ext(code, *tup)})))
+    assert back["x"] is None and CALLS == []
+
+
+def test_msgpack_untrusted_extension_nested_in_trusted_type_stays_inert(saver):
+    import msgpack
+    CALLS.clear()
+    inner = _ext(0, __name__, "_record", "a")
+    blob = msgpack.packb({"s": msgpack.ExtType(0, msgpack.packb(("builtins", "frozenset", [inner]), default=lambda o: o))})
+    back = saver.serde.loads_typed(("msgpack", blob))
+    assert back["s"] == frozenset({None}) and CALLS == []
+
+
+def test_msgpack_round_trip_of_app_state_types(saver):
+    import uuid
+    from decimal import Decimal
+    from collections import deque
+    from langchain_core.documents import Document
+    from langgraph.types import Interrupt, Send
+    state = {"d": datetime.datetime(2026, 12, 3, 9, 30, tzinfo=datetime.timezone.utc), "day": datetime.date(2026, 12, 3),
+             "td": datetime.timedelta(seconds=5), "u": uuid.uuid4(), "dec": Decimal("1.5"), "s": {1, 2}, "dq": deque([1]),
+             "doc": Document(page_content="đoạn", metadata={"p": 1}), "send": Send("node", {"a": 1}),
+             "intr": Interrupt(value={"type": "review", "job_id": "j1"})}
+    mode, blob = saver.serde.dumps_typed(state)
+    assert mode == "msgpack"
+    back = saver.serde.loads_typed((mode, blob))
+    for k in state:
+        assert back[k] == state[k], k

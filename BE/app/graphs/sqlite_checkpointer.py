@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import importlib
+import inspect
 import sqlite3
 from pathlib import Path
 from typing import Any
 
+import msgpack
+from langgraph.checkpoint.serde import jsonplus as _jp
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.checkpoint.sqlite import SqliteSaver
 
@@ -46,6 +50,63 @@ class HardenedJsonPlusSerializer(JsonPlusSerializer):
             if allowed is None or not (method is None or isinstance(method, str)) or method not in allowed:
                 return value
         return super()._reviver(value)
+
+    def loads_typed(self, data: tuple[str, bytes]) -> Any:
+        if data[0] == "msgpack":
+            return msgpack.unpackb(data[1], ext_hook=_guarded_ext_hook, strict_map_key=False)
+        return super().loads_typed(data)
+
+
+# msgpack mode (Codex #243 P2): the stock `_msgpack_ext_hook` imports and calls whatever module /
+# name an extension payload names. Only a raw checkpoint write can plant one (post-compromise,
+# CVE-2026-28277 class), but refuse it here too: the target must be a CLASS in a trusted module
+# (stdlib value types, langgraph, langchain_core, this app), plus re.compile; the only method call
+# the encoder writes is datetime's fromisoformat. Refused or failing payloads load as None.
+_EXT_EXACT = {("builtins", "set"), ("builtins", "frozenset"), ("collections", "deque"), ("re", "compile")}
+_EXT_MODULES = {"datetime", "uuid", "decimal", "zoneinfo", "ipaddress", "pathlib"}
+_EXT_PREFIXES = ("langgraph.", "langchain_core.", "app.", "services.", "shared.")
+
+
+def _ext_target(module: Any, name: Any) -> Any:
+    if not (isinstance(module, str) and isinstance(name, str)):
+        return None
+    if (module, name) not in _EXT_EXACT and module not in _EXT_MODULES and not module.startswith(_EXT_PREFIXES):
+        return None
+    try:
+        target = getattr(importlib.import_module(module), name)
+    except Exception:
+        return None
+    return target if inspect.isclass(target) or (module, name) == ("re", "compile") else None
+
+
+def _guarded_ext_hook(code: int, data: bytes) -> Any:
+    try:
+        tup = msgpack.unpackb(data, ext_hook=_guarded_ext_hook, strict_map_key=False)
+        target = _ext_target(tup[0], tup[1])
+    except Exception:
+        return None
+    if target is None:
+        return None
+    try:
+        if code == _jp.EXT_CONSTRUCTOR_SINGLE_ARG:
+            return target(tup[2])
+        if code == _jp.EXT_CONSTRUCTOR_POS_ARGS:
+            return target(*tup[2])
+        if code == _jp.EXT_CONSTRUCTOR_KW_ARGS:
+            return target(**tup[2])
+        if code == _jp.EXT_METHOD_SINGLE_ARG:
+            if tup[0] == "datetime" and tup[3] == "fromisoformat":
+                return target.fromisoformat(tup[2])
+            return None
+        if code in (_jp.EXT_PYDANTIC_V1, _jp.EXT_PYDANTIC_V2):
+            try:
+                return target(**tup[2])
+            except Exception:
+                build = target.construct if code == _jp.EXT_PYDANTIC_V1 else target.model_construct
+                return build(**tup[2])
+    except Exception:
+        return None
+    return None
 
 
 def sqlite_saver_from_path(db_path: Path) -> SqliteSaver:

@@ -9978,3 +9978,12 @@ and reached langchain_core's Reviver, which resolves `{"type": "secret"}` ids fr
 and raises on `not_implemented`. Both now stay plain data. `langgraph.types.Interrupt` was missing
 from the allowlist, so a json-mode checkpoint dropped a paused query's review payload; added.
 Regression: `tests/test_checkpoint_serde_hardening.py` (4 new cases red on bea01a7).
+Codex #243 P2 (same day): msgpack-mode checkpoints bypassed the json allowlist; the stock
+`_msgpack_ext_hook` imports and calls any module/name an extension payload names. Only a raw
+checkpoint write can plant one (post-compromise), but `HardenedJsonPlusSerializer.loads_typed`
+now decodes msgpack with a guarded hook: target must be a class in a trusted module (stdlib value
+types, langgraph, langchain_core, app/services/shared) or `re.compile`; the only method is
+datetime `fromisoformat`; refused payloads load as None. Regression: msgpack cases in
+`tests/test_checkpoint_serde_hardening.py` (7 red before), plus a msgpack round trip of every
+type the app's graph state uses. Prevention: when hardening a deserializer, enumerate every
+decode path (json object hook AND msgpack ext hook), not only the one the advisory names.
