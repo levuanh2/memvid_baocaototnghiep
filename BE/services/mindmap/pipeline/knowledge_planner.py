@@ -93,7 +93,8 @@ def plan_global(chunks: list[dict], intent: dict[str, Any], *, model: str,
     if not chunks:
         _log(job_id, "error", t.ms(), {"event": "guided_stage0_degraded", "reason": "no_chunks"})
         return None, True
-    if os.getenv("SKIP_MODEL_LOAD") == "1":
+    from app.clients.llm_factory import llm_disabled
+    if llm_disabled():
         _log(job_id, "error", t.ms(), {"event": "guided_stage0_degraded", "reason": "skip_model_load"})
         return None, True
 

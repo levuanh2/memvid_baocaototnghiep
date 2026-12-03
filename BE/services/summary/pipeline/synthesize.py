@@ -25,7 +25,8 @@ def synthesize(sections: list[dict], *, doc_title: str, model: str | None = None
     """Trả ({title, overview, entities}, degraded). Fail → overview rỗng + degraded=True
     (KHÔNG bịa từ raw chunk — synthesize không được cấp chunk nào)."""
     fallback = {"title": doc_title, "overview": "", "entities": []}
-    if os.getenv("SKIP_MODEL_LOAD") == "1":
+    from app.clients.llm_factory import llm_disabled
+    if llm_disabled():
         return fallback, True
     body = "\n\n".join(
         f"## {s['title']}\n{s.get('summary') or '(mục này chưa tóm tắt được)'}"
