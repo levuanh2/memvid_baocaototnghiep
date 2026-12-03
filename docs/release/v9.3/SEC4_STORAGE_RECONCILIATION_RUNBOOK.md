@@ -46,17 +46,21 @@ The operator no longer resolves keys by hand: the script does it and never print
    It re-reads Storage and the database in that run and prints `WOULD DELETE document_id=<id>`
    or `REFUSED document_id=<id>: <reason>` per label. A label is refused unless **all** hold:
    - it is a document UUID (`sha256:` and other labels refused);
-   - exactly one unreferenced document object carries it (soft-deleted rows count as
-     references; `index/` and the probe prefix are never candidates);
+   - exactly one object in the bucket carries it, and no `documents.file_path` points to it
+     (soft-deleted rows count as references; `index/` and the probe prefix are never candidates);
    - no `documents` row has that id (uploaded, processing, soft-deleted or any other status);
-   - no `pending`/`running` row in `jobs` mentions it (`input_json` or `result_id`);
+   - no active job (`pending`, `queued`, `running`, `processing`, `interrupted`) mentions it in any
+     job store: Postgres `jobs`, the guided ledger `guided_mindmap_jobs` (production) and the
+     legacy `jobs.sqlite`. A store that cannot be read stops the run;
    - Storage's `created_at` is more than **24 hours** ago (unknown age is refused).
-   Guided mind-map jobs live in the app host's SQLite job store, not in `jobs`: check there is no
-   running guided job for that document before step 3.
-3. **Delete:** the same command with `--yes`. Only labels that pass every check above in this same
-   run are deleted; each delete's result is checked, then Storage is listed again and each label
-   prints `DELETED`, `DELETE FAILED` or `STILL PRESENT`. Exit code 0 only if every requested label
-   was deleted.
+   An argument that is not a document UUID is reported by position, never echoed. Repeating a
+   label is an error.
+3. **Delete:** the same command with `--yes`. Each label is checked again (Storage, database, job
+   stores) immediately before its delete and deleted only if it still passes. This narrows but
+   does not close the gap between that check and the delete; the 24 h rule and the fact that the
+   app never reuses a document id for a new upload cover it. Each delete's result is checked, then
+   Storage is listed again and each label prints `DELETED`, `DELETE FAILED` or `STILL PRESENT`.
+   Exit code 0 only if every requested label was deleted.
 4. Re-run §1: the deleted labels must be gone. A refused label is left for the next run or for
    investigation; never delete it by another route.
 

@@ -63,6 +63,12 @@ def test_label_must_resolve_to_exactly_one_key():
     assert v[D1].startswith("refused") and v[D2].startswith("refused")
 
 
+def test_label_is_ambiguous_even_when_the_other_object_is_referenced():
+    # one D1 object is referenced, the other is not: the label still names two objects
+    v = verdicts([D1], [obj(k(D1, "a.pdf")), obj(k(D1, "b.pdf"))], paths=[k(D1, "a.pdf")])
+    assert v[D1].startswith("refused: several")
+
+
 def test_non_document_prefixes_are_never_candidates():
     idx = obj(f"index/{D3}/faiss.bin")
     assert verdicts([D3], [idx])[D3].startswith("refused")
@@ -136,3 +142,53 @@ def test_detect_mode_unchanged(fake, capsys):
     assert ds.main([]) == 0
     out = capsys.readouterr().out
     assert "objects=2 document_rows=1 orphans=1" in out and f"ORPHAN document_id={D1}" in out
+
+
+def test_invalid_label_is_never_echoed(fake, capsys):
+    fake([obj(k(D1))])
+    typed = k(D1)  # an operator pasting a full key by mistake
+    assert ds.main(["--delete", typed]) == 1
+    out = capsys.readouterr().out
+    assert "user-123" not in out and SECRET_NAME not in out and "<argument 1" in out
+
+
+def test_duplicate_labels_are_rejected(fake):
+    f = fake([obj(k(D1))])
+    with pytest.raises(SystemExit):
+        ds.main(["--delete", D1, D1, "--yes"])
+    assert f.deleted == []
+
+
+def test_reference_appearing_after_the_first_check_blocks_delete(fake, monkeypatch, capsys):
+    """Codex #251 P1: a row or job that appears between the plan and the delete is seen by the
+    re-check made immediately before deleting."""
+    f = fake([obj(k(D1))])
+    calls = []
+
+    def blockers(labels):
+        calls.append(list(labels))
+        return (set(), {D1}) if len(calls) > 1 else (set(), set())
+
+    monkeypatch.setattr(ds, "_db_blockers", blockers)
+    assert ds.main(["--delete", D1, "--yes"]) == 1
+    assert f.deleted == [] and len(calls) == 2
+    assert f"REFUSED document_id={D1}" in capsys.readouterr().out
+
+
+def test_active_job_texts_reads_the_legacy_sqlite_store(tmp_path, monkeypatch):
+    import sqlite3
+
+    from app.domains.jobs import guided_store, jobs_store
+
+    db = tmp_path / "jobs.sqlite"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE jobs (job_id TEXT, status TEXT, source_ids_json TEXT)")
+    c.executemany("INSERT INTO jobs VALUES (?,?,?)", [
+        ("j1", "running", f'["{D1}"]'), ("j2", "done", f'["{D2}"]'), ("j3", "interrupted", f'["{D3}"]')])
+    c.commit()
+    c.close()
+    monkeypatch.setattr(jobs_store, "db_path", lambda: db)
+    monkeypatch.setattr(guided_store, "use_postgres", lambda: False)
+    texts = ds._active_job_texts()
+    assert any(D1 in t for t in texts) and any(D3 in t for t in texts)
+    assert not any(D2 in t for t in texts)

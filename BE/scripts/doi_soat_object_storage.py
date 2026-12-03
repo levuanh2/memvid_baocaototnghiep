@@ -13,13 +13,20 @@ Delete mode (V9.4) replaces the runbook's hand-typed key resolution. It takes th
 `document_id` labels, re-reads Storage and the database in the same run, and deletes a label's
 object only when all hold (`plan_deletions`):
 - the label is a document UUID (`sha256:` labels and anything else are refused);
-- exactly one unreferenced document object carries it (not under `index/` or the probe prefix);
+- exactly one document object in the bucket carries it, and no `documents.file_path` points to it
+  (not under `index/` or the probe prefix);
 - no `documents` row has that id (in flight, soft-deleted or otherwise known);
-- no pending/running job mentions it (`jobs.input_json` or `result_id`);
+- no active job in any job store mentions it: Postgres `jobs`, the guided ledger
+  `guided_mindmap_jobs` (when the app uses it) and the legacy `jobs.sqlite`; a store that cannot
+  be read refuses every label;
 - the object is older than 24 hours by Storage's `created_at` (unknown age is refused).
-Without `--yes` it only prints what it would delete. After deleting it lists Storage again and
-reports a label whose object is still there. Exit 0 only when every requested label was deleted
-(or, in a dry run, would be).
+Duplicate labels are an error. Without `--yes` it only prints what it would delete. With `--yes`
+it re-reads Storage, the database and the job stores again immediately before each delete and
+deletes only if the label still passes. That narrows, but cannot close, the window between that
+re-read and the delete: the app never gives a new upload an old document id, and the 24 h age
+rule keeps fresh uploads out. After deleting it lists Storage again and reports a label whose
+object is still there. Exit 0 only when every requested label was deleted (or, in a dry run,
+would be).
 
 Reads SUPABASE_URL / SUPABASE_SECRET_KEY / SUPABASE_STORAGE_BUCKET and the app database URL
 from the environment. Prints counts and document ids only: never secrets, keys, user ids or
@@ -33,7 +40,8 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 GRACE = timedelta(hours=24)
-ACTIVE_JOB_STATUSES = ("pending", "running")
+# Every status from which a job can still read or write a document (`interrupted` is resumable).
+ACTIVE_JOB_STATUSES = ("pending", "queued", "running", "processing", "interrupted")
 
 
 def _now() -> datetime:
@@ -52,8 +60,34 @@ def _file_paths() -> list:
         return list(session.execute(select(Document.file_path)).scalars())
 
 
+def _active_job_texts() -> list:
+    """Text of every active job row in the guided ledger and the legacy SQLite store. Raises when
+    a store the app uses cannot be read (fail closed)."""
+    import sqlite3
+
+    from app.domains.jobs import guided_store, jobs_store
+
+    statuses = ",".join(f"'{s}'" for s in ACTIVE_JOB_STATUSES)
+    texts = []
+    if guided_store.use_postgres():
+        from sqlalchemy import text
+
+        with guided_store._get_engine().connect() as conn:
+            texts += [str(tuple(r)) for r in conn.execute(text(
+                f"SELECT * FROM guided_mindmap_jobs WHERE status IN ({statuses})"))]
+    path = jobs_store.db_path()
+    if path.exists():
+        conn = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
+        try:
+            texts += [str(r) for r in conn.execute(
+                f"SELECT * FROM jobs WHERE status IN ({statuses})")]
+        finally:
+            conn.close()
+    return texts
+
+
 def _db_blockers(labels) -> tuple:
-    """(document ids that have a row, document ids a pending/running job mentions)."""
+    """(document ids that have a row, document ids an active job in any job store mentions)."""
     from sqlalchemy import Text, cast, or_, select
 
     from app.db import session_scope
@@ -73,6 +107,8 @@ def _db_blockers(labels) -> tuple:
             ).limit(1)).first()
             if hit:
                 busy.add(label)
+    others = _active_job_texts()
+    busy |= {label for label in labels if any(label in t for t in others)}
     return rows, busy
 
 
@@ -100,16 +136,19 @@ def plan_deletions(labels, objects, file_paths, rows, busy, now) -> list:
     from app.domains.documents import storage
 
     created = {o["key"]: o.get("created_at") for o in objects}
-    orphans = storage.orphan_keys(list(created), file_paths)
+    orphans = set(storage.orphan_keys(list(created), file_paths))
     out = []
     for label in labels:
         if not _is_uuid(label):
             out.append((label, None, "refused: only document_id labels are deleted"))
             continue
-        keys = [k for k in orphans if storage.document_id_of(k) == label]
+        # Uniqueness over ALL objects, referenced ones included (Codex #251 P2).
+        keys = [k for k in created if storage.document_id_of(k) == label]
         if len(keys) != 1:
-            why = "no unreferenced object" if not keys else "several objects"
+            why = "no object" if not keys else "several objects"
             out.append((label, None, f"refused: {why} with this label"))
+        elif keys[0] not in orphans:
+            out.append((label, None, "refused: the object is referenced or not a document object"))
         elif label in rows:
             out.append((label, None, "refused: a documents row has this id"))
         elif label in busy:
@@ -135,17 +174,28 @@ def _detect() -> int:
     return 0
 
 
+def _fresh_plan(labels) -> list:
+    from app.domains.documents import storage
+
+    rows, busy = _db_blockers([lab for lab in labels if _is_uuid(lab)])
+    return plan_deletions(labels, storage.list_objects(), _file_paths(), rows, busy, _now())
+
+
 def _delete(labels, yes: bool) -> int:
     from app.domains.documents import storage
 
-    uuids = [lab for lab in labels if _is_uuid(lab)]
-    rows, busy = _db_blockers(uuids)
-    plan = plan_deletions(labels, storage.list_objects(), _file_paths(), rows, busy, _now())
     ok = True
     deleted = []
-    for label, key, verdict in plan:
+    for i, (label, key, verdict) in enumerate(_fresh_plan(labels), 1):
+        # A label that is not a UUID may be a key or a file name typed by mistake: never echo it.
+        shown = label if _is_uuid(label) else f"<argument {i}, not a document id>"
+        if verdict == "ok" and yes:
+            # Re-read everything for this label right before deleting it (Codex #251 P1).
+            [(_, key2, verdict)] = _fresh_plan([label])
+            if verdict == "ok" and key2 != key:
+                verdict = "refused: the object changed since the first check"
         if verdict != "ok":
-            print(f"REFUSED document_id={label}: {verdict.removeprefix('refused: ')}")
+            print(f"REFUSED document_id={shown}: {verdict.removeprefix('refused: ')}")
             ok = False
         elif not yes:
             print(f"WOULD DELETE document_id={label}")
@@ -177,6 +227,8 @@ def main(argv=None) -> int:
     a = p.parse_args(argv)
     if a.yes and not a.delete:
         p.error("--yes needs --delete")
+    if a.delete and len(set(a.delete)) != len(a.delete):
+        p.error("a label is given more than once")  # would double-count DELETED (Codex #251 P3)
     if not storage.is_configured():
         print("Storage chưa cấu hình (SUPABASE_URL / SUPABASE_SECRET_KEY): không có gì để đối soát.")
         return 0 if not a.delete else 1
