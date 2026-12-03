@@ -20,6 +20,9 @@ langgraph>=1.0.10,<2
 langgraph-checkpoint>=4.1.1,<5
 langgraph-checkpoint-sqlite>=3.1.1,<4
 langgraph-sdk>=0.4.4
+# sqlite_checkpointer decodes msgpack checkpoints with its own guarded hook (#243). checkpoint 2.x
+# pulled msgpack in; 4.x uses ormsgpack only, so it is a direct dependency now.
+msgpack>=1.0,<2
 # gRPC — giao tiếp giữa monolith và service (llm-gateway, mindmap-service)
 grpcio>=1.60
 grpcio-tools>=1.60
