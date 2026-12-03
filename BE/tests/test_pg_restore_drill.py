@@ -83,6 +83,19 @@ def test_production_source_is_dump_only(tmp_path):
     assert d.plan("local-test", LOCAL_SRC, LOCAL_DST, env(), expect_ref="", deny_ref="") == "drill"
 
 
+def test_ipv6_loopback_dsn_is_bracketed():
+    dsn, _ = d.libpq(f"postgresql://owner:{PW}@[::1]:55500/x_test")
+    assert dsn == "postgresql://owner@[::1]:55500/x_test"
+
+
+def test_libpq_target_variables_in_process_env_refuse(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("PGHOST", "somewhere.example.com")
+    monkeypatch.setenv("DRILL_SRC", LOCAL_SRC)
+    assert d.main(["--source-label", "local-test", "--source-env", "DRILL_SRC",
+                   "--out", str(tmp_path)]) == 2
+    assert "PGHOST" in capsys.readouterr().err
+
+
 def test_libpq_env_split_never_puts_password_in_argv():
     dsn, child = d.libpq(LOCAL_SRC)
     assert PW not in dsn and child["PGPASSWORD"] == PW

@@ -22,7 +22,9 @@ dumps exactly that state (`--format=custom --schema=public`). Restore (drill onl
 must be loopback, end in `_test`, differ from the source and from DATABASE_URL, and hold no
 `public` table. Then the restored revision and every table's row count must equal the
 snapshot. Grants are not restored (`--no-acl`): run `scripts.db_roles apply` on the target
-before pointing the app at it.
+before pointing the app at it. RLS policies ARE restored and name `studymap_app` /
+`studymap_readonly`: those cluster roles must already exist on the target server
+(`docs/RUNBOOK_DB_ROLES.md`), or the restore fails as a whole and leaves the target empty.
 
 Never reads DATABASE_URL as a source; URLs come only from the env vars named on the
 command line; passwords go to the child processes as PGPASSWORD, never in argv or output.
@@ -49,7 +51,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from shared.e2e_guard import LOOPBACK, REF, pooler_url_problems  # noqa: E402
 from shared.migration_guard import (  # noqa: E402
     ALLOWED_TEST_QUERY_KEYS, CHE_DO_PRODUCTION, CHE_DO_TEST, LIBPQ_TARGET_VARS,
-    MigrationTargetRejected, danh_tinh, kiem_tra_dich, sanitize)
+    MigrationTargetRejected, danh_tinh, kiem_tra_dich, libpq_target_vars_set, sanitize)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LABELS = ("local-test", "hosted-test", "production")
@@ -135,6 +137,8 @@ def libpq(url: str):
     u = urlsplit(url.replace("postgresql+psycopg2://", "postgresql://")
                     .replace("postgresql+psycopg://", "postgresql://"))
     netloc = u.hostname or ""
+    if ":" in netloc:  # IPv6 literal, e.g. ::1 (agy #250)
+        netloc = f"[{netloc}]"
     if u.username:
         netloc = f"{u.username}@{netloc}"
     if u.port:
@@ -243,8 +247,14 @@ def dump_tables(dump_file: Path, pg_bin: str) -> set:
 
 def restore(target_url: str, dump_file: Path, pg_bin: str, env, source_identity=None) -> None:
     with _connect(target_url) as conn, conn.cursor() as cur:
+        # Any object in public counts: tables, sequences, views, indexes, functions, types.
         cur.execute("select current_database(), "
-                    "(select count(*) from pg_tables where schemaname = 'public'), "
+                    "(select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace"
+                    "   where n.nspname = 'public')"
+                    " + (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace"
+                    "   where n.nspname = 'public')"
+                    " + (select count(*) from pg_type t join pg_namespace n on n.oid = t.typnamespace"
+                    "   where n.nspname = 'public' and t.typtype in ('e', 'd', 'r')), "
                     "exists (select 1 from pg_roles where rolname = any(%s))",
                     (list(HOSTED_MARKER_ROLES),))
         live_db, n, hosted = cur.fetchone()
@@ -255,7 +265,7 @@ def restore(target_url: str, dump_file: Path, pg_bin: str, env, source_identity=
     if source_identity and identity[0] and identity == tuple(source_identity):
         raise DrillRefused("restore target is physically the source database")
     if n:
-        raise DrillRefused(f"restore target is not empty ({n} public tables); "
+        raise DrillRefused(f"restore target is not empty ({n} objects in public); "
                            "use a new empty *_test database")
     dsn, child = libpq(target_url)
     toc = subprocess.run([_tool(pg_bin, "pg_restore"), "--list", str(dump_file)],
@@ -294,6 +304,9 @@ def main(argv=None) -> int:
     a = p.parse_args(argv)
     env = os.environ
     try:
+        pg = libpq_target_vars_set()
+        if pg:  # psycopg reads them from this process even when the URL names a host (agy #250)
+            raise DrillRefused(f"libpq target variables are set: {pg}; unset them")
         if a.source_env == "DATABASE_URL" or a.target_env == "DATABASE_URL":
             raise DrillRefused("DATABASE_URL is the running app's database; name a dedicated env var")
         source_url = env.get(a.source_env) or ""
