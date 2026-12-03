@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import importlib
-import inspect
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -59,24 +58,30 @@ class HardenedJsonPlusSerializer(JsonPlusSerializer):
 
 # msgpack mode (Codex #243 P2): the stock `_msgpack_ext_hook` imports and calls whatever module /
 # name an extension payload names. Only a raw checkpoint write can plant one (post-compromise,
-# CVE-2026-28277 class), but refuse it here too: the target must be a CLASS in a trusted module
-# (stdlib value types, langgraph, langchain_core, this app), plus re.compile; the only method call
-# the encoder writes is datetime's fromisoformat. Refused or failing payloads load as None.
-_EXT_EXACT = {("builtins", "set"), ("builtins", "frozenset"), ("collections", "deque"), ("re", "compile")}
-_EXT_MODULES = {"datetime", "uuid", "decimal", "zoneinfo", "ipaddress", "pathlib"}
-_EXT_PREFIXES = ("langgraph.", "langchain_core.", "app.", "services.", "shared.")
+# CVE-2026-28277 class), but refuse it here too, with an exact allowlist: the stdlib value types
+# the encoder writes, langgraph Send / Interrupt and langchain_core Document. A scan of 15,250
+# local checkpoint rows found only Document and Interrupt. The only method call is datetime's
+# fromisoformat. Anything else (or a failing payload) loads as None.
+_EXT_ALLOWED = {
+    ("datetime", "datetime"), ("datetime", "date"), ("datetime", "time"), ("datetime", "timedelta"),
+    ("datetime", "timezone"), ("zoneinfo", "ZoneInfo"), ("uuid", "UUID"), ("decimal", "Decimal"),
+    ("builtins", "set"), ("builtins", "frozenset"), ("collections", "deque"), ("re", "compile"),
+    ("pathlib", "Path"), ("pathlib", "PosixPath"), ("pathlib", "WindowsPath"),
+    ("pathlib", "PurePosixPath"), ("pathlib", "PureWindowsPath"),
+    ("ipaddress", "IPv4Address"), ("ipaddress", "IPv4Interface"), ("ipaddress", "IPv4Network"),
+    ("ipaddress", "IPv6Address"), ("ipaddress", "IPv6Interface"), ("ipaddress", "IPv6Network"),
+    ("langgraph.types", "Send"), ("langgraph.constants", "Send"), ("langgraph.types", "Interrupt"),
+    ("langchain_core.documents.base", "Document"),
+}
 
 
 def _ext_target(module: Any, name: Any) -> Any:
-    if not (isinstance(module, str) and isinstance(name, str)):
-        return None
-    if (module, name) not in _EXT_EXACT and module not in _EXT_MODULES and not module.startswith(_EXT_PREFIXES):
+    if not (isinstance(module, str) and isinstance(name, str)) or (module, name) not in _EXT_ALLOWED:
         return None
     try:
-        target = getattr(importlib.import_module(module), name)
+        return getattr(importlib.import_module(module), name)
     except Exception:
         return None
-    return target if inspect.isclass(target) or (module, name) == ("re", "compile") else None
 
 
 def _guarded_ext_hook(code: int, data: bytes) -> Any:

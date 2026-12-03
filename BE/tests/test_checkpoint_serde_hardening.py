@@ -163,6 +163,9 @@ class _Recorder:
     (3, __name__, "_Recorder", "a", "now"),    # method call on an untrusted class
     (3, "datetime", "datetime", "2026-01-01", "now"),  # trusted class, method not allowed
     (0, "builtins", "eval", "1+1"),            # builtins beyond set/frozenset
+    # Codex re-review: a class in the app's own package is not enough either.
+    (2, "app.graphs.sqlite_checkpointer", "HardenedJsonPlusSerializer", {}),
+    (5, "app.graphs.sqlite_checkpointer", "HardenedJsonPlusSerializer", {}, "model_validate_json"),
 ])
 def test_msgpack_untrusted_extension_is_not_called(saver, ext):
     import msgpack
