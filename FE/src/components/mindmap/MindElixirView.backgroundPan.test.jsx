@@ -88,4 +88,26 @@ describe("MindElixirView background pan", () => {
 
     expect(view.mind.move).not.toHaveBeenCalled();
   });
+
+  // XB Firefox 390px: a drag released off-viewport lost its pointerup, so the pan stayed armed and
+  // the next plain hover (no button held) dragged the canvas away from the dot about to be clicked.
+  it("a hover with no button held after a lost pointerup does not pan", async () => {
+    const view = await renderView();
+    view.mind.move = vi.fn(view.mind.move.bind(view.mind));
+    const wrap = container.querySelector(".mm-canvas-wrap");
+    const mouse = (type, opts) => {
+      const e = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, ...opts });
+      Object.defineProperty(e, "pointerType", { value: "mouse" });
+      Object.defineProperty(e, "pointerId", { value: 1 });
+      wrap.dispatchEvent(e);
+    };
+
+    mouse("pointerdown", { clientX: 195, clientY: 287, buttons: 1 });
+    mouse("pointermove", { clientX: 100, clientY: 287, buttons: 1 });
+    expect(view.mind.move).toHaveBeenCalledTimes(1);
+    // No pointerup: the release happened off-viewport. The next move carries buttons: 0.
+    mouse("pointermove", { clientX: 375, clientY: 73, buttons: 0 });
+    mouse("pointermove", { clientX: 380, clientY: 80, buttons: 0 });
+    expect(view.mind.move).toHaveBeenCalledTimes(1);
+  });
 });

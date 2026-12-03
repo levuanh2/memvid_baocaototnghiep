@@ -22,6 +22,31 @@ async function openSelection(page) {
 const states = (page) => page.evaluate(() => [...document.querySelectorAll("me-export-check")].map((el) => el.getAttribute("aria-checked")));
 const transform = (page) => page.evaluate(() => document.querySelector(".map-canvas").style.transform);
 
+// Observable settle instead of a fixed pause (TIMING-1): the canvas transform and the first marker
+// positions are identical on two consecutive animation frames.
+async function settled(page) {
+  await page.evaluate(() => { delete window.__mmSettleSig; });
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector(".map-canvas");
+    const dots = [...document.querySelectorAll("me-export-check")];
+    if (!canvas || !dots.length) return false;
+    const sig = canvas.style.transform + "|" + dots.length + "|" + dots.slice(0, 4).map((d) => { const r = d.getBoundingClientRect(); return `${r.left},${r.top}`; }).join(";");
+    const same = window.__mmSettleSig === sig;
+    window.__mmSettleSig = sig;
+    return same;
+  }, null, { polling: "raf" });
+}
+
+// Wait until a click has been applied: the marker states differ from `before` (tick) or equal it
+// again (untick). A click that never lands times out here and is reported by the caller.
+async function statesChange(page, before, { back = false } = {}) {
+  const polled = expect.poll(() => states(page), { timeout: 5000 });
+  try {
+    if (back) await polled.toEqual(before);
+    else await polled.not.toEqual(before);
+  } catch { /* reported by the caller's own assertion */ }
+}
+
 // Drag the canvas horizontally from an empty point (not the bar, legend, nodes or markers).
 async function pan(page, dx, dy = 0) {
   const mb = await page.locator(".map-container").first().boundingBox();
@@ -44,7 +69,7 @@ async function pan(page, dx, dy = 0) {
   await page.mouse.down();
   await page.mouse.move(point.x + dx, point.y + dy, { steps: 10 });
   await page.mouse.up();
-  await page.waitForTimeout(250);
+  await settled(page);
 }
 
 async function visibleDots(page) {
@@ -82,14 +107,14 @@ test("a semantic-relation path cannot swallow a marker click after real toolbar 
   await page.goto("/fixture-harness.html");
   await expect(page.getByTestId("fixture-harness-root")).toBeVisible();
   await openSelection(page);
-  await page.waitForTimeout(400);
+  await settled(page);
 
   const zoomOut = page.getByRole("button", { name: "Thu nhỏ", exact: true });
   // Main opens phones at 0.75. Two real toolbar steps reach 0.35, where the
   // fixture's wide semantic-relation hit stroke crosses this marker centre.
   await zoomOut.click();
   await zoomOut.click();
-  await page.waitForTimeout(250);
+  await settled(page);
 
   let target = null;
   const pans = [[0, 0], [-250, 0], [-250, 0], [-250, 0], [-250, 0], [0, -200], [250, 0], [250, 0], [250, 0], [250, 0], [0, -200], [-250, 0], [-250, 0], [0, 200], [0, 200]];
@@ -103,7 +128,7 @@ test("a semantic-relation path cannot swallow a marker click after real toolbar 
   const before = await states(page);
   const beforeTransform = await transform(page);
   await page.mouse.click(target.x, target.y);
-  await page.waitForTimeout(120);
+  await statesChange(page, before);
   const after = await states(page);
   const changed = after.map((value, i) => value !== before[i] ? i : -1).filter((i) => i >= 0);
   expect(changed, `covered marker ${target.nodeId} must own the click`).toEqual([target.i]);
@@ -116,7 +141,7 @@ for (const [w, h] of [[1440, 1024], [1024, 768], [390, 844]]) {
     await page.goto("/fixture-harness.html");
     await expect(page.getByTestId("fixture-harness-root")).toBeVisible();
     await openSelection(page);
-    await page.waitForTimeout(400);
+    await settled(page);
 
     const t0 = await transform(page);
     const clicked = new Set();
@@ -135,7 +160,7 @@ for (const [w, h] of [[1440, 1024], [1024, 768], [390, 844]]) {
         if (t.coveredByNeighbour) coveredTotal++;
         const before = await states(page);
         await page.mouse.click(t.x, t.y);
-        await page.waitForTimeout(120);
+        await statesChange(page, before);
         const after = await states(page);
         const changed = after.map((v, i) => (v !== before[i] ? i : -1)).filter((i) => i >= 0);
         if (changed.length !== 1 || changed[0] !== t.i) failures.push({ nodeId: t.nodeId, label: t.label, changed, coveredByNeighbour: t.coveredByNeighbour, topAt: t.topAt, at: [Math.round(t.x), Math.round(t.y)] });
@@ -146,7 +171,7 @@ for (const [w, h] of [[1440, 1024], [1024, 768], [390, 844]]) {
         if (shown !== expectedCount) failures.push({ nodeId: t.nodeId, label: t.label, counter: counterText, checked: expectedCount });
         // Untick so each dot starts unchecked in the next round too.
         await page.mouse.click(t.x, t.y);
-        await page.waitForTimeout(120);
+        await statesChange(page, before, { back: true });
       }
       // Ticks must not move the canvas: compare against the transform read before this round's clicks.
       if ((await transform(page)) !== roundTransform) failures.push({ round, tickMovedTransform: true });

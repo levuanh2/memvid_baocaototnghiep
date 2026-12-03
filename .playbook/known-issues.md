@@ -9948,3 +9948,42 @@ except `test_rollback_preflight.py`, written together with the module it tests.
   `remediation/phase6/probe-notes-slow.spec.js`).
 - **Prevention:** a test whose scenario depends on a timer NOT having fired yet must control that
   timer (Playwright `clock`), never rely on the browser finishing several actions inside its delay.
+
+## V93-SEC-3: checkpoint load could call any Python callable (CVE-2025-64439 class), fixed by serde hardening (2026-12-03)
+
+- **Symptom (local probe, benign payload):** a checkpoint written in langgraph-checkpoint 2.0.21's
+  "json" mode is revived on load by importing and CALLING whatever a constructor-shaped dict names,
+  with no allowlist; a benign probe callable was executed through `graph.get_state()`. The
+  app-side trigger and route are kept in the private QA record (public repository).
+- **Root cause:** GHSA-wwqv-p2pp-99h5 / CVE-2025-64439 in langgraph-checkpoint < 3; the fix
+  upstream is a major upgrade (blocked on this dev machine: langgraph 1.x pulls ormsgpack, see the
+  ormsgpack entry). Reaching RCE also needs an attacker-shaped dict inside graph state; no such
+  path was demonstrated, but it was not ruled out either, so it is treated as reachable.
+- **Fix:** `app/graphs/sqlite_checkpointer.py` builds every SqliteSaver with
+  `HardenedJsonPlusSerializer`: json-mode constructors are revived only for the stdlib/langgraph
+  types the encoder itself writes (datetime family, ZoneInfo, UUID, Decimal, set/frozenset/deque,
+  Send) and only with the method it writes; anything else stays a plain dict. msgpack mode is
+  unchanged.
+- **Regression:** `tests/test_checkpoint_serde_hardening.py` (4 fail on the old saver, 8 pass):
+  json-mode precondition, crafted constructor not called, other callables/methods refused, encoder
+  types still round-trip, msgpack unchanged, `graph.get_state()` does not revive.
+- **Prevention:** never deserialize stored state with a reviver that imports by name; when the
+  langgraph major upgrade lands (SEC-3 experimental branch), drop the subclass only after the
+  same tests pass against the new serializer.
+
+V93-SEC-3 review follow-up (2026-12-03, agy #243): `lc: 1` dicts bypassed the constructor allowlist
+and reached langchain_core's Reviver, which resolves `{"type": "secret"}` ids from `os.environ`
+and raises on `not_implemented`. Both now stay plain data. `langgraph.types.Interrupt` was missing
+from the allowlist, so a json-mode checkpoint dropped a paused query's review payload; added.
+Regression: `tests/test_checkpoint_serde_hardening.py` (4 new cases red on bea01a7).
+Codex #243 P2 (same day): msgpack-mode checkpoints bypassed the json allowlist; the stock
+`_msgpack_ext_hook` imports and calls any module/name an extension payload names. Only a raw
+checkpoint write can plant one (post-compromise), but `HardenedJsonPlusSerializer.loads_typed`
+now decodes msgpack with a guarded hook and an EXACT allowlist (stdlib value types the encoder
+writes, langgraph Send/Interrupt, langchain_core Document; a module-prefix rule still let any app
+class be constructed, Codex re-review); the only method is datetime `fromisoformat`; refused
+payloads load as None. 15,250 local checkpoint rows decode identically with the stock and the
+guarded hook (only Document and Interrupt occur). Regression: msgpack cases in
+`tests/test_checkpoint_serde_hardening.py` (7 red before), plus a msgpack round trip of every
+type the app's graph state uses. Prevention: when hardening a deserializer, enumerate every
+decode path (json object hook AND msgpack ext hook), not only the one the advisory names.

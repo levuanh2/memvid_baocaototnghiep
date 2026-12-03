@@ -45,7 +45,8 @@ def build_outline(
     usage_context=None,
     usage_attempt_id: str = "mindmap-outline",
 ) -> list[dict] | None:
-    if os.getenv("SKIP_MODEL_LOAD") == "1":
+    from app.clients.llm_factory import llm_disabled
+    if llm_disabled():
         return None
     chunks = mm_input.get("chunks") or []
     if not chunks:

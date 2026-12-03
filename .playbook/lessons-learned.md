@@ -4478,3 +4478,97 @@ they took 790 ms and the app (correctly) produced the mirror-image conflict in t
 assertion was right; the precondition was a race. Pause `context.clock` for the window instead of
 hoping the browser is fast, and prove it with a probe that adds the delay on purpose (red before,
 green after) rather than with repeat runs on one machine.
+
+## A drag that ends off-viewport can lose its pointerup; never let a pan outlive the button (V9.3 TIMING-1, 2026-12-03)
+
+`marker-click-resolution @390px` failed 3/3 on Firefox only: six dot clicks "changed nothing".
+Event logs showed the click's pointerdown landing on `.map-container`, and that click moving the
+canvas by hundreds of pixels. Root cause: at 390 px the spec's horizontal `pan()` drags from
+x=195 to x=-55. Playwright-Firefox drops the out-of-viewport `pointerup`, so the background-pan
+handler in `MindElixirView` stayed armed; the next plain hover (no button) panned the canvas
+away from the dot just measured. Chromium delivers the captured pointerup, so it passed. Fix: a
+mouse `pointermove` with `buttons === 0` ends the pan (the same state a real user hits after
+releasing outside the window). Regression: `MindElixirView.backgroundPan.test.jsx` (red before).
+
+Same PR: fixed `waitForTimeout` pauses in the marker spec replaced by observable waits (canvas
+transform + marker positions identical on two animation frames; marker states changed / restored),
+and the six post-pr77 pairs split into one test each (one 45 s test took 43-44 s on WebKit).
+Coverage unchanged (dots clicked 48/48/42 per viewport). Evidence:
+`studymap-qa-execution/v9.3/remediation/timing1/` (before/after x3 + traces, 3 engines).
+Prevention: diagnose cross-browser misses with an event-target log before touching waits; a
+fixed pause hides a lost event instead of exposing it.
+
+## 2026-11-22 — A project guard by substring is not a guard; exit 2 from argparse is not a refusal
+
+Task63 (Codex BLOCK on the Supabase test-project plan):
+- The first probe accepted any URL that merely contained the test project ref. An empty ref
+  matched everything. `--local` checked nothing. Every failure still exited 0.
+- Root cause: each check tested text, not structure. Results were written to JSON and never
+  turned into an exit code.
+- Fix: `BE/scripts/supabase_test_probe.py` parses each URL. It requires a pooler host, a
+  port per mode, user exactly `<role>.<ref>`, database `postgres` and no query. It requires
+  20-letter refs and refuses the production ref anywhere. `--local` accepts loopback
+  `*_test` only. Every case has a verdict, and any failure exits 1.
+- Related fixes on the same branch:
+  - `verify_supabase_storage --strict-env` refuses before `.env` can refill a missing
+    variable.
+  - `E2E_FAKE_LLM=1` is a fake at the `llm_factory` seam that refuses to start beside a
+    real key.
+  - `run_e2e_server E2E_REAL_GRAPHS=1` keeps the real graphs and ingest.
+- Regression: the red runs of `tests/test_supabase_test_probe.py`,
+  `test_storage_strict_env.py` and `test_fake_llm.py`.
+- While writing the red tests, the strict-env cases first passed: argparse rejecting the
+  unknown `--strict-env` flag also exits 2. The test now requires the refusal text and
+  forbids "unrecognized arguments".
+- Prevention: a subprocess exit-code test must assert WHY it exited, not only the code.
+
+## An offline fake model must reach each flow's success path, not just "parse" (V9.3 Task 4, 2026-12-03)
+
+#199's E2E_FAKE_LLM answered every JSON prompt with `{}`. That parses, but quiz generation then
+failed ("no `questions` array"), and mind-map outline/enrich/relations and summary
+summarize/synthesize never called the model at all: they return a degraded skeleton whenever
+`SKIP_MODEL_LOAD=1`, which the E2E server always sets. A GATE-1 hosted run would have
+"passed" without ever writing a quiz or an enriched map. Now `llm_factory.llm_disabled()`
+(SKIP_MODEL_LOAD=1 and not E2E_FAKE_LLM) gates those LLM calls, and `fake_reply` returns, per
+flow, JSON that cites only the ids/labels the prompt offers, so the app's own validators accept
+it. Tests run the real parsers and validators (`tests/test_fake_llm.py`, red on b3e1f4c).
+Prevention: a fake provider's test asserts the flow's success outcome (accepted questions,
+non-degraded map, non-empty summary), never only that the output is JSON.
+## Green Chromium CI said nothing about Safari or Firefox (V93-PROC-2, 2026-12-03)
+
+CI installed only Chromium, so 12/12 green PRs (#236-#240) shipped with WebKit/Firefox state known
+only from manual full runs, and a WebKit-only test race (notes-conflict) surfaced overnight instead
+of on the PR. Now `fixture-smoke-firefox` and `fixture-smoke-webkit` run the same smoke specs per
+engine, are required by `CI / required` (`scripts/ci_required_gate.py`), and fail on any failed or
+flaky test not listed by exact browser + file + title in `FE/e2e-fixture/xb-known-failures.json`.
+That list holds OPEN defects with bug ids, printed on every run, never "accepted"; an entry whose
+test passes is flagged for removal. The full Firefox/WebKit suite is a manual dispatch of Fixture
+Audit (`cross_browser=true`), never scheduled.
+CI also runs for PRs into `integ/v6-trial` and on `edited`, so retargeting a PR re-runs CI against
+the new base instead of leaving checks from a run against the old base as the latest evidence.
+Prevention: a dependency or UI change is not verified until all three engines ran on that SHA.
+
+## Local test runs: one run, real node_modules, stop the whole process tree (V93 Task 8, 2026-12-03)
+
+- A worktree whose `FE/node_modules` is a junction to another checkout makes Vite refuse the
+  @fontsource files ("outside of Vite serving allow list"): fonts fall back and layout and timing
+  results are not comparable. Run `npm ci` in the worktree for any browser measurement.
+- On Windows, stopping a backgrounded `sh script.sh` ended only the outer shell; the script and its
+  Playwright/Vite children kept running and a second run wrote into the same output directory.
+  Before a rerun: check no fixture port (99xx) is listening and no old script process remains, kill
+  the whole tree (`taskkill /T`), use a lock directory and unique ports/output dirs per run.
+- Validate a generated PR body before `gh pr edit --body-file` (an encode error once produced an
+  empty file that wiped #239's body), and re-read the head SHA after retargeting a PR.
+
+## A verdict script that overrides the runner's exit code must re-check everything the exit code meant (V9.3 PROC-2 review, 2026-12-03)
+
+The Firefox/WebKit smoke jobs keep Playwright's exit code (known open defects make it 1) and let
+`xb-smoke-verdict.mjs` decide. The first version only looked for unlisted failed/flaky tests, so
+an all-skipped report, a report with runner-level `errors` (spec import failure, globalSetup /
+teardown error) or a run that never reached one smoke spec would have been green (Codex P1, agy P2).
+Engine output dirs `FE/test-results-<engine>/` were also not gitignored, so `guardTrackedFiles()`
+would have thrown in teardown on any failure. Now the verdict fails on report `errors`, on tests
+that did not run (skipped without an explicit `test.skip`) or have an unknown status, on zero
+executed tests, and on any given smoke spec with no test for the engine; outputs are ignored.
+Prevention: when a script replaces an exit code, list every way the runner signals failure and
+add a regression test for each (`scripts/xb-smoke-verdict.test.js`).
