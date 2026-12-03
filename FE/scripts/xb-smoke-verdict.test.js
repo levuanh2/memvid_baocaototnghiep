@@ -9,6 +9,9 @@ import { REQUIRED, WHEN_PRESENT } from "./fixture-smoke-specs.mjs";
 const FE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const KNOWN = JSON.parse(readFileSync(path.join(FE, "e2e-fixture", "xb-known-failures.json"), "utf8"));
 const LANDING = "keyboard order is header, then the hero actions";
+// Any listed Firefox defect: the cases below must not depend on one bug staying open.
+const FF = KNOWN.find((k) => k.browser === "firefox");
+const [FF_FILE, FF_TITLE] = FF.test.replace("e2e-fixture/", "").split(" › ");
 
 // Shape of Playwright's JSON reporter: file suite -> (describe suites) -> specs -> tests per project.
 const report = (rows) => ({
@@ -27,9 +30,9 @@ describe("xb smoke verdict", () => {
   });
 
   it("passes when every failure is a listed open defect, and still prints it", () => {
-    const r = verdict(report([row(LANDING, "unexpected"), row("other", "expected")]), "firefox", KNOWN);
+    const r = verdict(report([row(FF_TITLE, "unexpected", "firefox", FF_FILE), row("other", "expected")]), "firefox", KNOWN);
     expect(r.ok).toBe(true);
-    expect(r.lines.some((l) => l.startsWith("KNOWN A11Y-3"))).toBe(true);
+    expect(r.lines.some((l) => l.startsWith(`KNOWN ${FF.bug}`))).toBe(true);
   });
 
   it("fails on an unlisted failure, on a flaky test and on another engine's entry", () => {
@@ -45,9 +48,9 @@ describe("xb smoke verdict", () => {
   });
 
   it("reports a listed test that now passes", () => {
-    const r = verdict(report([row(LANDING, "expected")]), "firefox", KNOWN);
+    const r = verdict(report([row(FF_TITLE, "expected", "firefox", FF_FILE)]), "firefox", KNOWN);
     expect(r.ok).toBe(true);
-    expect(r.lines.some((l) => l.startsWith("FIXED? A11Y-3"))).toBe(true);
+    expect(r.lines.some((l) => l.startsWith(`FIXED? ${FF.bug}`))).toBe(true);
   });
 
   it("every entry names a smoke spec, a known engine and a bug id", () => {
@@ -82,5 +85,9 @@ describe("xb smoke verdict", () => {
     const r = report([row("a", "expected", "firefox", "landing-v6.spec.js")]);
     expect(verdict(r, "firefox", KNOWN, ["e2e-fixture/landing-v6.spec.js"]).ok).toBe(true);
     expect(verdict(r, "firefox", KNOWN, ["e2e-fixture/landing-v6.spec.js", "e2e-fixture/mode-hint.spec.js"]).ok).toBe(false);
+  });
+
+  it("A11Y-3 is fixed: a Firefox failure of the landing keyboard-order test is no longer excused", () => {
+    expect(verdict(report([row(LANDING, "unexpected")]), "firefox", KNOWN).ok).toBe(false);
   });
 });

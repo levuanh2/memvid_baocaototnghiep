@@ -4572,3 +4572,10 @@ that did not run (skipped without an explicit `test.skip`) or have an unknown st
 executed tests, and on any given smoke spec with no test for the engine; outputs are ignored.
 Prevention: when a script replaces an exit code, list every way the runner signals failure and
 add a regression test for each (`scripts/xb-smoke-verdict.test.js`).
+
+## Firefox makes scroll containers Tab stops (V9.4, A11Y-3)
+
+A page-level `overflow-y: auto` wrapper became the first Tab stop on Firefox only; Chromium skips a
+scroller that has focusable children, WebKit skips it entirely. Keyboard-order tests must run on
+Firefox to see it. When a known-failure allowlist entry is fixed, remove the entry and make the
+verdict tests derive their example from the list instead of naming one bug.
