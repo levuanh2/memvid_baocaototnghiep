@@ -9,9 +9,11 @@ import { REQUIRED, WHEN_PRESENT } from "./fixture-smoke-specs.mjs";
 const FE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const KNOWN = JSON.parse(readFileSync(path.join(FE, "e2e-fixture", "xb-known-failures.json"), "utf8"));
 const LANDING = "keyboard order is header, then the hero actions";
-// Any listed Firefox defect: the cases below must not depend on one bug staying open.
-const FF = KNOWN.find((k) => k.browser === "firefox");
+// A synthetic listed defect: these cases must not depend on any real bug staying open, nor on
+// the Firefox list being non-empty (Codex #252 P3).
+const FF = { browser: "firefox", bug: "TEST-KNOWN", test: "e2e-fixture/known-defect.spec.js › a listed failure", note: "synthetic" };
 const [FF_FILE, FF_TITLE] = FF.test.replace("e2e-fixture/", "").split(" › ");
+const WITH_FF = [...KNOWN, FF];
 
 // Shape of Playwright's JSON reporter: file suite -> (describe suites) -> specs -> tests per project.
 const report = (rows) => ({
@@ -30,7 +32,7 @@ describe("xb smoke verdict", () => {
   });
 
   it("passes when every failure is a listed open defect, and still prints it", () => {
-    const r = verdict(report([row(FF_TITLE, "unexpected", "firefox", FF_FILE), row("other", "expected")]), "firefox", KNOWN);
+    const r = verdict(report([row(FF_TITLE, "unexpected", "firefox", FF_FILE), row("other", "expected")]), "firefox", WITH_FF);
     expect(r.ok).toBe(true);
     expect(r.lines.some((l) => l.startsWith(`KNOWN ${FF.bug}`))).toBe(true);
   });
@@ -48,7 +50,7 @@ describe("xb smoke verdict", () => {
   });
 
   it("reports a listed test that now passes", () => {
-    const r = verdict(report([row(FF_TITLE, "expected", "firefox", FF_FILE)]), "firefox", KNOWN);
+    const r = verdict(report([row(FF_TITLE, "expected", "firefox", FF_FILE)]), "firefox", WITH_FF);
     expect(r.ok).toBe(true);
     expect(r.lines.some((l) => l.startsWith(`FIXED? ${FF.bug}`))).toBe(true);
   });
