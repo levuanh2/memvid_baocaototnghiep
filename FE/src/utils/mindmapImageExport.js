@@ -444,13 +444,10 @@ async function warmUpExportFonts(snapdom) {
   if (document.fonts?.load) {
     try {
       await Promise.allSettled([
-        document.fonts.load('600 20px "Spectral"', sample),
-        document.fonts.load('600 14px "Spectral"', sample),
-        document.fonts.load('400 13px "Spectral"', sample),
-        document.fonts.load('700 14px "Spectral"', sample),
-        document.fonts.load('600 20px Inter', sample),
-        document.fonts.load('600 14px Inter', sample),
-        document.fonts.load('400 13px Inter', sample),
+        document.fonts.load('600 20px "Be Vietnam Pro"', sample),
+        document.fonts.load('600 14px "Be Vietnam Pro"', sample),
+        document.fonts.load('400 13px "Be Vietnam Pro"', sample),
+        document.fonts.load('700 14px "Be Vietnam Pro"', sample),
       ]);
       await document.fonts.ready;
     } catch { /* best effort */ }
@@ -462,7 +459,7 @@ async function warmUpExportFonts(snapdom) {
   ) {
     try {
       const dummy = document.createElement("div");
-      dummy.style.cssText = "position:fixed;left:-99999px;top:0;font-family:'Spectral', Georgia, serif;font-weight:600;font-size:14px;pointer-events:none;";
+      dummy.style.cssText = "position:fixed;left:-99999px;top:0;font-family:'Be Vietnam Pro', system-ui, sans-serif;font-weight:600;font-size:14px;pointer-events:none;";
       dummy.textContent = sample;
       document.body.appendChild(dummy);
       try {
@@ -476,9 +473,21 @@ async function warmUpExportFonts(snapdom) {
   }
 }
 
+// NODE-HIT-1: a caret's padding is an invisible hit target (mindmap.css); only its 18px content
+// box is visible map content, so the padding must not widen the export frame.
+function visibleBox(el) {
+  const r = el.getBoundingClientRect();
+  if (el.tagName !== "ME-EPD") return r;
+  const cs = getComputedStyle(el);
+  const [t, rt, b, l] = [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].map((v) => parseFloat(v) || 0);
+  const sx = el.offsetWidth ? r.width / el.offsetWidth : 1, sy = el.offsetHeight ? r.height / el.offsetHeight : 1;
+  const left = r.left + l * sx, top = r.top + t * sy, right = r.right - rt * sx, bottom = r.bottom - b * sy;
+  return { left, top, right, bottom, width: right - left, height: bottom - top };
+}
+
 /** Union of the on-screen boxes that carry visible map content (topic text, expand carets, connectors). Boxes are measured even when clipped by an overflow-hidden parent. */
 function contentBoundsRelativeTo(origin, root) {
-  const rects = [...root.querySelectorAll("me-tpc, me-epd, path")].map((el) => el.getBoundingClientRect())
+  const rects = [...root.querySelectorAll("me-tpc, me-epd, path")].map(visibleBox)
     .filter((r) => r.width > 0 && r.height > 0);
   if (!rects.length) return null;
   return {

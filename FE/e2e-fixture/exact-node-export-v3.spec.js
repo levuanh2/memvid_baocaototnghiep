@@ -1,17 +1,21 @@
 import { expect, test } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
+import { renderArtifact } from "./renderArtifact.js";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { openMindAndZoom } from "./mindmapZoom.js";
 
-const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "qa-artifacts", "exact-node-export-v3");
+const OUT = artifactDir("exact-node-export-v3");
 const marker = (id) => `me-export-check[data-node-id="${id}"]`;
 
 async function openSelection(page, { map = "exact-v3", zoom = 0.69, initialAppearance = null } = {}) {
   const appearanceQuery = initialAppearance ? `&initialAppearance=${initialAppearance}` : "";
   await page.goto(`/fixture-harness.html?map=${map}${appearanceQuery}`);
-  await expect.poll(() => page.evaluate(() => Boolean(window.__STUDYMAP_FIXTURE__?.mind))).toBe(true);
-  await page.evaluate((value) => window.__STUDYMAP_FIXTURE__.mind.scale(value), zoom);
-  await expect.poll(() => page.evaluate(() => window.__STUDYMAP_FIXTURE__.mind.scaleVal)).toBeCloseTo(zoom, 5);
+  await openMindAndZoom(page, zoom);
+  // V9.3 Task 6C: canvas geometry is only comparable once the web fonts have swapped in. A font
+  // arriving between two reads re-flowed node A (74.9 -> 76.1px) and failed the "canvas not mutated"
+  // check on a cold cache, though the export override changed nothing.
+  await page.evaluate(() => document.fonts.ready);
   await page.getByRole("button", { name: "Xuất sơ đồ" }).click();
   await page.locator('input[name="mm-export-scope"][value="selected_branches"]').check();
   await page.locator(".export-inline-action").click();
@@ -43,7 +47,7 @@ async function selectAndDownloadRaster(page, ids, format, filename) {
 
 async function rasterMetrics(page, filePath, mime) {
   const data = fs.readFileSync(filePath).toString("base64");
-  await page.setContent(`<img id="artifact" src="data:${mime};base64,${data}">`);
+  await renderArtifact(page, `<img id="artifact" src="data:${mime};base64,${data}">`);
   return page.locator("#artifact").evaluate(async (image) => {
     await image.decode();
     const canvas = document.createElement("canvas");
@@ -63,7 +67,7 @@ async function rasterMetrics(page, filePath, mime) {
 }
 
 async function inspectSvg(page, svg, ids) {
-  await page.setContent(svg);
+  await renderArtifact(page, svg);
   return page.evaluate((nodeIds) => Object.fromEntries(nodeIds.map((id) => {
     const topic = document.querySelector(`me-tpc[data-nodeid="me${id}"]`);
     const rect = topic.getBoundingClientRect();
@@ -118,7 +122,7 @@ test("selected left-side siblings keep their source direction, order and parent 
   const svg = fs.readFileSync(svgPath, "utf8");
   expect([...svg.matchAll(/data-nodeid="me([^" ]+)"/g)].map((match) => match[1]).sort()).toEqual(["A", "B", "P"]);
 
-  await page.setContent(svg);
+  await renderArtifact(page, svg);
   const exported = await page.evaluate(() => Object.fromEntries(["P", "A", "B"].map((id) => {
     const topic = document.querySelector(`me-tpc[data-nodeid="me${id}"]`);
     const rect = topic.getBoundingClientRect();
@@ -166,7 +170,7 @@ test("turning automatic parent inclusion off exports disconnected explicit nodes
   const svg = fs.readFileSync(svgPath, "utf8");
   expect([...svg.matchAll(/data-nodeid="me([^" ]+)"/g)].map((match) => match[1]).sort()).toEqual(["A", "B"]);
   expect(svg).not.toContain("__studymap_export_anchor__");
-  await page.setContent(svg);
+  await renderArtifact(page, svg);
   expect(await page.locator("svg.lines path, svg.subLines path").count()).toBe(0);
   const disconnected = await page.evaluate(() => ["A", "B"].map((id) => {
     const rect = document.querySelector(`me-tpc[data-nodeid="me${id}"]`).getBoundingClientRect();
@@ -249,7 +253,10 @@ test("saved appearance and an export-only leaf override preserve the source role
   await page.getByRole("button", { name: "Chữ nhật tròn góc", exact: true }).click();
   const leafFill = page.locator('[data-testid="appearance-mode-section"] input[type="color"]').first();
   await leafFill.fill("#A1B2C3");
-  await expect(leafFill).toHaveValue("#a1b2c3");
+  // The DOM value of <input type=color> is the engine's own serialization (WebKit: upper case,
+  // Chromium/Firefox: lower case). Case-insensitive here only; storage and API stay strict
+  // upper case (XB-6, owner decision 2026-11-30).
+  await expect(leafFill).toHaveValue(/^#a1b2c3$/i);
   const sourceDuringOverride = await nodeGeometry(page, ["A"]);
   expect(sourceDuringOverride.A).toEqual(sourceBefore.A);
   const waiting = page.waitForEvent("download");
@@ -283,8 +290,24 @@ test("right-side siblings and mixed branches retain source direction and order",
   expect(mixed.J.left).toBeGreaterThan(mixed.F.left);
 });
 
-test("all hierarchical auto-parent contract cases produce exact connected SVG identities", async ({ page }) => {
+test("all hierarchical auto-parent contract cases produce exact connected SVG identities", async ({ page }, testInfo) => {
+  // Nine full export cycles in one test (open the panel, select, download, re-render):
+  // median 20 s of the 45 s budget on an idle machine, so a loaded machine timed it out
+  // (trial 12 Fixture Audit run 1). The cases share nothing but the fixture page, and one
+  // failing case names itself (`case N`), so they stay one contract test with a tripled
+  // budget instead of being skipped or split. Each phase is timed and attached, so a
+  // future timeout shows which phase grew.
+  test.slow();
   fs.mkdirSync(OUT, { recursive: true });
+  const phases = [];
+  const timed = async (index, phase, fn) => {
+    const t0 = Date.now();
+    try {
+      return await fn();
+    } finally {
+      phases.push({ case: index + 1, phase, ms: Date.now() - t0 });
+    }
+  };
   const cases = [
     { explicit: ["A"], rendered: ["A"] },
     { explicit: ["A", "B"], rendered: ["A", "B", "E"] },
@@ -296,13 +319,21 @@ test("all hierarchical auto-parent contract cases produce exact connected SVG id
     { explicit: ["E"], rendered: ["E"] },
     { explicit: ["F"], rendered: ["F"] },
   ];
-  for (const [index, scenario] of cases.entries()) {
-    await openSelection(page, { zoom: index % 2 ? 0.69 : 0.86 });
-    const svg = await selectAndDownloadSvg(page, scenario.explicit, `contract-${index + 1}.svg`);
-    const actual = [...svg.matchAll(/data-nodeid="me([^" ]+)"/g)].map((match) => match[1]).sort();
-    expect(actual, `case ${index + 1}`).toEqual([...scenario.rendered].sort());
-    await page.setContent(svg);
-    expect(await page.locator("svg.lines path, svg.subLines path").count(), `connectors in case ${index + 1}`).toBe(scenario.rendered.length - 1);
+  try {
+    for (const [index, scenario] of cases.entries()) {
+      await timed(index, "open", () => openSelection(page, { zoom: index % 2 ? 0.69 : 0.86 }));
+      const svg = await timed(index, "select+download",
+        () => selectAndDownloadSvg(page, scenario.explicit, `contract-${index + 1}.svg`));
+      const actual = [...svg.matchAll(/data-nodeid="me([^" ]+)"/g)].map((match) => match[1]).sort();
+      expect(actual, `case ${index + 1}`).toEqual([...scenario.rendered].sort());
+      await timed(index, "render+check", async () => {
+        await renderArtifact(page, svg);
+        expect(await page.locator("svg.lines path, svg.subLines path").count(), `connectors in case ${index + 1}`).toBe(scenario.rendered.length - 1);
+      });
+    }
+  } finally {
+    await testInfo.attach("phase-timings.json", {
+      body: JSON.stringify(phases, null, 2), contentType: "application/json" });
   }
 });
 

@@ -36,7 +36,8 @@ def extract_relations(nodes: list[dict], *, model: str, timeout_sec: float = 120
     top = [n for n in nodes if n.get("kind") == "section"]
     if len(top) < 2 or (cancel_cb and cancel_cb()):
         return [], False
-    if os.getenv("SKIP_MODEL_LOAD") == "1":
+    from app.clients.llm_factory import llm_disabled
+    if llm_disabled():
         # Có ≥2 nhánh nhưng không có LLM để tìm quan hệ → khai degraded.
         _log(job_id, "error", t.ms(), {"stage": "relations", "reason": "skip_model_load",
                                        "input_count": len(top), "raw_output_count": 0,

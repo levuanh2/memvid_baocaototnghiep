@@ -1,10 +1,11 @@
 // V5-A: the StudyMap mark replaces the retired "M" seal on the landing header and the app shell.
 // Below lg the shell hides the wordmark, so the mark alone carries the brand there.
 import { test, expect } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
 import fs from "node:fs";
 import path from "node:path";
 
-const OUT = process.env.BRAND_QA_DIR || path.join(process.cwd(), "qa-artifacts", "brand-mark");
+const OUT = process.env.BRAND_QA_DIR || artifactDir("brand-mark");
 fs.mkdirSync(OUT, { recursive: true });
 const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
 
@@ -51,9 +52,18 @@ for (const width of [320, 390, 768, 1024, 1440]) {
       const link = await home.boundingBox();
       expect(link.height).toBeGreaterThanOrEqual(40);
       expect(link.width).toBeGreaterThanOrEqual(40);
-      // The tile follows the theme: #F1333A (light) / #D86A53 (dark).
-      const fill = await home.locator("[data-brand-mark] rect").evaluate((el) => getComputedStyle(el).fill);
-      expect(fill).toBe(dark ? "rgb(216, 106, 83)" : "rgb(241, 51, 58)");
+      // The tile follows the theme's --brand token. V9.3 (P1a, index.css) sets --brand to
+      // #F4C44E in both themes; the retired #F1333A / #D86A53 seal colours must not come back.
+      const { fill, brand } = await home.locator("[data-brand-mark] rect").evaluate((el) => {
+        const probe = document.createElement("span");
+        probe.style.color = "var(--brand)";
+        el.closest("a").appendChild(probe);
+        const brand = getComputedStyle(probe).color;
+        probe.remove();
+        return { fill: getComputedStyle(el).fill, brand };
+      });
+      expect(fill).toBe(brand);
+      expect(fill).toBe("rgb(244, 196, 78)");
       await page.screenshot({ path: path.join(OUT, `app-${tag}.png`), clip: { x: 0, y: 0, width, height: 56 } });
     });
   }

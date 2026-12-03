@@ -1,6 +1,7 @@
 import { createPortal } from "react-dom";
 import { useEffect, useRef } from "react";
 import { Icon } from "./Icon";
+import { captureOpener, restoreFocusTo } from "../../utils/dialogOpener";
 
 // Phase 6, Step 2 — cùng danh sách chọn dùng cho cả auto-focus lẫn bẫy Tab bên
 // dưới, MỘT chỗ định nghĩa "cái gì đếm là focus được" cho hộp thoại này.
@@ -39,13 +40,12 @@ export default function Modal({
   // đầu <body> thay vì về lại nút "Mở" vừa bấm.
   useEffect(() => {
     if (!open) return;
-    focusTraKhiDongRef.current = document.activeElement;
+    focusTraKhiDongRef.current = captureOpener();
     const node = dialogRef.current;
     const first = node?.querySelector(FOCUSABLE);
     (first || node)?.focus();
     return () => {
-      const prev = focusTraKhiDongRef.current;
-      if (prev && typeof prev.focus === "function" && document.contains(prev)) prev.focus();
+      restoreFocusTo(focusTraKhiDongRef.current);
     };
   }, [open]);
 

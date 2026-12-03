@@ -201,6 +201,60 @@ def signed_url(path: str, ttl: int = 3600) -> str:
     return _base_url().rsplit("/storage/v1", 1)[0] + "/storage/v1" + signed
 
 
+def list_keys(prefix: str = "", *, page: int = 1000) -> list:
+    """Every object key under `prefix` (read-only). Folders come back with `id` null and are
+    walked; used by the SEC-4 reconciliation script, never by request handlers."""
+    keys: list = []
+    offset = 0
+    while True:
+        r = requests.post(
+            f"{_base_url()}/object/list/{bucket()}",
+            headers=_headers({"Content-Type": "application/json"}),
+            json={"prefix": prefix, "limit": page, "offset": offset},
+            timeout=DEFAULT_TIMEOUT,
+        )
+        if r.status_code != 200:
+            _raise(r, "list")
+        items = r.json() or []
+        for item in items:
+            name = f"{prefix}{item['name']}"
+            if item.get("id") is None:
+                keys.extend(list_keys(f"{name}/", page=page))
+            else:
+                keys.append(name)
+        if len(items) < page:
+            return keys
+        offset += page
+
+
+# Top-level prefixes that hold no user document: the vector index (vectorstore/persistence.py,
+# GOC_KHOA) and the storage probe (storage_probe.py).
+NON_DOCUMENT_PREFIXES = ("index/", "_index_persistence_probe/")
+
+
+def document_id_of(key: str) -> str:
+    """Safe-to-log label for a key: the document UUID of `{user_id}/{document_id}/{filename}`.
+
+    Any other shape (legacy or foreign object) gets `sha256:<12 hex>` of the whole key, never a
+    path segment, which could be a person's name (Codex P2 on the #239 delta)."""
+    import hashlib
+    import uuid
+
+    parts = str(key).split("/")
+    if len(parts) == 3:
+        try:
+            return str(uuid.UUID(parts[1]))
+        except ValueError:
+            pass
+    return "sha256:" + hashlib.sha256(str(key).encode("utf-8")).hexdigest()[:12]
+
+
+def orphan_keys(keys, file_paths) -> list:
+    """Document-object keys that no document row points to (V93-SEC-4 reconciliation)."""
+    known = {p for p in file_paths if p}
+    return sorted(k for k in keys if k not in known and not k.startswith(NON_DOCUMENT_PREFIXES))
+
+
 def delete(path: str) -> bool:
     """Xoá object. Trả False khi không xoá được (best-effort, không ném)."""
     try:

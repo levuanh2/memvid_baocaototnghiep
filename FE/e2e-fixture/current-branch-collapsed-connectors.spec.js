@@ -1,10 +1,12 @@
 import { expect, test } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
+import { renderArtifact } from "./renderArtifact.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const OUT = path.join(HERE, "..", "qa-artifacts", "current-branch-collapsed-connectors");
+const OUT = artifactDir("current-branch-collapsed-connectors");
 const MAP = "fixture-map-a";
 const TARGET = `${MAP}-m2`;
 const nodeSelector = (id) => `[data-nodeid="me${id}"]`;
@@ -25,7 +27,7 @@ async function exportCurrentBranchSvg(page, target = TARGET, filename = "current
 }
 
 async function inspectTopology(page, svg, expectedEdges) {
-  await page.setContent(svg);
+  await renderArtifact(page, svg);
   return page.evaluate((edges) => {
     const nodes = Object.fromEntries([...document.querySelectorAll("me-tpc[data-nodeid]")].map((topic) => {
       const rect = topic.getBoundingClientRect();

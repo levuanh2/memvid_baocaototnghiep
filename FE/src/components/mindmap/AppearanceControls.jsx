@@ -3,7 +3,7 @@
 // Studio's "Tùy chỉnh riêng bản xuất" override step. One set of controls,
 // one visual language — never two hand-rolled copies drifting apart.
 import { Icon } from "../ui/Icon";
-import { SHAPES, GRIDS, CONNECTOR_COLOR_MODES, CONNECTOR_STYLES, CONNECTOR_THICKNESS } from "../../utils/mindMapAppearanceV2";
+import { SHAPES, GRIDS, CONNECTOR_COLOR_MODES, CONNECTOR_STYLES, CONNECTOR_THICKNESS, normalizeHexColor } from "../../utils/mindMapAppearanceV2";
 import "./appearanceEditor.css";
 
 const SHAPE_LABELS = { roundedRect: "Chữ nhật tròn góc", pill: "Viên thuốc", card: "Thẻ", underline: "Gạch chân" };
@@ -47,7 +47,7 @@ function ColorField({ label, value, onChange, allowNone = true }) {
     <Control label={label}>
       <div className="appearance-color-field">
         {allowNone && <button type="button" className={`pill-tab ${!value ? "is-selected pill-tab-active" : ""}`} onClick={() => onChange(null)}>Giữ nguyên</button>}
-        <input type="color" aria-label={label} value={value || "#FFFFFF"} onChange={(e) => onChange(e.target.value.toUpperCase())} />
+        <input type="color" aria-label={label} value={value || "#FFFFFF"} onChange={(e) => onChange(normalizeHexColor(e.target.value))} />
       </div>
     </Control>
   );
