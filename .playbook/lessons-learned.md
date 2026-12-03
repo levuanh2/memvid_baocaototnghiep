@@ -4589,3 +4589,14 @@ TOC check was still restored. Now: only `sslmode`/`connect_timeout`/`application
 loopback aliases compared as one host; target refused when its cluster has Supabase roles or the
 same `pg_control_system()` identifier + database as the source; TOC failure skips the restore.
 Execution-path tests drive `restore()`/`main()` with a fake connection and assert no write.
+
+## Restore drill: loopback is not proof of a local target (V9.4, Codex #250 re-review 2)
+
+A port forward to another (non-Supabase) cluster looks like 127.0.0.1, and a hand-kept list of
+catalogs (class/proc/type/collation/...) missed schema-owned objects such as text-search
+dictionaries and operator families. Now the operator names the disposable cluster by
+`--target-cluster-id` (its `system_identifier`), and emptiness sweeps every pg_catalog table with
+an oid `*namespace` column. Real evidence: v9.4/evidence/pg-drill/drill-run6 (wrong id, refused),
+drill-run7 (only a ts dictionary in public, refused), drill-run8 (PASS). Prevention: identify a
+write target by something the server proves about itself and the operator states up front, never
+by the address used to reach it; derive object lists from the catalog, not from memory.

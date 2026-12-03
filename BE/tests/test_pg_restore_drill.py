@@ -162,7 +162,16 @@ class FakeCursor:
             raise PermissionError("permission denied for function pg_control_system")
 
     def fetchone(self):
-        return (self.sysid,) if "pg_control_system" in self.sql[-1] else self.row
+        if "pg_control_system" in self.sql[-1]:
+            return (self.sysid,)
+        if self.sql[-1].startswith("select count(*) from pg_catalog."):
+            return (self.extra.get(self.sql[-1].split('"')[1], 0),)
+        return self.row
+
+    extra = {}  # pg_catalog table -> objects in public, for the generic sweep
+
+    def fetchall(self):
+        return [(rel, "x") for rel in self.extra]
 
     def __enter__(self):
         return self
@@ -207,14 +216,14 @@ def test_restore_guards_run_before_any_write(no_db, row, source_identity, why):
     use, f = no_db
     calls = use(row)
     with pytest.raises(d.DrillRefused):
-        d.restore(LOCAL_DST, f, "", env(), source_identity)
+        d.restore(LOCAL_DST, f, "", env(), source_identity, "111")
     assert calls == [], why
 
 
 def test_restore_is_one_transaction_without_owner_acl_or_password_in_argv(no_db):
     use, f = no_db
     calls = use(("gate1_restore_test", 0, False))
-    d.restore(LOCAL_DST, f, "", env(), ("999", "app_test"))
+    d.restore(LOCAL_DST, f, "", env(), ("999", "app_test"), "111")
     (argv, child), = calls
     for flag in ("--single-transaction", "--exit-on-error", "--no-owner", "--no-acl"):
         assert flag in argv
@@ -235,7 +244,7 @@ def test_main_skips_restore_when_the_dump_lacks_a_table(monkeypatch, tmp_path, c
     monkeypatch.setattr(d, "dump_tables", lambda f, b: {"users"})
     monkeypatch.setattr(d, "restore", lambda *a: restored.append(a))
     rc = d.main(["--source-label", "local-test", "--source-env", "DRILL_SRC",
-                 "--target-env", "DRILL_DST", "--out", str(tmp_path)])
+                 "--target-env", "DRILL_DST", "--target-cluster-id", "1", "--out", str(tmp_path)])
     out = capsys.readouterr()
     assert rc == 1 and restored == []
     report = next(tmp_path.glob("*.json")).read_text(encoding="utf-8")
@@ -256,5 +265,24 @@ def test_restore_refuses_a_target_without_readable_identity(no_db):
     use, f = no_db
     calls = use(("gate1_restore_test", 0, False), sysid=None)
     with pytest.raises(d.DrillRefused):
-        d.restore(LOCAL_DST, f, "", env(), ("999", "app_test"))
+        d.restore(LOCAL_DST, f, "", env(), ("999", "app_test"), "111")
+    assert calls == []
+
+
+@pytest.mark.parametrize("approved", [None, "", "222"])
+def test_restore_refuses_a_cluster_that_is_not_the_approved_one(no_db, approved):
+    # a loopback port forward to another cluster: readable id, empty *_test database
+    use, f = no_db
+    calls = use(("gate1_restore_test", 0, False))
+    with pytest.raises(d.DrillRefused, match="approved"):
+        d.restore(LOCAL_DST, f, "", env(), ("999", "app_test"), approved)
+    assert calls == []
+
+
+def test_any_schema_owned_catalog_object_makes_the_target_non_empty(no_db, monkeypatch):
+    use, f = no_db
+    calls = use(("gate1_restore_test", 0, False))
+    monkeypatch.setattr(FakeCursor, "extra", {"pg_ts_dict": 1, "pg_opfamily": 0})
+    with pytest.raises(d.DrillRefused, match="not empty"):
+        d.restore(LOCAL_DST, f, "", env(), ("999", "app_test"), "111")
     assert calls == []

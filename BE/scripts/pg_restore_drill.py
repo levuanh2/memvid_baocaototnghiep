@@ -251,7 +251,24 @@ def dump_tables(dump_file: Path, pg_bin: str) -> set:
     return out
 
 
-def restore(target_url: str, dump_file: Path, pg_bin: str, env, source_identity=None) -> None:
+def _schema_object_count(cur, schema: str = "public") -> int:
+    """Rows in EVERY pg_catalog table that has an oid `*namespace` column pointing at `schema`:
+    text-search dictionaries, operator classes and families, statistics objects, extensions...
+    no hand-kept list to fall behind (Codex #250 re-review 2)."""
+    cur.execute("select c.relname, a.attname from pg_attribute a"
+                " join pg_class c on c.oid = a.attrelid"
+                " where c.relnamespace = 'pg_catalog'::regnamespace and c.relkind = 'r'"
+                "   and a.attnum > 0 and a.atttypid = 'oid'::regtype and a.attname like '%%namespace'")
+    total = 0
+    for rel, att in cur.fetchall():
+        # Names come from pg_catalog itself; quoted as identifiers all the same.
+        cur.execute(f'select count(*) from pg_catalog."{rel}" where "{att}" = %s::regnamespace', (schema,))
+        total += cur.fetchone()[0]
+    return total
+
+
+def restore(target_url: str, dump_file: Path, pg_bin: str, env, source_identity=None,
+            approved_target_id=None) -> None:
     with _connect(target_url) as conn, conn.cursor() as cur:
         # Any object in public counts: tables, sequences, views, indexes, functions, types.
         cur.execute("select current_database(), "
@@ -272,6 +289,7 @@ def restore(target_url: str, dump_file: Path, pg_bin: str, env, source_identity=
                     "exists (select 1 from pg_roles where rolname = any(%s))",
                     (list(HOSTED_MARKER_ROLES),))
         live_db, n, hosted = cur.fetchone()
+        n += _schema_object_count(cur)
         identity = (_system_id(cur), live_db)
     _guard(target_url, CHE_DO_TEST, env, live_db_name=live_db)
     if hosted:
@@ -280,6 +298,10 @@ def restore(target_url: str, dump_file: Path, pg_bin: str, env, source_identity=
         # A local disposable server always lets its owner read this; without it the drill
         # cannot prove the target is not the source behind a tunnel (Codex #250 re-review).
         raise DrillRefused("cannot read the target cluster identifier (pg_control_system); refusing")
+    if not approved_target_id or identity[0] != str(approved_target_id):
+        # Loopback is not proof of a local server (a port forward looks the same). The operator
+        # names the disposable cluster by its identifier; anything else is refused (Codex #250).
+        raise DrillRefused("restore target cluster is not the approved one (--target-cluster-id)")
     if source_identity and identity[0] and identity == tuple(source_identity):
         raise DrillRefused("restore target is physically the source database")
     if n:
@@ -315,6 +337,9 @@ def main(argv=None) -> int:
     p.add_argument("--source-label", required=True, choices=LABELS)
     p.add_argument("--source-env", required=True, help="name of the env var holding the source URL")
     p.add_argument("--target-env", help="name of the env var holding the restore target URL")
+    p.add_argument("--target-cluster-id", default="",
+                   help="system_identifier of the disposable target cluster "
+                        "(select system_identifier from pg_control_system(), run on that server)")
     p.add_argument("--expect-ref", default="")
     p.add_argument("--deny-ref", default="")
     p.add_argument("--out", required=True, help="directory outside the repository")
@@ -355,7 +380,7 @@ def main(argv=None) -> int:
         elif mode == "drill":
             report["target"] = sanitize(target_url)
             t1 = time.monotonic()
-            restore(target_url, dump_file, a.pg_bin, env, src.get("identity"))
+            restore(target_url, dump_file, a.pg_bin, env, src.get("identity"), a.target_cluster_id)
             report["restore_seconds"] = round(time.monotonic() - t1, 2)
             t2 = time.monotonic()
             problems += compare(src, target_state(target_url))

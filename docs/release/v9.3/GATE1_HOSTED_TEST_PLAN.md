@@ -76,12 +76,16 @@ three must accept the hosted test project (both refs checked) for G8 to upload f
   dumps exactly that state; the drill restores into an **empty loopback `*_test`** database
   (`pg_restore --no-owner --no-acl --single-transaction`) and requires the same revision and the
   same row count in every table. Refusals (exit 2): target not loopback / not `*_test` / equal to
-  the source or `DATABASE_URL` / not empty; hosted-test source without distinct refs or not the
+  the source or `DATABASE_URL` / not empty (any object owned by `public` in any catalog) / not
+  the cluster named by `--target-cluster-id` (the operator reads `system_identifier` from
+  `pg_control_system()` on the disposable server; loopback alone could be a port forward);
+  hosted-test source without distinct refs or not the
   owner on the session pooler; production source not matching `ALEMBIC_PRODUCTION_HOST/DB`;
   `--out` inside the repository; `DATABASE_URL` named as source or target. URLs come only from
   env vars named on the command line and are never printed with a password.
   1. G9 (hosted test project): `--source-label hosted-test --source-env GATE1_OWNER_URL
-     --expect-ref <test ref> --deny-ref <production ref> --target-env RESTORE_URL --out <private dir>`.
+     --expect-ref <test ref> --deny-ref <production ref> --target-env RESTORE_URL
+     --target-cluster-id <id of the local server> --out <private dir>`.
   2. Restored copy: `python -m scripts.db_roles apply --moi-truong test` (grants are not in the
      dump), `verify`, `python -m scripts.verify_db_schema`, then the Critical Flows against it.
   3. Local rehearsal 2026-12-03 on `c4b203f` (PG17, synthetic data, no hosted system): drill
