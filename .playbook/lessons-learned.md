@@ -4478,3 +4478,22 @@ they took 790 ms and the app (correctly) produced the mirror-image conflict in t
 assertion was right; the precondition was a race. Pause `context.clock` for the window instead of
 hoping the browser is fast, and prove it with a probe that adds the delay on purpose (red before,
 green after) rather than with repeat runs on one machine.
+
+## A drag that ends off-viewport can lose its pointerup; never let a pan outlive the button (V9.3 TIMING-1, 2026-12-03)
+
+`marker-click-resolution @390px` failed 3/3 on Firefox only: six dot clicks "changed nothing".
+Event logs showed the click's pointerdown landing on `.map-container`, and that click moving the
+canvas by hundreds of pixels. Root cause: at 390 px the spec's horizontal `pan()` drags from
+x=195 to x=-55. Playwright-Firefox drops the out-of-viewport `pointerup`, so the background-pan
+handler in `MindElixirView` stayed armed; the next plain hover (no button) panned the canvas
+away from the dot just measured. Chromium delivers the captured pointerup, so it passed. Fix: a
+mouse `pointermove` with `buttons === 0` ends the pan (the same state a real user hits after
+releasing outside the window). Regression: `MindElixirView.backgroundPan.test.jsx` (red before).
+
+Same PR: fixed `waitForTimeout` pauses in the marker spec replaced by observable waits (canvas
+transform + marker positions identical on two animation frames; marker states changed / restored),
+and the six post-pr77 pairs split into one test each (one 45 s test took 43-44 s on WebKit).
+Coverage unchanged (dots clicked 48/48/42 per viewport). Evidence:
+`studymap-qa-execution/v9.3/remediation/timing1/` (before/after x3 + traces, 3 engines).
+Prevention: diagnose cross-browser misses with an event-target log before touching waits; a
+fixed pause hides a lost event instead of exposing it.
