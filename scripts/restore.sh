@@ -28,6 +28,8 @@ DATA_NAME="$(basename "$DATA_DIR")"
 PARENT="$(dirname "$DATA_DIR")"
 
 if [ -f "$ARCHIVE.sha256" ]; then
+  [ "$(awk '{print $2}' "$ARCHIVE.sha256" | sed 's/^\*//')" = "$(basename "$ARCHIVE")" ] \
+    || die "$ARCHIVE.sha256 names another file"
   ( cd "$(dirname "$ARCHIVE")" && sha256sum -c --status "$(basename "$ARCHIVE").sha256" ) \
     || die "checksum mismatch: $ARCHIVE does not match $ARCHIVE.sha256"
   log "checksum ok"
@@ -51,6 +53,11 @@ tar -xzf "$ARCHIVE" -C "$STAGE" || die "extraction failed; nothing was changed"
 for f in "${REQUIRED_DATA_FILES[@]}"; do
   rel="${f#"$DATA_DIR"/}"
   [ -f "$STAGE/$DATA_NAME/$rel" ] || die "archive lacks required file $DATA_NAME/$rel; nothing was changed"
+done
+for d in "${REQUIRED_DATA_DIRS[@]}"; do
+  [ "$d" = "$BACKUP_DIR" ] && continue
+  rel="${d#"$DATA_DIR"/}"
+  [ -d "$STAGE/$DATA_NAME/$rel" ] || die "archive lacks required directory $DATA_NAME/$rel; nothing was changed"
 done
 python3 - "$STAGE/$DATA_NAME" <<'PY' || die "SQLite integrity check failed; nothing was changed"
 import pathlib, sqlite3, sys

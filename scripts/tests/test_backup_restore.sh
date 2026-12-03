@@ -113,21 +113,34 @@ printf '%s  %s\n' 00000000000000000000000000000000000000000000000000000000000000
   memvid-data-tampered.tar.gz >"$BACKUP_DIR/memvid-data-tampered.tar.gz.sha256"
 restore_refused "$BACKUP_DIR/memvid-data-tampered.tar.gz" "checksum mismatch"
 
+# 3b. Checksum file for another archive (copied sidecar).
+cp "$GOOD" "$BACKUP_DIR/memvid-data-renamed.tar.gz"
+cp "$GOOD" "$BACKUP_DIR/memvid-data-other.tar.gz"   # the named file exists and matches
+sed 's/memvid-data-[0-9-]*\.tar\.gz/memvid-data-other.tar.gz/' "$GOOD.sha256" \
+  | sed "s/^[0-9a-f]*/$(sha256sum "$GOOD" | cut -d' ' -f1)/" >"$BACKUP_DIR/memvid-data-renamed.tar.gz.sha256"
+restore_refused "$BACKUP_DIR/memvid-data-renamed.tar.gz" "checksum file names another archive"
+
 # 4. Member outside data/ (path escape).
-mkdir -p "$TMP/evil/data/memory" "$TMP/evil/etc"
+mkdir -p "$TMP/evil/data/memory" "$TMP/evil/data/index" "$TMP/evil/data/input_docs" "$TMP/evil/etc"
 cp "$DATA_DIR/memory/checkpoints.sqlite" "$TMP/evil/data/memory/"
 printf x >"$TMP/evil/etc/cron"
 tar -czf "$BACKUP_DIR/memvid-data-escape.tar.gz" -C "$TMP/evil" data etc
 restore_refused "$BACKUP_DIR/memvid-data-escape.tar.gz" "member outside data/"
 
 # 5. Required file missing.
-mkdir -p "$TMP/nockpt/data/index"
+mkdir -p "$TMP/nockpt/data/index" "$TMP/nockpt/data/memory" "$TMP/nockpt/data/input_docs"
 printf x >"$TMP/nockpt/data/index/faiss.bin"
 tar -czf "$BACKUP_DIR/memvid-data-nockpt.tar.gz" -C "$TMP/nockpt" data
 restore_refused "$BACKUP_DIR/memvid-data-nockpt.tar.gz" "missing checkpoints.sqlite"
 
+# 5b. Required directory missing (index/).
+mkdir -p "$TMP/noidx/data/memory" "$TMP/noidx/data/input_docs"
+cp "$DATA_DIR/memory/checkpoints.sqlite" "$TMP/noidx/data/memory/"
+tar -czf "$BACKUP_DIR/memvid-data-noidx.tar.gz" -C "$TMP/noidx" data
+restore_refused "$BACKUP_DIR/memvid-data-noidx.tar.gz" "missing index/ directory"
+
 # 6. Corrupt SQLite inside a well-formed archive.
-mkdir -p "$TMP/badsql/data/memory"
+mkdir -p "$TMP/badsql/data/memory" "$TMP/badsql/data/index" "$TMP/badsql/data/input_docs"
 head -c 4096 /dev/urandom >"$TMP/badsql/data/memory/checkpoints.sqlite"
 tar -czf "$BACKUP_DIR/memvid-data-badsql.tar.gz" -C "$TMP/badsql" data
 restore_refused "$BACKUP_DIR/memvid-data-badsql.tar.gz" "corrupt SQLite"
@@ -136,8 +149,8 @@ restore_refused "$BACKUP_DIR/memvid-data-badsql.tar.gz" "corrupt SQLite"
 "$PY" - "$BACKUP_DIR/memvid-data-link.tar.gz" "$DATA_DIR/memory/checkpoints.sqlite" <<'PYEOF'
 import sys, tarfile
 with tarfile.open(sys.argv[1], "w:gz") as t:
-    d = tarfile.TarInfo("data"); d.type = tarfile.DIRTYPE; t.addfile(d)
-    m = tarfile.TarInfo("data/memory"); m.type = tarfile.DIRTYPE; t.addfile(m)
+    for name in ("data", "data/memory", "data/index", "data/input_docs"):
+        d = tarfile.TarInfo(name); d.type = tarfile.DIRTYPE; t.addfile(d)
     l = tarfile.TarInfo("data/memory/checkpoints.sqlite"); l.type = tarfile.SYMTYPE
     l.linkname = sys.argv[2]; t.addfile(l)
 PYEOF
