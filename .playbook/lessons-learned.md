@@ -4600,3 +4600,17 @@ an oid `*namespace` column. Real evidence: v9.4/evidence/pg-drill/drill-run6 (wr
 drill-run7 (only a ts dictionary in public, refused), drill-run8 (PASS). Prevention: identify a
 write target by something the server proves about itself and the operator states up front, never
 by the address used to reach it; derive object lists from the catalog, not from memory.
+
+## A check on one connection does not protect a write on another (V9.5, 2026-12-05)
+
+`pg_restore_drill.py` verified the target (cluster id, name, emptiness) on a psycopg connection,
+closed it, and let `pg_restore --dbname` open a new one; a port forward or listener swapped in
+between would have received the restore. Root cause: identity was checked by address, and the
+address is not the server. Fix: render the dump to SQL offline and apply it with ONE `psql
+--single-transaction -v ON_ERROR_STOP=1` session whose first statement re-checks every target
+property server-side (`binding_guard_sql`). Same review: dump/report names gained a random suffix
+with `O_EXCL` reservation, and a run that raised renames its dump to `.dump.incomplete` with a
+`.FAILED.json`. Regression: `test_restore_is_one_transaction...`, `test_binding_guard_...`,
+`test_same_second_runs_never_share_artifacts`, `test_failed_run_marks_its_dump_incomplete`, plus
+the live probes in V9.5 `evidence/pg-drill-session-bound.txt`. Prevention: whenever a guard and a
+write are separate processes, move the guard into the writer's session or transaction.
