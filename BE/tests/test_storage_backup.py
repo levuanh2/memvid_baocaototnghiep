@@ -154,7 +154,7 @@ def test_tampered_backup_fails_verify_and_cannot_be_restored(tmp_path):
     assert sb.verify(run)
     target = FakeStorage({})
     with pytest.raises(sb.Refused, match="verification"):
-        sb.restore(run, env("testtesttesttesttest"), "testtesttesttesttest", PROD, s=target)
+        sb.restore(run, env("testtesttesttesttest"), "testtesttesttesttest", REF, s=target)
     assert target.uploads == []
 
 
@@ -172,7 +172,7 @@ def test_restore_refuses_a_url_that_is_not_the_named_project(tmp_path):
     run = sb.backup(env(), REF, tmp_path, s=FakeStorage(OBJS))
     target = FakeStorage({})
     with pytest.raises(sb.Refused, match="--expect-ref"):
-        sb.restore(run, env(PROD), "testtesttesttesttest", PROD, s=target)
+        sb.restore(run, env(PROD), "testtesttesttesttest", REF, s=target)
     assert target.uploads == []
 
 
@@ -180,14 +180,14 @@ def test_restore_refuses_a_non_empty_bucket_and_never_overwrites(tmp_path):
     run = sb.backup(env(), REF, tmp_path, s=FakeStorage(OBJS))
     target = FakeStorage({"existing": b"keep"})
     with pytest.raises(sb.Refused, match="not empty"):
-        sb.restore(run, env("testtesttesttesttest"), "testtesttesttesttest", PROD, s=target)
+        sb.restore(run, env("testtesttesttesttest"), "testtesttesttesttest", REF, s=target)
     assert target.objects == {"existing": b"keep"}
 
 
 def test_restore_round_trip_into_an_empty_test_bucket(tmp_path):
     run = sb.backup(env(), REF, tmp_path, s=FakeStorage(OBJS))
     target = FakeStorage({})
-    assert sb.restore(run, env("testtesttesttesttest"), "testtesttesttesttest", PROD, s=target) == len(OBJS)
+    assert sb.restore(run, env("testtesttesttesttest"), "testtesttesttesttest", REF, s=target) == len(OBJS)
     assert target.objects == OBJS
 
 
@@ -214,3 +214,69 @@ def test_main_reports_refusal_without_the_key(monkeypatch, tmp_path, capsys):
     assert sb.main(["backup", "--expect-ref", REF, "--out", str(tmp_path)]) == 2
     out = capsys.readouterr()
     assert KEY not in out.out + out.err
+
+
+TEST = "testtesttesttesttest"
+
+
+def test_mislabelled_deny_ref_cannot_clear_the_source_project_as_target(tmp_path):
+    # Codex V9.5 #254 P1: SUPABASE_URL and --expect-ref both name the project the backup came
+    # from (production), --deny-ref names something else. The backup itself says where it came
+    # from, so this is refused before anything is listed or uploaded.
+    run = sb.backup(env(), REF, tmp_path, s=FakeStorage(OBJS))
+    target = FakeStorage({})
+    with pytest.raises(sb.Refused, match="project this backup came from"):
+        sb.restore(run, env(REF), REF, PROD, s=target)
+    with pytest.raises(sb.Refused, match="project this backup came from"):
+        sb.restore(run, env(TEST), TEST, PROD, s=target)
+    assert target.uploads == []
+
+
+@pytest.mark.parametrize("key", ["../other/x", "a/../../b", "a//b", "./a", "a/.", "", "a\x00b", "a/\b"])
+def test_unsafe_object_keys_are_refused(key):
+    with pytest.raises(sb.Refused):
+        sb.object_url("https://x/storage/v1", "documents", key)
+
+
+def test_object_url_encodes_every_segment():
+    url = sb.object_url("https://x/storage/v1", "documents", "user 1/a?b#c%2F..x/f.pdf")
+    assert url == "https://x/storage/v1/object/documents/user%201/a%3Fb%23c%252F..x/f.pdf"
+
+
+def test_tampered_traversal_key_is_never_uploaded(tmp_path):
+    run = sb.backup(env(), REF, tmp_path, s=FakeStorage(OBJS))
+    rows = sb.read_manifest(run)
+    rows[0]["key"] = "../otherbucket/" + rows[0]["key"]
+    (run / "manifest.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    assert any("unsafe key" in p for p in sb.verify(run))
+    target = FakeStorage({})
+    with pytest.raises(sb.Refused, match="verification"):
+        sb.restore(run, env(TEST), TEST, REF, s=target)
+    assert target.uploads == []
+
+
+def test_verify_rejects_partial_runs_and_dropped_rows(tmp_path):
+    partial = sb.backup(env(), REF, tmp_path, s=FakeStorage(OBJS, fail={"index/vectors.bin": 99}))
+    assert partial.name.endswith(".partial")
+    assert any(".partial" in p for p in sb.verify(partial))
+    run = sb.backup(env(), REF, tmp_path, s=FakeStorage(OBJS))
+    assert sb.verify(run) == []
+    rows = sb.read_manifest(run)
+    (run / "manifest.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows[1:]), encoding="utf-8")
+    assert any("row count" in p for p in sb.verify(run))
+    target = FakeStorage({})
+    with pytest.raises(sb.Refused, match="verification"):
+        sb.restore(run, env(TEST), TEST, REF, s=target)
+    assert target.uploads == []
+
+
+@pytest.mark.parametrize("listing", [
+    [{"key": "a", "size": 1}, {"key": "a", "size": 1}],      # listing changed under us
+    [{"key": "a", "size": 1}, {"key": "../x", "size": 1}],   # unsafe key: counted, never fetched
+])
+def test_duplicate_or_unsafe_listing_keeps_the_run_partial(tmp_path, monkeypatch, listing):
+    fake = FakeStorage({"a": b"1"})
+    monkeypatch.setattr(sb, "list_objects", lambda *a, **k: list(listing))
+    run = sb.backup(env(), REF, tmp_path, s=fake)
+    assert run.name.endswith(".partial")
+    assert "../x" not in fake.gets

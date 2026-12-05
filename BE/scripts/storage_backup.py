@@ -18,8 +18,11 @@ While running the directory ends in `.partial`; it is renamed only after every l
 downloaded and re-hashed. A failed or interrupted run stays `.partial` (resume it with --resume)
 and never replaces or touches an earlier complete backup. Console output never names an object.
 
-Restore uploads with `x-upsert: false` into the TEST project only: --deny-ref (production) is
-required and must differ, and the target bucket must be empty. It never deletes anything.
+Restore uploads with `x-upsert: false` into the TEST project only. --deny-ref must be the
+project the backup came from (read from its summary.json, not trusted from the caller), the
+target must be another project, the run must pass `verify` (complete, counts match, every key a
+plain path), and the target bucket must be empty. Each key segment is percent-encoded so a key
+can never reach another bucket or route. It never deletes anything.
 
 Not a snapshot: Storage has no transaction, so an object written during the listing may be
 missed. Pair with the PostgreSQL dump as described in docs/release/v9.5/BACKUP_RUNBOOK.md.
@@ -66,6 +69,17 @@ def project(env, expect_ref: str) -> tuple[str, str, str]:
     return url + "/storage/v1", key, bucket
 
 
+def object_url(base: str, bucket: str, name: str) -> str:
+    """URL of one object. Every segment is checked and fully percent-encoded: a stored or
+    tampered key such as `../other/x` must never be normalised into another bucket or route
+    (Codex V9.5 #254 P1)."""
+    parts = name.split("/")
+    if not name or any(p in ("", ".", "..") or any(ord(c) < 32 for c in p) or "\\" in p
+                       for p in parts):
+        raise Refused("object key is not a plain path (empty, dot or control segment)")
+    return f"{base}/object/{quote(bucket, safe='')}/" + "/".join(quote(p, safe="") for p in parts)
+
+
 def _headers(key: str, extra=None) -> dict:
     h = {"Authorization": f"Bearer {key}", "apikey": key}
     h.update(extra or {})
@@ -100,7 +114,7 @@ def _download(s, base, key, bucket, obj, objects: Path) -> dict:
         tmp = objects / f".tmp-{secrets.token_hex(8)}"
         try:
             h, n = hashlib.sha256(), 0
-            with s.get(f"{base}/object/{bucket}/{quote(obj['key'])}", headers=_headers(key),
+            with s.get(object_url(base, bucket, obj["key"]), headers=_headers(key),
                        stream=True, timeout=120) as r:
                 if r.status_code != 200:
                     raise RuntimeError(f"download failed: HTTP {r.status_code}")
@@ -170,12 +184,22 @@ def backup(env, expect_ref: str, out: Path, resume: Path | None = None, s=None) 
             if (run / "objects" / row["sha256"]).is_file():
                 done[row["key"]] = row
     listed = list_objects(s, base, key, bucket)
-    failed = 0
+    # A key listed twice means the listing changed under us: never call that run complete.
+    failed = len(listed) - len({o["key"] for o in listed})
+    for o in listed:
+        try:
+            object_url(base, bucket, o["key"])
+        except Refused:
+            failed += 1  # an unsafe key is counted, never fetched
     fd = os.open(manifest, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     with os.fdopen(fd, "a", encoding="utf-8") as mf:
         for obj in listed:
             if obj["key"] in done and (obj.get("size") in (None, done[obj["key"]]["size"])):
                 continue
+            try:
+                object_url(base, bucket, obj["key"])
+            except Refused:
+                continue  # already counted as failed above
             try:
                 row = _download(s, base, key, bucket, obj, run / "objects")
             except Exception:  # noqa: BLE001
@@ -204,7 +228,7 @@ def backup(env, expect_ref: str, out: Path, resume: Path | None = None, s=None) 
         for o in listed:
             f.write(json.dumps(done[o["key"]], ensure_ascii=False) + "\n")
     tmp.replace(manifest)
-    problems = verify(run, quiet=True)
+    problems = verify(run, quiet=True, final=False)
     if problems:
         raise RuntimeError(f"verification failed on {len(problems)} objects; run left as .partial")
     final = run.with_name(run.name[: -len(".partial")])
@@ -212,10 +236,28 @@ def backup(env, expect_ref: str, out: Path, resume: Path | None = None, s=None) 
     return final
 
 
-def verify(run: Path, quiet: bool = False) -> list[str]:
-    """Problems (no object names): missing or altered objects, manifest/summary mismatch."""
+def verify(run: Path, quiet: bool = False, final: bool = True) -> list[str]:
+    """Problems (no object names): unfinished run, manifest/summary mismatch, unsafe keys,
+    missing or altered objects. `final=False` only inside backup(), before the rename."""
     problems = []
-    rows = read_manifest(run)
+    if final and run.name.endswith(".partial"):
+        problems.append("run is unfinished (.partial)")
+    try:
+        summary = json.loads((run / "summary.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        summary = {}
+    rows = read_manifest(run) if (run / "manifest.jsonl").is_file() else []
+    if summary.get("status") != "complete" or summary.get("failed") != 0:
+        problems.append("summary does not say complete with 0 failed")
+    if not (summary.get("listed") == summary.get("stored") == len(rows)):
+        problems.append("manifest row count does not match the summary counts")
+    if summary.get("bytes") != sum(r.get("size", 0) for r in rows):
+        problems.append("manifest bytes do not match the summary")
+    for i, row in enumerate(rows):
+        try:
+            object_url("x", "b", row["key"])
+        except (Refused, KeyError):
+            problems.append(f"manifest row {i}: unsafe key")
     for i, row in enumerate(rows):
         p = run / "objects" / row["sha256"]
         if not p.is_file():
@@ -237,8 +279,12 @@ def restore(run: Path, env, expect_ref: str, deny_ref: str, s=None) -> int:
     base, key, bucket = project(env, expect_ref)
     if run.name.endswith(".partial") or not (run / "summary.json").is_file():
         raise Refused("only a complete backup can be restored")
-    if json.loads((run / "summary.json").read_text(encoding="utf-8")).get("status") != "complete":
-        raise Refused("only a complete backup can be restored")
+    source = json.loads((run / "summary.json").read_text(encoding="utf-8")).get("project_ref")
+    # The denied project is the one the backup came from, read from the backup itself, so a
+    # mistyped --deny-ref cannot clear production as a target (Codex V9.5 #254 P1).
+    if deny_ref != source or expect_ref == source:
+        raise Refused("--deny-ref must be the project this backup came from, and the target "
+                      "must be a different project")
     if verify(run, quiet=True):
         raise Refused("backup failed verification; nothing was uploaded")
     s = s or _session()
@@ -247,7 +293,7 @@ def restore(run: Path, env, expect_ref: str, deny_ref: str, s=None) -> int:
     n = 0
     for row in read_manifest(run):
         with (run / "objects" / row["sha256"]).open("rb") as f:
-            r = s.post(f"{base}/object/{bucket}/{quote(row['key'])}", data=f,
+            r = s.post(object_url(base, bucket, row["key"]), data=f,
                        headers=_headers(key, {"x-upsert": "false",
                                               "Content-Type": "application/octet-stream"}),
                        timeout=120)
