@@ -86,13 +86,16 @@ three must accept the hosted test project (both refs checked) for G8 to upload f
   1. G9 (hosted test project): `--source-label hosted-test --source-env GATE1_OWNER_URL
      --expect-ref <test ref> --deny-ref <production ref> --target-env RESTORE_URL
      --target-cluster-id <id of the local server> --out <private dir>`.
+  Roles are cluster-wide and are not in the dump, but the dump's RLS policies name
+  `studymap_app` / `studymap_readonly`: the target cluster must already have those roles, or the
+  single-transaction restore fails and leaves the target empty.
   2. Restored copy: `python -m scripts.db_roles apply --moi-truong test` (grants are not in the
      dump), `verify`, `python -m scripts.verify_db_schema`, then the Critical Flows against it.
   3. Local rehearsal 2026-12-03 on `c4b203f` (PG17, synthetic data, no hosted system): drill
      PASS (27 tables, 490 rows, same revision); roles and `verify_db_schema` ok on the restored
      copy; Critical Flows on the restored copy: protected auth 51/51, default auth 50 passed +
      1 designed skip on the second attempt (the first never ran a test: the E2E web server missed
-     its 60 s start window). Details: V9.4 QA record `04-backup-restore-validation.md`.
+     its 60 s start window). Details: V9.4 QA record `03-gate1-test-harness.md` (evidence `v9.4/evidence/pg-drill/`).
 - **Production pre-release backup (owner, before merging #198):** `--source-label production
   --source-env PROD_OWNER_URL --out <private dir>` = dump only; production rows are never restored
   by this tool. It checks the dump's table of contents (`pg_restore --list`) has a data entry for

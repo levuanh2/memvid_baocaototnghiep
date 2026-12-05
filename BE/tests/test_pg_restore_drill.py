@@ -45,7 +45,7 @@ def test_local_target_accepted():
 
 def test_local_test_source():
     d.check_source("local-test", LOCAL_SRC, env(), expect_ref="", deny_ref="")
-    with pytest.raises(d.DrillRefused):
+    with pytest.raises(d.DrillRefused, match="must be loopback"):
         d.check_source("local-test", f"postgresql://o:{PW}@10.0.0.5:5432/app_test", env(),
                        expect_ref="", deny_ref="")
 
@@ -54,10 +54,10 @@ def test_hosted_test_source_needs_distinct_refs_and_pooler_owner():
     good = f"postgresql://postgres.{TEST_REF}:{PW}@{PROD_HOST}:5432/postgres"
     d.check_source("hosted-test", good, env(), expect_ref=TEST_REF, deny_ref=PROD_REF)
     for expect, deny in [("", PROD_REF), (TEST_REF, ""), (TEST_REF, TEST_REF)]:
-        with pytest.raises(d.DrillRefused):
+        with pytest.raises(d.DrillRefused, match="distinct 20-letter"):
             d.check_source("hosted-test", good, env(), expect_ref=expect, deny_ref=deny)
     prod = f"postgresql://postgres.{PROD_REF}:{PW}@{PROD_HOST}:5432/postgres"
-    with pytest.raises(d.DrillRefused) as e:
+    with pytest.raises(d.DrillRefused, match="contains the production ref") as e:
         d.check_source("hosted-test", prod, env(), expect_ref=TEST_REF, deny_ref=PROD_REF)
     assert PW not in str(e.value)
     with pytest.raises(d.DrillRefused):  # transaction pooler cannot hold the exported snapshot
@@ -93,7 +93,7 @@ def test_libpq_target_variables_in_process_env_refuse(monkeypatch, tmp_path, cap
     monkeypatch.setenv("DRILL_SRC", LOCAL_SRC)
     assert d.main(["--source-label", "local-test", "--source-env", "DRILL_SRC",
                    "--out", str(tmp_path)]) == 2
-    assert "PGHOST" in capsys.readouterr().err
+    assert "libpq target variables are set" in capsys.readouterr().err
 
 
 def test_libpq_env_split_never_puts_password_in_argv():
@@ -264,7 +264,7 @@ def test_denied_system_id_keeps_the_snapshot_transaction():
 def test_restore_refuses_a_target_without_readable_identity(no_db):
     use, f = no_db
     calls = use(("gate1_restore_test", 0, False), sysid=None)
-    with pytest.raises(d.DrillRefused):
+    with pytest.raises(d.DrillRefused, match="cannot read the target cluster identifier"):
         d.restore(LOCAL_DST, f, "", env(), ("999", "app_test"), "111")
     assert calls == []
 
@@ -286,3 +286,42 @@ def test_any_schema_owned_catalog_object_makes_the_target_non_empty(no_db, monke
     with pytest.raises(d.DrillRefused, match="not empty"):
         d.restore(LOCAL_DST, f, "", env(), ("999", "app_test"), "111")
     assert calls == []
+
+
+@pytest.mark.parametrize("args,env_patch,why", [
+    (["--source-env", "DATABASE_URL"], {"DATABASE_URL": LOCAL_SRC}, "DATABASE_URL is the running app"),
+    (["--source-env", "DRILL_SRC", "--target-env", "DATABASE_URL"], {"DATABASE_URL": LOCAL_DST}, "DATABASE_URL is the running app"),
+    (["--source-env", "DRILL_EMPTY"], {"DRILL_EMPTY": ""}, "env var is empty"),
+    (["--source-env", "DRILL_SRC", "--target-env", "DRILL_EMPTY"], {"DRILL_EMPTY": ""}, "env var is empty"),
+])
+def test_main_refuses_before_touching_any_database(monkeypatch, tmp_path, capsys, args, env_patch, why):
+    """agy #250 P2: guards in main() exit 2 and never reach dump/restore."""
+    monkeypatch.setenv("DRILL_SRC", LOCAL_SRC)
+    for k, v in env_patch.items():
+        monkeypatch.setenv(k, v)
+    touched = []
+    monkeypatch.setattr(d, "dump", lambda *a, **k: touched.append("dump"))
+    monkeypatch.setattr(d, "restore", lambda *a, **k: touched.append("restore"))
+    monkeypatch.setattr(d, "_connect", lambda *a, **k: touched.append("connect"))
+    rc = d.main(["--source-label", "local-test", *args, "--target-cluster-id", "1", "--out", str(tmp_path)])
+    assert rc == 2 and touched == [], why
+    assert why in capsys.readouterr().err
+
+
+def test_main_refuses_an_out_dir_inside_the_repository(monkeypatch):
+    monkeypatch.setenv("DRILL_SRC", LOCAL_SRC)
+    touched = []
+    monkeypatch.setattr(d, "dump", lambda *a, **k: touched.append("dump"))
+    rc = d.main(["--source-label", "local-test", "--source-env", "DRILL_SRC",
+                 "--out", str(d.REPO_ROOT / "BE" / "dumps")])
+    assert rc == 2 and touched == []
+
+
+def test_unknown_source_label_is_refused():
+    with pytest.raises(d.DrillRefused, match="unknown source label"):
+        d.check_source("staging", LOCAL_SRC, env(), expect_ref="", deny_ref="")
+
+
+def test_missing_pg_tool_is_refused(tmp_path):
+    with pytest.raises(d.DrillRefused, match="not found"):
+        d._tool(str(tmp_path), "pg_dump")
