@@ -10025,3 +10025,18 @@ decode path (json object hook AND msgpack ext hook), not only the one the adviso
   destinations are checked absent before `compose stop`, and every directory move uses `mv -T`.
   Regression: scenarios 10–13 of `scripts/tests/test_backup_restore.sh` (fixed `date` shim); the
   old scripts fail scenario 10.
+
+## test_mindmap_enrich: order-dependent title lookups (FIXED V9.4, 2026-12-03)
+
+- **Symptom:** `test_enrich_nested_children_become_detail_nodes` failed once in CI
+  (`assert [] == ['0']`, run 47084631631 on #250 at 9a52655), green on the next runs.
+- **Root cause:** `enrich_branches` runs branches in a thread pool and merges them with
+  `as_completed`. The fakes gave BOTH skeleton branches the same children, so two nodes shared each
+  title; the second branch filters key "0" out (not its key). `next(n for n in nodes if title == ...)`
+  picked whichever branch finished first. Same pattern in the "merges" and "numeric keys" tests.
+- **Fix:** the fakes answer children only for branch "1. Khái niệm"; a guard test asserts exactly
+  one such node exists. Test-only; the product filter was right all along.
+- **Regression:** 10 consecutive local runs of the file, all green.
+- **Prevention:** a fake for parallel work must give each worker a distinguishable answer, or the
+  assertion must not depend on merge order. Note for product: node ids in an enriched map still
+  follow completion order (not deterministic across runs).
