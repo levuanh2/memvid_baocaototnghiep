@@ -1,17 +1,17 @@
 import { expect, test } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { openMindAndZoom } from "./mindmapZoom.js";
 
-const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "qa-artifacts", "post-pr77-exact-selection");
+const OUT = artifactDir("post-pr77-exact-selection");
 fs.mkdirSync(OUT, { recursive: true });
 const CHILDREN = ["A", "B", "C", "D"];
 const marker = (id) => `me-export-check[data-node-id="${id}"]`;
 
 async function openSelection(page) {
   await page.goto("/fixture-harness.html?map=post-pr77");
-  await expect.poll(() => page.evaluate(() => Boolean(window.__STUDYMAP_FIXTURE__?.mind))).toBe(true);
-  await page.evaluate(() => window.__STUDYMAP_FIXTURE__.mind.scale(0.69));
+  await openMindAndZoom(page, 0.69);
   await expect(page.locator(".mm-floating-toolbar button").nth(1)).toContainText("69%");
   await page.getByRole("button", { name: "Xuất sơ đồ" }).click();
   await page.locator('input[name="mm-export-scope"][value="selected_branches"]').check();
@@ -55,21 +55,24 @@ async function exportSvg(page, pair, index) {
   expect(raw).toContain("viewBox=");
 }
 
-test("all six two-child pairs stay exact at 69% across mouse, Space, presets, reopen and cache reload", async ({ page }) => {
-  const pairs = [];
-  for (let i = 0; i < CHILDREN.length; i += 1) for (let j = i + 1; j < CHILDREN.length; j += 1) pairs.push([CHILDREN[i], CHILDREN[j]]);
-  for (let index = 0; index < pairs.length; index += 1) {
+// One test per pair (TIMING-1): the six pairs ran in one 45 s test and took 43-44 s on WebKit.
+// Each pair already started from a fresh page; splitting keeps every step and assertion.
+const PAIRS = [];
+for (let i = 0; i < CHILDREN.length; i += 1) for (let j = i + 1; j < CHILDREN.length; j += 1) PAIRS.push([CHILDREN[i], CHILDREN[j]]);
+PAIRS.forEach((pair, index) => {
+  const via = `${index % 2 === 1 ? "Space" : "mouse"}${index === 1 || index === 5 ? " after cache reload" : ""}`;
+  test(`two-child pair ${pair.join("+")} stays exact at 69% (${via})`, async ({ page }) => {
     await openSelection(page);
-    if (index === 1 || index === 5) await page.reload({ waitUntil: "networkidle" });
     if (index === 1 || index === 5) {
-      await page.evaluate(() => window.__STUDYMAP_FIXTURE__.mind.scale(0.69));
+      await page.reload({ waitUntil: "networkidle" });
+      await openMindAndZoom(page, 0.69);
       await page.getByRole("button", { name: "Xuất sơ đồ" }).click();
       await page.locator('input[value="selected_branches"]').check();
       await page.locator(".export-inline-action").click();
     }
-    await selectPair(page, pairs[index], index % 2 === 1);
-    await exportSvg(page, pairs[index], index);
-  }
+    await selectPair(page, pair, index % 2 === 1);
+    await exportSvg(page, pair, index);
+  });
 });
 
 test("checking then unchecking parent never selects descendants", async ({ page }) => {

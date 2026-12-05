@@ -1,8 +1,9 @@
 import { test, expect } from "@playwright/test";
+import { evidenceDir } from "../playwright.output.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-const evidenceDir = path.resolve(process.cwd(), "../docs/ui-ux-v4-design/round6-qa-evidence");
+const EVIDENCE_DIR = evidenceDir("ui-ux-v4-design/round6-qa-evidence");
 const summaryIds = Array.from({ length: 42 }, (_, index) => `doc-${index + 1}`)
   .filter((id) => !["doc-1", "doc-8", "doc-15", "doc-22", "doc-29", "doc-36"].includes(id));
 const viewports = [
@@ -13,7 +14,7 @@ const responsiveMatrixViewports = [
   [1440, 900], [1024, 768], [1023, 900], [768, 1024], [767, 1024], [390, 844], [320, 568],
 ];
 
-test.beforeAll(async () => mkdir(evidenceDir, { recursive: true }));
+test.beforeAll(async () => mkdir(EVIDENCE_DIR, { recursive: true }));
 
 test("desktop matrix has exact membership, count parity, and measured control density", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -46,8 +47,8 @@ test("desktop matrix has exact membership, count parity, and measured control de
       firstRowHeight: Math.round(rows[0].getBoundingClientRect().height),
     };
   });
-  await page.screenshot({ path: path.join(evidenceDir, "library-matrix-desktop-1440.png"), fullPage: false });
-  await writeFile(path.join(evidenceDir, "matrix-density-metrics.json"), `${JSON.stringify(metrics, null, 2)}\n`, "utf8");
+  await page.screenshot({ path: path.join(EVIDENCE_DIR, "library-matrix-desktop-1440.png"), fullPage: false });
+  await writeFile(path.join(EVIDENCE_DIR, "matrix-density-metrics.json"), `${JSON.stringify(metrics, null, 2)}\n`, "utf8");
   expect(metrics).toMatchObject({ rowCount: 42, uniqueUuidCount: 42 });
   expect(metrics.rowInteractiveControls).toBe(42 * 5);
 });
@@ -63,7 +64,7 @@ test("mobile uses the portalled complete-tools sheet with all seven learning sur
   await expect(dialog.locator('[data-surface="mindmap"]')).toBeVisible();
   await expect(dialog.locator('[data-surface="studymap"]')).toBeVisible();
   await expect(dialog.locator("[data-management-action]")).toHaveCount(4);
-  await page.screenshot({ path: path.join(evidenceDir, "library-matrix-mobile-390-tools.png"), fullPage: false });
+  await page.screenshot({ path: path.join(EVIDENCE_DIR, "library-matrix-mobile-390-tools.png"), fullPage: false });
 });
 
 for (const [width, height] of viewports) {
@@ -96,18 +97,20 @@ for (const [width, height] of viewports) {
         };
       });
       expect(geometry).toEqual({ globalOverflow: 0, clippedRows: [], clippedControls: 0, smallTargets: 0 });
-      await page.screenshot({ path: path.join(evidenceDir, `library-${width}x${height}-${theme}.png`), fullPage: false });
+      await page.screenshot({ path: path.join(EVIDENCE_DIR, `library-${width}x${height}-${theme}.png`), fullPage: false });
     });
   }
 }
 
-// The primary label is measured with the webfont (Inter, after document.fonts.ready) AND
-// with Google Fonts blocked (the system fallback a user sees while Inter loads or when it
-// cannot load). Post-merge #149 Fixture Smoke failed at 768px on doc-2 because the check
+// The primary label is measured with the webfont (Be Vietnam Pro, after document.fonts.ready)
+// AND with the font files blocked (the system fallback a user sees while it loads or when it
+// cannot load). V9.3 PR #214: the fonts are bundled with the app now, so the webfont run no longer
+// depends on a third party and is required, not skipped (it checked the retired Inter and skipped
+// at every width). Post-merge #149 Fixture Smoke failed at 768px on doc-2 because the check
 // ran before the font swap and only looked at scrollWidth.
 for (const [width, height] of responsiveMatrixViewports) for (const fonts of ["webfont", "fallback font"]) {
   test(`${width}px action rows contain every control and keep the primary action on one line (${fonts})`, async ({ page }) => {
-    if (fonts === "fallback font") await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
+    if (fonts === "fallback font") await page.route(/\.woff2?(\?|$)|fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
     await page.setViewportSize({ width, height });
     // domcontentloaded: a stalled Google Fonts request must not hold the "load" event and time
     // the test out before the webfont run can skip (Codex review 4).
@@ -130,28 +133,25 @@ for (const [width, height] of responsiveMatrixViewports) for (const fonts of ["w
     // With every Google request aborted nothing can be pending, so this must settle.
     if (fonts === "fallback font") expect(fontsSettled, "fonts did not settle with Google Fonts blocked").toBe(true);
     if (fonts === "webfont") {
-      test.skip(!fontsSettled, "Google Fonts did not settle within 8s; the fallback-font run covers this width");
-      // fonts.ready also resolves when a font FAILS to load; prove Inter 600 is really in use,
+      expect(fontsSettled, "bundled fonts did not settle within 8s").toBe(true);
+      // fonts.ready also resolves when a font FAILS to load; prove Be Vietnam Pro 600 is in use,
       // otherwise this "webfont" run would silently measure the fallback (Codex review).
       // fonts.check() is true for a family with no registered face (stylesheet blocked) and
-      // fonts.load() rejects when the font files fail, so require a loaded Inter FontFace,
+      // fonts.load() rejects when the font files fail, so require a loaded FontFace,
       // catch the rejection and bound the wait (Codex review 3).
-      const interLoaded = await page.evaluate(async () => {
+      const webfontLoaded = await page.evaluate(async () => {
         try {
           const faces = await Promise.race([
-            document.fonts.load("600 16px Inter", "Tiếp tục · Hướng dẫn ôn tập"),
+            document.fonts.load('600 16px "Be Vietnam Pro"', "Tiếp tục · Hướng dẫn ôn tập"),
             new Promise((resolve) => setTimeout(() => resolve(null), 5000)),
           ]);
           return Array.isArray(faces)
-            && faces.some((face) => face.family.replace(/["']/g, "") === "Inter" && face.status === "loaded");
+            && faces.some((face) => face.family.replace(/["']/g, "") === "Be Vietnam Pro" && face.status === "loaded");
         } catch {
           return false;
         }
       });
-      // Inter comes from Google Fonts. If it cannot load, say so and skip instead of failing the
-      // required gate on a third-party outage (Codex review 2); the fallback-font run of this
-      // width always runs and needs no network.
-      test.skip(!interLoaded, "Inter 600 could not load from Google Fonts; the fallback-font run covers this width");
+      expect(webfontLoaded, "bundled Be Vietnam Pro 600 is not in use").toBe(true);
     }
     // The intended grid must actually apply: an invalid grid-template-columns is dropped by the
     // browser and every row silently stacks into one column (Codex review 2, P1).
@@ -218,26 +218,26 @@ test("captures four task views, empty state, desktop menu, and bulk scope change
   for (const [view, count] of [["continue", 1], ["needs_summary", 36], ["needs_quiz", 35]]) {
     await page.locator(`[data-task-view="${view}"]`).click();
     await expect(page.locator("[data-document-row]")).toHaveCount(count);
-    await page.screenshot({ path: path.join(evidenceDir, `library-view-${view}.png`), fullPage: false });
+    await page.screenshot({ path: path.join(EVIDENCE_DIR, `library-view-${view}.png`), fullPage: false });
   }
   await page.goto("/round6-library-qa.html?query=khong-co-ket-qua");
   await expect(page.getByText("Không có tài liệu phù hợp")).toBeVisible();
-  await page.screenshot({ path: path.join(evidenceDir, "library-composed-empty.png"), fullPage: false });
+  await page.screenshot({ path: path.join(EVIDENCE_DIR, "library-composed-empty.png"), fullPage: false });
 
   await page.goto("/round6-library-qa.html");
   await page.locator("[data-document-row]").first().locator("[data-tools-trigger]").click();
   await expect(page.locator(".document-tools--desktop")).toBeVisible();
-  await page.screenshot({ path: path.join(evidenceDir, "library-desktop-more-menu.png"), fullPage: false });
+  await page.screenshot({ path: path.join(EVIDENCE_DIR, "library-desktop-more-menu.png"), fullPage: false });
   await page.keyboard.press("Escape");
 
   const rows = page.locator("[data-document-row]");
   await rows.nth(0).locator('input[type="checkbox"]').check();
   await rows.nth(1).locator('input[type="checkbox"]').check();
-  await page.screenshot({ path: path.join(evidenceDir, "library-bulk-before-task-change.png"), fullPage: false });
+  await page.screenshot({ path: path.join(EVIDENCE_DIR, "library-bulk-before-task-change.png"), fullPage: false });
   await page.locator('[data-task-view="needs_summary"]').click();
   await expect(page.locator('[data-document-id="doc-1"]')).toHaveCount(0);
   await expect(page.locator('[data-document-id="doc-2"] input[type="checkbox"]')).toBeChecked();
-  await page.screenshot({ path: path.join(evidenceDir, "library-bulk-after-task-change.png"), fullPage: false });
+  await page.screenshot({ path: path.join(EVIDENCE_DIR, "library-bulk-after-task-change.png"), fullPage: false });
 });
 
 test("320px tools sheet is contained, scrollable, and uses 44px targets", async ({ page }) => {
@@ -260,7 +260,7 @@ test("320px tools sheet is contained, scrollable, and uses 44px targets", async 
   expect(metrics.right).toBeLessThanOrEqual(metrics.width);
   expect(metrics.minTarget).toBeGreaterThanOrEqual(44);
   expect(metrics.scrollable).toBe(true);
-  await page.screenshot({ path: path.join(evidenceDir, "library-mobile-320-tools-dark.png"), fullPage: false });
+  await page.screenshot({ path: path.join(EVIDENCE_DIR, "library-mobile-320-tools-dark.png"), fullPage: false });
 });
 
 test("dark-mode keyboard and programmatic focus remain visibly tokenized", async ({ page }) => {
@@ -272,7 +272,7 @@ test("dark-mode keyboard and programmatic focus remain visibly tokenized", async
     const style = getComputedStyle(node);
     return [style.outlineStyle, style.outlineWidth];
   });
-  expect(taskFocus).toEqual(["solid", "2px"]);
+  expect(taskFocus).toEqual(["solid", "3px"]);  // V9.3: one 3px --focus ring
 
   const trigger = page.locator("[data-document-row]").first().locator("[data-tools-trigger]");
   await trigger.click();
@@ -283,6 +283,6 @@ test("dark-mode keyboard and programmatic focus remain visibly tokenized", async
     return [style.outlineStyle, style.outlineWidth, style.backgroundColor];
   });
   expect(menuFocus[0]).toBe("solid");
-  expect(menuFocus[1]).toBe("2px");
+  expect(menuFocus[1]).toBe("3px");
   expect(menuFocus[2]).not.toBe("rgba(0, 0, 0, 0)");
 });

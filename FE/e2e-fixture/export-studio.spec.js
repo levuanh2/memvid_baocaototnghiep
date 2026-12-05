@@ -15,6 +15,7 @@
 // text is real XML and IS asserted directly against the downloaded file's
 // own markup, not the DOM.
 import { test, expect } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,7 +25,7 @@ import { fileURLToPath } from "node:url";
 const markupOnly = (svg) => svg.replace(/data:[^)"']*/g, "");
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ARTIFACT_DIR = path.join(__dirname, "..", "qa-artifacts");
+const ARTIFACT_DIR = artifactDir();
 fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
 
 const MAP_A_ID = "fixture-map-a";
@@ -315,13 +316,13 @@ test.describe("Export Studio — fixture harness, real files", () => {
     expect(svgText).toContain("Kiến trúc hệ thống");
   });
 
-  test("appearance: font change (serif) and spacing change (compact) do not corrupt the exported SVG geometry", async ({ page }) => {
+  test("appearance: font change (Be Vietnam Pro) and spacing change (compact) do not corrupt the exported SVG geometry", async ({ page }) => {
     await openExportStudio(page);
     await chooseScope(page, "full");
     await clickNext(page);
     await chooseFormat(page, "svg");
     await clickNext(page); // -> appearance step
-    await page.getByRole("button", { name: "Serif (Spectral)" }).click();
+    await page.getByRole("button", { name: "Be Vietnam Pro", exact: true }).click();
     await page.getByRole("button", { name: "Bố cục" }).click();
     await page.getByRole("button", { name: "Gọn" }).click(); // spacing: compact
     await clickNext(page);

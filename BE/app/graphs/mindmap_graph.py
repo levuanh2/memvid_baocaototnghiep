@@ -15,6 +15,11 @@ from app.graphs.state import MindmapState
 from services.mindmap.pipeline import schema as mm_schema
 
 
+def _llm_disabled() -> bool:
+    from app.clients.llm_factory import llm_disabled
+    return llm_disabled()
+
+
 def build_mindmap_graph(*, data_dir: Path, index_meta_path: Path,
                         jobs_update: Callable[..., None] | None,
                         collect_input: Callable[..., dict],
@@ -87,7 +92,7 @@ def build_mindmap_graph(*, data_dir: Path, index_meta_path: Path,
         _set_job(state["job_id"], progress=15,
                  current_node="planning" if state.get("mm_input", {}).get("generation_intent") else "Skeleton")
         if state["mm_input"].get("generation_intent") and hasattr(pipeline, "guided_plan"):
-            if os.getenv("SKIP_MODEL_LOAD") != "1":
+            if not _llm_disabled():
                 from app.clients.llm_factory import PROVIDERS
                 if not PROVIDERS:
                     raise RuntimeError("guided_provider_not_configured")
@@ -119,7 +124,7 @@ def build_mindmap_graph(*, data_dir: Path, index_meta_path: Path,
         def _prog(p: int, msg: str) -> None:
             _set_job(state["job_id"], progress=p, current_node=msg)
         if state["mm_input"].get("generation_intent") and state.get("skeleton_method") == "guided_semantic_planner":
-            if os.getenv("SKIP_MODEL_LOAD") == "1":
+            if _llm_disabled():
                 nodes, degraded = state["skeleton"], True
             else:
                 nodes, degraded = _call_pipeline(
@@ -142,7 +147,7 @@ def build_mindmap_graph(*, data_dir: Path, index_meta_path: Path,
         _set_job(state["job_id"], progress=75,
                  current_node="generating_relations" if state.get("mm_input", {}).get("generation_intent") else "Relations")
         if state["mm_input"].get("generation_intent") and state.get("skeleton_method") == "guided_semantic_planner":
-            if os.getenv("SKIP_MODEL_LOAD") == "1":
+            if _llm_disabled():
                 rels, degraded = state.get("relations") or [], True
             else:
                 model_relations, degraded = _call_pipeline(

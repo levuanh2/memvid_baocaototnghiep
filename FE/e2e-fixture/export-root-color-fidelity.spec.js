@@ -1,10 +1,12 @@
 import { expect, test } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
+import { renderArtifact } from "./renderArtifact.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const OUT = path.join(HERE, "..", "qa-artifacts", "export-root-color-fidelity");
+const OUT = artifactDir("export-root-color-fidelity");
 
 const topic = (id) => `[data-nodeid="me${id}"]`;
 const marker = (id) => `me-export-check[data-node-id="${id}"]`;
@@ -70,7 +72,7 @@ async function exportFullSvg(page, filename) {
 }
 
 async function exportedStyleFromSvg(page, svg, id) {
-  await page.setContent(svg);
+  await renderArtifact(page, svg);
   return computedTopicStyle(page, id);
 }
 
@@ -137,7 +139,10 @@ test("D: export-only override changes the downloaded SVG but never the live canv
   await page.getByRole("button", { name: "Gốc", exact: true }).click();
   const fill = page.locator('[data-testid="appearance-mode-section"] input[type="color"]').first();
   await fill.fill("#A1B2C3");
-  await expect(fill).toHaveValue("#a1b2c3");
+  // The DOM value of <input type=color> is the engine's own serialization (WebKit: upper case,
+  // Chromium/Firefox: lower case). Case-insensitive here only; storage and API stay strict
+  // upper case (XB-6, owner decision 2026-11-30).
+  await expect(fill).toHaveValue(/^#a1b2c3$/i);
   expect(await computedTopicStyle(page, "ROOT")).toEqual(liveBefore);
 
   const svg = await downloadSvgFromAppearance(page, "export-only-root.svg");

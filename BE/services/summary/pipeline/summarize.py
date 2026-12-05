@@ -187,7 +187,8 @@ def summarize_sections(mm_input: dict, sections: list[dict], *, model: str | Non
     to before this change — this parameter is read nowhere except to decide
     whether to populate it."""
     out = [dict(s, summary="", key_points=[]) for s in sections]
-    if os.getenv("SKIP_MODEL_LOAD") == "1":
+    from app.clients.llm_factory import llm_disabled
+    if llm_disabled():
         if diagnostics_sink is not None:
             diagnostics_sink.extend(_blank_diag(s, status="skipped_model_load",
                                                 fallback_used=True, empty_output=True,

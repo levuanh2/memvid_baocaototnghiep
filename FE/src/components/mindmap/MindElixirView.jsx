@@ -29,6 +29,8 @@ import { resolveCanvasAppearance } from "../../utils/mindMapAppearanceV2";
 import { applyLiveCanvasAppearance } from "../../utils/mindMapAppearanceLiveApply";
 import Spinner from "../ui/Spinner";
 import OperationUsage from "../Layout/OperationUsage";
+import ConceptList from "./ConceptList";
+import { liveConceptNodes } from "../../utils/conceptList";
 import "./mindmap.css";
 
 // Round 2: moved to mindElixirTheme.js (importing it FROM here inside
@@ -157,6 +159,21 @@ export default function MindElixirView({ data, onRegenerate, regenerating, contr
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  // V93-F3 (N9/P7): the linear concept list, a panel over the canvas (works without it).
+  const [conceptListOpen, setConceptListOpen] = useState(false);
+  const [, setCanvasEditTick] = useState(0);
+  const conceptToggleRef = useRef(null);
+  const conceptPanelRef = useRef(null);
+  const conceptWasOpen = useRef(false);
+  // agy review of #231: focus enters the list when it opens and returns to the toggle on close.
+  useEffect(() => {
+    if (conceptListOpen) {
+      const panel = conceptPanelRef.current;
+      (panel?.querySelector('[role="treeitem"][tabindex="0"]') || panel?.querySelector("button"))?.focus();
+    }
+    else if (conceptWasOpen.current) conceptToggleRef.current?.focus();
+    conceptWasOpen.current = conceptListOpen;
+  }, [conceptListOpen]);
   const [zoom, setZoom] = useState(1);              // readout — nguồn sự thật là bus "scale"
   // Lỗi Lưu/Xuất PNG. Trước đây CHỈ có toast — toast tự tắt sau vài giây, mà lỗi lưu thì
   // map vẫn đang dirty: user quay đi quay lại là mất luôn lý do hỏng, tưởng đã lưu xong.
@@ -493,6 +510,7 @@ export default function MindElixirView({ data, onRegenerate, regenerating, contr
       });
       mind.bus.addListener("operation", () => {
         setDirty(true);
+        setCanvasEditTick((v) => v + 1); // V93-F3: the open concept list follows unsaved canvas edits
         reapplyRootOnly(mind);
       });
       // Clicking a per-node caret calls mind-elixir's own `expandNode`,
@@ -828,12 +846,15 @@ export default function MindElixirView({ data, onRegenerate, regenerating, contr
       // target ME-EXPORT-CHECK, then mouseup/click both retarget to the
       // canvas wrap div. The CSS fix alone was necessary but not
       // sufficient; this exclusion is the other half.
-      if (e.button !== 0 || e.target.closest("me-tpc, me-epd, me-export-check, .mm-floating-toolbar, .mm-legend, .mm-fullscreen-corner, .mm-selection-bar")) return;
+      if (e.button !== 0 || e.target.closest("me-tpc, me-epd, me-export-check, .mm-floating-toolbar, .mm-legend, .mm-fullscreen-corner, .mm-selection-bar, .mm-concept-panel")) return;
       pan = { x: e.clientX, y: e.clientY, id: e.pointerId };
       wrap.setPointerCapture?.(e.pointerId);
     };
     const onMove = (e) => {
       if (!pan || e.pointerId !== pan.id) return;
+      // No button held: the pointerup was lost (released outside the window, or a browser that
+      // drops it off-viewport). End the pan instead of letting a plain hover drag the canvas.
+      if (e.pointerType === "mouse" && e.buttons === 0) { onUp(e); return; }
       const dx = e.clientX - pan.x;
       const dy = e.clientY - pan.y;
       pan.x = e.clientX;
@@ -1044,10 +1065,11 @@ export default function MindElixirView({ data, onRegenerate, regenerating, contr
     // differences do not accumulate into visible viewport drift.
     const rootAfter = findTopicSafely(mind, mind.nodeData.id)?.getBoundingClientRect?.();
     if (rootCenterBefore && rootAfter) {
-      mind.move?.(
-        rootCenterBefore.x - (rootAfter.left + rootAfter.width / 2),
-        rootCenterBefore.y - (rootAfter.top + rootAfter.height / 2),
-      );
+      const dx = rootCenterBefore.x - (rootAfter.left + rootAfter.width / 2);
+      const dy = rootCenterBefore.y - (rootAfter.top + rootAfter.height / 2);
+      // Only a real offset is corrected. A floating-point residue (0.0001px with the bundled
+      // fonts, PR #214) rewrote the canvas transform although nothing visibly moved.
+      if (Math.abs(dx) >= 0.01 || Math.abs(dy) >= 0.01) mind.move?.(dx, dy);
     }
     // setRootOnly/expandNodeAll each call mind.refresh() internally, which
     // rewrites every topic's DOM wholesale and wipes any inline style
@@ -1302,6 +1324,7 @@ export default function MindElixirView({ data, onRegenerate, regenerating, contr
                   <Icon name="TriangleAlert" size={18} />
                   <span>{renderError || "Không thể dựng sơ đồ."}</span>
                   <button type="button" data-action="retry-mindmap-render" onClick={retryRender}>Thử lại</button>
+                  <button type="button" data-action="open-concept-list" onClick={() => setConceptListOpen(true)}>Xem danh sách khái niệm</button>
                 </>
               ) : (
                 <><Spinner size={14} /><span>Đang dựng sơ đồ…</span></>
@@ -1349,6 +1372,10 @@ export default function MindElixirView({ data, onRegenerate, regenerating, contr
           <div className="mm-floating-toolbar__sep" aria-hidden="true" />
           <button onClick={fitView} aria-label="Vừa khung" title="Vừa khung: thu/phóng để thấy toàn bộ sơ đồ (F)" className="icon-btn w-8 h-8">
             <Icon name="Scan" size={14} />
+          </button>
+          <button type="button" ref={conceptToggleRef} onClick={() => setConceptListOpen((v) => !v)} aria-pressed={conceptListOpen}
+            aria-controls="mm-concept-panel" aria-label="Danh sách khái niệm" title="Danh sách khái niệm: đọc sơ đồ theo thứ tự, dùng được bằng bàn phím" className="icon-btn w-8 h-8">
+            <Icon name="AlignJustify" size={14} />
           </button>
           {/* Round 8 REDESIGN — one contextual branch toggle, shown only
               when a node WITH CHILDREN is selected (never for a leaf, never
@@ -1413,6 +1440,19 @@ export default function MindElixirView({ data, onRegenerate, regenerating, contr
               onClick={() => { setSelectionModeActive(false); setExportOpen(true); }}>Tiếp tục</button>
             <button type="button" onClick={() => { setSelectionModeActive(false); setSelectedBranchIds(new Set()); setExportOpen(true); }}>Bỏ chọn và quay lại</button>
           </div>
+        )}
+        {conceptListOpen && (
+          <aside id="mm-concept-panel" ref={conceptPanelRef} className="mm-concept-panel" aria-labelledby="mm-concept-panel-title"
+            onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setConceptListOpen(false); } }}>
+            <div className="mm-concept-panel__head">
+              <h2 id="mm-concept-panel-title">Danh sách khái niệm</h2>
+              <button type="button" className="icon-btn w-8 h-8" aria-label="Đóng danh sách khái niệm" onClick={() => setConceptListOpen(false)}>
+                <Icon name="X" size={14} />
+              </button>
+            </div>
+            <p className="mm-concept-panel__hint">Chọn một khái niệm để chọn nút đó trên sơ đồ.</p>
+            <ConceptList nodes={liveConceptNodes(mindRef.current, data)} selectedId={controller?.selected?.id ?? null} onSelect={(id) => controller?.jumpTo?.(id)} />
+          </aside>
         )}
       </div>
 

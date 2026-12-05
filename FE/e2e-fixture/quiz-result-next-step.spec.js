@@ -4,6 +4,7 @@
 // server, API mocked at the network layer (pattern copied from
 // FE/e2e-fixture/library-mode-navigation.spec.js).
 import { test, expect } from "@playwright/test";
+import { evidenceDir } from "../playwright.output.js";
 import { mkdir } from "node:fs/promises";
 
 const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
@@ -14,7 +15,7 @@ const question = (i, verdict) => ({
   explanation: `Giải thích ${i}`,
 });
 
-const EVIDENCE_DIR = "../docs/ui-ux-v4-1/evidence/w2-1";
+const EVIDENCE_DIR = evidenceDir("ui-ux-v4-1/evidence/w2-1");
 
 async function mockAttempt(page, { result, masteries }) {
   await page.addInitScript(() => localStorage.setItem("memvid-token", "fixture-token"));
@@ -27,7 +28,7 @@ async function mockAttempt(page, { result, masteries }) {
   });
 }
 
-test.beforeAll(async () => { await mkdir(new URL(EVIDENCE_DIR, import.meta.url), { recursive: true }); });
+test.beforeAll(async () => { await mkdir(EVIDENCE_DIR, { recursive: true }); });
 
 test("wrong answers: primary is the review plan with weak-topic count, secondary is 'Xem lại câu chưa đúng'", async ({ page }) => {
   await mockAttempt(page, {

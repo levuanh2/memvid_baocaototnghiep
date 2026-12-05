@@ -2,12 +2,13 @@
 // centering (C) against REAL PNG artifacts from the export UI. Fake data only.
 // Every check decodes the downloaded PNG in the browser; none relies on a mock.
 import { test, expect } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ARTIFACT_DIR = path.join(__dirname, "..", "qa-artifacts", "export-v3-render");
+const ARTIFACT_DIR = artifactDir("export-v3-render");
 fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
 
 const ROOT = '[data-nodeid="meexport-v3-root"]';

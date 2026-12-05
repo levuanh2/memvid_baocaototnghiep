@@ -4,11 +4,14 @@
 // region now, not portaled as a focus-trapped overlay. Summary GENERATION
 // logic (SidebarRight's job/poller) is untouched — this component only ever
 // displays a finished record, exactly as SummaryModal did.
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MdProse } from "../ui/Markdown";
 import { Icon } from "../ui/Icon";
 import { normalizeSummaryRecord } from "../../utils/summaryJob";
 import { useStudyContext } from "../../study/useStudyContext";
+import { listDocuments } from "../../utils/studyApi";
+import { appendToNote, noteCandidates, NOTE_MAX } from "../../utils/notesPreview";
+import { summaryToText, summaryFileName, downloadSummaryTxt } from "../../utils/summaryExport";
 import OperationUsage from "./OperationUsage";
 
 const CHIP_CAP = 6;
@@ -28,7 +31,137 @@ function StudyList({ title, items }) {
   );
 }
 
-export default function SummaryPane({ data, onContextChange, toolbarExtra = null }) {
+const docName = (d) => d?.title || d?.filename || d?.document_id || "tài liệu";
+const SAVE_ERRORS = {
+  blocked: "Chưa lưu được: trình duyệt đang chặn lưu cục bộ.",
+  no_user: "Đăng nhập để lưu vào ghi chú.",
+  // V93-F6 integration: another tab saved this note over the draft typed here.
+  conflict: "Ghi chú này vừa được sửa ở tab khác. Mở chế độ Ghi chú để chọn bản giữ lại, rồi thử lại.",
+};
+
+// V93-F1 (N6): copy, save to the document's note, TXT. Client-side only; the document list is
+// the same read NotesPane makes. Saving appends to that user's note for that document and never
+// replaces it; when the summary's source matches more than one document the user picks one.
+function SummaryActions({ rec, userId, loadDocuments }) {
+  const [message, setMessage] = useState(null); // { text, error }
+  const [choice, setChoice] = useState(null); // { userId, summaryId, docs, picked }
+  const [busy, setBusy] = useState(false);
+  // A save belongs to the account and summary it started for; anything else drops its result.
+  const scope = useRef({ userId, id: rec.id });
+  scope.current = { userId, id: rec.id };
+  useEffect(() => { setMessage(null); setChoice(null); setBusy(false); }, [userId, rec.id]);
+  // #229 review (Codex P2): a picker belongs to the summary and account it was opened for; until the
+  // effect above clears it, a mismatched one is neither shown nor usable.
+  const openChoice = choice && choice.userId === userId && choice.summaryId === rec.id ? choice : null;
+  const saveButtonRef = useRef(null);
+  const pickerRef = useRef(null);
+  const [focusTarget, setFocusTarget] = useState(null); // "picker" | "save"
+  useEffect(() => {
+    if (focusTarget === "picker") pickerRef.current?.focus();
+    else if (focusTarget === "save") saveButtonRef.current?.focus();
+    if (focusTarget) setFocusTarget(null);
+  }, [focusTarget]);
+  const closeChoice = () => { setChoice(null); setFocusTarget("save"); };
+
+  const say = (text, error = false) => setMessage({ text, error });
+
+  const copy = async () => {
+    const owner = userId;
+    const summaryId = rec.id;
+    let ok = true;
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("no clipboard");
+      await navigator.clipboard.writeText(summaryToText(rec));
+    } catch {
+      ok = false;
+    }
+    if (scope.current.userId !== owner || scope.current.id !== summaryId) return;
+    if (ok) say("Đã sao chép tóm tắt.");
+    else say("Chưa sao chép được: trình duyệt không cho truy cập bộ nhớ tạm. Dùng Tải TXT để lấy nội dung.", true);
+  };
+
+  const download = () => {
+    try {
+      downloadSummaryTxt(rec);
+      say(`Đã tạo tệp ${summaryFileName(rec)}.`);
+    } catch {
+      say("Chưa tạo được tệp TXT.", true);
+    }
+  };
+
+  const saveTo = (owner, summaryId, doc) => {
+    if (scope.current.userId !== owner || scope.current.id !== summaryId) return;
+    const stamp = new Date().toLocaleString("vi-VN", { hour12: false });
+    const r = appendToNote(owner, doc.document_id, `[Tóm tắt thêm lúc ${stamp}]\n${summaryToText(rec)}`);
+    setChoice(null);
+    if (r.ok) say(`Đã thêm tóm tắt vào cuối ghi chú của “${docName(doc)}” trên trình duyệt này.`);
+    else if (r.error === "too_long") say(`Ghi chú của “${docName(doc)}” sẽ vượt giới hạn ${NOTE_MAX.toLocaleString("vi-VN")} ký tự, nên chưa lưu. Rút gọn ghi chú trong chế độ Ghi chú rồi thử lại.`, true);
+    else say(SAVE_ERRORS[r.error] || SAVE_ERRORS.blocked, true);
+  };
+
+  const startSave = async () => {
+    const owner = userId;
+    const summaryId = rec.id;
+    setMessage(null);
+    setBusy(true);
+    let docs;
+    try {
+      docs = await loadDocuments();
+    } catch {
+      if (scope.current.userId === owner && scope.current.id === summaryId) {
+        setBusy(false);
+        say("Không tải được danh sách tài liệu, nên chưa lưu. Thử lại.", true);
+      }
+      return;
+    }
+    if (scope.current.userId !== owner || scope.current.id !== summaryId) return;
+    setBusy(false);
+    const candidates = noteCandidates(rec.sources, docs);
+    if (candidates.length === 1) saveTo(owner, summaryId, candidates[0]);
+    else if (candidates.length > 1) { setChoice({ userId: owner, summaryId, docs: candidates, picked: "" }); setFocusTarget("picker"); }
+    else say("Không tìm thấy tài liệu của bản tóm tắt này trong Thư viện, nên chưa lưu.", true);
+  };
+
+  const picked = openChoice?.docs.find((d) => d.document_id === openChoice.picked) || null;
+
+  return (
+    <div className="summary-actions mb-4 flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Thao tác với tóm tắt">
+        <button type="button" className="notes-pane__btn inline-flex items-center gap-1.5" onClick={copy}>
+          <Icon name="Copy" size={14} />Sao chép
+        </button>
+        <button type="button" ref={saveButtonRef} className="notes-pane__btn inline-flex items-center gap-1.5" onClick={startSave}
+          disabled={!userId || busy || Boolean(openChoice)} aria-busy={busy || undefined}
+          title={userId ? undefined : "Đăng nhập để lưu vào ghi chú"}>
+          <Icon name="Pencil" size={14} />Lưu vào ghi chú
+        </button>
+        <button type="button" className="notes-pane__btn inline-flex items-center gap-1.5" onClick={download}>
+          <Icon name="Download" size={14} />Tải TXT
+        </button>
+      </div>
+      {openChoice && (
+        <div className="flex flex-wrap items-center gap-2 text-small" role="group" aria-label="Chọn tài liệu nhận ghi chú"
+          onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); closeChoice(); } }}>
+          <span>Nguồn này khớp nhiều tài liệu. Thêm vào ghi chú của:</span>
+          <select ref={pickerRef} aria-label="Tài liệu nhận ghi chú" className="notes-pane__select max-w-full min-w-0" value={openChoice.picked}
+            onChange={(e) => setChoice({ ...openChoice, picked: e.target.value })}>
+            <option value="">Chọn tài liệu…</option>
+            {openChoice.docs.map((d) => <option key={d.document_id} value={d.document_id}>{docName(d)}</option>)}
+          </select>
+          <button type="button" className="notes-pane__btn" disabled={!picked} onClick={() => { saveTo(openChoice.userId, openChoice.summaryId, picked); setFocusTarget("save"); }}>Lưu</button>
+          <button type="button" className="notes-pane__btn" onClick={closeChoice}>Huỷ</button>
+        </div>
+      )}
+      <p data-summary-action-status="" role={message?.error ? "alert" : "status"}
+        className={`text-small ${message?.error ? "notes-pane__alert" : "text-text-secondary"}`}
+        hidden={!message}>
+        {message?.text || ""}
+      </p>
+    </div>
+  );
+}
+
+export default function SummaryPane({ data, onContextChange, toolbarExtra = null, noteUserId = null, loadDocuments = listDocuments }) {
   // Study Context (Phase 4A.2) — cùng khoá STEM mà StudyMapView dùng. `rec.sources`
   // là mảng vì API hỗ trợ tóm tắt nhiều nguồn, nhưng luồng dùng thật của app luôn
   // đúng một tài liệu mỗi lượt mở — lấy phần tử đầu là đủ.
@@ -78,6 +211,7 @@ export default function SummaryPane({ data, onContextChange, toolbarExtra = null
       </div>
 
       <div className="p-5 max-w-[840px] mx-auto">
+        <SummaryActions rec={rec} userId={noteUserId} loadDocuments={loadDocuments} />
         {degraded && (
           <div className="mb-4 rounded-[7px] border px-3 py-2.5 text-small"
             style={{ borderColor: "var(--warn)", background: "color-mix(in srgb, var(--warn) 8%, transparent)", color: "var(--text-secondary)" }}>
