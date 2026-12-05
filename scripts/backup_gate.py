@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import gzip
 import hashlib
 import json
 import importlib.util
@@ -75,6 +76,11 @@ def _source_is(source: str, ref: str) -> bool:
 
 def _tar_ok(archive: Path) -> bool:
     try:
+        # tarfile stops at the tar end blocks and never reads the gzip trailer, so a truncated
+        # file can still list cleanly. Decompress to the end first: CRC and length are checked.
+        with gzip.open(archive, "rb") as g:
+            while g.read(1 << 20):
+                pass
         with tarfile.open(archive, "r:gz") as t:
             names = []
             for m in t:  # reads to the end: gzip CRC and tar headers are checked

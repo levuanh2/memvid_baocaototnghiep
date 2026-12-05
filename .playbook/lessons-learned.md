@@ -4589,3 +4589,21 @@ Codex review of #254 found three real gaps, all fixed with tests:
 - **Verify read only the manifest rows:** a `.partial` run or a manifest with a dropped row verified clean, and restore uploaded the subset. Now verify also requires a final name, `status: complete`, 0 failed, and listed = stored = rows with matching bytes.
 
 **Prevention:** a safety check that compares two caller-supplied values protects against typos of one, not of both. Bind to identity recorded by the tool itself.
+
+## A backup gate must check content, not labels (V9.5, #255)
+
+The first gate (6ead15c) passed its own fixture, which was made of `PGDMP fake dump bytes`, an
+empty Storage manifest and `tar bytes`. In other words it only checked JSON fields and checksums
+the operator supplied. Codex found three gaps:
+- **Fabricated content:** passed.
+- **Wrong project:** a real dump of another project passed. The report's `source` was never compared with the deploy's ref.
+- **Age window:** artifacts were dated against `created_utc - 24 h`, so they could be ~48 h old.
+
+**Fix:**
+- PGDMP magic, size and table count; dump `source` bound to `db.<ref>` or `postgres.<ref>`.
+- Full `storage_backup.verify` and at least one object.
+- gzip decompressed to the end, because `tarfile` alone accepted a truncated file whose sidecar matched. The tests caught this.
+- Every artifact must be younger than 24 h from now.
+- 27 tests.
+
+**Prevention:** build the test fixture from realistic artifacts. A fixture of placeholders proves the gate accepts placeholders. Residual risk: an operator with root fabricating a consistent set needs signed provenance (owner decision).

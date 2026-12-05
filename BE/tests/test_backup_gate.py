@@ -2,8 +2,10 @@
 wrong-project and wrong-release evidence."""
 import hashlib
 import importlib.util
+import io
 import json
 import os
+import tarfile
 import time
 from pathlib import Path
 
@@ -23,19 +25,26 @@ def world(tmp_path):
     env = tmp_path / "deploy.env"
     env.write_text(f"DATABASE_URL=x\nSUPABASE_URL=https://{REF}.supabase.co\n", encoding="utf-8")
     dump = tmp_path / "studymap-production-20261205-120000-ab12cd34.dump"
-    dump.write_bytes(b"PGDMP fake dump bytes")
+    dump.write_bytes(b"PGDMP\x01\x0e\x00 custom-format body")
     digest = hashlib.sha256(dump.read_bytes()).hexdigest()
     report = dump.with_suffix(".json")
-    report.write_text(json.dumps({"mode": "dump", "source_label": "production", "result": "PASS",
-                                  "dump_file": dump.name, "dump_sha256": digest}), encoding="utf-8")
+    report.write_text(json.dumps({
+        "mode": "dump", "source_label": "production", "result": "PASS", "dump_file": dump.name,
+        "dump_sha256": digest, "dump_bytes": dump.stat().st_size, "tables": 27,
+        "source": f"postgresql://postgres.{REF}:***@aws-0-x.pooler.supabase.com:5432/postgres"}),
+        encoding="utf-8")
     run = tmp_path / f"storage-{REF}-20261205T120000Z-1a2b3c4d"
     (run / "objects").mkdir(parents=True)
-    (run / "manifest.jsonl").write_text("", encoding="utf-8")
-    (run / "summary.json").write_text(json.dumps({"status": "complete", "project_ref": REF}), encoding="utf-8")
+    body = b"stored object"
+    obj = hashlib.sha256(body).hexdigest()
+    (run / "objects" / obj).write_bytes(body)
+    (run / "manifest.jsonl").write_text(
+        json.dumps({"key": "user-1/doc.pdf", "size": len(body), "sha256": obj}) + "\n", encoding="utf-8")
+    (run / "summary.json").write_text(json.dumps({
+        "status": "complete", "project_ref": REF, "listed": 1, "stored": 1, "failed": 0,
+        "bytes": len(body)}), encoding="utf-8")
     archive = tmp_path / "memvid-data-20261205-120000-AbC123.tar.gz"
-    archive.write_bytes(b"tar bytes")
-    archive.with_name(archive.name + ".sha256").write_text(
-        f"{hashlib.sha256(b'tar bytes').hexdigest()}  {archive.name}\n", encoding="utf-8")
+    write_tar(archive, {"data/checkpoints.sqlite": b"SQLite format 3\x00"})
     manifest = tmp_path / "release-backup.json"
     rc = g.main(["record", "--project-ref", REF, "--release-sha", SHA, "--pg-report", str(report),
                  "--pg-dump", str(dump), "--storage-run", str(run), "--ec2-archive", str(archive),
@@ -43,6 +52,24 @@ def world(tmp_path):
     assert rc == 0
     return {"env": env, "dump": dump, "report": report, "run": run, "archive": archive,
             "manifest": manifest, "tmp": tmp_path}
+
+
+def write_tar(archive, members):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as t:
+        for name, data in members.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            t.addfile(info, io.BytesIO(data))
+    archive.write_bytes(buf.getvalue())
+    archive.with_name(archive.name + ".sha256").write_text(
+        f"{hashlib.sha256(buf.getvalue()).hexdigest()}  {archive.name}\n", encoding="utf-8")
+
+
+def set_report(w, **changes):
+    r = json.loads(w["report"].read_text(encoding="utf-8"))
+    r.update(changes)
+    w["report"].write_text(json.dumps(r), encoding="utf-8")
 
 
 def check(w, sha=SHA, manifest=None, extra=()):
@@ -143,3 +170,80 @@ def test_record_refuses_to_overwrite_or_to_record_bad_evidence(world):
                    "--pg-dump", str(world["dump"]), "--storage-run", str(world["run"]),
                    "--ec2-archive", str(world["archive"]), "--out", str(out)]) == 1
     assert not out.exists()
+
+
+# Codex V9.5 #255 review: labels alone must not pass; content and provenance are checked.
+
+def test_bytes_that_are_not_a_pg_dump_are_refused(world, capsys):
+    data = b"not a dump at all"
+    world["dump"].write_bytes(data)
+    digest = hashlib.sha256(data).hexdigest()
+    set_report(world, dump_sha256=digest, dump_bytes=len(data))
+    edit_manifest(world, postgres={**json.loads(world["manifest"].read_text())["postgres"], "sha256": digest})
+    assert check(world) == 1
+    assert "custom-format" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("source", [
+    f"postgresql://postgres.{OTHER}:***@aws-0-x.pooler.supabase.com:5432/postgres",
+    f"postgresql://postgres:***@db.{OTHER}.supabase.co:5432/postgres",
+    "postgresql://postgres@127.0.0.1:5432/studymap_test",
+    None,
+])
+def test_dump_from_another_project_is_refused(world, source, capsys):
+    set_report(world, source=source)
+    assert check(world) == 1
+    assert "not taken from this project" in capsys.readouterr().err
+
+
+def test_direct_db_host_of_this_project_passes(world):
+    set_report(world, source=f"postgresql://postgres:***@db.{REF}.supabase.co:5432/postgres")
+    assert check(world) == 0
+
+
+def test_report_without_tables_or_with_another_size_is_refused(world):
+    set_report(world, tables=0)
+    assert check(world) == 1
+    set_report(world, tables=27, dump_bytes=1)
+    assert check(world) == 1
+
+
+def test_empty_or_unverifiable_storage_backup_is_refused(world):
+    s = world["run"] / "summary.json"
+    s.write_text(json.dumps({"status": "complete", "project_ref": REF, "listed": 0, "stored": 0,
+                             "failed": 0, "bytes": 0}), encoding="utf-8")
+    (world["run"] / "manifest.jsonl").write_text("", encoding="utf-8")
+    assert check(world) == 1  # empty
+    obj = next((world["run"] / "objects").iterdir())
+    s.write_text(json.dumps({"status": "complete", "project_ref": REF, "listed": 1, "stored": 1,
+                             "failed": 0, "bytes": 13}), encoding="utf-8")
+    (world["run"] / "manifest.jsonl").write_text(
+        json.dumps({"key": "user-1/doc.pdf", "size": 13, "sha256": obj.name}) + "\n", encoding="utf-8")
+    assert check(world) == 0
+    obj.write_bytes(b"tampered body")
+    assert check(world) == 1  # storage_backup.verify re-hashes
+
+
+@pytest.mark.parametrize("members", [{"../escape": b"x"}, {"/abs/path": b"x"}, {}])
+def test_archive_with_unsafe_or_no_members_is_refused(world, members):
+    write_tar(world["archive"], members)
+    assert check(world) == 1
+
+
+def test_truncated_archive_with_matching_sidecar_is_refused(world):
+    data = world["archive"].read_bytes()[:-20]
+    world["archive"].write_bytes(data)
+    world["archive"].with_name(world["archive"].name + ".sha256").write_text(
+        f"{hashlib.sha256(data).hexdigest()}  {world['archive'].name}\n", encoding="utf-8")
+    assert check(world) == 1
+
+
+def test_artifact_older_than_the_window_is_refused_even_under_a_new_manifest(world):
+    # Was: freshness measured from created_utc - 24 h, so a 46 h old dump passed under a
+    # 23 h old manifest. Now every artifact must be younger than 24 h, measured from now.
+    old = time.time() - 30 * 3600
+    for p in (world["dump"], world["report"]):
+        os.utime(p, (old, old))
+        assert check(world) == 1
+        os.utime(p, None)
+    assert check(world) == 0

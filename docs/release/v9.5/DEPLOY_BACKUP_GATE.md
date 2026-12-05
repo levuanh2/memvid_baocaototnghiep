@@ -15,10 +15,11 @@ refuses unless all of these hold:
 | `project_ref` equals the ref in `SUPABASE_URL` of the deploy env | a backup of another project, or an env with no Supabase ref |
 | `release_sha` equals the SHA being deployed (full 40 hex) | a backup taken for another release |
 | `created_utc` is no older than 24 h and not in the future | stale or forward-dated manifests |
+| Every artifact and the PostgreSQL report are younger than 24 h, measured from **now** | an old artifact under a fresh manifest (before the V9.5 review fix the window was ~48 h) |
 | PostgreSQL: the `pg_restore_drill` report says `mode: dump`, `source_label: production` and `result: PASS`, names the dump, and the dump hashes to the recorded sha256 | missing, failed, non-production or altered dumps |
-| Storage: a `storage_backup` run that is not `.partial`, with `status: complete` for the same ref | missing or unfinished Storage backups, or ones from another project |
-| EC2: a `backup.sh` archive whose `.sha256` names it and matches | missing or tampered archives |
-| Every artifact is no older than the window | an old artifact under a fresh manifest |
+| PostgreSQL content: the file starts with `PGDMP` (custom format), its size equals the report's `dump_bytes`, the report lists at least one table, and its `source` is this project (`db.<ref>.supabase.co` or pooler user `postgres.<ref>`) | fabricated bytes; a real dump of another project |
+| Storage: a `storage_backup` run that is not `.partial`, with `status: complete` for the same ref, at least one object, and a clean `storage_backup.verify` (re-hash, counts, safe keys) | missing, unfinished, empty or tampered Storage backups, or ones from another project |
+| EC2: a `backup.sh` archive whose `.sha256` names it and matches, and which decompresses to the end as tar.gz with at least one member and no absolute or `..` names | missing, tampered, truncated or non-tar archives |
 
 The operator records the manifest on the EC2 host once the three backups are copied there. All
 four paths must be on the host:
@@ -32,8 +33,17 @@ python3 scripts/backup_gate.py record --project-ref <prod ref> --release-sha <fu
 
 `record` runs the same checks and refuses to overwrite an existing manifest.
 
+**Limit (owner decision):** the gate stops missing, stale, partial, corrupt and wrong-project
+backups. It cannot stop someone with root on the EC2 host from fabricating a consistent set on
+purpose: the reports are written by the operator's own tools. Closing that needs signed
+provenance (for example the backup host signs the manifest with a key the deploy host only
+verifies).
+
+The gate imports `BE/scripts/storage_backup.py`, so it needs PR #254 merged first. `python3`
+must exist on the host; if it does not, the gate call fails and the deploy stops.
+
 **Tests**
-- `BE/tests/test_backup_gate.py`: 14 cases covering fake, stale, future, missing, wrong-project, wrong-release, altered and partial evidence, plus no overwrite.
+- `BE/tests/test_backup_gate.py`: 27 cases: fake, stale (manifest and artifacts), future, missing, wrong-project (env and dump source), wrong-release, altered, partial, empty, non-PGDMP, truncated or unsafe archives, plus no overwrite.
 - `scripts/tests/test_deploy_pinning.sh`:
   - the gate runs before the migration, with the release SHA;
   - a refused gate means no migration and no activation;
