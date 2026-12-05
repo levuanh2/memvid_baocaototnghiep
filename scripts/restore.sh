@@ -33,6 +33,9 @@ if [ -f "$ARCHIVE.sha256" ]; then
   ( cd "$(dirname "$ARCHIVE")" && sha256sum -c --status "$(basename "$ARCHIVE").sha256" ) \
     || die "checksum mismatch: $ARCHIVE does not match $ARCHIVE.sha256"
   log "checksum ok"
+elif [[ "$(basename "$ARCHIVE")" =~ ^memvid-data-[0-9]{8}-[0-9]{6}-[A-Za-z0-9]{6}\.tar\.gz$ ]]; then
+  # backup.sh publishes this name only after its checksum (Codex V9.5 P2): no sidecar = unfinished.
+  die "no $ARCHIVE.sha256: this backup never finished; refusing"
 else
   log "WARNING: no $ARCHIVE.sha256 (archive made before checksums); relying on the checks below"
 fi
@@ -81,12 +84,19 @@ fi
 
 STAMP="$(date '+%Y%m%d-%H%M%S')"
 ASIDE=""
+# Never reuse an existing destination: `mv dir existing-dir` nests instead of failing, which
+# would hide the live data inside an old aside copy (Codex V9.5 P2). Checked before the stop.
+ASIDE_NAME="${DATA_DIR}.pre-restore-${STAMP}"
+FAILED_NAME="${DATA_DIR}.failed-restore-${STAMP}"
+for dest in "$ASIDE_NAME" "$FAILED_NAME"; do
+  [ ! -e "$dest" ] || die "$dest already exists; retry in a second. Nothing was changed"
+done
 # After `compose stop` every failure puts the previous data back and restarts (Codex #249).
 activation_failed() {
   log "ERROR: activation failed; putting the previous data back"
   if [ -n "$ASIDE" ] && [ -d "$ASIDE" ]; then
-    [ ! -e "$DATA_DIR" ] || mv "$DATA_DIR" "${DATA_DIR}.failed-restore-${STAMP}"
-    mv "$ASIDE" "$DATA_DIR"
+    [ ! -e "$DATA_DIR" ] || mv -T "$DATA_DIR" "$FAILED_NAME"
+    mv -T "$ASIDE" "$DATA_DIR"
   fi
   compose up -d || log "ERROR: the stack did not start; data in $DATA_DIR is the previous data"
   die "restore failed during activation; previous data is back in $DATA_DIR"
@@ -96,11 +106,11 @@ log "stopping services"
 compose stop || activation_failed
 
 if [ -d "$DATA_DIR" ]; then
-  ASIDE="${DATA_DIR}.pre-restore-${STAMP}"
-  log "moving current data dir aside: $ASIDE"
-  mv "$DATA_DIR" "$ASIDE" || activation_failed
+  log "moving current data dir aside: $ASIDE_NAME"
+  mv -T "$DATA_DIR" "$ASIDE_NAME" || activation_failed
+  ASIDE="$ASIDE_NAME"
 fi
-mv "$STAGE/$DATA_NAME" "$DATA_DIR" || activation_failed
+mv -T "$STAGE/$DATA_NAME" "$DATA_DIR" || activation_failed
 
 log "starting services"
 compose up -d || activation_failed

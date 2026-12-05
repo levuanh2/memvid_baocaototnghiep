@@ -4581,3 +4581,10 @@ verify (checksum, listing, paths, required files), stage the full extraction nex
 check the staged content (SQLite `integrity_check`), and only then stop, swap with `mv`, start.
 Never `tar` a live SQLite file (WAL rows may sit in `-wal`); use the online backup API. Test the
 refusal paths by asserting the stack was never called and the data dir is byte-identical.
+
+## Never trust a timestamp to make a name unique; never `mv` a directory onto a name (V9.5, 2026-12-05)
+
+Two runs in one second share a `%Y%m%d-%H%M%S` name, and `mv` silently replaces a file or nests a
+directory inside an existing one. Reserve names with exclusive creation (`mktemp`, `O_EXCL`,
+`open(..., "x")`), publish the checksum before the artifact it vouches for, refuse an existing
+destination before any destructive step, and use `mv -T` for directories. Test with a frozen clock.

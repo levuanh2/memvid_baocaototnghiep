@@ -10014,3 +10014,14 @@ decode path (json object hook AND msgpack ext hook), not only the one the adviso
   `compose stop` moves the new data to `data.failed-restore-<stamp>`, puts the previous data back
   and restarts; backup and restore take the deploy lock, so neither runs during a deploy, rollback
   or the other. Regression: scenarios 7–9 of `scripts/tests/test_backup_restore.sh`.
+- **Codex V9.5 phase A (2026-12-05), name collisions:** archive names had one-second
+  resolution and `mv` replaced an earlier archive and its `.sha256`; a failed `sha256sum` after the
+  `mv` left a final-name archive without a sidecar, which restore accepted. `restore.sh` moved
+  `data/` into `data.pre-restore-<stamp>` with plain `mv`, which NESTS into an existing directory
+  instead of failing, then reported success. Root cause: names assumed uniqueness from the clock,
+  and `mv src existing-dir` does not fail. Fix: the archive name is reserved by `mktemp --suffix`
+  (random part); the checksum is computed on the partial and published before the archive; a
+  new-format name without a sidecar is refused as an unfinished backup; the aside/failed
+  destinations are checked absent before `compose stop`, and every directory move uses `mv -T`.
+  Regression: scenarios 10–13 of `scripts/tests/test_backup_restore.sh` (fixed `date` shim); the
+  old scripts fail scenario 10.

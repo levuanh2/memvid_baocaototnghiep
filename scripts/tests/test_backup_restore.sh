@@ -178,3 +178,42 @@ if [ -z "${NO_FLOCK:-}" ]; then
 else
   printf 'NOTE: flock unavailable on this machine; lock scenario runs in CI only\n'
 fi
+
+# 10. Two backups in the same second: two archives, each with its own valid checksum.
+FIXED="$TMP/fixed-date"; mkdir -p "$FIXED"
+printf '#!/usr/bin/env bash\necho 20261205-120000\n' >"$FIXED/date"; chmod +x "$FIXED/date"
+seed_data
+PATH="$FIXED:$PATH" run backup.sh; [ "$status" -eq 0 ] || { cat "$OUTPUT" >&2; fail "first same-second backup"; }
+PATH="$FIXED:$PATH" run backup.sh; [ "$status" -eq 0 ] || { cat "$OUTPUT" >&2; fail "second same-second backup"; }
+SAME=( "$BACKUP_DIR"/memvid-data-20261205-120000-*.tar.gz )
+[ "${#SAME[@]}" -eq 2 ] || fail "same-second backups: expected 2 archives, got ${#SAME[@]}"
+for a in "${SAME[@]}"; do
+  ( cd "$BACKUP_DIR" && sha256sum -c --status "$(basename "$a").sha256" ) || fail "same-second archive $a: bad checksum"
+done
+pass "same-second backups never overwrite each other"
+
+# 11. Checksum step fails: no archive is left under a final name.
+BROKEN="$TMP/broken-sha"; mkdir -p "$BROKEN"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$BROKEN/sha256sum"; chmod +x "$BROKEN/sha256sum"
+printf '#!/usr/bin/env bash\necho 20261205-130000\n' >"$BROKEN/date"; chmod +x "$BROKEN/date"
+PATH="$BROKEN:$PATH" run backup.sh
+[ "$status" -ne 0 ] || fail "backup reported success without a checksum"
+! ls "$BACKUP_DIR"/memvid-data-20261205-130000-* >/dev/null 2>&1 || fail "failed backup left files behind"
+pass "checksum failure: nothing published"
+
+# 12. A new-format archive without its checksum is an unfinished backup: refused.
+cp "${SAME[0]}" "$BACKUP_DIR/memvid-data-20261205-140000-AbC123.tar.gz"
+restore_refused "$BACKUP_DIR/memvid-data-20261205-140000-AbC123.tar.gz" "new-format archive without checksum"
+
+# 13. The aside destination already exists: refused before the stack stops; old copy intact.
+seed_data
+mkdir -p "$DATA_DIR.pre-restore-20261205-120000"; printf keep >"$DATA_DIR.pre-restore-20261205-120000/marker"
+before="$(cd "$DATA_DIR" && find . -type f | sort | xargs cat | cksum)"
+: >"$DOCKER_LOG"
+PATH="$FIXED:$PATH" run restore.sh "${SAME[0]}" --yes
+[ "$status" -ne 0 ] || fail "restore reused an existing aside directory"
+[ ! -s "$DOCKER_LOG" ] || fail "aside collision: stack touched"
+[ "$(cat "$DATA_DIR.pre-restore-20261205-120000/marker")" = keep ] || fail "aside collision: old copy changed"
+[ ! -e "$DATA_DIR.pre-restore-20261205-120000/$(basename "$DATA_DIR")" ] || fail "aside collision: live data nested"
+[ "$(cd "$DATA_DIR" && find . -type f | sort | xargs cat | cksum)" = "$before" ] || fail "aside collision: data changed"
+pass "existing aside destination: refused, nothing nested"

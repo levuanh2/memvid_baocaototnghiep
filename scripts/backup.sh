@@ -23,11 +23,15 @@ acquire_deploy_lock "$LOCK_FILE"
 
 mkdir -p "$BACKUP_DIR"
 STAMP="$(date '+%Y%m%d-%H%M%S')"
-NAME="memvid-data-${STAMP}.tar.gz"
-ARCHIVE="$BACKUP_DIR/$NAME"
+# The final name is reserved by mktemp (exclusive create): two runs in the same second get two
+# names, and no run can replace an earlier archive or its checksum (Codex V9.5 P2).
+ARCHIVE="$(mktemp --suffix=.tar.gz "$BACKUP_DIR/memvid-data-${STAMP}-XXXXXX")"
+NAME="$(basename "$ARCHIVE")"
+PUBLISHED=0
 DATA_NAME="$(basename "$DATA_DIR")"
 STAGE="$(mktemp -d "$BACKUP_DIR/.stage-XXXXXX")"
-trap 'rm -rf "$STAGE" "$ARCHIVE.partial"' EXIT
+# An unfinished run removes only what it created: its staging, its partials, its reserved name.
+trap 'rm -rf "$STAGE" "$ARCHIVE.partial" "$ARCHIVE.sha256.partial"; [ "$PUBLISHED" = 1 ] || rm -f "$ARCHIVE" "$ARCHIVE.sha256"' EXIT
 
 log "snapshotting SQLite files under $DATA_DIR"
 python3 - "$DATA_DIR" "$STAGE/$DATA_NAME" <<'PY'
@@ -52,7 +56,14 @@ tar -cf "$STAGE/data.tar" \
 if [ -d "$STAGE/$DATA_NAME" ]; then tar -rf "$STAGE/data.tar" -C "$STAGE" "$DATA_NAME"; fi
 gzip -c "$STAGE/data.tar" >"$ARCHIVE.partial"
 tar -tzf "$ARCHIVE.partial" >/dev/null || die "archive verification failed"
-mv "$ARCHIVE.partial" "$ARCHIVE"
-( cd "$BACKUP_DIR" && sha256sum "$NAME" >"$NAME.sha256" )
+# Checksum first, archive second: a file under its final name always has its sidecar, and a
+# failed checksum step leaves no usable-looking archive behind (Codex V9.5 P2).
+HASH="$(sha256sum "$ARCHIVE.partial" | cut -d' ' -f1)" || die "checksum failed"
+[[ "$HASH" =~ ^[0-9a-f]{64}$ ]] || die "checksum failed"
+printf '%s  %s\n' "$HASH" "$NAME" >"$ARCHIVE.sha256.partial"
+mv -f "$ARCHIVE.sha256.partial" "$ARCHIVE.sha256"
+mv -f "$ARCHIVE.partial" "$ARCHIVE"   # replaces only the empty file reserved for this run
+( cd "$BACKUP_DIR" && sha256sum -c --status "$NAME.sha256" ) || die "published archive does not match its checksum"
+PUBLISHED=1
 
 log "backup complete: $ARCHIVE ($(du -h "$ARCHIVE" | cut -f1)), checksum $ARCHIVE.sha256"
