@@ -4614,3 +4614,21 @@ with `O_EXCL` reservation, and a run that raised renames its dump to `.dump.inco
 `test_same_second_runs_never_share_artifacts`, `test_failed_run_marks_its_dump_incomplete`, plus
 the live probes in V9.5 `evidence/pg-drill-session-bound.txt`. Prevention: whenever a guard and a
 write are separate processes, move the guard into the writer's session or transaction.
+
+## A dump rendered offline does not know the server it will run on (V9.5, #250)
+
+**Symptom:** the first live CI run of the session-bound restore failed on PostgreSQL 16:
+`psql ... restore.sql:13: ERROR: unrecognized configuration parameter "transaction_timeout"`.
+
+**Root cause:** #250 moved the restore from `pg_restore --dbname` to `pg_restore --file` + one
+`psql` session (so the guard and the write share a connection). Connected, pg_restore 17 emits
+`SET transaction_timeout` only to servers that have it; rendering to a file it cannot know, so
+it always emits it. The client tools (17) were newer than the target server (16). Unit tests
+stubbed `_run`, so only the live test could see it.
+
+**Fix:** `version_portable()` replaces exactly that line with a psql `\if` on the writing
+session's own `server_version_num`. No pre-check, so no new check/use gap.
+
+**Prevention / regression:** `test_transaction_timeout_runs_only_on_servers_that_know_it`
+(unit) and `test_pg_restore_drill_live.py` on the CI PG16 service. Any further move from a
+connected tool to rendered SQL must be run live against an older server, not only stubbed.

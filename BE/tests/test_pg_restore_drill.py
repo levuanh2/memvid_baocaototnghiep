@@ -266,6 +266,16 @@ def test_restore_ignores_symlinks_planted_beside_the_dump(no_db, tmp_path):
     assert victim.read_text(encoding="utf-8") == "keep"
 
 
+def test_transaction_timeout_runs_only_on_servers_that_know_it():
+    sql = "SET statement_timeout = 0;\nSET transaction_timeout = 0;\nSET x = 'SET transaction_timeout = 0;';\n"
+    out = d.version_portable(sql)
+    assert out.split("\n")[1:5] == [
+        "SELECT current_setting('server_version_num')::int >= 170000 AS drill_has_tt \\gset",
+        "\\if :drill_has_tt", "SET transaction_timeout = 0;", "\\endif"]
+    assert out.count("SET transaction_timeout = 0;") == 2  # the quoted one is untouched
+    assert d.version_portable("SET a = 1;\n") == "SET a = 1;\n"
+
+
 def test_binding_guard_checks_identity_name_markers_and_emptiness():
     sql = d.binding_guard_sql("7312", "gate1_restore_test")
     for needle in ("current_database() <> 'gate1_restore_test'", "IS DISTINCT FROM '7312'",

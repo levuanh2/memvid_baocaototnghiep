@@ -327,11 +327,26 @@ def restore(target_url: str, dump_file: Path, pg_bin: str, env, source_identity=
         # and emptiness itself: if the server changed, the guard raises and nothing is written.
         _run([_tool(pg_bin, "pg_restore"), "--no-owner", "--no-acl", f"--use-list={use_list}",
               f"--file={script}", str(dump_file)], child)
+        if script.is_file():  # absent only when _run is stubbed; psql then fails on it anyway
+            script.write_text(version_portable(script.read_text(encoding="utf-8")), encoding="utf-8")
         _run([_tool(pg_bin, "psql"), "--no-psqlrc", "--quiet", "--set=ON_ERROR_STOP=1",
               "--single-transaction", f"--file={guard}", f"--file={script}",
               f"--dbname={dsn}"], child)
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+TT_LINE = "SET transaction_timeout = 0;"
+
+
+def version_portable(sql: str) -> str:
+    """pg_restore >= 17 rendering to --file cannot see the target server, so it always emits
+    `SET transaction_timeout = 0;`, which servers before 17 reject (CI, PG16). Connected
+    restores skipped it by version. Decide in the writing session itself: psql runs the SET
+    only when that server knows the setting. Only this exact line is touched."""
+    block = ("SELECT current_setting('server_version_num')::int >= 170000 AS drill_has_tt \\gset\n"
+             "\\if :drill_has_tt\n" + TT_LINE + "\n\\endif")
+    return "\n".join(block if line == TT_LINE else line for line in sql.split("\n"))
 
 
 def binding_guard_sql(approved_target_id: str, live_db: str) -> str:
