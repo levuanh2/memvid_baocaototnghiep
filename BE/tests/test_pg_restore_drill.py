@@ -1,4 +1,6 @@
 """Fail-closed target/source rules of scripts.pg_restore_drill (no database needed)."""
+import json
+
 import pytest
 
 from scripts import pg_restore_drill as d
@@ -224,11 +226,69 @@ def test_restore_is_one_transaction_without_owner_acl_or_password_in_argv(no_db)
     use, f = no_db
     calls = use(("gate1_restore_test", 0, False))
     d.restore(LOCAL_DST, f, "", env(), ("999", "app_test"), "111")
-    (argv, child), = calls
-    for flag in ("--single-transaction", "--exit-on-error", "--no-owner", "--no-acl"):
-        assert flag in argv
-    assert any(a.startswith("--use-list=") for a in argv)
-    assert PW not in " ".join(argv) and child["PGPASSWORD"] == PW
+    (to_sql, child1), (write, child) = calls
+    assert to_sql[0] == "pg_restore" and not any(a.startswith("--dbname") for a in to_sql)
+    for flag in ("--no-owner", "--no-acl"):
+        assert flag in to_sql
+    assert any(a.startswith("--use-list=") for a in to_sql)
+    # One session, one transaction: the guard file runs first, on the connection that writes.
+    assert write[0] == "psql"
+    for flag in ("--single-transaction", "--set=ON_ERROR_STOP=1", "--no-psqlrc"):
+        assert flag in write
+    files = [a for a in write if a.startswith("--file=")]
+    assert files[0].endswith(".guard.sql") and files[1].endswith(".restore.sql")
+    assert PW not in " ".join(to_sql + write) and child["PGPASSWORD"] == PW
+    assert not list(f.parent.glob("*.sql")) and not list(f.parent.glob("*.toc"))
+
+
+def test_binding_guard_checks_identity_name_markers_and_emptiness():
+    sql = d.binding_guard_sql("7312", "gate1_restore_test")
+    for needle in ("current_database() <> 'gate1_restore_test'", "IS DISTINCT FROM '7312'",
+                   "pg_roles", "'%namespace'", "public is not empty"):
+        assert needle in sql
+    assert "o''x_test" in d.binding_guard_sql("1", "o'x_test")
+    with pytest.raises(d.DrillRefused, match="numeric system_identifier"):
+        d.binding_guard_sql("1' or '1'='1", "gate1_restore_test")
+
+
+def test_same_second_runs_never_share_artifacts(monkeypatch, tmp_path):
+    monkeypatch.setenv("DRILL_SRC", LOCAL_SRC)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setattr(d.time, "strftime", lambda fmt: "20261205-120000")
+
+    def fake_dump(url, path, pg_bin):
+        assert path.exists() and path.stat().st_size == 0  # reserved, not someone else's
+        path.write_bytes(b"dump")
+        return {"alembic": "r1", "tables": {"users": 1}, "identity": ("1", "app_test")}
+    monkeypatch.setattr(d, "dump", fake_dump)
+    monkeypatch.setattr(d, "dump_tables", lambda f, b: {"users"})
+    for _ in range(2):
+        assert d.main(["--source-label", "local-test", "--source-env", "DRILL_SRC",
+                       "--out", str(tmp_path)]) == 0
+    assert len(list(tmp_path.glob("*.dump"))) == 2 and len(list(tmp_path.glob("*.json"))) == 2
+
+
+def test_failed_run_marks_its_dump_incomplete(monkeypatch, tmp_path):
+    monkeypatch.setenv("DRILL_SRC", LOCAL_SRC)
+    monkeypatch.setenv("DRILL_DST", LOCAL_DST)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+
+    def fake_dump(url, path, pg_bin):
+        path.write_bytes(b"dump")
+        return {"alembic": "r1", "tables": {"users": 1}, "identity": ("1", "app_test")}
+
+    def boom(*a):
+        raise RuntimeError("psql exited 3")
+    monkeypatch.setattr(d, "dump", fake_dump)
+    monkeypatch.setattr(d, "dump_tables", lambda f, b: {"users"})
+    monkeypatch.setattr(d, "restore", boom)
+    rc = d.main(["--source-label", "local-test", "--source-env", "DRILL_SRC",
+                 "--target-env", "DRILL_DST", "--target-cluster-id", "1", "--out", str(tmp_path)])
+    assert rc == 1
+    assert not list(tmp_path.glob("*.dump"))
+    assert len(list(tmp_path.glob("*.dump.incomplete"))) == 1
+    failed = json.loads(next(tmp_path.glob("*.FAILED.json")).read_text(encoding="utf-8"))
+    assert failed["result"] == "ERROR"
 
 
 def test_main_skips_restore_when_the_dump_lacks_a_table(monkeypatch, tmp_path, capsys):

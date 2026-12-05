@@ -39,6 +39,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -311,13 +312,57 @@ def restore(target_url: str, dump_file: Path, pg_bin: str, env, source_identity=
     toc = subprocess.run([_tool(pg_bin, "pg_restore"), "--list", str(dump_file)],
                          capture_output=True, text=True, check=True).stdout
     use_list = dump_file.with_suffix(".toc")
+    guard = dump_file.with_suffix(".guard.sql")
+    script = dump_file.with_suffix(".restore.sql")
     use_list.write_text(without_public_schema(toc), encoding="utf-8")
+    guard.write_text(binding_guard_sql(str(approved_target_id), live_db), encoding="utf-8")
     try:
-        _run([_tool(pg_bin, "pg_restore"), "--no-owner", "--no-acl", "--exit-on-error",
-              "--single-transaction", f"--use-list={use_list}", f"--dbname={dsn}",
-              str(dump_file)], child)
+        # The checks above ran on their own connection; a port forward or listener can change
+        # before the next one opens (Codex V9.5 P1). So the write happens in ONE psql session
+        # and ONE transaction that first re-checks cluster id, database name, Supabase markers
+        # and emptiness itself: if the server changed, the guard raises and nothing is written.
+        script.touch(mode=0o600)  # plain SQL of the dump: same personal data; created private
+        _run([_tool(pg_bin, "pg_restore"), "--no-owner", "--no-acl", f"--use-list={use_list}",
+              f"--file={script}", str(dump_file)], child)
+        _run([_tool(pg_bin, "psql"), "--no-psqlrc", "--quiet", "--set=ON_ERROR_STOP=1",
+              "--single-transaction", f"--file={guard}", f"--file={script}",
+              f"--dbname={dsn}"], child)
     finally:
-        use_list.unlink()
+        for f in (use_list, guard, script):
+            f.unlink(missing_ok=True)
+
+
+def binding_guard_sql(approved_target_id: str, live_db: str) -> str:
+    """Runs first inside the restore transaction, on the connection that writes."""
+    if not approved_target_id.isdigit():
+        raise DrillRefused("--target-cluster-id must be the numeric system_identifier")
+    roles = ", ".join("'" + r.replace("'", "''") + "'" for r in sorted(HOSTED_MARKER_ROLES))
+    db = live_db.replace("'", "''")
+    return f"""DO $drill_guard$
+DECLARE n bigint := 0; c bigint; r record;
+BEGIN
+  IF current_database() <> '{db}' THEN
+    RAISE EXCEPTION 'drill guard: connected database is not the checked one';
+  END IF;
+  IF (SELECT system_identifier::text FROM pg_control_system()) IS DISTINCT FROM '{approved_target_id}' THEN
+    RAISE EXCEPTION 'drill guard: cluster is not the approved one';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN ({roles})) THEN
+    RAISE EXCEPTION 'drill guard: Supabase-managed server';
+  END IF;
+  FOR r IN SELECT cl.relname, a.attname FROM pg_attribute a JOIN pg_class cl ON cl.oid = a.attrelid
+           WHERE cl.relnamespace = 'pg_catalog'::regnamespace AND cl.relkind = 'r' AND a.attnum > 0
+             AND a.atttypid = 'oid'::regtype AND a.attname LIKE '%namespace' LOOP
+    EXECUTE format('SELECT count(*) FROM pg_catalog.%I WHERE %I = %L::regnamespace',
+                   r.relname, r.attname, 'public') INTO c;
+    n := n + c;
+  END LOOP;
+  IF n <> 0 THEN
+    RAISE EXCEPTION 'drill guard: public is not empty';
+  END IF;
+END
+$drill_guard$;
+"""
 
 
 def without_public_schema(toc: str) -> str:
@@ -346,6 +391,7 @@ def main(argv=None) -> int:
     p.add_argument("--pg-bin", default="", help="directory with pg_dump/pg_restore")
     a = p.parse_args(argv)
     env = os.environ
+    dump_file = None
     try:
         pg = libpq_target_vars_set()
         if pg:  # psycopg reads them from this process even when the URL names a host (agy #250)
@@ -362,7 +408,11 @@ def main(argv=None) -> int:
         mode = plan(a.source_label, source_url, target_url, env,
                     expect_ref=a.expect_ref, deny_ref=a.deny_ref)
         out.mkdir(parents=True, exist_ok=True)
-        dump_file = out / f"studymap-{a.source_label}-{time.strftime('%Y%m%d-%H%M%S')}.dump"
+        # Unique and reserved with O_EXCL: a second run in the same second must never replace
+        # an earlier dump or its report (Codex V9.5 P2).
+        dump_file = out / (f"studymap-{a.source_label}-{time.strftime('%Y%m%d-%H%M%S')}"
+                           f"-{secrets.token_hex(4)}.dump")
+        os.close(os.open(dump_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
         report = {"mode": mode, "source_label": a.source_label, "source": sanitize(source_url),
                   "dump_file": dump_file.name}
         print(f"[drill] {mode}: source {a.source_label} {sanitize(source_url)}")
@@ -387,7 +437,8 @@ def main(argv=None) -> int:
             report["verify_seconds"] = round(time.monotonic() - t2, 2)
         report["problems"] = problems
         report["result"] = "PASS" if not problems else "FAIL"
-        dump_file.with_suffix(".json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+        with dump_file.with_suffix(".json").open("x", encoding="utf-8") as f:
+            f.write(json.dumps(report, indent=2))
         for k in ("alembic", "tables", "rows", "dump_bytes", "dump_seconds", "restore_seconds",
                   "verify_seconds", "result"):
             if k in report:
@@ -400,7 +451,19 @@ def main(argv=None) -> int:
         return 2
     except Exception as e:  # tool failure: no URL in the message (libpq errors omit passwords)
         print(f"[drill] FAILED: {type(e).__name__}: {e}", file=sys.stderr)
+        _mark_incomplete(dump_file, f"{type(e).__name__}")
         return 1
+
+
+def _mark_incomplete(dump_file, why: str) -> None:
+    """A run that raised must not leave a `.dump` that looks like a finished one (Codex V9.5 P3)."""
+    if dump_file is None or not dump_file.exists():
+        return
+    dump_file.replace(dump_file.with_suffix(".dump.incomplete"))
+    failed = dump_file.with_suffix(".FAILED.json")
+    if not failed.exists():
+        failed.write_text(json.dumps({"result": "ERROR", "error": why,
+                                      "dump_file": dump_file.name + ".incomplete"}), encoding="utf-8")
 
 
 if __name__ == "__main__":
