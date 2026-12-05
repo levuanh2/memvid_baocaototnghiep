@@ -4572,3 +4572,19 @@ that did not run (skipped without an explicit `test.skip`) or have an unknown st
 executed tests, and on any given smoke spec with no test for the engine; outputs are ignored.
 Prevention: when a script replaces an exit code, list every way the runner signals failure and
 add a regression test for each (`scripts/xb-smoke-verdict.test.js`).
+
+## A destructive restore validates everything before its first destructive step (V9.4, 2026-12-03)
+
+`restore.sh` stopped services and moved the data dir aside, then let `tar -x` be the first check of
+the archive; a bad archive meant downtime plus a half-written data dir. Order for any restore:
+verify (checksum, listing, paths, required files), stage the full extraction next to the target,
+check the staged content (SQLite `integrity_check`), and only then stop, swap with `mv`, start.
+Never `tar` a live SQLite file (WAL rows may sit in `-wal`); use the online backup API. Test the
+refusal paths by asserting the stack was never called and the data dir is byte-identical.
+
+## Never trust a timestamp to make a name unique; never `mv` a directory onto a name (V9.5, 2026-12-05)
+
+Two runs in one second share a `%Y%m%d-%H%M%S` name, and `mv` silently replaces a file or nests a
+directory inside an existing one. Reserve names with exclusive creation (`mktemp`, `O_EXCL`,
+`open(..., "x")`), publish the checksum before the artifact it vouches for, refuse an existing
+destination before any destructive step, and use `mv -T` for directories. Test with a frozen clock.

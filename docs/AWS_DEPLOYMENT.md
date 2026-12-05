@@ -339,10 +339,17 @@ with the frontend — that's a separate rollback on Render if ever needed.
 scripts/backup.sh
 ```
 
-Tars `/opt/memvid/data` (index, memory/sqlite, checkpoints, input_docs) into
-`/opt/memvid/backups/memvid-data-<timestamp>.tar.gz`. Does **not** back up
-Postgres or Supabase Storage — those are Supabase-managed and backed up on
-Supabase's own schedule, not from this instance.
+Archives `/opt/memvid/data` (index, memory/sqlite, checkpoints, input_docs) into
+`/opt/memvid/backups/memvid-data-<timestamp>.tar.gz` plus a `.sha256` file. The stack may
+keep running: every `*.sqlite` file is copied with SQLite's online backup API (consistent,
+includes rows still in the `-wal` file) instead of being tarred raw, and each snapshot must
+pass `PRAGMA integrity_check`. Needs `python3` on the host (already a deploy prerequisite).
+
+It does **not** back up Postgres or Supabase Storage. On the Supabase **Free plan** (the
+current production plan) nothing backs them up automatically: no daily backup, no PITR.
+Before any release that runs migrations, take a logical Postgres backup yourself
+(`pg_dump --format=custom` as the table owner over the session pooler) and export the Storage
+bucket; see `docs/release/v9.3/GATE1_HOSTED_TEST_PLAN.md` §5.
 
 Run on a cron schedule per your retention needs — nothing here schedules it
 automatically.
@@ -354,8 +361,15 @@ scripts/restore.sh /opt/memvid/backups/memvid-data-<timestamp>.tar.gz
 ```
 
 Destructive — stops the stack, moves the current `data/` dir aside (kept as
-`data.pre-restore-<timestamp>`, not deleted), extracts the archive, restarts.
+`data.pre-restore-<timestamp>`, not deleted), puts the archive's `data/` in place, restarts.
 Prompts for confirmation unless run with a trailing `--yes`.
+
+Fail-closed: **before** the stack is stopped the archive must match its `.sha256` (when
+present), be a readable `.tar.gz` whose members all sit under `data/`, contain
+`memory/checkpoints.sqlite`, extract completely into a staging directory, and every SQLite
+file in it must pass `PRAGMA integrity_check`. Any failure leaves the running stack and its
+data untouched. Scenarios: `scripts/tests/test_backup_restore.sh` (CI job "Deploy script
+tests").
 
 ## Updating
 
