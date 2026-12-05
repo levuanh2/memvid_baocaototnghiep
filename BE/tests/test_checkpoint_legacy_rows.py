@@ -68,9 +68,32 @@ def test_legacy_checkpoint_state_loads(tmp_path):
 
 
 def test_legacy_pending_interrupt_is_visible(tmp_path):
-    state = _legacy_graph(tmp_path).get_state(CONFIG)
-    interrupts = [i for t in state.tasks for i in t.interrupts]
-    assert [i.value for i in interrupts] == [{"question": QUESTION, "n_docs": 1}]
+    """What the HITL gate reads (main._detect_query_interrupt -> hitl.pending_review). On 0.2 it
+    comes from get_state().tasks; on 1.x the task id changed (trigger channel `retrieve` became
+    `branch:to:review`), so it comes from the checkpoint's pending writes. Same payload on both."""
+    from app.graphs.hitl import pending_review
+    assert pending_review(_legacy_graph(tmp_path), "legacy-thread-1") == {"question": QUESTION, "n_docs": 1}
+
+
+def test_legacy_interrupt_write_keeps_the_0_2_task_id(tmp_path):
+    """Root cause, pinned: the stored write's task id is the 0.2 uuid5 over trigger `retrieve`."""
+    import sqlite3
+    from hashlib import sha1
+    from uuid import UUID
+    cp_id, task_id = sqlite3.connect(FIXTURE).execute(
+        "select checkpoint_id, task_id from writes where channel = '__interrupt__'").fetchone()
+    h = sha1(UUID(cp_id).bytes, usedforsecurity=False)
+    h.update(b"".join(p.encode() for p in ("review", "2", "review", "__pregel_pull", "retrieve")))
+    x = h.hexdigest()
+    assert task_id == f"{x[:8]}-{x[8:12]}-{x[12:16]}-{x[16:20]}-{x[20:32]}"
+
+
+def test_finished_thread_has_no_pending_review(tmp_path):
+    from langgraph.types import Command
+    from app.graphs.hitl import pending_review
+    graph = _legacy_graph(tmp_path)
+    graph.invoke(Command(resume="approved"), CONFIG)
+    assert pending_review(graph, "legacy-thread-1") is None
 
 
 def test_legacy_paused_thread_resumes_to_the_end(tmp_path):

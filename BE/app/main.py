@@ -2234,22 +2234,11 @@ from app.application.shared import (  # noqa: E402
 
 
 def _detect_query_interrupt(graph: Any, thread_id: str) -> Optional[dict]:
-    """HITL: phát hiện graph đang tạm dừng tại interrupt().
+    """HITL: payload review nếu graph đang tạm dừng tại interrupt(), ngược lại None.
 
-    langgraph 0.2.x KHÔNG đặt key '__interrupt__' trong kết quả invoke → đọc qua get_state().
-    Trả về payload review (dict) nếu đang chờ duyệt, ngược lại None.
-    """
-    try:
-        st = graph.get_state({"configurable": {"thread_id": thread_id}})
-    except Exception:
-        return None
-    if not getattr(st, "next", None):
-        return None
-    for task in getattr(st, "tasks", []) or []:
-        intrs = getattr(task, "interrupts", None) or ()
-        if intrs:
-            return getattr(intrs[0], "value", None) or {}
-    return None
+    Gồm cả review treo từ trước khi nâng langgraph 0.2 -> 1.x (xem app/graphs/hitl.py)."""
+    from app.graphs.hitl import pending_review
+    return pending_review(graph, thread_id)
 
 
 def _mark_query_interrupted(jid: str, review: dict) -> None:
