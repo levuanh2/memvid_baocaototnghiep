@@ -4580,3 +4580,12 @@ Adding the backup-gate scenarios to `test_deploy_pinning.sh` right after scenari
 log and passed vacuously. `test_deploy_guard_mutations.sh` caught it (`owner-url-not-passed
 escaped the harness`). Rule: new scenarios go after the last assertion of the previous one, and
 every new guard gets its own mutation (`backup-gate-ignored`).
+
+## Storage restore: trust the backup's own identity, encode every key segment (V9.5, #254)
+
+Codex review of #254 found three real gaps, all fixed with tests:
+- **Deny ref from the caller:** `--deny-ref` was only checked against `--expect-ref`. A mistyped deny ref with URL and expect-ref both on production allowed an upload into an empty production bucket. Now the denied project is the backup's own `summary.json` `project_ref`, and the target must differ from it.
+- **Key traversal:** `quote(key)` keeps `/`, so `../otherbucket/x` was normalised by `requests` into another bucket. Now `object_url()` refuses empty, `.`, `..`, control and backslash segments and encodes each segment with `safe=""`. Unsafe keys in a listing are counted as failed and never fetched.
+- **Verify read only the manifest rows:** a `.partial` run or a manifest with a dropped row verified clean, and restore uploaded the subset. Now verify also requires a final name, `status: complete`, 0 failed, and listed = stored = rows with matching bytes.
+
+**Prevention:** a safety check that compares two caller-supplied values protects against typos of one, not of both. Bind to identity recorded by the tool itself.
