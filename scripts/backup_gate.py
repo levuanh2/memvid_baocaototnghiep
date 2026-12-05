@@ -16,6 +16,17 @@ is present, newer than the window start and intact:
   * EC2: a backup.sh archive whose .sha256 names it and matches.
 There is no override flag: a failed gate means fix the backup and rerun the deploy.
 Standard library only; prints no secret and no object name.
+
+Content, not just labels (Codex V9.5 #255): the dump must be a PostgreSQL custom-format archive
+(PGDMP) of the size the report states, taken from THIS project (report `source` host
+db.<ref>.supabase.co or pooler user postgres.<ref>), with at least one table; the Storage run
+must pass storage_backup's full verify and hold at least one object; the EC2 archive must read
+to the end as tar.gz with safe member names. Every artifact and the report must be younger than
+--max-age-hours, measured from now.
+
+Limit: this stops missing, stale, partial, corrupt and wrong-project backups. It cannot stop an
+operator with root on the host who deliberately fabricates a consistent set; that needs signed
+provenance (owner decision).
 """
 from __future__ import annotations
 
@@ -23,8 +34,10 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import importlib.util
 import re
 import sys
+import tarfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -42,6 +55,37 @@ def _sha256(p: Path) -> str:
         for block in iter(lambda: f.read(1 << 20), b""):
             h.update(block)
     return h.hexdigest()
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _storage_verify(run: Path) -> list:
+    spec = importlib.util.spec_from_file_location(
+        "storage_backup", REPO_ROOT / "BE" / "scripts" / "storage_backup.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.verify(run, quiet=True)
+
+
+def _source_is(source: str, ref: str) -> bool:
+    u = urlsplit(source or "")
+    return (u.hostname or "") == f"db.{ref}.supabase.co" or (u.username or "").endswith(f".{ref}")
+
+
+def _tar_ok(archive: Path) -> bool:
+    try:
+        with tarfile.open(archive, "r:gz") as t:
+            names = []
+            for m in t:  # reads to the end: gzip CRC and tar headers are checked
+                names.append(m.name)
+                if m.isfile():
+                    f = t.extractfile(m)
+                    while f and f.read(1 << 20):
+                        pass
+    except (OSError, tarfile.TarError, EOFError):
+        return False
+    return bool(names) and not any(n.startswith("/") or ".." in Path(n).parts for n in names)
 
 
 def _now() -> dt.datetime:
@@ -105,7 +149,7 @@ def check_manifest(m: dict, ref: str, release_sha: str, max_age_hours: float) ->
         out.append("manifest is dated in the future")
     if now - created > dt.timedelta(hours=max_age_hours):
         out.append(f"manifest is older than {max_age_hours} h")
-    start = created - dt.timedelta(hours=max_age_hours)
+    start = now - dt.timedelta(hours=max_age_hours)
 
     pg = m.get("postgres") or {}
     report, dump = Path(pg.get("report") or "/nonexistent"), Path(pg.get("dump") or "/nonexistent")
@@ -120,6 +164,16 @@ def check_manifest(m: dict, ref: str, release_sha: str, max_age_hours: float) ->
             out.append("PostgreSQL report is not a PASSing production dump")
         if r.get("dump_file") != dump.name:
             out.append("PostgreSQL report names another dump file")
+        if not _source_is(r.get("source"), ref):
+            out.append("PostgreSQL dump was not taken from this project")
+        if not isinstance(r.get("tables"), int) or r["tables"] < 1:
+            out.append("PostgreSQL report lists no tables")
+        with dump.open("rb") as f:
+            if f.read(5) != b"PGDMP":
+                out.append("PostgreSQL dump is not a pg_dump custom-format archive")
+        if r.get("dump_bytes") != dump.stat().st_size:
+            out.append("PostgreSQL dump size differs from its report")
+        _fresh(report, start, "PostgreSQL report", out)
         digest = _sha256(dump)
         if digest != pg.get("sha256") or digest != r.get("dump_sha256"):
             out.append("PostgreSQL dump does not match its recorded checksum")
@@ -136,6 +190,13 @@ def check_manifest(m: dict, ref: str, release_sha: str, max_age_hours: float) ->
             s = {}
         if s.get("status") != "complete" or s.get("project_ref") != ref:
             out.append("Storage backup is not a complete backup of this project")
+        if not isinstance(s.get("stored"), int) or s["stored"] < 1:
+            out.append("Storage backup holds no objects")
+        try:
+            if _storage_verify(run):
+                out.append("Storage backup fails verification")
+        except Exception:  # noqa: BLE001 - any failure to verify is a refusal
+            out.append("Storage backup could not be verified")
         _fresh(summary, start, "Storage backup", out)
 
     archive = Path((m.get("ec2") or {}).get("archive") or "/nonexistent")
@@ -146,6 +207,8 @@ def check_manifest(m: dict, ref: str, release_sha: str, max_age_hours: float) ->
         parts = side.read_text(encoding="utf-8").split()
         if len(parts) != 2 or parts[1].lstrip("*") != archive.name or parts[0] != _sha256(archive):
             out.append("EC2 archive does not match its .sha256")
+        elif not _tar_ok(archive):
+            out.append("EC2 archive is not a readable tar.gz with safe member names")
         _fresh(archive, start, "EC2 archive", out)
     return out
 
