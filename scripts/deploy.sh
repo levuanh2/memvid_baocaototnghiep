@@ -151,6 +151,14 @@ compose build
 if [ -n "$DEPLOY_SHA" ]; then
   require_current_main "before migration"
 fi
+# V9.5 Phase D: no migration without a fresh, intact backup of THIS project for THIS release
+# (PostgreSQL dump, Storage, EC2 data). No override, break-glass included: fix the backup and
+# rerun. docs/release/v9.5/BACKUP_RUNBOOK.md, "Pre-migration backup gate".
+BACKUP_MANIFEST="${MEMVID_BACKUP_MANIFEST:-$BACKUP_DIR/release-backup.json}"
+log "step 5a/7: checking the pre-migration backup ($BACKUP_MANIFEST)"
+python3 "$SCRIPT_DIR/backup_gate.py" check --manifest "$BACKUP_MANIFEST" --env-file "$ENV_FILE" \
+  --release-sha "$APP_BUILD_SHA" \
+  || die "pre-migration backup gate refused — migration NOT run; the running backend was left as is"
 log "step 5/7: running database migration (scripts.run_migrations — the sanctioned production entry point)"
 compose_migration backend python -m scripts.run_migrations --moi-truong production
 
