@@ -219,10 +219,12 @@ def test_main_reports_refusal_without_the_key(monkeypatch, tmp_path, capsys):
 TEST = "testtesttesttesttest"
 
 
-def test_mislabelled_deny_ref_cannot_clear_the_source_project_as_target(tmp_path):
+def test_mislabelled_deny_ref_cannot_clear_the_source_project_as_target(tmp_path, monkeypatch):
     # Codex V9.5 #254 P1: SUPABASE_URL and --expect-ref both name the project the backup came
     # from (production), --deny-ref names something else. The backup itself says where it came
-    # from, so this is refused before anything is listed or uploaded.
+    # from, so this is refused before anything is listed or uploaded, even if the source ref
+    # were wrongly put on the allowlist.
+    monkeypatch.setattr(sb, "APPROVED_TEST_REFS", frozenset({REF, TEST}))
     run = sb.backup(env(), REF, tmp_path, s=FakeStorage(OBJS))
     target = FakeStorage({})
     with pytest.raises(sb.Refused, match="project this backup came from"):
@@ -280,3 +282,25 @@ def test_duplicate_or_unsafe_listing_keeps_the_run_partial(tmp_path, monkeypatch
     run = sb.backup(env(), REF, tmp_path, s=fake)
     assert run.name.endswith(".partial")
     assert "../x" not in fake.gets
+
+
+@pytest.fixture(autouse=True)
+def _approved_test_project(monkeypatch):
+    # The fake test project used by the restore tests; production never is.
+    monkeypatch.setattr(sb, "APPROVED_TEST_REFS", frozenset({"testtesttesttesttest"}))
+
+
+def test_restore_into_an_unapproved_project_is_refused_whatever_the_labels(tmp_path):
+    """Codex V9.5 #254 round 2 P1: a backup of project A (REF) restored with --deny-ref A and a
+    target that is really production (PROD) passed every label check. The target must be on
+    the reviewed allowlist."""
+    run = sb.backup(env(), REF, tmp_path, s=FakeStorage(OBJS))
+    target = FakeStorage({})
+    with pytest.raises(sb.Refused, match="approved test project"):
+        sb.restore(run, env(PROD), PROD, REF, s=target)
+    assert target.uploads == []
+
+
+def test_shipped_allowlist_is_empty(monkeypatch):
+    monkeypatch.undo()
+    assert sb.APPROVED_TEST_REFS == frozenset()

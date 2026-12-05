@@ -273,7 +273,17 @@ def verify(run: Path, quiet: bool = False, final: bool = True) -> list[str]:
     return problems
 
 
+#: Projects a restore may write to. Reviewed in Git, independent of the backup's own files and of
+#: the caller's arguments (Codex V9.5 #254 round 2 P1: a backup of test project A restored "into a
+#: test project" whose ref is really production B). Empty = every restore is refused. Add a ref
+#: only for a free test project the owner created for drills, through a reviewed PR.
+APPROVED_TEST_REFS: frozenset = frozenset()
+
+
 def restore(run: Path, env, expect_ref: str, deny_ref: str, s=None) -> int:
+    if expect_ref not in APPROVED_TEST_REFS:
+        raise Refused("the target is not an approved test project (APPROVED_TEST_REFS in "
+                      "storage_backup.py, changed only by a reviewed PR)")
     if not deny_ref or deny_ref == expect_ref:
         raise Refused("restore needs --deny-ref (the production ref), different from --expect-ref")
     base, key, bucket = project(env, expect_ref)
