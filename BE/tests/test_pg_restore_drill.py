@@ -269,10 +269,11 @@ def test_restore_ignores_symlinks_planted_beside_the_dump(no_db, tmp_path):
 def test_transaction_timeout_runs_only_on_servers_that_know_it():
     sql = "SET statement_timeout = 0;\nSET transaction_timeout = 0;\nSET x = 'SET transaction_timeout = 0;';\n"
     out = d.version_portable(sql)
-    assert out.split("\n")[1:5] == [
-        "SELECT current_setting('server_version_num')::int >= 170000 AS drill_has_tt \\gset",
-        "\\if :drill_has_tt", "SET transaction_timeout = 0;", "\\endif"]
-    assert out.count("SET transaction_timeout = 0;") == 2  # the quoted one is untouched
+    lines = out.split("\n")
+    assert lines[1] == d.TT_PORTABLE and lines[0] == "SET statement_timeout = 0;"
+    assert "\\" not in d.TT_PORTABLE  # no psql meta-command: pg_restore >= 17.6 emits \restrict
+    assert "server_version_num')::int >= 170000" in lines[1]
+    assert lines[2] == "SET x = 'SET transaction_timeout = 0;';"  # the quoted one is untouched
     assert d.version_portable("SET a = 1;\n") == "SET a = 1;\n"
 
 

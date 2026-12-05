@@ -342,11 +342,14 @@ TT_LINE = "SET transaction_timeout = 0;"
 def version_portable(sql: str) -> str:
     """pg_restore >= 17 rendering to --file cannot see the target server, so it always emits
     `SET transaction_timeout = 0;`, which servers before 17 reject (CI, PG16). Connected
-    restores skipped it by version. Decide in the writing session itself: psql runs the SET
-    only when that server knows the setting. Only this exact line is touched."""
-    block = ("SELECT current_setting('server_version_num')::int >= 170000 AS drill_has_tt \\gset\n"
-             "\\if :drill_has_tt\n" + TT_LINE + "\n\\endif")
-    return "\n".join(block if line == TT_LINE else line for line in sql.split("\n"))
+    restores skipped it by version. Decide in the writing session itself, in plain SQL: from
+    pg_restore 17.6 the script opens with `\\restrict`, which forbids psql meta-commands such as
+    `\\if` (CI f746c12). Only this exact line is touched."""
+    return "\n".join(TT_PORTABLE if line == TT_LINE else line for line in sql.split("\n"))
+
+
+TT_PORTABLE = ("DO $drill_tt$ BEGIN IF current_setting('server_version_num')::int >= 170000 THEN "
+               "EXECUTE 'SET transaction_timeout = 0'; END IF; END $drill_tt$;")
 
 
 def binding_guard_sql(approved_target_id: str, live_db: str) -> str:

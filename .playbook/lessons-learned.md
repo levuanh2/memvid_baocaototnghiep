@@ -4627,7 +4627,7 @@ it always emits it. The client tools (17) were newer than the target server (16)
 stubbed `_run`, so only the live test could see it.
 
 **Fix:** `version_portable()` replaces exactly that line with a psql `\if` on the writing
-session's own `server_version_num`. No pre-check, so no new check/use gap.
+session's own `server_version_num` is >= 170000. No pre-check, so no new check/use gap. A first attempt used psql `if`; pg_restore 17.6+ opens the script with `estrict`, which forbids meta-commands (CI f746c12), so it must stay plain SQL.
 
 **Prevention / regression:** `test_transaction_timeout_runs_only_on_servers_that_know_it`
 (unit) and `test_pg_restore_drill_live.py` on the CI PG16 service. Any further move from a
