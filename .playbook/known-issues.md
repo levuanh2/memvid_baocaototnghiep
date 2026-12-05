@@ -10040,3 +10040,25 @@ decode path (json object hook AND msgpack ext hook), not only the one the adviso
 - **Prevention:** a fake for parallel work must give each worker a distinguishable answer, or the
   assertion must not depend on merge order. Note for product: node ids in an enriched map still
   follow completion order (not deterministic across runs).
+
+## Library scroll test scrolled before the list existed (V9.5, fixture flake)
+
+`library-one-list.spec.js` "the scroll position survives…" failed on CI run 47542503999 at its
+first poll: `scrollY` stayed 0 after `scrollTo(900)`, a different line from the V9.3 flake (that
+one was after Back).
+
+**Root cause (test):** `openLibrary` waits only for the heading. On a slow runner `/api/library`
+had not rendered the cards, so the page was 500 px tall. `scrollTo(900)` clamped to 0 and nothing
+scrolled again.
+
+**Reproduced locally:** delay the library response 1.5 s. Height at scroll time was 500, then 1556
+with 4 cards, and `scrollY` stayed 0.
+
+**Fix:** poll `scrollHeight > 1400` before scrolling. Assertions unchanged.
+
+**Regression:**
+- Under the 1.5 s delay the old test fails with `Received: 0`, the CI number.
+- The fixed test passes.
+
+**Prevention:** a test that scrolls, measures or clicks must first wait for the content it acts
+on, not for a heading that renders before the data.
