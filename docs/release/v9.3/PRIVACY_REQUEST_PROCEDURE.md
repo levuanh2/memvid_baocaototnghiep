@@ -26,7 +26,8 @@ Two kinds of account exist (`users` row; `identities` row only for NKS):
   since V9.5 the operator never sets or sees a password. After verifying the requester, run on
   the app host, inside the backend container:
   `python -m scripts.tao_link_dat_lai_mat_khau --user-id <id> --base-url https://<app host>`.
-  It prints one link (`/reset-password#<token>`). Send only that link, only to the registered
+  `--base-url` must be one of the origins in the backend's `CORS_ORIGINS` (with `*` or unset the
+  tool refuses). It prints one link (`/reset-password#<token>`). Send only that link, only to the registered
   address. The user picks the new password. The link works once, expires after 30 minutes, dies
   if the user's sessions are revoked or the password changes, and its use signs out every
   existing session. NKS accounts are refused by the tool. If the link expires, make a new one.

@@ -103,6 +103,7 @@ def test_endpoint_answers_without_revealing_the_cause(store, client):
 def test_cli_prints_only_the_link(store, capsys, monkeypatch):
     from scripts import tao_link_dat_lai_mat_khau as cli
     monkeypatch.setattr("shared.env_loader.load_project_env", lambda: None)
+    monkeypatch.setenv("CORS_ORIGINS", "https://app.example, https://other.example")
     assert cli.main(["--user-id", UID, "--base-url", "https://app.example/"]) == 0
     out = capsys.readouterr().out.strip()
     assert out.startswith("https://app.example/reset-password#") and "\n" not in out
@@ -137,3 +138,18 @@ def test_cli_refuses_anything_but_a_bare_https_origin(store):
                 "http://a.example", "https://user:pw@a.example"):
         with pytest.raises(SystemExit):
             cli.main(["--user-id", UID, "--base-url", bad])
+
+
+def test_cli_only_links_to_a_frontend_origin_the_backend_trusts(store, capsys, monkeypatch):
+    """Codex #259 round 4 P3: a bare https origin is not enough; it must be in CORS_ORIGINS."""
+    from scripts import tao_link_dat_lai_mat_khau as cli
+    monkeypatch.setattr("shared.env_loader.load_project_env", lambda: None)
+    monkeypatch.setenv("CORS_ORIGINS", "https://app.example")
+    with pytest.raises(SystemExit):
+        cli.main(["--user-id", UID, "--base-url", "https://attacker.example"])
+    for unset in ("*", ""):
+        monkeypatch.setenv("CORS_ORIGINS", unset)
+        with pytest.raises(SystemExit):
+            cli.main(["--user-id", UID, "--base-url", "https://app.example"])
+    assert cli.main(["--user-id", UID, "--base-url", "http://localhost:5173"]) == 0
+    assert capsys.readouterr().out.startswith("http://localhost:5173/reset-password#")

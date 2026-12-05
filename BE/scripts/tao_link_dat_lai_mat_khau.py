@@ -30,6 +30,12 @@ def main(argv=None) -> int:
     base = f"{u.scheme}://{u.netloc}"
     from shared.env_loader import load_project_env
     load_project_env()
+    # Only the app's own frontend may receive the token (Codex #259 round 4 P3): the origin must
+    # be one the backend already trusts in CORS_ORIGINS. "*" or unset trusts no origin here.
+    import os
+    trusted = {o.strip().rstrip("/") for o in (os.getenv("CORS_ORIGINS") or "").split(",")} - {"", "*"}
+    if not local and base not in trusted:
+        p.error("--base-url is not one of the frontend origins in CORS_ORIGINS")
     from app.application import dat_lai_mat_khau as dl
     try:
         token = dl.tao_token(a.user_id)
