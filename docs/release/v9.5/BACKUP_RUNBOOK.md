@@ -55,7 +55,7 @@ never deletes.
 
 - **Storage**
   - Check a run: `python -m scripts.storage_backup verify <run>`. Every object is re-hashed against the manifest.
-  - Restore with `python -m scripts.storage_backup restore <run> --expect-ref <TEST ref> --deny-ref <PROD ref>`. `--deny-ref` must be the project the backup came from (its `summary.json`), and the target must be another project. It runs only into an **empty** bucket of that project, with `x-upsert: false`. A `.partial`, tampered, count-mismatched or unsafe-key run is refused.
+  - Restore with `python -m scripts.storage_backup restore <run> --expect-ref <TEST ref> --deny-ref <PROD ref>`. `--deny-ref` must be the project the backup came from (its `summary.json`), and the target must be another project **and listed in `APPROVED_TEST_REFS`** (in `storage_backup.py`, empty as shipped, so every restore is refused until the owner adds a free test project through a reviewed PR). It runs only into an **empty** bucket of that project, with `x-upsert: false`. A `.partial`, tampered, count-mismatched or unsafe-key run is refused.
 - **PostgreSQL:** restore with `pg_restore_drill` into an approved disposable cluster (`--target-cluster-id`). See `docs/release/v9.3/GATE1_HOSTED_TEST_PLAN.md`.
 - **EC2:** `scripts/restore.sh <archive>` on a test instance.
 

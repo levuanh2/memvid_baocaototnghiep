@@ -4704,3 +4704,17 @@ shares the pooler host.
 
 **Prevention:** when one tool reads what another writes, the reader's test fixture comes from the
 writer's code, never from a copy of the format typed by hand.
+
+## A restore target needs identity from outside the request (V9.5, #254 round 2)
+
+Binding `--deny-ref` to the backup's own `summary.json` closed one mislabel: production restored
+onto itself. It left another open. Take a backup of test project A, set `--deny-ref A`, and
+point the target at production B: every label check passed (Codex round 2 P1). Every value
+checked came from the caller or from a file the caller controls.
+
+**Fix:** `APPROVED_TEST_REFS` in `storage_backup.py`, changed only through a reviewed PR and
+empty as shipped. Every restore is refused until the owner adds a free test project. Tests set
+it with monkeypatch, and one test asserts the shipped set is empty.
+
+**Prevention:** a destructive tool's target check must compare against something the caller
+cannot supply on the same command line.
