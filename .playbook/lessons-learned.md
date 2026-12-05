@@ -4634,3 +4634,19 @@ no new check/use gap. A first attempt used psql `\if`; pg_restore 17.6+ opens th
 **Prevention / regression:** `test_transaction_timeout_runs_only_on_servers_that_know_it`
 (unit) and `test_pg_restore_drill_live.py` on the CI PG16 service. Any further move from a
 connected tool to rendered SQL must be run live against an older server, not only stubbed.
+
+## A destructive restore validates everything before its first destructive step (V9.4, 2026-12-03)
+
+`restore.sh` stopped services and moved the data dir aside, then let `tar -x` be the first check of
+the archive; a bad archive meant downtime plus a half-written data dir. Order for any restore:
+verify (checksum, listing, paths, required files), stage the full extraction next to the target,
+check the staged content (SQLite `integrity_check`), and only then stop, swap with `mv`, start.
+Never `tar` a live SQLite file (WAL rows may sit in `-wal`); use the online backup API. Test the
+refusal paths by asserting the stack was never called and the data dir is byte-identical.
+
+## Never trust a timestamp to make a name unique; never `mv` a directory onto a name (V9.5, 2026-12-05)
+
+Two runs in one second share a `%Y%m%d-%H%M%S` name, and `mv` silently replaces a file or nests a
+directory inside an existing one. Reserve names with exclusive creation (`mktemp`, `O_EXCL`,
+`open(..., "x")`), publish the checksum before the artifact it vouches for, refuse an existing
+destination before any destructive step, and use `mv -T` for directories. Test with a frozen clock.
