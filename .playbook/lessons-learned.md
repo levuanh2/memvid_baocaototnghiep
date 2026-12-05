@@ -4685,3 +4685,22 @@ Two runs in one second share a `%Y%m%d-%H%M%S` name, and `mv` silently replaces 
 directory inside an existing one. Reserve names with exclusive creation (`mktemp`, `O_EXCL`,
 `open(..., "x")`), publish the checksum before the artifact it vouches for, refuse an existing
 destination before any destructive step, and use `mv -T` for directories. Test with a frozen clock.
+
+## Two tools that share a file format need one test that uses both (V9.5, #255 round 2)
+
+The gate parsed the drill report's `source` as a URL with a user name. The drill actually writes
+`sanitize(url)`, which is `host:port/db` with no scheme and no user. So the gate would refuse
+every genuine production backup: fail-closed, but a deploy outage (Codex round 2 P1).
+
+The gate's tests passed because their fixture was hand-written in the format the gate expected.
+On a pooler URL the sanitized `source` cannot name the project anyway: every project in a region
+shares the pooler host.
+
+**Fix:**
+- The drill writes `source_ref`, from host `db.<ref>` or pooler user `postgres.<ref>` on
+  `*.pooler.supabase.com`. It never includes a secret.
+- The gate compares `source_ref` with the deploy's ref.
+- The gate tests build the report with the drill's own `sanitize()` and `source_ref()`.
+
+**Prevention:** when one tool reads what another writes, the reader's test fixture comes from the
+writer's code, never from a copy of the format typed by hand.

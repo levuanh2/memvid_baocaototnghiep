@@ -421,3 +421,16 @@ def test_unknown_source_label_is_refused():
 def test_missing_pg_tool_is_refused(tmp_path):
     with pytest.raises(d.DrillRefused, match="not found"):
         d._tool(str(tmp_path), "pg_dump")
+
+
+@pytest.mark.parametrize("url,ref", [
+    ("postgresql://postgres.abcdefghijklmnopqrst:pw@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres", "abcdefghijklmnopqrst"),
+    ("postgresql://postgres:pw@db.abcdefghijklmnopqrst.supabase.co:5432/postgres", "abcdefghijklmnopqrst"),
+    ("postgresql://postgres.abcdefghijklmnopqrst:pw@evil.example:5432/postgres", ""),
+    ("postgresql://postgres:pw@127.0.0.1:5432/x_test", ""),
+    ("postgresql://other.abcdefghijklmnopqrst:pw@aws-0-x.pooler.supabase.com:6543/postgres", ""),
+    ("", ""),
+])
+def test_source_ref_names_the_project_and_never_a_secret(url, ref):
+    assert d.source_ref(url) == ref
+    assert "pw" not in d.source_ref(url)

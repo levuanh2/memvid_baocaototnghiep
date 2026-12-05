@@ -17,6 +17,17 @@ g = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(g)
 
 REF, OTHER = "abcdefghijklmnopqrst", "zyxwvutsrqponmlkjihg"
+
+from scripts.pg_restore_drill import sanitize, source_ref  # noqa: E402  the drill's own format
+
+POOLER = f"postgresql://postgres.{REF}:secret@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres"
+DIRECT = f"postgresql://postgres:secret@db.{REF}.supabase.co:5432/postgres"
+
+
+def drill_fields(url):
+    """Exactly what pg_restore_drill writes for its source (Codex #255 round 2: the gate must be
+    tested against the real report format, not a hand-written URL)."""
+    return {"source": sanitize(url), "source_ref": source_ref(url)}
 SHA = "a" * 40
 
 
@@ -31,7 +42,7 @@ def world(tmp_path):
     report.write_text(json.dumps({
         "mode": "dump", "source_label": "production", "result": "PASS", "dump_file": dump.name,
         "dump_sha256": digest, "dump_bytes": dump.stat().st_size, "tables": 27,
-        "source": f"postgresql://postgres.{REF}:***@aws-0-x.pooler.supabase.com:5432/postgres"}),
+        **drill_fields(POOLER)}),
         encoding="utf-8")
     run = tmp_path / f"storage-{REF}-20261205T120000Z-1a2b3c4d"
     (run / "objects").mkdir(parents=True)
@@ -184,20 +195,27 @@ def test_bytes_that_are_not_a_pg_dump_are_refused(world, capsys):
     assert "custom-format" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("source", [
-    f"postgresql://postgres.{OTHER}:***@aws-0-x.pooler.supabase.com:5432/postgres",
-    f"postgresql://postgres:***@db.{OTHER}.supabase.co:5432/postgres",
+@pytest.mark.parametrize("url", [
+    f"postgresql://postgres.{OTHER}:s@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres",
+    f"postgresql://postgres:s@db.{OTHER}.supabase.co:5432/postgres",
     "postgresql://postgres@127.0.0.1:5432/studymap_test",
-    None,
+    f"postgresql://postgres.{REF}:s@evil.example:5432/postgres",
 ])
-def test_dump_from_another_project_is_refused(world, source, capsys):
-    set_report(world, source=source)
+def test_dump_from_another_project_is_refused(world, url, capsys):
+    set_report(world, **drill_fields(url))
     assert check(world) == 1
     assert "not taken from this project" in capsys.readouterr().err
 
 
-def test_direct_db_host_of_this_project_passes(world):
-    set_report(world, source=f"postgresql://postgres:***@db.{REF}.supabase.co:5432/postgres")
+def test_report_without_source_ref_is_refused(world, capsys):
+    set_report(world, source_ref=None)
+    assert check(world) == 1
+    assert "not taken from this project" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("url", [POOLER, DIRECT])
+def test_real_drill_report_of_this_project_passes(world, url):
+    set_report(world, **drill_fields(url))
     assert check(world) == 0
 
 

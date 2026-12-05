@@ -18,8 +18,8 @@ There is no override flag: a failed gate means fix the backup and rerun the depl
 Standard library only; prints no secret and no object name.
 
 Content, not just labels (Codex V9.5 #255): the dump must be a PostgreSQL custom-format archive
-(PGDMP) of the size the report states, taken from THIS project (report `source` host
-db.<ref>.supabase.co or pooler user postgres.<ref>), with at least one table; the Storage run
+(PGDMP) of the size the report states, taken from THIS project (report `source_ref`, which
+pg_restore_drill derives from the host db.<ref>.supabase.co or the pooler user postgres.<ref>), with at least one table; the Storage run
 must pass storage_backup's full verify and hold at least one object; the EC2 archive must read
 to the end as tar.gz with safe member names. Every artifact and the report must be younger than
 --max-age-hours, measured from now.
@@ -67,11 +67,6 @@ def _storage_verify(run: Path) -> list:
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod.verify(run, quiet=True)
-
-
-def _source_is(source: str, ref: str) -> bool:
-    u = urlsplit(source or "")
-    return (u.hostname or "") == f"db.{ref}.supabase.co" or (u.username or "").endswith(f".{ref}")
 
 
 def _tar_ok(archive: Path) -> bool:
@@ -170,7 +165,7 @@ def check_manifest(m: dict, ref: str, release_sha: str, max_age_hours: float) ->
             out.append("PostgreSQL report is not a PASSing production dump")
         if r.get("dump_file") != dump.name:
             out.append("PostgreSQL report names another dump file")
-        if not _source_is(r.get("source"), ref):
+        if r.get("source_ref") != ref:  # written by pg_restore_drill.source_ref()
             out.append("PostgreSQL dump was not taken from this project")
         if not isinstance(r.get("tables"), int) or r["tables"] < 1:
             out.append("PostgreSQL report lists no tables")

@@ -17,7 +17,7 @@ refuses unless all of these hold:
 | `created_utc` is no older than 24 h and not in the future | stale or forward-dated manifests |
 | Every artifact and the PostgreSQL report are younger than 24 h, measured from **now** | an old artifact under a fresh manifest (before the V9.5 review fix the window was ~48 h) |
 | PostgreSQL: the `pg_restore_drill` report says `mode: dump`, `source_label: production` and `result: PASS`, names the dump, and the dump hashes to the recorded sha256 | missing, failed, non-production or altered dumps |
-| PostgreSQL content: the file starts with `PGDMP` (custom format), its size equals the report's `dump_bytes`, the report lists at least one table, and its `source` is this project (`db.<ref>.supabase.co` or pooler user `postgres.<ref>`) | fabricated bytes; a real dump of another project |
+| PostgreSQL content: the file starts with `PGDMP` (custom format), its size equals the report's `dump_bytes`, the report lists at least one table, and its `source_ref` (written by `pg_restore_drill` from the host `db.<ref>.supabase.co` or the pooler user `postgres.<ref>`) is this project | fabricated bytes; a real dump of another project |
 | Storage: a `storage_backup` run that is not `.partial`, with `status: complete` for the same ref, at least one object, and a clean `storage_backup.verify` (re-hash, counts, safe keys) | missing, unfinished, empty or tampered Storage backups, or ones from another project |
 | EC2: a `backup.sh` archive whose `.sha256` names it and matches, and which decompresses to the end as tar.gz with at least one member and no absolute or `..` names | missing, tampered, truncated or non-tar archives |
 
