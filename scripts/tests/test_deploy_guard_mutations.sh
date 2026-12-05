@@ -55,6 +55,7 @@ run_mutation owner-url-not-passed '    compose run --rm -e ALEMBIC_ALLOW_PRODUCT
 run_mutation owner-url-in-runtime-env '[ -z "$(env_value MIGRATION_DATABASE_URL)" ]' 'true' _lib.sh
 run_mutation owner-file-mode '[ "$(stat -c %a "$MIGRATION_ENV_FILE")" = 600 ]' 'true' _lib.sh
 run_mutation db-verify-ignored '  die "database verification failed after migration' '  echo "database verification failed after migration'
+run_mutation backup-gate-ignored '  || die "pre-migration backup gate refused' '  || echo "pre-migration backup gate refused'
 run_mutation ci-query-event '&event=push' ''
 run_mutation ci-query-status '&status=success' ''
 run_mutation ci-query-workflow 'workflows/ci.yml/runs' 'runs'

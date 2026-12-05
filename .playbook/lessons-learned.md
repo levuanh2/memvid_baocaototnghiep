@@ -4572,3 +4572,11 @@ that did not run (skipped without an explicit `test.skip`) or have an unknown st
 executed tests, and on any given smoke spec with no test for the engine; outputs are ignored.
 Prevention: when a script replaces an exit code, list every way the runner signals failure and
 add a regression test for each (`scripts/xb-smoke-verdict.test.js`).
+
+## A new scenario inserted mid-way through another one empties its log (V9.5 Phase D)
+
+Adding the backup-gate scenarios to `test_deploy_pinning.sh` right after scenario A's first
+`pass` put a `reset_controls` before A's owner-URL assertions; they then grepped an empty-ish
+log and passed vacuously. `test_deploy_guard_mutations.sh` caught it (`owner-url-not-passed
+escaped the harness`). Rule: new scenarios go after the last assertion of the previous one, and
+every new guard gets its own mutation (`backup-gate-ignored`).

@@ -249,6 +249,15 @@ order="$(grep -nE 'scripts.run_migrations|scripts.verify_db_schema|compose .* up
 ' ' ')"
 [ "$(grep -cE 'scripts.run_migrations|scripts.verify_db_schema|compose .* up -d$' "$DOCKER_LOG")" -eq 3 ]   && [ "$(printf '%s' "$order" | awk '{print ($1<$2 && $2<$3) ? "ok" : "bad"}')" = ok ]   || { cat "$DOCKER_LOG" >&2; fail "expected migration -> verify_db_schema -> up, got lines $order"; }
 pass "A current CI-verified commit deploys (migration, verification, activation in that order)"
+# Only the one-shot migration and verification containers get the owner's URL.
+grep -E 'scripts\.(run_migrations|verify_db_schema)' "$DOCKER_LOG" | grep -v 'mig=set .*-e MIGRATION_DATABASE_URL' \
+  && { cat "$DOCKER_LOG" >&2; fail "a migration/verification run did not get the owner URL"; }
+grep -E 'compose .* up -d$|compose .* build$' "$DOCKER_LOG" | grep 'mig=set' \
+  && { cat "$DOCKER_LOG" >&2; fail "the owner URL reached build or the long-running containers"; }
+grep -q 'dummy-owner' "$DOCKER_LOG" && { cat "$DOCKER_LOG" >&2; fail "the owner URL appeared on a command line"; }
+pass "the owner URL reaches only migration and verification, never a command line or the services"
+
+# Pre-migration backup gate (V9.5 Phase D); scenario A's log is still in DOCKER_LOG here.
 gate_line="$(grep -n 'backup_gate.py check' "$DOCKER_LOG" | head -1 | cut -d: -f1)"
 mig_line="$(grep -n 'scripts.run_migrations' "$DOCKER_LOG" | head -1 | cut -d: -f1)"
 [ -n "$gate_line" ] && [ "$gate_line" -lt "$mig_line" ] \
@@ -274,13 +283,6 @@ expect_status 1 base_env env MEMVID_BREAK_GLASS=1 bash "$SERVER/scripts/deploy.s
 assert_not_called 'scripts.run_migrations'
 grep -q "pre-migration backup gate refused" "$OUTPUT" || { cat "$OUTPUT" >&2; fail "break-glass run failed for another reason"; }
 pass "break-glass does not bypass the backup gate"
-# Only the one-shot migration and verification containers get the owner's URL.
-grep -E 'scripts\.(run_migrations|verify_db_schema)' "$DOCKER_LOG" | grep -v 'mig=set .*-e MIGRATION_DATABASE_URL' \
-  && { cat "$DOCKER_LOG" >&2; fail "a migration/verification run did not get the owner URL"; }
-grep -E 'compose .* up -d$|compose .* build$' "$DOCKER_LOG" | grep 'mig=set' \
-  && { cat "$DOCKER_LOG" >&2; fail "the owner URL reached build or the long-running containers"; }
-grep -q 'dummy-owner' "$DOCKER_LOG" && { cat "$DOCKER_LOG" >&2; fail "the owner URL appeared on a command line"; }
-pass "the owner URL reaches only migration and verification, never a command line or the services"
 
 # A failed database verification stops the deploy before the new backend starts.
 reset_controls
