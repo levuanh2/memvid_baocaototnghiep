@@ -2,7 +2,7 @@
 
     python -m scripts.doi_soat_object_storage                          # detect, READ-ONLY
     python -m scripts.doi_soat_object_storage --delete <id> [<id> ...] # dry run
-    python -m scripts.doi_soat_object_storage --delete <id> ... --yes  # delete (owner-approved)
+    python -m scripts.doi_soat_object_storage --delete <id> ... --yes  # DISABLED (V9.5, see main)
 
 A failed upload deletes its object and, when that delete fails, logs
 `STORAGE_ORPHAN document_id=<id>`. Detect mode confirms such keys against the database: it lists
@@ -229,6 +229,14 @@ def main(argv=None) -> int:
         p.error("--yes needs --delete")
     if a.delete and len(set(a.delete)) != len(a.delete):
         p.error("a label is given more than once")  # would double-count DELETED (Codex #251 P3)
+    if a.yes:
+        # V9.5 Phase E: deletion stays OFF. The final re-check and storage.delete() are two
+        # operations; a writer outside the app can attach the key in between (Codex #251 residual
+        # P2). Closing that needs a claim/quarantine step or a write-path lock in the app. Until
+        # the owner funds that or accepts the risk (owner decision 12), the tool is dry-run only.
+        print("REFUSED: deletion is disabled (owner decision 12, residual race). "
+              "Run without --yes to see what would be deleted.")
+        return 2
     if not storage.is_configured():
         print("Storage chưa cấu hình (SUPABASE_URL / SUPABASE_SECRET_KEY): không có gì để đối soát.")
         return 0 if not a.delete else 1

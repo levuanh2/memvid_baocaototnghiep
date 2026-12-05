@@ -114,7 +114,7 @@ def test_dry_run_deletes_nothing(fake, capsys):
 
 def test_yes_deletes_only_approved_eligible_labels_and_rechecks(fake, capsys):
     f = fake([obj(k(D1)), obj(k(D2)), obj(k(D3), NEW), obj("legacy.pdf")], busy=[D2])
-    rc = ds.main(["--delete", D1, D2, D3, "sha256:" + "0" * 12, "--yes"])
+    rc = ds._delete([D1, D2, D3, "sha256:" + "0" * 12], True)
     out = capsys.readouterr().out
     assert f.deleted == [k(D1)]
     assert rc == 1  # some approved labels were refused
@@ -125,14 +125,14 @@ def test_yes_deletes_only_approved_eligible_labels_and_rechecks(fake, capsys):
 
 def test_failed_delete_is_reported(fake, capsys):
     f = fake([obj(k(D1))], delete_ok=False)
-    assert ds.main(["--delete", D1, "--yes"]) == 1
+    assert ds._delete([D1], True) == 1
     assert f"DELETE FAILED document_id={D1}" in capsys.readouterr().out
 
 
 def test_output_never_contains_keys_user_ids_or_file_names(fake, capsys):
     fake([obj(k(D1)), obj(k(D2), NEW), obj("legacy/" + SECRET_NAME)])
     ds.main([])
-    ds.main(["--delete", D1, D2, "--yes"])
+    ds._delete([D1, D2], True)
     out = capsys.readouterr().out
     assert SECRET_NAME not in out and "user-123" not in out and "legacy/" not in out
 
@@ -155,7 +155,7 @@ def test_invalid_label_is_never_echoed(fake, capsys):
 def test_duplicate_labels_are_rejected(fake):
     f = fake([obj(k(D1))])
     with pytest.raises(SystemExit):
-        ds.main(["--delete", D1, D1, "--yes"])
+        ds.main(["--delete", D1, D1])
     assert f.deleted == []
 
 
@@ -170,7 +170,7 @@ def test_reference_appearing_after_the_first_check_blocks_delete(fake, monkeypat
         return (set(), {D1}) if len(calls) > 1 else (set(), set())
 
     monkeypatch.setattr(ds, "_db_blockers", blockers)
-    assert ds.main(["--delete", D1, "--yes"]) == 1
+    assert ds._delete([D1], True) == 1
     assert f.deleted == [] and len(calls) == 2
     assert f"REFUSED document_id={D1}" in capsys.readouterr().out
 
@@ -214,3 +214,12 @@ def test_unreadable_job_store_stops_the_run(tmp_path, monkeypatch):
     monkeypatch.setattr(jobs_store, "db_path", lambda: bad)
     with pytest.raises(Exception):
         ds._active_job_texts()
+
+
+def test_yes_is_refused_until_the_owner_decides(fake, capsys):
+    """V9.5 Phase E: the residual race (re-check, then delete) is not closed, so the command line
+    never deletes. The delete logic above stays tested through _delete()."""
+    f = fake([obj(k(D1))])
+    assert ds.main(["--delete", D1, "--yes"]) == 2
+    assert f.deleted == []
+    assert "deletion is disabled" in capsys.readouterr().out

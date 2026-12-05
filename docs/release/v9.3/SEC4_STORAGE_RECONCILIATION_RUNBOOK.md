@@ -55,7 +55,10 @@ The operator no longer resolves keys by hand: the script does it and never print
    - Storage's `created_at` is more than **24 hours** ago (unknown age is refused).
    An argument that is not a document UUID is reported by position, never echoed. Repeating a
    label is an error.
-3. **Delete:** the same command with `--yes`. Each label is checked again (Storage, database, job
+3. **Delete: DISABLED since V9.5.** `--yes` now exits 2 and deletes nothing. The text below
+   describes the delete path as written and tested (`_delete()`), kept for the owner decision
+   (decision 12: fund a claim/quarantine step or a write-path lock, or accept the residual race).
+   Re-enabling it is a code change that needs its own review. As written: Each label is checked again (Storage, database, job
    stores) immediately before its delete and deleted only if it still passes. This narrows but
    does not close the gap between that check and the delete; the 24 h rule and the fact that the
    app never reuses a document id for a new upload cover it. Each delete's result is checked, then
