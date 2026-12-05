@@ -4579,3 +4579,19 @@ A page-level `overflow-y: auto` wrapper became the first Tab stop on Firefox onl
 scroller that has focusable children, WebKit skips it entirely. Keyboard-order tests must run on
 Firefox to see it. When a known-failure allowlist entry is fixed, remove the entry and make the
 verdict tests derive their example from the list instead of naming one bug.
+
+## A destructive restore validates everything before its first destructive step (V9.4, 2026-12-03)
+
+`restore.sh` stopped services and moved the data dir aside, then let `tar -x` be the first check of
+the archive; a bad archive meant downtime plus a half-written data dir. Order for any restore:
+verify (checksum, listing, paths, required files), stage the full extraction next to the target,
+check the staged content (SQLite `integrity_check`), and only then stop, swap with `mv`, start.
+Never `tar` a live SQLite file (WAL rows may sit in `-wal`); use the online backup API. Test the
+refusal paths by asserting the stack was never called and the data dir is byte-identical.
+
+## Never trust a timestamp to make a name unique; never `mv` a directory onto a name (V9.5, 2026-12-05)
+
+Two runs in one second share a `%Y%m%d-%H%M%S` name, and `mv` silently replaces a file or nests a
+directory inside an existing one. Reserve names with exclusive creation (`mktemp`, `O_EXCL`,
+`open(..., "x")`), publish the checksum before the artifact it vouches for, refuse an existing
+destination before any destructive step, and use `mv -T` for directories. Test with a frozen clock.
