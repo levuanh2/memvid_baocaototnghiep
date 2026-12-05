@@ -1,6 +1,8 @@
 """Fail-closed target/source rules of scripts.pg_restore_drill (no database needed)."""
 import json
 
+from pathlib import Path
+
 import pytest
 
 from scripts import pg_restore_drill as d
@@ -235,10 +237,33 @@ def test_restore_is_one_transaction_without_owner_acl_or_password_in_argv(no_db)
     assert write[0] == "psql"
     for flag in ("--single-transaction", "--set=ON_ERROR_STOP=1", "--no-psqlrc"):
         assert flag in write
-    files = [a for a in write if a.startswith("--file=")]
-    assert files[0].endswith(".guard.sql") and files[1].endswith(".restore.sql")
+    files = [a.split("=", 1)[1] for a in write if a.startswith("--file=")]
+    assert files[0].endswith("guard.sql") and files[1].endswith("restore.sql")
+    # derived files sit in one private directory next to the dump, removed afterwards
+    work = {str(Path(x).parent) for x in files} | {str(Path(a.split("=", 1)[1]).parent)
+                                                   for a in to_sql if a.startswith("--file=")}
+    assert len(work) == 1 and Path(work.pop()).parent == f.parent
     assert PW not in " ".join(to_sql + write) and child["PGPASSWORD"] == PW
-    assert not list(f.parent.glob("*.sql")) and not list(f.parent.glob("*.toc"))
+    assert [x.name for x in f.parent.iterdir()] == [f.name]
+
+
+def test_restore_ignores_symlinks_planted_beside_the_dump(no_db, tmp_path):
+    use, f = no_db
+    calls = use(("gate1_restore_test", 0, False))
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep", encoding="utf-8")
+    planted = []
+    for name in (f.with_suffix(".restore.sql"), f.with_suffix(".guard.sql"), f.with_suffix(".toc")):
+        try:
+            name.symlink_to(victim)
+            planted.append(name)
+        except OSError:
+            pytest.skip("symlinks not permitted on this machine")
+    d.restore(LOCAL_DST, f, "", env(), ("999", "app_test"), "111")
+    (to_sql, _), _ = calls
+    out = next(a.split("=", 1)[1] for a in to_sql if a.startswith("--file="))
+    assert Path(out).parent != f.parent and not any(out == str(p) for p in planted)
+    assert victim.read_text(encoding="utf-8") == "keep"
 
 
 def test_binding_guard_checks_identity_name_markers_and_emptiness():

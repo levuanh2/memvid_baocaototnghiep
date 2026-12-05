@@ -43,6 +43,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlsplit, urlunsplit
@@ -311,25 +312,26 @@ def restore(target_url: str, dump_file: Path, pg_bin: str, env, source_identity=
     dsn, child = libpq(target_url)
     toc = subprocess.run([_tool(pg_bin, "pg_restore"), "--list", str(dump_file)],
                          capture_output=True, text=True, check=True).stdout
-    use_list = dump_file.with_suffix(".toc")
-    guard = dump_file.with_suffix(".guard.sql")
-    script = dump_file.with_suffix(".restore.sql")
-    use_list.write_text(without_public_schema(toc), encoding="utf-8")
-    guard.write_text(binding_guard_sql(str(approved_target_id), live_db), encoding="utf-8")
+    # Derived files live in a fresh private directory (mkdtemp: exclusive, 0700): a pre-created
+    # or swapped symlink beside the dump cannot redirect the plaintext SQL (Codex V9.5 re-review).
+    work = Path(tempfile.mkdtemp(prefix=".drill-", dir=dump_file.parent))
+    use_list, guard, script = work / "list.toc", work / "guard.sql", work / "restore.sql"
     try:
+        with use_list.open("x", encoding="utf-8") as f:
+            f.write(without_public_schema(toc))
+        with guard.open("x", encoding="utf-8") as f:
+            f.write(binding_guard_sql(str(approved_target_id), live_db))
         # The checks above ran on their own connection; a port forward or listener can change
         # before the next one opens (Codex V9.5 P1). So the write happens in ONE psql session
         # and ONE transaction that first re-checks cluster id, database name, Supabase markers
         # and emptiness itself: if the server changed, the guard raises and nothing is written.
-        script.touch(mode=0o600)  # plain SQL of the dump: same personal data; created private
         _run([_tool(pg_bin, "pg_restore"), "--no-owner", "--no-acl", f"--use-list={use_list}",
               f"--file={script}", str(dump_file)], child)
         _run([_tool(pg_bin, "psql"), "--no-psqlrc", "--quiet", "--set=ON_ERROR_STOP=1",
               "--single-transaction", f"--file={guard}", f"--file={script}",
               f"--dbname={dsn}"], child)
     finally:
-        for f in (use_list, guard, script):
-            f.unlink(missing_ok=True)
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def binding_guard_sql(approved_target_id: str, live_db: str) -> str:
