@@ -1,0 +1,112 @@
+"""One-time password reset (V9.5 Phase I). Store is faked: the logic under test is the link."""
+from __future__ import annotations
+
+import pytest
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from app.application import dat_lai_mat_khau as dl
+
+UID = "11111111-1111-1111-1111-111111111111"
+
+
+@pytest.fixture
+def store(monkeypatch):
+    from app.domains.auth import identities_store, users_store
+    row = {"user_id": UID, "password_hash": generate_password_hash("old-password"), "token_version": 3}
+    nks = set()
+
+    def replace(uid, expected, new):
+        if uid != UID or row["password_hash"] != expected:
+            return False
+        row.update(password_hash=new, token_version=row["token_version"] + 1)
+        return True
+
+    monkeypatch.setattr(users_store, "get_by_id", lambda uid: dict(row) if uid == UID else None)
+    monkeypatch.setattr(users_store, "replace_password_hash", replace)
+    monkeypatch.setattr(identities_store, "find_by_user",
+                        lambda provider, uid: {"id": "x"} if uid in nks else None)
+    row["nks"] = nks
+    return row
+
+
+def test_link_sets_the_password_and_signs_out_every_session(store):
+    dl.dat_lai(dl.tao_token(UID), "new-password-1")
+    assert check_password_hash(store["password_hash"], "new-password-1")
+    assert store["token_version"] == 4
+
+
+def test_link_works_only_once(store):
+    t = dl.tao_token(UID)
+    dl.dat_lai(t, "new-password-1")
+    with pytest.raises(dl.LinkKhongDung):
+        dl.dat_lai(t, "new-password-2")
+    assert check_password_hash(store["password_hash"], "new-password-1")
+
+
+def test_logout_all_or_password_change_kills_an_issued_link(store):
+    t = dl.tao_token(UID)
+    store["token_version"] += 1
+    with pytest.raises(dl.LinkKhongDung):
+        dl.dat_lai(t, "new-password-1")
+    t = dl.tao_token(UID)
+    store["password_hash"] = generate_password_hash("changed-elsewhere")
+    with pytest.raises(dl.LinkKhongDung):
+        dl.dat_lai(t, "new-password-1")
+
+
+def test_expired_tampered_or_foreign_links_are_refused(store):
+    t = dl.tao_token(UID)
+    for bad in ("", "x", t[:-2] + "AA", t + "x"):
+        with pytest.raises(dl.LinkKhongDung):
+            dl.dat_lai(bad, "new-password-1")
+    with pytest.raises(dl.LinkKhongDung):
+        dl.dat_lai(t, "new-password-1", max_age=-1)
+    from app.domains.auth import tokens
+    login_token = tokens.make_token({"user_id": UID, "token_version": 3})
+    with pytest.raises(dl.LinkKhongDung):  # a session token is not a reset link (other salt)
+        dl.dat_lai(login_token, "new-password-1")
+
+
+def test_weak_password_keeps_the_link_usable(store):
+    t = dl.tao_token(UID)
+    with pytest.raises(dl.MatKhauYeu):
+        dl.dat_lai(t, "short")
+    dl.dat_lai(t, "long-enough-1")
+
+
+def test_nks_accounts_get_no_link_and_cannot_use_an_old_one(store):
+    t = dl.tao_token(UID)
+    store["nks"].add(UID)
+    with pytest.raises(dl.TaiKhoanNgoai):
+        dl.tao_token(UID)
+    with pytest.raises(dl.LinkKhongDung):
+        dl.dat_lai(t, "new-password-1")
+
+
+def test_unknown_user_gets_no_link(store):
+    with pytest.raises(dl.LinkKhongDung):
+        dl.tao_token("22222222-2222-2222-2222-222222222222")
+
+
+def test_endpoint_answers_without_revealing_the_cause(store, client):
+    r = client.post("/auth/password-reset", json={"token": "nope", "password": "new-password-1"})
+    assert r.status_code == 400 and r.get_json() == {"error": "invalid_reset_link"}
+    t = dl.tao_token(UID)
+    r = client.post("/auth/password-reset", json={"token": t, "password": "short"})
+    assert r.status_code == 400 and r.get_json() == {"error": "weak_password"}
+    r = client.post("/auth/password-reset", json={"token": t, "password": "new-password-1"})
+    assert r.status_code == 200
+    r = client.post("/auth/password-reset", json={"token": t, "password": "new-password-2"})
+    assert r.get_json() == {"error": "invalid_reset_link"}
+
+
+def test_cli_prints_only_the_link(store, capsys, monkeypatch):
+    from scripts import tao_link_dat_lai_mat_khau as cli
+    monkeypatch.setattr("shared.env_loader.load_project_env", lambda: None)
+    assert cli.main(["--user-id", UID, "--base-url", "https://app.example/"]) == 0
+    out = capsys.readouterr().out.strip()
+    assert out.startswith("https://app.example/reset-password#") and "\n" not in out
+    with pytest.raises(SystemExit):
+        cli.main(["--user-id", UID, "--base-url", "http://app.example"])
+    store["nks"].add(UID)
+    assert cli.main(["--user-id", UID, "--base-url", "https://app.example"]) == 1

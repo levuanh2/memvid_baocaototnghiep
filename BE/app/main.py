@@ -1052,6 +1052,27 @@ def auth_login():
     return jsonify({"token": token, "user": ho_so}), 200
 
 
+@app.post('/auth/password-reset')
+def auth_password_reset():
+    """Use a one-time reset link (V9.5 Phase I). The link is made by the operator with
+    `scripts.tao_link_dat_lai_mat_khau`; see `application/dat_lai_mat_khau.py`."""
+    from app.application import dat_lai_mat_khau as _dl
+    from app.domains.auth import gioi_han as _gh
+    khoa_ip = f"password-reset:ip:{_client_ip()}"
+    duoc, cho = _gh.cho_phep(khoa_ip)
+    if not duoc:
+        return _rate_limited_response(cho)
+    data = request.json or {}
+    try:
+        _dl.dat_lai(str(data.get("token") or ""), data.get("password") or "")
+    except _dl.MatKhauYeu:
+        return jsonify({"error": "weak_password"}), 400
+    except (_dl.LinkKhongDung, _dl.TaiKhoanNgoai):
+        _gh.ghi_that_bai(khoa_ip)
+        return jsonify({"error": "invalid_reset_link"}), 400
+    return jsonify({"ok": True}), 200
+
+
 @app.post('/auth/logout')
 def auth_logout():
     # Stateless: the client drops the token. (No token_version bump = not logout-all.)

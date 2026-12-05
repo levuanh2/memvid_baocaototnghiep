@@ -22,14 +22,16 @@ operational before V9.3 is released.
 Two kinds of account exist (`users` row; `identities` row only for NKS):
 - **NKS accounts** (`identities.provider = 'nks'`): the password belongs to NKS. Ask the NKS
   administrator to issue a reset to the registered address.
-- **Local StudyMap accounts** (email + password, `users.password_hash`, no `identities` row): V9.3
-  has no reset flow and no in-app password change for local accounts. The operator sets a new
-  strong random password with the app's own hashing function from a shell on the app host,
-  increments `users.token_version` (signs out every existing session), and sends the password only
-  to the registered address. The user cannot change it in the app until N3 ships in V9.4; say so.
-  The operator never reads or stores the old hash.
+- **Local StudyMap accounts** (email + password, `users.password_hash`, no `identities` row):
+  since V9.5 the operator never sets or sees a password. After verifying the requester, run on
+  the app host, inside the backend container:
+  `python -m scripts.tao_link_dat_lai_mat_khau --user-id <id> --base-url https://<app host>`.
+  It prints one link (`/reset-password#<token>`). Send only that link, only to the registered
+  address. The user picks the new password. The link works once, expires after 30 minutes, dies
+  if the user's sessions are revoked or the password changes, and its use signs out every
+  existing session. NKS accounts are refused by the tool. If the link expires, make a new one.
 
-Log the request either way. Never send a password or reset link through any other channel.
+Log the request either way. Never send a password, and never send a reset link through any other channel.
 
 ## 3. Data export (N5 substitute)
 
