@@ -10002,3 +10002,22 @@ decode path (json object hook AND msgpack ext hook), not only the one the adviso
 - **Prevention:** a fake for parallel work must give each worker a distinguishable answer, or the
   assertion must not depend on merge order. Note for product: node ids in an enriched map still
   follow completion order (not deterministic across runs).
+
+## XB-8 root cause: a bitmap-pixel tolerance on a DPR-2 device (V9.5)
+
+**Symptom:** `multi-branch-export-raster-connectors.spec.js:164` failed deterministically on
+WebKit only: `No distinct plausible parent connector` for `b0-d2`, nearest connector 24 px from
+the child, tolerance 18. Listed as XB-8 ("possible visual gap in a PNG export on Safari").
+
+**Root cause (measured 2026-12-05, Windows WebKit, Chromium, Firefox):** the geometry manifest is
+in bitmap pixels, and the bitmap scale is export scale x `devicePixelRatio`
+(`extractGeometryManifest` says so). Playwright's "Desktop Safari" device has DPR 2; Chromium
+and Firefox run at 1. WebKit bitmap 7988x1504 vs 3994x752, and every node and connector box
+exactly doubles. `b0-d2` to its connector: 12 px on Chromium, 24 px on WebKit, i.e. 6 CSS px on
+both. There is no extra gap on Safari; the test's 18 px threshold silently assumed DPR 1.
+
+**Fix:** tolerance = 18 x DPR (`CONNECTOR_TOLERANCE_PX_AT_DPR1`), so it is the same distance on
+every device; the XB-8 allowance is removed. WebKit, Firefox and Chromium pass locally.
+
+**Prevention:** any threshold on a geometry manifest or raster must be expressed in CSS px
+times the measured scale, never in raw bitmap px. Real Safari on a Mac: NOT TESTED (no Mac).
