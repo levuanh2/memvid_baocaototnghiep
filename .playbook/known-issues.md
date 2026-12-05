@@ -9988,6 +9988,57 @@ guarded hook (only Document and Interrupt occur). Regression: msgpack cases in
 type the app's graph state uses. Prevention: when hardening a deserializer, enumerate every
 decode path (json object hook AND msgpack ext hook), not only the one the advisory names.
 
+## A11Y-3 Firefox: extra first Tab stop on the landing page (FIXED V9.4, 2026-12-03)
+
+- **Symptom:** on Firefox the first Tab on `/` focused the page wrapper itself (activeElement text =
+  the whole page), not the "StudyMap" brand link; `landing-v6.spec.js:159` failed only on Firefox.
+- **Root cause:** `Landing.jsx` is its own scroll container (`h-screen overflow-y-auto`, because
+  `body { overflow: hidden }`). Firefox puts every scroll container in the sequential Tab order.
+- **Fix:** `tabIndex={-1}` on that wrapper: out of the Tab order, still scrollable through its links.
+  Removed the A11Y-3 entry from `FE/e2e-fixture/xb-known-failures.json`.
+- **Regression:** `landing-v6.spec.js:159` passes on Firefox (19/19 before: 18/19); the CI Firefox
+  smoke no longer excuses it (`xb-smoke-verdict.test.js` "A11Y-3 is fixed" case).
+- **Prevention:** any new full-page scroll wrapper gets `tabIndex={-1}`; run the landing keyboard-order
+  spec on Firefox when changing page wrappers.
+
+## V94-BACKUP-1: `restore.sh` stopped the stack before validating the archive; `backup.sh` tarred live SQLite (2026-12-03)
+
+- **Symptom:** `scripts/restore.sh <archive> --yes` with a truncated or wrong archive ran
+  `compose stop`, moved `data/` aside and then failed in `tar -xzf`: the backend stayed down with a
+  partial `data/` until someone restored by hand. `backup.sh` tarred `*.sqlite` files of a running
+  stack; WAL-mode files (`logs.sqlite`, and any writer) can be captured mid-write, and no checksum
+  was written, so a corrupt archive was only found at restore time.
+- **Root cause:** restore did its destructive steps first and its only validation (`tar -x`) last;
+  backup treated SQLite as plain files.
+- **Fix (`fix/v94-ec2-backup-restore`):** backup snapshots every `*.sqlite` with the SQLite online
+  backup API (+ `integrity_check`), appends the snapshots to the tar, verifies the archive and writes
+  `.sha256`. Restore checks checksum (when present), tar readability, members only under `data/`,
+  no `..`, required `memory/checkpoints.sqlite`, extracts into a staging dir and runs
+  `integrity_check` on every SQLite file — all before `compose stop`; then swaps the staged dir in.
+- **Regression:** `scripts/tests/test_backup_restore.sh` (CI job "Deploy script tests"): live WAL
+  rows survive a backup/restore; truncated archive, checksum mismatch, member outside `data/`,
+  missing checkpoints file and corrupt SQLite are refused with no docker call and an unchanged data
+  dir. The old `restore.sh` fails it ("stack touched before the archive was validated").
+- **Not covered:** Postgres and Supabase Storage. Production is on the Supabase Free plan (owner,
+  2026-12-03): no managed backup, no PITR. A logical `pg_dump` + Storage export is a manual owner
+  step before a migrating release.
+- **Codex #249 follow-up (same day):** symlink/hard-link members are refused (a link could point
+  `data/memory/checkpoints.sqlite` outside `data/` and pass the integrity check); any failure after
+  `compose stop` moves the new data to `data.failed-restore-<stamp>`, puts the previous data back
+  and restarts; backup and restore take the deploy lock, so neither runs during a deploy, rollback
+  or the other. Regression: scenarios 7–9 of `scripts/tests/test_backup_restore.sh`.
+- **Codex V9.5 phase A (2026-12-05), name collisions:** archive names had one-second
+  resolution and `mv` replaced an earlier archive and its `.sha256`; a failed `sha256sum` after the
+  `mv` left a final-name archive without a sidecar, which restore accepted. `restore.sh` moved
+  `data/` into `data.pre-restore-<stamp>` with plain `mv`, which NESTS into an existing directory
+  instead of failing, then reported success. Root cause: names assumed uniqueness from the clock,
+  and `mv src existing-dir` does not fail. Fix: the archive name is reserved by `mktemp --suffix`
+  (random part); the checksum is computed on the partial and published before the archive; a
+  new-format name without a sidecar is refused as an unfinished backup; the aside/failed
+  destinations are checked absent before `compose stop`, and every directory move uses `mv -T`.
+  Regression: scenarios 10–13 of `scripts/tests/test_backup_restore.sh` (fixed `date` shim); the
+  old scripts fail scenario 10.
+
 ## test_mindmap_enrich: order-dependent title lookups (FIXED V9.4, 2026-12-03)
 
 - **Symptom:** `test_enrich_nested_children_become_detail_nodes` failed once in CI

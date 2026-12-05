@@ -1,5 +1,4 @@
 [
-  { "browser": "firefox", "bug": "A11Y-3", "test": "e2e-fixture/landing-v6.spec.js › keyboard order is header, then the hero actions", "note": "Extra first Tab stop on the landing page (focusable scrollable wrapper). P3, open." },
   { "browser": "firefox", "bug": "XB-4", "test": "e2e-fixture/mobile-touch-selection.spec.js › real touch selection on mobile 390px MindMap", "note": "Desktop Firefox in Playwright has no touch emulation. Environment, open until checked on a real touch device." },
   { "browser": "webkit", "bug": "XB-4", "test": "e2e-fixture/mobile-touch-selection.spec.js › real touch selection on mobile 390px MindMap", "note": "Desktop WebKit device has maxTouchPoints 0. Environment, open." },
   { "browser": "webkit", "bug": "XB-8", "test": "e2e-fixture/multi-branch-export-raster-connectors.spec.js › deep mixed-side selected branches keep every connector in DOM geometry and raster pixels through suppress/restore", "note": "Raster connector for b0-d2 24 px from its child (tolerance 18), deterministic on WebKit. P3, open." }
