@@ -156,18 +156,20 @@ def set_avatar_url(user_id: str, avatar_url: Optional[str]) -> None:
             u.avatar_url = sach
 
 
-def replace_password_hash(user_id: str, expected_hash: str, new_hash: str) -> bool:
+def replace_password_hash(user_id: str, expected_hash: str, expected_tv: int, new_hash: str) -> bool:
     """Compare-and-set the password hash and bump token_version in ONE statement.
 
-    False when the row is gone or its hash is no longer `expected_hash` (the reset link was
-    already used, or the password changed meanwhile). Used by the one-time reset link.
+    False when the row is gone, its hash is no longer `expected_hash` (the reset link was already
+    used, or the password changed meanwhile) or its token_version is no longer `expected_tv` (a
+    logout-all landed after the link was checked: Codex #259 P2). Used by the one-time reset link.
     """
     if not user_id or not expected_hash or not new_hash:
         return False
     from sqlalchemy import update
     with session_scope() as s:
         r = s.execute(update(User)
-                      .where(User.id == str(user_id), User.password_hash == expected_hash)
+                      .where(User.id == str(user_id), User.password_hash == expected_hash,
+                             User.token_version == int(expected_tv))
                       .values(password_hash=new_hash, token_version=User.token_version + 1))
         return r.rowcount == 1
 

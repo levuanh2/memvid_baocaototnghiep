@@ -10040,3 +10040,21 @@ decode path (json object hook AND msgpack ext hook), not only the one the adviso
 - **Prevention:** a fake for parallel work must give each worker a distinguishable answer, or the
   assertion must not depend on merge order. Note for product: node ids in an enriched map still
   follow completion order (not deterministic across runs).
+
+## `_client_ip()` trusts a client-supplied X-Forwarded-For (pre-existing, found V9.5 #259)
+
+`BE/app/main.py` `_client_ip()` returns the first `X-Forwarded-For` entry without checking that
+the immediate peer is a trusted proxy. A caller can rotate that header on every request and get a
+fresh per-IP limiter key. This affects every IP-keyed limiter, including `/auth/login` and
+`/auth/password-reset` (Codex #259 P2).
+
+**Not fixed in #259.** The correct fix needs the production proxy chain: Cloudflare and/or an ALB
+in front of EC2, and how many hops append to XFF. Changing it blind could collapse all users onto
+one proxy IP and lock everyone out. The per-identifier login key is unaffected.
+
+The reset token is an HMAC; a rotated IP gives an attacker more guesses at a signature, not a
+feasible forgery.
+
+**Owner/ops action:** state the proxy chain, then derive the IP from the trusted hop (or
+`CF-Connecting-IP` when the origin only accepts Cloudflare), and test that a changing XFF from an
+untrusted peer keeps one key.

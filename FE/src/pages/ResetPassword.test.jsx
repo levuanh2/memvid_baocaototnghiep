@@ -52,6 +52,12 @@ describe("ResetPassword", () => {
     expect(window.location.hash).toBe("");
   });
 
+  it("removes the token from the address bar on arrival, before any submit", async () => {
+    await render();
+    expect(window.location.hash).toBe("");
+    expect(window.location.pathname).toBe("/reset-password");
+  });
+
   it("checks length and match before calling the server", async () => {
     const c = await render();
     await go(c, "short");

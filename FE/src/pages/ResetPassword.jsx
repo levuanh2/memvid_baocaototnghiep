@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import AuthFrame, { AuthError } from "./AuthFrame";
 import Spinner from "../components/ui/Spinner";
@@ -21,6 +21,12 @@ export default function ResetPassword() {
   const [done, setDone] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  // Take the token out of the address bar and history at once, whatever happens next (Codex
+  // #259 P2). It lives only in this component's state from here on.
+  useEffect(() => {
+    if (window.location.hash) window.history.replaceState(null, "", window.location.pathname);
+  }, []);
+
   const onSubmit = async (e) => {
     e.preventDefault();
     if (!isValidPassword(password)) return setError(LOI.weak_password);
@@ -28,7 +34,6 @@ export default function ResetPassword() {
     setSubmitting(true);
     try {
       await resetPassword({ token, password });
-      window.history.replaceState(null, "", window.location.pathname); // drop the used token
       setDone(true);
     } catch (err) {
       setError(LOI[err?.code] || "Chưa đặt được mật khẩu. Thử lại sau ít phút.");

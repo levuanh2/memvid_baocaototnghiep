@@ -15,8 +15,8 @@ def store(monkeypatch):
     row = {"user_id": UID, "password_hash": generate_password_hash("old-password"), "token_version": 3}
     nks = set()
 
-    def replace(uid, expected, new):
-        if uid != UID or row["password_hash"] != expected:
+    def replace(uid, expected, expected_tv, new):
+        if uid != UID or row["password_hash"] != expected or row["token_version"] != expected_tv:
             return False
         row.update(password_hash=new, token_version=row["token_version"] + 1)
         return True
@@ -110,3 +110,30 @@ def test_cli_prints_only_the_link(store, capsys, monkeypatch):
         cli.main(["--user-id", UID, "--base-url", "http://app.example"])
     store["nks"].add(UID)
     assert cli.main(["--user-id", UID, "--base-url", "https://app.example"]) == 1
+
+
+def test_logout_all_between_check_and_write_still_kills_the_link(store, monkeypatch):
+    """Codex #259 P2: the link was checked, then a logout-all bumped token_version before the
+    UPDATE. The write must lose."""
+    from app.domains.auth import users_store
+    t = dl.tao_token(UID)
+    real_get = users_store.get_by_id
+
+    def get_then_logout_all(uid):
+        row = real_get(uid)
+        store["token_version"] += 1  # lands after the read, before the write
+        return row
+
+    monkeypatch.setattr(users_store, "get_by_id", get_then_logout_all)
+    with pytest.raises(dl.LinkKhongDung):
+        dl.dat_lai(t, "new-password-1")
+    assert check_password_hash(store["password_hash"], "old-password")
+
+
+def test_cli_refuses_anything_but_a_bare_https_origin(store):
+    from scripts import tao_link_dat_lai_mat_khau as cli
+    for bad in ("https://studymap.example@attacker.example", "https://a.example/path",
+                "https://a.example?x=1", "https://a.example#f", "https://", "ftp://a.example",
+                "http://a.example", "https://user:pw@a.example"):
+        with pytest.raises(SystemExit):
+            cli.main(["--user-id", UID, "--base-url", bad])

@@ -11,7 +11,7 @@ The link token is signed with AUTH_SECRET under its own salt and binds:
   ph   a digest of the password hash at issue time (the first successful reset changes the
        hash, so the same link can never be used twice)
 It expires after RESET_TTL_SEC (30 min). Nothing is stored server-side, so no migration.
-The write is a compare-and-set on the old hash in one transaction, which also bumps
+The write is a compare-and-set on the old hash AND token_version in one UPDATE, which also bumps
 token_version: two concurrent uses of one link cannot both succeed, and every existing session
 is signed out.
 
@@ -83,6 +83,6 @@ def dat_lai(token: str, mat_khau_moi: str, max_age: Optional[int] = None) -> Non
         raise LinkKhongDung("used, superseded or unknown")
     if not service.valid_password(mat_khau_moi):
         raise MatKhauYeu("too short")
-    if not users_store.replace_password_hash(data["uid"], user["password_hash"],
+    if not users_store.replace_password_hash(data["uid"], user["password_hash"], data["tv"],
                                              generate_password_hash(mat_khau_moi)):
         raise LinkKhongDung("used concurrently")

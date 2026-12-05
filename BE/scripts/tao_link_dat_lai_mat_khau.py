@@ -18,9 +18,16 @@ def main(argv=None) -> int:
     p.add_argument("--user-id", required=True)
     p.add_argument("--base-url", required=True, help="the app's public https origin")
     a = p.parse_args(argv)
-    base = a.base_url.rstrip("/")
-    if not (base.startswith("https://") or base.startswith("http://localhost")):
-        p.error("--base-url must be https (or http://localhost for a test)")
+    from urllib.parse import urlsplit
+    u = urlsplit(a.base_url.rstrip("/"))
+    # A bare origin only: userinfo ("https://app@evil.example"), path, query or fragment could
+    # hand the bearer token to another site (Codex #259 P3).
+    local = u.scheme == "http" and u.hostname in ("localhost", "127.0.0.1")
+    if (not (u.scheme == "https" or local) or not u.hostname or "@" in u.netloc
+            or u.path or u.query or u.fragment):
+        p.error("--base-url must be a bare https origin such as https://app.example "
+                "(http://localhost only for a test)")
+    base = f"{u.scheme}://{u.netloc}"
     from shared.env_loader import load_project_env
     load_project_env()
     from app.application import dat_lai_mat_khau as dl
