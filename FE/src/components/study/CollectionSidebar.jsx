@@ -24,7 +24,7 @@ function MucLoc({ nhan, so, dangChon, mau, icon, onClick, onSua, collectionId })
         data-collection-id={collectionId}
         onClick={onClick}
         aria-pressed={dangChon}
-        className="flex-1 min-w-0 flex items-center gap-2 rounded-control px-2 py-1.5 text-left
+        className="tap-target flex-1 min-w-0 flex items-center gap-2 rounded-control px-2 py-1.5 text-left
                    transition-theme hover:bg-surface-elevated"
         style={dangChon ? { background: "var(--bg-elevated)" } : undefined}
       >
@@ -40,7 +40,7 @@ function MucLoc({ nhan, so, dangChon, mau, icon, onClick, onSua, collectionId })
       {onSua && (
         <button type="button" onClick={onSua}
                 aria-label={`Sửa ${nhan}`}
-                className="icon-btn w-6 h-6 opacity-0 group-hover:opacity-100
+                className="icon-btn tap-target w-6 h-6 opacity-0 group-hover:opacity-100
                            focus-visible:opacity-100 shrink-0">
           <Icon name="Pencil" size={12} />
         </button>
@@ -161,7 +161,7 @@ export default function CollectionSidebar({
           tieuDe="Bộ sưu tập"
           hanhDong={
             <button type="button" onClick={() => { setDangSua(null); setDangTao(true); }}
-                    className="icon-btn w-6 h-6" aria-label="Tạo bộ sưu tập">
+                    className="icon-btn tap-target w-6 h-6" aria-label="Tạo bộ sưu tập">
               <Icon name="Plus" size={13} />
             </button>
           }

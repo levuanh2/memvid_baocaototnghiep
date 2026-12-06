@@ -487,7 +487,7 @@ export default function SidebarLeft({ selectedSources, setSelectedSources, onSou
         </div>
         {/* Khổ hẹp: đóng ngăn kéo. Khổ rộng: thu cột về gáy sách. */}
         <button onClick={onClose}
-          className={`icon-btn w-8 h-8${collapsible ? "" : " md:hidden"}`}
+          className={`icon-btn tap-target w-8 h-8${collapsible ? "" : " md:hidden"}`}
           aria-label={collapsible ? "Thu gọn cột" : "Đóng"}
           title={collapsible ? "Thu gọn cột" : "Đóng"}>
           <Icon name="X" size={16} />
@@ -722,7 +722,7 @@ export default function SidebarLeft({ selectedSources, setSelectedSources, onSou
                     <Spinner size={16} className="text-text-muted" />
                   ) : (
                     <>
-                      <button ref={(node) => { menuTriggerRefs.current[idx] = node; }} onClick={() => setMenuOpen(menuOpen === idx ? null : idx)} className="w-7 h-7 rounded-control inline-flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-surface-elevated transition-colors" aria-label="Tuỳ chọn" aria-haspopup="true" aria-expanded={menuOpen === idx}>
+                      <button ref={(node) => { menuTriggerRefs.current[idx] = node; }} onClick={() => setMenuOpen(menuOpen === idx ? null : idx)} className="tap-target w-7 h-7 rounded-control inline-flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-surface-elevated transition-colors" aria-label="Tuỳ chọn" aria-haspopup="true" aria-expanded={menuOpen === idx}>
                         <Icon name="MoreVertical" size={14} />
                       </button>
                       {menuOpen === idx && (
