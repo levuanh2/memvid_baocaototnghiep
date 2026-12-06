@@ -4665,3 +4665,11 @@ builds a fixture server repo and marks scripts executable, so git saw a mode cha
 refused the "uncommitted changes" and the superseded-deploy case exited 1 instead of 75.
 **Prevention:** `git update-index --chmod=+x` every new `scripts/**/*.sh`; check with
 `git ls-files -s scripts | grep -v 100755`.
+
+## A cancelled smoke job is not a hang until its progress says so (V9.6)
+
+Firefox and WebKit fixture smoke run 347 tests on one worker. On 2026-12-06 several runs were
+cancelled at the 30-minute limit after 300-342 tests, with no stuck test. `CI / required` turns a
+cancelled job into a failure, so the PRs looked red. Read the last `✓`/`✘` count in the job log
+before calling it a hang. The budget was raised to 45 minutes; no test, retry or allowance
+changed.
