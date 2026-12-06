@@ -10102,3 +10102,8 @@ checkpointer still returns `None`.
 paused, no task interrupts, `get_tuple` raises).
 
 **Prevention:** a security gate's lookup returns three outcomes, not two. "Unknown" must block.
+
+**Round 4 follow-up (Codex P2/P3):** the "one node, one review" checks first ran only on the
+migrated fallback. Both branches go through them now. `test_resume_worker_records_an_error_...`
+drives the real `/query-resume` worker. Mutant `get_tuple` failure -> `return None`: 2 tests
+fail (killed).
