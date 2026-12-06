@@ -576,7 +576,7 @@ jobs:
           export PATH=/usr/lib/postgresql/17/bin:$PATH
           pg_dump --version | grep -E ' 17\.' || { echo "pg_dump 17 is not first on PATH" >&2; exit 1; }
           v=$(psql postgresql://postgres:postgres@localhost:5433/postgres -tAc 'SHOW server_version_num')
-          [ "$v" -ge 170000 ] || { echo "restore drill needs PostgreSQL 17, got $v" >&2; exit 1; }
+          [ "$v" -ge 170000 ] && [ "$v" -lt 180000 ] || { echo "restore drill needs PostgreSQL 17, got $v" >&2; exit 1; }
           TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/postgres \
             python -m pytest -q -rs --timeout=120 --timeout-method=thread \
               --junitxml=reports/pg17-restore-drill.xml tests/test_pg_restore_drill_live.py | tee drill17.out
