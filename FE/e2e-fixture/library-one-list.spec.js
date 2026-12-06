@@ -183,6 +183,9 @@ test("the Library keeps its position when the page is left before the scroll eve
   });
   await openLibrary(page, { width: 1024 });
   await page.setViewportSize({ width: 1024, height: 500 });
+  // Same readiness wait as the test above (Codex V9.6 #260 P1): scroll only once the list makes
+  // the page tall enough, or scrollTo(900) clamps to 0 on a slow /api/library.
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(1400);
   await page.evaluate(() => window.scrollTo({ top: 900 }));
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(800);
   await page.goto("/app");

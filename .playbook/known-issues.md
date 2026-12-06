@@ -10097,3 +10097,8 @@ is the measured 34 px shift matching the traced click point.
 **Prevention:** a fixture test that clicks by role on a page whose text reflows with the web
 font must wait for `document.fonts.ready` after the content renders (pattern already used by
 `reader.spec.js` and `exact-node-export-v3.spec.js`).
+
+**V9.6 follow-up (Codex #260 P1):** the sibling test "the Library keeps its position when the
+page is left before the scroll event fires" had the same `openLibrary` -> 500 px -> `scrollTo(900)`
+sequence without the wait. With `/api/library` delayed 1.5 s it failed 3/3 before and passed 3/3
+after adding the same `scrollHeight > 1400` poll.
