@@ -148,6 +148,17 @@ jobs:
           fi
           echo "outcome=deployed" >> "$GITHUB_OUTPUT"
 
+      - name: Deploy frontend at the same commit (D17)
+        id: frontend
+        # Only after the backend deploy above reported "deployed". A refused gate, failed
+        # migration, failed health check or superseded SHA never reaches this step, so the
+        # previous frontend stays live. Render's own auto-deploy is off (render.yaml).
+        if: steps.remote_deploy.outputs.outcome == 'deployed'
+        env:
+          DEPLOY_SHA: ${{ steps.gate.outputs.sha }}
+          RENDER_WEB_DEPLOY_HOOK: ${{ secrets.RENDER_WEB_DEPLOY_HOOK }}
+        run: bash scripts/deploy_frontend.sh
+
       - name: Report deployment result
         if: always()
         env:

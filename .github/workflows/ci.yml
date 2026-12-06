@@ -727,10 +727,13 @@ jobs:
       - name: Backup and restore scenarios (EC2 data dir)
         run: bash scripts/tests/test_backup_restore.sh
 
+      - name: Frontend deploy waits for the backend (D17)
+        run: bash scripts/tests/test_deploy_frontend.sh
+
       - name: ShellCheck deploy scripts when available
         run: |
           if command -v shellcheck >/dev/null 2>&1; then
-            shellcheck -x -S warning scripts/deploy_gate.sh scripts/deploy.sh scripts/deploy_remote.sh scripts/deploy_preflight.sh scripts/rollback.sh scripts/backup.sh scripts/restore.sh scripts/tests/test_deploy_pinning.sh scripts/tests/test_deploy_guard_mutations.sh scripts/tests/test_backup_restore.sh
+            shellcheck -x -S warning scripts/deploy_gate.sh scripts/deploy.sh scripts/deploy_remote.sh scripts/deploy_preflight.sh scripts/rollback.sh scripts/backup.sh scripts/restore.sh scripts/deploy_frontend.sh scripts/tests/test_deploy_frontend.sh scripts/tests/test_deploy_pinning.sh scripts/tests/test_deploy_guard_mutations.sh scripts/tests/test_backup_restore.sh
           else
             echo "::notice::shellcheck is not installed on this runner"
           fi
