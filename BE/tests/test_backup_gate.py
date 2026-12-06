@@ -52,7 +52,7 @@ def sign(key, manifest, namespace=g.NAMESPACE):
 
 
 @pytest.fixture
-def world(tmp_path):
+def world(tmp_path, monkeypatch):
     env = tmp_path / "deploy.env"
     env.write_text(f"DATABASE_URL=x\nSUPABASE_URL=https://{REF}.supabase.co\n", encoding="utf-8")
     dump = tmp_path / "studymap-production-20261205-120000-ab12cd34.dump"
@@ -86,6 +86,7 @@ def world(tmp_path):
     pub = (tmp_path / "signer.pub").read_text(encoding="utf-8").strip()
     signers.write_text(f'{g.PRINCIPAL} namespaces="{g.NAMESPACE}" {pub}\n', encoding="utf-8")
     sign(key, manifest)
+    monkeypatch.setattr(g, "SIGNERS", signers)  # the CLI has no override: tests patch the module
     return {"env": env, "dump": dump, "report": report, "run": run, "archive": archive,
             "manifest": manifest, "tmp": tmp_path, "key": key, "signers": signers}
 
@@ -110,7 +111,7 @@ def set_report(w, **changes):
 
 def check(w, sha=SHA, manifest=None, extra=()):
     return g.main(["check", "--manifest", str(manifest or w["manifest"]), "--env-file", str(w["env"]),
-                   "--release-sha", sha, "--signers", str(w["signers"]), *extra])
+                   "--release-sha", sha, *extra])
 
 
 def edit_manifest(w, resign=True, **changes):
@@ -403,3 +404,10 @@ def test_archive_with_a_member_restore_would_refuse_is_refused(world, capsys, ki
     assert g._tar_ok(archive) is False
     assert check(world) == 1
     assert "plain files with safe member names" in capsys.readouterr().err
+
+
+def test_the_cli_offers_no_signer_or_signature_override(world, capsys):
+    with pytest.raises(SystemExit):
+        check(world, extra=("--signers", str(world["signers"])))
+    with pytest.raises(SystemExit):
+        check(world, extra=("--signature", f"{world['manifest']}.sig"))

@@ -274,8 +274,6 @@ def main(argv=None) -> int:
     c.add_argument("--env-file", required=True)
     c.add_argument("--release-sha", required=True)
     c.add_argument("--max-age-hours", type=float, default=24.0)
-    c.add_argument("--signature", help="default: <manifest>.sig")
-    c.add_argument("--signers", default=str(SIGNERS))
     a = p.parse_args(argv)
     try:
         if a.cmd == "record":
@@ -287,7 +285,9 @@ def main(argv=None) -> int:
         if not mpath.is_file():
             raise GateFailed(f"no backup manifest at {mpath}")
         data = mpath.read_bytes()  # the bytes verified are the bytes parsed
-        verify_signature(data, Path(a.signature or f"{mpath}.sig"), Path(a.signers))
+        # No CLI override of the signer file or signature path (Codex V9.6 #264 P3): the
+        # committed signers and the adjacent .sig are the only trust anchor.
+        verify_signature(data, Path(f"{mpath}.sig"), SIGNERS)
         try:
             m = json.loads(data.decode("utf-8"))
         except ValueError:

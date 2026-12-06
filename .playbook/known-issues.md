@@ -10124,3 +10124,8 @@ before the first object. `--resume` refuses a run without it or with a different
 Regression: `test_resume_of_an_interrupted_run_refuses_another_bucket`,
 `test_resume_without_run_identity_is_refused`, `test_resume_of_an_interrupted_run_finishes_it`.
 Mutations removing either check are killed.
+
+**V9.6 round 2 (Codex #264 P3):** `check` no longer accepts `--signers` or `--signature`. The
+committed `scripts/backup_signers` and the adjacent `.sig` are the only trust anchor, so no
+invocation can point the gate at another key list. Tests patch `backup_gate.SIGNERS`.
+Regression: `test_the_cli_offers_no_signer_or_signature_override`.
