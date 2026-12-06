@@ -38,22 +38,23 @@ def pending_review(graph: Any, thread_id: str) -> Optional[dict]:
     waiting = tuple(getattr(st, "next", None) or ())
     if not waiting:
         return None
-    for task in getattr(st, "tasks", []) or []:
-        intrs = getattr(task, "interrupts", None) or ()
-        if intrs:
-            return getattr(intrs[0], "value", None) or {}
-    # Migrated 0.2 thread: the interrupt is a pending write no longer attached to a task.
+    # Exactly one waiting node and exactly one review, whichever branch finds it: a second
+    # node or review means the payload cannot be tied to the gate (Codex V9.6 #247 P2).
     if len(waiting) != 1:
         raise ReviewStateUnknown("paused on several nodes; the review cannot be attributed")
-    try:
-        tup = graph.checkpointer.get_tuple(config)
-    except Exception as exc:
-        raise ReviewStateUnknown("could not read the paused checkpoint") from exc
-    found = [value for _task_id, channel, value in (getattr(tup, "pending_writes", None) or ())
-             if channel == INTERRUPT]
-    if len(found) != 1:
-        raise ReviewStateUnknown(f"paused thread has {len(found)} interrupt writes, expected 1")
-    intrs = found[0] if isinstance(found[0], (list, tuple)) else [found[0]]
+    intrs = [i for task in (getattr(st, "tasks", []) or [])
+             for i in (getattr(task, "interrupts", None) or ())]
+    if not intrs:
+        # Migrated 0.2 thread: the interrupt is a pending write no longer attached to a task.
+        try:
+            tup = graph.checkpointer.get_tuple(config)
+        except Exception as exc:
+            raise ReviewStateUnknown("could not read the paused checkpoint") from exc
+        found = [value for _task_id, channel, value in (getattr(tup, "pending_writes", None) or ())
+                 if channel == INTERRUPT]
+        if len(found) != 1:
+            raise ReviewStateUnknown(f"paused thread has {len(found)} interrupt writes, expected 1")
+        intrs = list(found[0]) if isinstance(found[0], (list, tuple)) else [found[0]]
     if len(intrs) != 1:
-        raise ReviewStateUnknown("interrupt write does not hold exactly one review")
+        raise ReviewStateUnknown(f"paused thread holds {len(intrs)} reviews, expected 1")
     return getattr(intrs[0], "value", None) or {}

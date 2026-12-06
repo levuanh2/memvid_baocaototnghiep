@@ -83,10 +83,48 @@ def test_several_waiting_nodes_without_task_interrupts_are_unknown():
         pending_review(Graph(paused("ReviewGate", "Other"), Saver([write([NS(value=REVIEW)])])), "t")
 
 
-def test_query_job_does_not_finalize_when_the_review_state_is_unknown(monkeypatch):
-    """main: an unknown review state propagates, so the worker records an error, never an answer."""
+def review_task(*values):
+    return NS(interrupts=[NS(value=v) for v in values])
+
+
+@pytest.mark.parametrize("state", [
+    paused("ReviewGate", "Other", tasks=[review_task(REVIEW)]),       # task review, two nodes
+    paused("ReviewGate", tasks=[review_task(REVIEW), review_task({"x": 1})]),  # two tasks
+    paused("ReviewGate", tasks=[review_task(REVIEW, {"x": 1})]),      # one task, two reviews
+])
+def test_ambiguous_task_attached_review_is_unknown(state):
+    """Codex V9.6 round 4 P2: the checks hold for task-attached interrupts too."""
+    with pytest.raises(ReviewStateUnknown):
+        pending_review(Graph(state, Saver()), "t")
+
+
+def test_resume_worker_records_an_error_and_never_finalizes_when_the_review_state_is_unknown(
+        monkeypatch):
+    """Codex round 4 P3: run the real /query-resume worker, not only the helper."""
     import app.main as m
 
+    finalized = []
+    monkeypatch.setattr(m, "_require_app_user", lambda: (None, None))
+    monkeypatch.setattr(m, "_auth_protect_enabled", lambda: False)
+    monkeypatch.setattr(m, "_jobs_update_job", None)
     monkeypatch.setattr(m, "QUERY_GRAPH", Graph(paused("ReviewGate"), Saver(fail=True)))
-    with pytest.raises(ReviewStateUnknown):
-        m._detect_query_interrupt(m.QUERY_GRAPH, "t")
+    monkeypatch.setattr(m, "_langgraph_invoke", lambda *a, **k: {"answer": "unapproved draft"})
+    monkeypatch.setattr(m, "_finalize_query_job", lambda *a, **k: finalized.append(a))
+
+    class InlineThread:  # run the worker before the response returns
+        def __init__(self, target, daemon=None, **_):
+            self.target = target
+
+        def start(self):
+            self.target()
+
+    monkeypatch.setattr(m.threading, "Thread", InlineThread)
+    jid = "hitl-unknown-job"
+    monkeypatch.setitem(m.query_jobs, jid, {"status": "interrupted", "thread_id": jid,
+                                            "session_id": "", "question": "q"})
+
+    r = m.app.test_client().post(f"/query-resume/{jid}", json={"action": "approve"})
+
+    assert r.status_code == 202
+    assert finalized == []
+    assert m.query_jobs[jid]["status"] == "error"
