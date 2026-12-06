@@ -185,11 +185,15 @@ def backup(env, expect_ref: str, out: Path, resume: Path | None = None, s=None) 
         run = resume.resolve()
         if run.parent != out or not run.name.endswith(".partial"):
             raise Refused("--resume must be an unfinished .partial run inside --out")
-        # A resumed run must be of the same project and bucket (Codex V9.6 #254 P2).
-        prior = run / "summary.json"
-        old = json.loads(prior.read_text(encoding="utf-8")) if prior.is_file() else {}
-        if not run.name.startswith(f"storage-{expect_ref}-") or (
-                prior.is_file() and (old.get("project_ref"), old.get("bucket")) != (expect_ref, bucket)):
+        # A resumed run must be of the same project and bucket (Codex V9.6 #254 P2, round 2):
+        # run.json is written before the first object, so an interrupted run has it too. A run
+        # without it is refused, never trusted on its name alone.
+        ident = run / "run.json"
+        try:
+            old = json.loads(ident.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raise Refused("--resume run has no readable run.json; start a new run") from None
+        if (old.get("project_ref"), old.get("bucket")) != (expect_ref, bucket):
             raise Refused("--resume run belongs to another project or bucket")
         _private_dir(out)
         _private_dir(run)
@@ -200,6 +204,9 @@ def backup(env, expect_ref: str, out: Path, resume: Path | None = None, s=None) 
         run = out / f"storage-{expect_ref}-{stamp}-{secrets.token_hex(4)}.partial"
         run.mkdir(mode=0o700)  # exclusive: never reuses a directory
         (run / "objects").mkdir(mode=0o700)
+        fd = os.open(run / "run.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"project_ref": expect_ref, "bucket": bucket}, f)
     manifest = run / "manifest.jsonl"
     done = {}
     if manifest.exists():
