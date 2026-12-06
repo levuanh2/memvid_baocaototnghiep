@@ -10078,3 +10078,27 @@ decode path (json object hook AND msgpack ext hook), not only the one the adviso
 - **Prevention:** a fake for parallel work must give each worker a distinguishable answer, or the
   assertion must not depend on merge order. Note for product: node ids in an enriched map still
   follow completion order (not deterministic across runs).
+
+## HITL review lookup failed open (fixed V9.6, Codex #247 P1/P2)
+
+**Symptom (review):** `hitl.pending_review` returned `None` ("no pending review") when
+`get_state` or the migrated-thread `get_tuple` fallback raised. The query worker then finalized
+the answer. The ReviewGate interrupts *after* the answer is generated, so a lookup failure
+could publish an answer nobody approved. The fallback also took the first `__interrupt__` write
+without checking that it was the only one.
+
+**Root cause:** "could not tell" and "not paused" shared one return value.
+
+**Fix:** `ReviewStateUnknown` is raised when, on a graph with a checkpointer:
+- the state cannot be read;
+- a paused migrated thread's checkpoint cannot be read;
+- the thread waits on more than one node;
+- there is not exactly one interrupt write holding exactly one review.
+
+The worker's `except` records the job as an error, never an answer. A graph without a
+checkpointer still returns `None`.
+
+**Regression:** `BE/tests/test_hitl_fail_closed.py` (11 cases, including the exact Codex case:
+paused, no task interrupts, `get_tuple` raises).
+
+**Prevention:** a security gate's lookup returns three outcomes, not two. "Unknown" must block.
