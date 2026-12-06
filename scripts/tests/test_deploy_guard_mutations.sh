@@ -69,4 +69,35 @@ run_mutation rollback-archive-exact-line "FACTS_RE='^archive_schema=" "FACTS_RE=
 run_mutation rollback-archive-unreadable '    || die "rollback refused: the archive preflight' '    || true; : "rollback refused: the archive preflight' rollback.sh
 run_mutation rollback-archive-contract "| grep -x 'ARCHIVE_CONTRACT_VERSION = 1' >/dev/null" "| cat >/dev/null" rollback.sh
 
+
+# Frontend ordering (V9.6, D17): each guard in deploy_frontend.sh must be able to fail its harness.
+run_fe_mutation() { # run_fe_mutation <name> <expression> <replacement>
+  local name="fe-$1" copy status
+  copy="$TMP/$name"
+  mkdir -p "$copy"
+  cp -R "$ROOT/scripts" "$copy/scripts"
+  python3 -c 'from pathlib import Path
+import sys
+p=Path(sys.argv[1]); s=p.read_text(); old=sys.argv[2]
+if old not in s:
+    raise SystemExit(f"mutation target absent: {old!r}")
+p.write_text(s.replace(old,sys.argv[3],1))' "$copy/scripts/deploy_frontend.sh" "$2" "$3"
+  set +e
+  MEMVID_TEST_ROOT="$copy" bash "$copy/scripts/tests/test_deploy_frontend.sh" >"$copy/result.log" 2>&1
+  status=$?
+  set -e
+  if [ "$status" -eq 0 ]; then
+    printf 'FAIL: mutation %s escaped the harness\n' "$name" >&2
+    exit 1
+  fi
+  printf 'PASS: mutation %-24s made harness fail (exit %s)\n' "$name" "$status"
+}
+run_fe_mutation revision-check '[ "$seen" = "$sha" ] && break' 'break'
+run_fe_mutation final-revision-check 'if [ "$seen" != "$sha" ]; then' 'if false; then'
+run_fe_mutation status-ok-check "grep -Eq '\"status\": *\"ok\"'" 'true'
+run_fe_mutation full-sha-check 'if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then' 'if false; then'
+run_fe_mutation hook-required 'if [ -z "${RENDER_WEB_DEPLOY_HOOK:-}" ]; then' 'if false; then'
+run_fe_mutation ref-pinned '${sep}ref=${sha}' ''
+run_fe_mutation hook-status 'if ! [[ "$code" =~ ^2[0-9][0-9]$ ]]; then' 'if false; then'
+
 printf 'All guard mutations were detected by the harness.\n'
