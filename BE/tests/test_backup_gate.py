@@ -5,6 +5,8 @@ import importlib.util
 import io
 import json
 import os
+import shutil
+import subprocess
 import tarfile
 import time
 from pathlib import Path
@@ -30,9 +32,27 @@ def drill_fields(url):
     return {"source": sanitize(url), "source_ref": source_ref(url)}
 SHA = "a" * 40
 
+if shutil.which("ssh-keygen") is None:  # the gate needs it; CI must never skip these
+    if os.environ.get("CI"):
+        raise RuntimeError("ssh-keygen is required for the backup gate tests")
+    pytest.skip("ssh-keygen not installed", allow_module_level=True)
+
+
+def keygen(path):
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "test", "-f", str(path)], check=True)
+    return path
+
+
+def sign(key, manifest, namespace=g.NAMESPACE):
+    sig = Path(f"{manifest}.sig")
+    if sig.exists():
+        sig.unlink()
+    subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", str(key), "-n", namespace, str(manifest)],
+                   check=True, capture_output=True)
+
 
 @pytest.fixture
-def world(tmp_path):
+def world(tmp_path, monkeypatch):
     env = tmp_path / "deploy.env"
     env.write_text(f"DATABASE_URL=x\nSUPABASE_URL=https://{REF}.supabase.co\n", encoding="utf-8")
     dump = tmp_path / "studymap-production-20261205-120000-ab12cd34.dump"
@@ -61,8 +81,14 @@ def world(tmp_path):
                  "--pg-dump", str(dump), "--storage-run", str(run), "--ec2-archive", str(archive),
                  "--out", str(manifest)])
     assert rc == 0
+    key = keygen(tmp_path / "signer")
+    signers = tmp_path / "allowed_signers"
+    pub = (tmp_path / "signer.pub").read_text(encoding="utf-8").strip()
+    signers.write_text(f'{g.PRINCIPAL} namespaces="{g.NAMESPACE}" {pub}\n', encoding="utf-8")
+    sign(key, manifest)
+    monkeypatch.setattr(g, "SIGNERS", signers)  # the CLI has no override: tests patch the module
     return {"env": env, "dump": dump, "report": report, "run": run, "archive": archive,
-            "manifest": manifest, "tmp": tmp_path}
+            "manifest": manifest, "tmp": tmp_path, "key": key, "signers": signers}
 
 
 def write_tar(archive, members):
@@ -88,11 +114,15 @@ def check(w, sha=SHA, manifest=None, extra=()):
                    "--release-sha", sha, *extra])
 
 
-def edit_manifest(w, **changes):
+def edit_manifest(w, resign=True, **changes):
+    """Change the manifest. Re-signed by default, so a refusal comes from the content check and
+    not from a broken signature (a signer who signs bad content is the case under test)."""
     m = json.loads(w["manifest"].read_text(encoding="utf-8"))
     for k, v in changes.items():
         m[k] = v
     w["manifest"].write_text(json.dumps(m), encoding="utf-8")
+    if resign:
+        sign(w["key"], w["manifest"])
 
 
 def test_valid_backup_passes(world):
@@ -164,9 +194,10 @@ def test_bad_ec2_archive_is_refused(world):
 
 def test_fake_manifest_pointing_at_nothing_is_refused(world):
     fake = world["tmp"] / "fake.json"
-    fake.write_text(json.dumps({"version": 1, "project_ref": REF, "release_sha": SHA,
+    fake.write_text(json.dumps({"version": 2, "project_ref": REF, "release_sha": SHA,
                                 "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                                 "postgres": {}, "storage": {}, "ec2": {}}), encoding="utf-8")
+    sign(world["key"], fake)
     assert check(world, manifest=fake) == 1
 
 
@@ -267,6 +298,92 @@ def test_artifact_older_than_the_window_is_refused_even_under_a_new_manifest(wor
     assert check(world) == 0
 
 
+# V9.6 D16: signed provenance. Each case must be refused for the signature, not for content.
+
+def refused_for(capsys, text):
+    err = capsys.readouterr().err
+    assert text in err, err
+
+
+def test_unsigned_manifest_is_refused(world, capsys):
+    Path(f"{world['manifest']}.sig").unlink()
+    assert check(world) == 1
+    refused_for(capsys, "not signed")
+
+
+def test_manifest_changed_after_signing_is_refused(world, capsys):
+    edit_manifest(world, resign=False, created_utc=json.loads(world["manifest"].read_text())["created_utc"] + " ")
+    assert check(world) == 1
+    refused_for(capsys, "signature is not valid")
+
+
+def test_signature_by_a_key_that_is_not_listed_is_refused(world, capsys):
+    sign(keygen(world["tmp"] / "intruder"), world["manifest"])
+    assert check(world) == 1
+    refused_for(capsys, "signature is not valid")
+
+
+def test_signature_for_another_namespace_is_refused(world, capsys):
+    sign(world["key"], world["manifest"], namespace="file")
+    assert check(world) == 1
+    refused_for(capsys, "signature is not valid")
+
+
+def test_listed_key_for_another_principal_is_refused(world, capsys):
+    line = world["signers"].read_text(encoding="utf-8").replace(g.PRINCIPAL, "someone-else", 1)
+    world["signers"].write_text(line, encoding="utf-8")
+    assert check(world) == 1
+    refused_for(capsys, "signature is not valid")
+
+
+@pytest.mark.parametrize("content", ["", "# only a comment\n\n"])
+def test_no_configured_signer_is_refused(world, capsys, content):
+    world["signers"].write_text(content, encoding="utf-8")
+    assert check(world) == 1
+    refused_for(capsys, "no backup signer is configured")
+
+
+def test_missing_signers_file_is_refused(world, capsys):
+    world["signers"].unlink()
+    assert check(world) == 1
+    refused_for(capsys, "no backup signer is configured")
+
+
+def test_committed_signers_file_lists_no_private_key():
+    text = g.SIGNERS.read_text(encoding="utf-8")
+    assert "PRIVATE KEY" not in text
+
+
+def test_ssh_keygen_unavailable_is_refused(world, capsys, monkeypatch):
+    monkeypatch.setenv("PATH", str(world["tmp"] / "empty-path"))
+    assert check(world) == 1
+    refused_for(capsys, "ssh-keygen could not run")
+
+
+def test_a_self_consistent_replacement_storage_run_is_refused(world, capsys):
+    body = b"forged object"  # same size as the original, so only the hashes differ
+    obj = hashlib.sha256(body).hexdigest()
+    for old in (world["run"] / "objects").iterdir():
+        old.unlink()
+    (world["run"] / "objects" / obj).write_bytes(body)
+    (world["run"] / "manifest.jsonl").write_text(
+        json.dumps({"key": "user-1/doc.pdf", "size": len(body), "sha256": obj}) + "\n", encoding="utf-8")
+    assert g._storage_verify(world["run"]) == []  # internally consistent: only the binding catches it
+    assert check(world) == 1
+    refused_for(capsys, "Storage backup differs from the one recorded")
+
+
+def test_a_replacement_ec2_archive_with_its_own_sidecar_is_refused(world, capsys):
+    write_tar(world["archive"], {"data/checkpoints.sqlite": b"SQLite format 3\x00 fabricated"})
+    assert check(world) == 1
+    refused_for(capsys, "EC2 archive differs from the one recorded")
+
+
+def test_a_version_1_manifest_is_refused(world, capsys):
+    edit_manifest(world, version=1)
+    assert check(world) == 1
+    refused_for(capsys, "version is not 2")
+
 @pytest.mark.parametrize("kind", [tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.FIFOTYPE])
 def test_archive_with_a_member_restore_would_refuse_is_refused(world, capsys, kind):
     """Codex V9.6 #255 P2: the gate must not pass an archive scripts/restore.sh refuses."""
@@ -287,3 +404,10 @@ def test_archive_with_a_member_restore_would_refuse_is_refused(world, capsys, ki
     assert g._tar_ok(archive) is False
     assert check(world) == 1
     assert "plain files with safe member names" in capsys.readouterr().err
+
+
+def test_the_cli_offers_no_signer_or_signature_override(world, capsys):
+    with pytest.raises(SystemExit):
+        check(world, extra=("--signers", str(world["signers"])))
+    with pytest.raises(SystemExit):
+        check(world, extra=("--signature", f"{world['manifest']}.sig"))

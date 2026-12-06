@@ -1,0 +1,7 @@
+# OpenSSH allowed-signers file for the pre-migration backup manifest (V9.6, D16).
+# scripts/backup_gate.py refuses every deploy until this file lists at least one key.
+#
+# One line per signer, added through a reviewed PR (public keys only, never a private key):
+#   studymap-backup namespaces="studymap-backup-manifest" ssh-ed25519 AAAA... owner-laptop
+#
+# The private key stays off the EC2 host. See docs/release/v9.6/BACKUP_PROVENANCE.md.

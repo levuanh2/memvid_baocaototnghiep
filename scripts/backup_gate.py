@@ -24,9 +24,17 @@ must pass storage_backup's full verify and hold at least one object; the EC2 arc
 to the end as tar.gz with safe member names. Every artifact and the report must be younger than
 --max-age-hours, measured from now.
 
-Limit: this stops missing, stale, partial, corrupt and wrong-project backups. It cannot stop an
-operator with root on the host who deliberately fabricates a consistent set; that needs signed
-provenance (owner decision).
+Signed provenance (V9.6, D16): `check` first verifies `<manifest>.sig`, an OpenSSH signature
+(`ssh-keygen -Y sign -n studymap-backup-manifest`) by a key listed for the principal
+`studymap-backup` in scripts/backup_signers. That file is committed, so adding a signer goes through
+a reviewed PR, and deploy.sh refuses a working tree with local edits. With no signer configured,
+no signature, a signature by another key, or a manifest changed after signing, the gate refuses.
+The manifest (version 2) binds the content it names: the dump sha256, the sha256 of the Storage
+run's manifest.jsonl and summary.json, and the EC2 archive sha256. A consistent replacement set
+built on the host therefore needs the signing key, which never lives on the host.
+
+Limit: the signer attests what they checked. The EC2 archive is produced on the host itself, so
+its provenance is only as good as the host at the time of the backup.
 """
 from __future__ import annotations
 
@@ -37,6 +45,7 @@ import hashlib
 import json
 import importlib.util
 import re
+import subprocess
 import sys
 import tarfile
 from pathlib import Path
@@ -59,6 +68,27 @@ def _sha256(p: Path) -> str:
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+SIGNERS = REPO_ROOT / "scripts" / "backup_signers"
+PRINCIPAL = "studymap-backup"
+NAMESPACE = "studymap-backup-manifest"
+
+
+def verify_signature(data: bytes, sig: Path, signers: Path) -> None:
+    """Refuse unless `sig` is a valid signature of exactly `data` by a configured signer."""
+    keys = [line for line in signers.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.lstrip().startswith("#")] if signers.is_file() else []
+    if not keys:
+        raise GateFailed(f"no backup signer is configured in {signers.name}")
+    if not sig.is_file():
+        raise GateFailed(f"backup manifest is not signed (no {sig.name})")
+    try:
+        res = subprocess.run(["ssh-keygen", "-Y", "verify", "-f", str(signers), "-I", PRINCIPAL,
+                              "-n", NAMESPACE, "-s", str(sig)],
+                             input=data, capture_output=True, timeout=30, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        raise GateFailed("ssh-keygen could not run to verify the backup manifest signature") from None
+    if res.returncode != 0:
+        raise GateFailed("backup manifest signature is not valid for a configured signer")
 
 
 def _storage_verify(run: Path) -> list:
@@ -113,18 +143,25 @@ def record(a) -> dict:
     for name in ("pg_report", "pg_dump", "storage_run", "ec2_archive"):
         if not Path(getattr(a, name)).exists():
             raise GateFailed(f"--{name.replace('_', '-')} does not exist")
-    m = {"version": 1, "project_ref": a.project_ref, "release_sha": a.release_sha,
+    run = Path(a.storage_run)
+    m = {"version": 2, "project_ref": a.project_ref, "release_sha": a.release_sha,
          "created_utc": _now().strftime("%Y-%m-%dT%H:%M:%SZ"),
          "postgres": {"report": str(Path(a.pg_report).resolve()), "dump": str(Path(a.pg_dump).resolve()),
                       "sha256": _sha256(Path(a.pg_dump))},
-         "storage": {"run": str(Path(a.storage_run).resolve())},
-         "ec2": {"archive": str(Path(a.ec2_archive).resolve())}}
+         "storage": {"run": str(run.resolve()),
+                     "manifest_sha256": _sha256_if_file(run / "manifest.jsonl"),
+                     "summary_sha256": _sha256_if_file(run / "summary.json")},
+         "ec2": {"archive": str(Path(a.ec2_archive).resolve()), "sha256": _sha256(Path(a.ec2_archive))}}
     problems = check_manifest(m, a.project_ref, a.release_sha, 24)
     if problems:
         raise GateFailed("; ".join(problems))
     with open(a.out, "x", encoding="utf-8") as f:
         json.dump(m, f, indent=2)
     return m
+
+
+def _sha256_if_file(p: Path):
+    return _sha256(p) if p.is_file() else None
 
 
 def _fresh(p: Path, start: dt.datetime, label: str, out: list) -> None:
@@ -137,8 +174,8 @@ def _fresh(p: Path, start: dt.datetime, label: str, out: list) -> None:
 
 def check_manifest(m: dict, ref: str, release_sha: str, max_age_hours: float) -> list[str]:
     out: list[str] = []
-    if m.get("version") != 1:
-        return ["manifest version is not 1"]
+    if m.get("version") != 2:
+        return ["manifest version is not 2 (re-record it with this gate)"]
     if not SHA.fullmatch(release_sha or ""):
         return ["release SHA must be the full 40-hex commit"]
     if m.get("project_ref") != ref:
@@ -195,6 +232,10 @@ def check_manifest(m: dict, ref: str, release_sha: str, max_age_hours: float) ->
             s = {}
         if s.get("status") != "complete" or s.get("project_ref") != ref:
             out.append("Storage backup is not a complete backup of this project")
+        st = m.get("storage") or {}
+        if (st.get("manifest_sha256") != _sha256(run / "manifest.jsonl")
+                or st.get("summary_sha256") != _sha256(summary)):
+            out.append("Storage backup differs from the one recorded in the manifest")
         if not isinstance(s.get("stored"), int) or s["stored"] < 1:
             out.append("Storage backup holds no objects")
         try:
@@ -210,10 +251,13 @@ def check_manifest(m: dict, ref: str, release_sha: str, max_age_hours: float) ->
         out.append("EC2 archive or its .sha256 is missing")
     else:
         parts = side.read_text(encoding="utf-8").split()
-        if len(parts) != 2 or parts[1].lstrip("*") != archive.name or parts[0] != _sha256(archive):
+        digest = _sha256(archive)
+        if len(parts) != 2 or parts[1].lstrip("*") != archive.name or parts[0] != digest:
             out.append("EC2 archive does not match its .sha256")
         elif not _tar_ok(archive):
             out.append("EC2 archive is not a readable tar.gz of plain files with safe member names")
+        if (m.get("ec2") or {}).get("sha256") != digest:
+            out.append("EC2 archive differs from the one recorded in the manifest")
         _fresh(archive, start, "EC2 archive", out)
     return out
 
@@ -240,8 +284,12 @@ def main(argv=None) -> int:
         mpath = Path(a.manifest)
         if not mpath.is_file():
             raise GateFailed(f"no backup manifest at {mpath}")
+        data = mpath.read_bytes()  # the bytes verified are the bytes parsed
+        # No CLI override of the signer file or signature path (Codex V9.6 #264 P3): the
+        # committed signers and the adjacent .sig are the only trust anchor.
+        verify_signature(data, Path(f"{mpath}.sig"), SIGNERS)
         try:
-            m = json.loads(mpath.read_text(encoding="utf-8"))
+            m = json.loads(data.decode("utf-8"))
         except ValueError:
             raise GateFailed("backup manifest is not valid JSON") from None
         problems = check_manifest(m, ref, a.release_sha, a.max_age_hours)
