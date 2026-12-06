@@ -10077,3 +10077,8 @@ address in the per-IP failure limits (5 failures / 10 min locks that edge). Prod
 
 **Prevention:** never read a client address from a header without first checking the peer is a
 proxy we trust; tests vary the peer, never a header the client writes.
+
+**V9.6 follow-up (Codex #261 P2):** `parse_trusted` accepted `0.0.0.0/0` and `::/0`, which
+would make every direct client a trusted proxy and restore header-controlled identities. It now
+refuses any network wider than /8 (IPv4) or /16 (IPv6) at startup. Regression:
+`test_an_all_address_or_huge_network_is_refused`.
