@@ -10053,3 +10053,22 @@ decode path (json object hook AND msgpack ext hook), not only the one the adviso
 - **Prevention:** a fake for parallel work must give each worker a distinguishable answer, or the
   assertion must not depend on merge order. Note for product: node ids in an enriched map still
   follow completion order (not deterministic across runs).
+
+## A11Y-1: Library and Workspace controls below the spec 02 target floor (fixed V9.6)
+
+**Symptom:** V9.3 audit: 24-38 px controls outside the global header (collection create/edit,
+collection rows, view chips, card menu, sort select, "Lọc", "Xem gọn", "Tổng quan"/"Mở một tài
+liệu", column collapse, source filter, source "Tuỳ chọn", conversation rename). All met WCAG
+2.5.8 (24 px) but not spec 02 (40 px; 44 px on phones).
+
+**Root cause:** each control was sized ad hoc (`w-6 h-6`, `w-7 h-7`, `min-height: 36px`, 32 px
+boxes); only the header and some primitives had the floor.
+
+**Fix:** `.tap-target` in `index.css` (40 px; 44 px at <=430 px or coarse pointer) on each named
+control; view chips, card menu and source filter raised where declared (a later stylesheet won
+over an index.css override: `studyCard.css` loads after it). Glyphs keep their size.
+`e2e-fixture/a11y1-touch-targets.spec.js` measures every control by role and name at 1440, 1024,
+390, 320, plus no sideways scroll; in the smoke set for Firefox and WebKit too.
+
+**Prevention:** a new control outside the header takes `.tap-target` (or a declared size >= 40 px)
+and a line in that spec.
