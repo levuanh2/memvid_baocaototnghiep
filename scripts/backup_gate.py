@@ -254,10 +254,10 @@ def check_manifest(m: dict, ref: str, release_sha: str, max_age_hours: float) ->
         digest = _sha256(archive)
         if len(parts) != 2 or parts[1].lstrip("*") != archive.name or parts[0] != digest:
             out.append("EC2 archive does not match its .sha256")
-        elif (m.get("ec2") or {}).get("sha256") != digest:
-            out.append("EC2 archive differs from the one recorded in the manifest")
         elif not _tar_ok(archive):
             out.append("EC2 archive is not a readable tar.gz of plain files with safe member names")
+        if (m.get("ec2") or {}).get("sha256") != digest:
+            out.append("EC2 archive differs from the one recorded in the manifest")
         _fresh(archive, start, "EC2 archive", out)
     return out
 
