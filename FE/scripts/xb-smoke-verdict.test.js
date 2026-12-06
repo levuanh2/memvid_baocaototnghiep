@@ -40,8 +40,12 @@ describe("xb smoke verdict", () => {
   it("fails on an unlisted failure, on a flaky test and on another engine's entry", () => {
     expect(verdict(report([row("other", "unexpected")]), "firefox", KNOWN).ok).toBe(false);
     expect(verdict(report([row("other", "flaky")]), "firefox", KNOWN).ok).toBe(false);
-    const xb8 = KNOWN.find((k) => k.bug === "XB-8").test.split(" › ")[1];
-    expect(verdict(report([row(xb8, "unexpected", "firefox", "multi-branch-export-raster-connectors.spec.js")]), "firefox", KNOWN).ok).toBe(false);
+    // A WebKit-only listed defect must not excuse the same test failing on Firefox. Synthetic, so
+    // the case does not break when a real WebKit entry is fixed and removed (V9.5 #258: XB-8).
+    const WK = { browser: "webkit", bug: "TEST-WK", test: "e2e-fixture/wk-only.spec.js › a webkit-only failure", note: "synthetic" };
+    const [wkFile, wkTitle] = WK.test.replace("e2e-fixture/", "").split(" › ");
+    expect(verdict(report([row(wkTitle, "unexpected", "webkit", wkFile)]), "webkit", [...KNOWN, WK]).ok).toBe(true);
+    expect(verdict(report([row(wkTitle, "unexpected", "firefox", wkFile)]), "firefox", [...KNOWN, WK]).ok).toBe(false);
   });
 
   it("fails when the report has no tests for the engine", () => {
