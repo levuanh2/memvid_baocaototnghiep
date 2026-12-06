@@ -4581,3 +4581,88 @@ instead, and a real regression (legacy json rows revived differently on 4.x) sta
 security test needs a legacy input, store the legacy bytes as a fixture generated on the old pins
 and load them explicitly. When a library upgrade "loses" state, reproduce the stored identifiers
 with the old rule before assuming the cause.
+
+## `pg_dump --schema=public` restores only into a database without `public` (V9.4 GATE-1 drill, 2026-12-03)
+
+PG15+ `pg_dump -n public` emits `CREATE SCHEMA public`; every new database already has it, so a
+plain `pg_restore` into a fresh database fails ("schema public already exists"). Thanks to
+`--single-transaction --exit-on-error` the target stayed empty. `scripts/pg_restore_drill.py`
+restores with `--use-list` minus the `SCHEMA - public` entry (and its COMMENT). Prevention: a
+restore drill runs end to end on a real server before it is documented; take the dump's row counts
+from the SAME snapshot (`pg_export_snapshot` + `pg_dump --snapshot`), or a live source makes the
+comparison meaningless.
+Codex #250 follow-up: a production URL's query string (e.g. `sslpassword=`, `options=`) passed the
+production guard and reached `--dbname` in argv; host/db string equality missed `localhost` vs
+`127.0.0.1`; a loopback tunnel to a hosted database passed the loopback check; a dump failing its
+TOC check was still restored. Now: only `sslmode`/`connect_timeout`/`application_name` query keys;
+loopback aliases compared as one host; target refused when its cluster has Supabase roles or the
+same `pg_control_system()` identifier + database as the source; TOC failure skips the restore.
+Execution-path tests drive `restore()`/`main()` with a fake connection and assert no write.
+
+## Restore drill: loopback is not proof of a local target (V9.4, Codex #250 re-review 2)
+
+A port forward to another (non-Supabase) cluster looks like 127.0.0.1, and a hand-kept list of
+catalogs (class/proc/type/collation/...) missed schema-owned objects such as text-search
+dictionaries and operator families. Now the operator names the disposable cluster by
+`--target-cluster-id` (its `system_identifier`), and emptiness sweeps every pg_catalog table with
+an oid `*namespace` column. Real evidence: v9.4/evidence/pg-drill/drill-run6 (wrong id, refused),
+drill-run7 (only a ts dictionary in public, refused), drill-run8 (PASS). Prevention: identify a
+write target by something the server proves about itself and the operator states up front, never
+by the address used to reach it; derive object lists from the catalog, not from memory.
+
+## A check on one connection does not protect a write on another (V9.5, 2026-12-05)
+
+`pg_restore_drill.py` verified the target (cluster id, name, emptiness) on a psycopg connection,
+closed it, and let `pg_restore --dbname` open a new one; a port forward or listener swapped in
+between would have received the restore. Root cause: identity was checked by address, and the
+address is not the server. Fix: render the dump to SQL offline and apply it with ONE `psql
+--single-transaction -v ON_ERROR_STOP=1` session whose first statement re-checks every target
+property server-side (`binding_guard_sql`). Same review: dump/report names gained a random suffix
+with `O_EXCL` reservation, and a run that raised renames its dump to `.dump.incomplete` with a
+`.FAILED.json`. Regression: `test_restore_is_one_transaction...`, `test_binding_guard_...`,
+`test_same_second_runs_never_share_artifacts`, `test_failed_run_marks_its_dump_incomplete`, plus
+the live probes in V9.5 `evidence/pg-drill-session-bound.txt`. Prevention: whenever a guard and a
+write are separate processes, move the guard into the writer's session or transaction.
+
+## A dump rendered offline does not know the server it will run on (V9.5, #250)
+
+**Symptom:** the first live CI run of the session-bound restore failed on PostgreSQL 16:
+`psql ... restore.sql:13: ERROR: unrecognized configuration parameter "transaction_timeout"`.
+
+**Root cause:** #250 moved the restore from `pg_restore --dbname` to `pg_restore --file` + one
+`psql` session (so the guard and the write share a connection). Connected, pg_restore 17 emits
+`SET transaction_timeout` only to servers that have it; rendering to a file it cannot know, so
+it always emits it. The client tools (17) were newer than the target server (16). Unit tests
+stubbed `_run`, so only the live test could see it.
+
+**Fix:** `version_portable()` replaces exactly that line with a plain-SQL `DO` block that runs
+the SET only when the writing session's own `server_version_num` is >= 170000. No pre-check, so
+no new check/use gap. A first attempt used psql `\if`; pg_restore 17.6+ opens the script with
+`\restrict`, which forbids meta-commands (CI f746c12), so the fix must stay plain SQL.
+
+**Prevention / regression:** `test_transaction_timeout_runs_only_on_servers_that_know_it`
+(unit) and `test_pg_restore_drill_live.py` on the CI PG16 service. Any further move from a
+connected tool to rendered SQL must be run live against an older server, not only stubbed.
+
+## Firefox makes scroll containers Tab stops (V9.4, A11Y-3)
+
+A page-level `overflow-y: auto` wrapper became the first Tab stop on Firefox only; Chromium skips a
+scroller that has focusable children, WebKit skips it entirely. Keyboard-order tests must run on
+Firefox to see it. When a known-failure allowlist entry is fixed, remove the entry and make the
+verdict tests derive their example from the list instead of naming one bug.
+
+## A destructive restore validates everything before its first destructive step (V9.4, 2026-12-03)
+
+`restore.sh` stopped services and moved the data dir aside, then let `tar -x` be the first check of
+the archive; a bad archive meant downtime plus a half-written data dir. Order for any restore:
+verify (checksum, listing, paths, required files), stage the full extraction next to the target,
+check the staged content (SQLite `integrity_check`), and only then stop, swap with `mv`, start.
+Never `tar` a live SQLite file (WAL rows may sit in `-wal`); use the online backup API. Test the
+refusal paths by asserting the stack was never called and the data dir is byte-identical.
+
+## Never trust a timestamp to make a name unique; never `mv` a directory onto a name (V9.5, 2026-12-05)
+
+Two runs in one second share a `%Y%m%d-%H%M%S` name, and `mv` silently replaces a file or nests a
+directory inside an existing one. Reserve names with exclusive creation (`mktemp`, `O_EXCL`,
+`open(..., "x")`), publish the checksum before the artifact it vouches for, refuse an existing
+destination before any destructive step, and use `mv -T` for directories. Test with a frozen clock.
