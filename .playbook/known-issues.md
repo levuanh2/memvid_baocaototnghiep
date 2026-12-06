@@ -10054,65 +10054,6 @@ decode path (json object hook AND msgpack ext hook), not only the one the adviso
   assertion must not depend on merge order. Note for product: node ids in an enriched map still
   follow completion order (not deterministic across runs).
 
-## `_client_ip()` trusts a client-supplied X-Forwarded-For (pre-existing, found V9.5 #259)
-
-**Status: fixed by #261 (V9.6), see the entry "Per-IP limits trusted the client-written X-Forwarded-For entry" below.**
-
-`BE/app/main.py` `_client_ip()` returns the first `X-Forwarded-For` entry without checking that
-the immediate peer is a trusted proxy. A caller can rotate that header on every request and get a
-fresh per-IP limiter key. This affects every IP-keyed limiter, including `/auth/login` and
-`/auth/password-reset` (Codex #259 P2).
-
-**Not fixed in #259.** The correct fix needs the production proxy chain: Cloudflare and/or an ALB
-in front of EC2, and how many hops append to XFF. Changing it blind could collapse all users onto
-one proxy IP and lock everyone out. The per-identifier login key is unaffected.
-
-The reset token is an HMAC; a rotated IP gives an attacker more guesses at a signature, not a
-feasible forgery.
-
-**Owner/ops action:** state the proxy chain, then derive the IP from the trusted hop (or
-`CF-Connecting-IP` when the origin only accepts Cloudflare), and test that a changing XFF from an
-untrusted peer keeps one key.
-
-## Per-IP limits trusted the client-written X-Forwarded-For entry (fixed V9.6, D15)
-
-**Symptom:** found in review of #259 (V9.5): `_client_ip()` returned `X-Forwarded-For`'s FIRST
-entry. Any client could send a new value per request and get a fresh bucket in every per-IP
-limit (`login:ip`, `register:ip`, `grant:ip`, `pass:ip`, Redis `ip:` scope). The tests in
-`test_auth_hardening.py` even simulated "another IP" by sending that header.
-
-**Root cause:** proxies APPEND the address they saw, so only right-hand entries added by
-proxies we control mean anything; the left end is client input. Production's API is behind
-Cloudflare (`Server: cloudflare`), which appends; the client-written part stays on the left.
-
-**Fix:** `app/domains/auth/client_ip.py`. Forwarded headers are read only when the TCP peer is
-in `TRUSTED_PROXY_CIDRS`, walked right to left skipping trusted hops; malformed entry => last
-trusted hop. Empty list = trust nobody. `test_auth_hardening.py` now varies `REMOTE_ADDR`.
-`test_client_ip.py`: spoofing, multiple headers, multi-hop, malformed v4/v6, v4-mapped peer,
-bad CIDR; 4 mutations of the rule all caught.
-
-**Regression risk:** with the variable unset behind Cloudflare, every user shares the edge
-address in the per-IP failure limits (5 failures / 10 min locks that edge). Production must set
-`TRUSTED_PROXY_CIDRS` from the verified chain (`docs/release/v9.6/CLIENT_IP.md`).
-
-**Prevention:** never read a client address from a header without first checking the peer is a
-proxy we trust; tests vary the peer, never a header the client writes.
-
-## Reset link: per-link limit and a real-database race test (V9.6, #259)
-
-`/auth/password-reset` counted failures per client address only. With the address fix (#261)
-that is sound, but one link could still be tried from many addresses. Now it also counts per
-link (sha256 digest of the token, never the token): weak passwords and refusals both count, a
-success clears it. `test_auth.py::test_reset_link_used_concurrently_succeeds_once` runs 4
-threads on one link against the real `users` table (CI integration job): exactly one succeeds,
-the old session is signed out, and a replay is refused. The faked-store tests cannot prove the
-race, because the fake's compare-and-set is not atomic; only the SQL UPDATE is.
-
-**V9.6 follow-up (Codex #261 P2):** `parse_trusted` accepted `0.0.0.0/0` and `::/0`, which
-would make every direct client a trusted proxy and restore header-controlled identities. It now
-refuses any network wider than /8 (IPv4) or /16 (IPv6) at startup. Regression:
-`test_an_all_address_or_huge_network_is_refused`.
-
 ## WebKit flake: click right after an Export Studio rail jump can miss (V9.5)
 
 **Symptom:** integ CI 47537529103 (10666f6, after #253 which touched no FE code), WebKit,
