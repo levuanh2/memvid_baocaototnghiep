@@ -28,12 +28,19 @@ Network = ipaddress.IPv4Network | ipaddress.IPv6Network
 
 
 def parse_trusted(spec: str) -> tuple[Network, ...]:
-    """CIDRs from a comma list. A bad entry raises: a typo must not silently trust nobody."""
+    """CIDRs from a comma list. A bad entry raises: a typo must not silently trust nobody.
+
+    A network wider than /8 (IPv4) or /16 (IPv6), such as 0.0.0.0/0 or ::/0, also raises: it
+    would make any direct client a "proxy" and its X-Forwarded-For the rate-limit identity
+    (Codex V9.6 #261 P2). No real proxy range is that wide."""
     out = []
     for part in (spec or "").split(","):
         part = part.strip()
         if part:
-            out.append(ipaddress.ip_network(part, strict=False))
+            net = ipaddress.ip_network(part, strict=False)
+            if net.prefixlen < (8 if net.version == 4 else 16):
+                raise ValueError(f"TRUSTED_PROXY_CIDRS entry {part} is too wide to be a proxy range")
+            out.append(net)
     return tuple(out)
 
 

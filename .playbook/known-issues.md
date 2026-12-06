@@ -10107,3 +10107,8 @@ success clears it. `test_auth.py::test_reset_link_used_concurrently_succeeds_onc
 threads on one link against the real `users` table (CI integration job): exactly one succeeds,
 the old session is signed out, and a replay is refused. The faked-store tests cannot prove the
 race, because the fake's compare-and-set is not atomic; only the SQL UPDATE is.
+
+**V9.6 follow-up (Codex #261 P2):** `parse_trusted` accepted `0.0.0.0/0` and `::/0`, which
+would make every direct client a trusted proxy and restore header-controlled identities. It now
+refuses any network wider than /8 (IPv4) or /16 (IPv6) at startup. Regression:
+`test_an_all_address_or_huge_network_is_refused`.

@@ -107,3 +107,14 @@ def test_trusted_proxy_keeps_users_behind_one_edge_apart(client, monkeypatch):
                         headers={"X-Forwarded-For": "198.51.100.8"}, environ_base={"REMOTE_ADDR": CF_EDGE})
     assert blocked.status_code == 429
     assert other.status_code == 401   # a different user on the same edge is not locked out
+
+
+@pytest.mark.parametrize("wide", ["0.0.0.0/0", "::/0", "128.0.0.0/1", "10.0.0.0/7", "2000::/3",
+                                  "173.245.48.0/20, 0.0.0.0/0"])
+def test_an_all_address_or_huge_network_is_refused(wide):
+    with pytest.raises(ValueError, match="too wide"):
+        parse_trusted(wide)
+
+
+def test_the_widest_accepted_networks_still_parse():
+    assert len(parse_trusted("10.0.0.0/8, 2400::/16")) == 2
