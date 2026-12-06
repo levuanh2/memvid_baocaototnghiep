@@ -4608,6 +4608,11 @@ the operator supplied. Codex found three gaps:
 
 **Prevention:** build the test fixture from realistic artifacts. A fixture of placeholders proves the gate accepts placeholders. Residual risk: an operator with root fabricating a consistent set needs signed provenance (owner decision).
 
+
+
+**Prevention:** a destructive tool's target check must compare against something the caller
+cannot supply on the same command line.
+
 ## `pg_dump --schema=public` restores only into a database without `public` (V9.4 GATE-1 drill, 2026-12-03)
 
 PG15+ `pg_dump -n public` emits `CREATE SCHEMA public`; every new database already has it, so a
@@ -4725,3 +4730,4 @@ it with monkeypatch, and one test asserts the shipped set is empty.
 
 **Prevention:** a destructive tool's target check must compare against something the caller
 cannot supply on the same command line.
+
