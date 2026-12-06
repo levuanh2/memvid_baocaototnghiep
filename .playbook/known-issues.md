@@ -10080,3 +10080,11 @@ resume-updated checks are killed locally; the private-dir mutation needs the POS
 
 **Prevention:** a tool that holds a secret validates the full URL, not just the host. A tool that
 writes personal data sets its own modes instead of relying on the umask.
+
+**V9.6 round 2 (Codex #254 P2):** the resume identity check read `summary.json`, which is written
+only after the download loop. A run interrupted mid-loop had rows but no summary, and was
+accepted for another bucket on its name alone. Each run now writes `run.json` (ref, bucket, 0600)
+before the first object. `--resume` refuses a run without it or with a different ref or bucket.
+Regression: `test_resume_of_an_interrupted_run_refuses_another_bucket`,
+`test_resume_without_run_identity_is_refused`, `test_resume_of_an_interrupted_run_finishes_it`.
+Mutations removing either check are killed.
