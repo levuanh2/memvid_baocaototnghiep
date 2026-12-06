@@ -906,7 +906,7 @@ export default function ChatArea({
             </span>
           )}
           <button type="button" onClick={startEditTitle}
-            className="icon-btn w-7 h-7 flex-shrink-0"
+            className="icon-btn tap-target w-7 h-7 flex-shrink-0"
             aria-label="Đổi tên cuộc trò chuyện" title="Đổi tên cuộc trò chuyện">
             <Icon name="Pencil" size={12} />
           </button>

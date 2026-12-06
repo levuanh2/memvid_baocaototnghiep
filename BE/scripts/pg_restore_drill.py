@@ -104,6 +104,21 @@ def check_target(url: str, source_url: str, env) -> None:
         raise DrillRefused("restore target is DATABASE_URL")
 
 
+def source_ref(url: str) -> str:
+    """Supabase project ref a URL points at ("" if none): host db.<ref>.supabase.co, or the
+    pooler user postgres.<ref> on *.pooler.supabase.com. Recorded in the report so the deploy
+    backup gate can bind a dump to its project; `source` (host:port/db) cannot, because every
+    project in a region shares the pooler host (Codex V9.5 #255 round 2)."""
+    u = urlsplit(url or "")
+    host = (u.hostname or "").lower()
+    if (m := re.fullmatch(r"db\.([a-z]{20})\.supabase\.co", host)):
+        return m.group(1)
+    user = unquote(u.username or "")
+    if host.endswith(".pooler.supabase.com") and (m := re.fullmatch(r"postgres\.([a-z]{20})", user)):
+        return m.group(1)
+    return ""
+
+
 def check_source(label: str, url: str, env, *, expect_ref: str, deny_ref: str) -> None:
     _query_ok(url, "source")
     if label == "local-test":
@@ -434,7 +449,7 @@ def main(argv=None) -> int:
                            f"-{secrets.token_hex(4)}.dump")
         os.close(os.open(dump_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
         report = {"mode": mode, "source_label": a.source_label, "source": sanitize(source_url),
-                  "dump_file": dump_file.name}
+                  "source_ref": source_ref(source_url), "dump_file": dump_file.name}
         print(f"[drill] {mode}: source {a.source_label} {sanitize(source_url)}")
 
         t0 = time.monotonic()

@@ -47,12 +47,27 @@ class HardenedJsonPlusSerializer(JsonPlusSerializer):
             method = value.get("method")
             if allowed is None or not (method is None or isinstance(method, str)) or method not in allowed:
                 return value
+            # Revive the allowlisted type here, not in the library: checkpoint 4.x ignores
+            # `method` (a 2.x datetime row became None) and only revives its own safe list
+            # (a 2.x Interrupt row stayed a dict). Same result on 2.x and 4.x (SEC-3 upgrade).
+            return _revive_allowed(ident, method, value)
         return super()._reviver(value)
 
     def loads_typed(self, data: tuple[str, bytes]) -> Any:
         if data[0] == "msgpack":
             return msgpack.unpackb(data[1], ext_hook=_guarded_ext_hook, strict_map_key=False)
         return super().loads_typed(data)
+
+
+def _revive_allowed(ident: list, method: Any, value: dict[str, Any]) -> Any:
+    try:
+        cls = getattr(importlib.import_module(".".join(ident[:-1])), ident[-1])
+        args, kwargs = value.get("args") or (), value.get("kwargs") or {}
+        if method == "fromisoformat":
+            return cls.fromisoformat(*args)
+        return cls(*args, **kwargs)
+    except Exception:
+        return value  # keep the data rather than drop it
 
 
 # msgpack mode (Codex #243 P2): the stock `_msgpack_ext_hook` imports and calls whatever module /

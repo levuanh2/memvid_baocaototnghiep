@@ -531,6 +531,8 @@ jobs:
         env:
           TEST_MIGRATION_DATABASE_URL: postgresql://postgres:postgres@localhost:5433/roles_test
         run: |
+          # `| tee` below: without pipefail a failing pytest would leave this step green.
+          set -o pipefail
           python - <<'PY'
           import sqlalchemy as sa
           e = sa.create_engine("postgresql+psycopg://postgres:postgres@localhost:5433/postgres",
@@ -559,12 +561,38 @@ jobs:
             echo "role contract tests skipped on CI" >&2; exit 1
           fi
 
+      # GATE-1, adjusted by the owner (2026-12-06: no hosted test project): the restore drill
+      # runs on PostgreSQL 17, production's major version, in throwaway databases with
+      # synthetic rows (tests/test_pg_restore_drill_live.py). The runner's own client is 16,
+      # and pg_dump 16 refuses a 17 server, so client 17 comes from the PGDG repository.
+      - name: Restore drill on PostgreSQL 17 (synthetic data)
+        working-directory: BE
+        run: |
+          set -o pipefail  # `| tee` below must not hide a failing pytest
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-17
+          export PATH=/usr/lib/postgresql/17/bin:$PATH
+          pg_dump --version | grep -E ' 17\.' || { echo "pg_dump 17 is not first on PATH" >&2; exit 1; }
+          v=$(psql postgresql://postgres:postgres@localhost:5433/postgres -tAc 'SHOW server_version_num')
+          [ "$v" -ge 170000 ] && [ "$v" -lt 180000 ] || { echo "restore drill needs PostgreSQL 17, got $v" >&2; exit 1; }
+          TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/postgres \
+            python -m pytest -q -rs --timeout=120 --timeout-method=thread \
+              --junitxml=reports/pg17-restore-drill.xml tests/test_pg_restore_drill_live.py | tee drill17.out
+          # A skipped drill proves nothing.
+          if grep -E '^SKIPPED' drill17.out; then
+            echo "PostgreSQL 17 restore drill skipped on CI" >&2; exit 1
+          fi
+
       - name: Upload test report artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: backend-junit-report
-          path: BE/reports/backend-junit.xml
+          path: |
+            BE/reports/backend-junit.xml
+            BE/reports/pg17-restore-drill.xml
           retention-days: 14
 
       - name: Smoke boot under gunicorn + health check

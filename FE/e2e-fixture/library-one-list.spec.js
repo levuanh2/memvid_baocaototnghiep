@@ -155,6 +155,10 @@ test("the view and the search survive leaving the Library and coming back", asyn
 test("the scroll position survives leaving the Library and coming back", async ({ page }) => {
   await openLibrary(page, { width: 1024 });
   await page.setViewportSize({ width: 1024, height: 500 });
+  // V9.5: openLibrary waits for the heading only. On a slow runner the list was not rendered yet,
+  // the page was 500 px tall and scrollTo(900) clamped to 0 for good (CI run 47542503999). Scroll
+  // only once the page can scroll that far.
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(1400);
   await page.evaluate(() => window.scrollTo({ top: 900 }));
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(800);
   await page.goto("/app");
@@ -179,6 +183,9 @@ test("the Library keeps its position when the page is left before the scroll eve
   });
   await openLibrary(page, { width: 1024 });
   await page.setViewportSize({ width: 1024, height: 500 });
+  // Same readiness wait as the test above (Codex V9.6 #260 P1): scroll only once the list makes
+  // the page tall enough, or scrollTo(900) clamps to 0 on a slow /api/library.
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(1400);
   await page.evaluate(() => window.scrollTo({ top: 900 }));
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(800);
   await page.goto("/app");

@@ -2,12 +2,27 @@
 
 langgraph-checkpoint 2.0.21's JsonPlusSerializer writes a checkpoint in "json" mode whenever
 msgpack cannot encode it, and on load revives constructor-shaped dicts by importing and calling
-what they name (GHSA-wwqv-p2pp-99h5 / CVE-2025-64439). The fix (major upgrade) is not taken in
-V9.3; the app's checkpointer revives only the types its own state uses. Details of the app-side
-path are kept in the private QA record.
+what they name (GHSA-wwqv-p2pp-99h5 / CVE-2025-64439). Checkpoint 4.x no longer WRITES json mode,
+but json rows written by the deployed 2.x stack stay in the database and are still LOADED. The
+security invariant is therefore about loading json rows, on any version:
+  * a constructor-shaped dict outside the exact allowlist stays plain data (nothing is called);
+  * the types 2.x itself wrote (datetime via fromisoformat, uuid, Decimal, set, Interrupt,
+    Document) revive to the same values on both pins.
+The json rows below are either the real bytes the 2.0.21 encoder wrote
+(`fixtures/checkpoint_json_rows_cp2021.json`, regenerate on the OLD pins only:
+`python -m tests.test_checkpoint_serde_hardening <out.json>`) or a hand-made row of plain JSON,
+which is exactly how 2.x serialises plain dicts. Details of the app-side path are kept in the
+private QA record.
 """
+import base64
 import datetime
+import json
+import sys
+import uuid
 import warnings
+from decimal import Decimal
+from importlib.metadata import version
+from pathlib import Path
 from typing import TypedDict
 
 import pytest
@@ -18,9 +33,21 @@ from langgraph.graph import END, StateGraph  # noqa: E402
 
 from app.graphs.sqlite_checkpointer import sqlite_saver_from_path  # noqa: E402
 
-JSON_MODE_TEXT = "text msgpack cannot encode: \ud800"  # forces the json-mode code path under test
+JSON_MODE_TEXT = "text msgpack cannot encode: \ud800"  # made checkpoint 2.x fall back to json mode
 # Benign stand-in for a malicious callable: before the fix, loading this CALLED os.getcwd().
 CRAFTED = {"lc": 2, "type": "constructor", "id": ["os", "getcwd"]}
+JSON_ROWS = Path(__file__).parent / "fixtures" / "checkpoint_json_rows_cp2021.json"
+# What the fixture rows were made from (besides the json-mode trigger text in "q").
+ENCODER_TYPES = {
+    "when": datetime.datetime(2026, 12, 3, 8, 0, tzinfo=datetime.timezone.utc),
+    "day": datetime.date(2026, 12, 3),
+    "span": datetime.timedelta(seconds=5),
+    "id": uuid.UUID(int=7),
+    "amount": Decimal("1.5"),
+    "tags": {"a", "b"},
+}
+INTERRUPT_VALUE = {"type": "review", "answer": "bản nháp", "job_id": "j1"}
+DOC_TEXT, DOC_META = "đoạn văn", {"page": 1}
 
 
 @pytest.fixture
@@ -28,14 +55,25 @@ def saver(tmp_path):
     return sqlite_saver_from_path(tmp_path / "checkpoints.sqlite")
 
 
-def test_user_text_forces_json_mode(saver):
+def json_row(obj) -> tuple:
+    """A json-mode checkpoint row as 2.x wrote it for plain data (dicts, lists, str, numbers)."""
+    return "json", json.dumps(obj).encode()
+
+
+def legacy_row(name: str) -> tuple:
+    return "json", base64.b64decode(json.loads(JSON_ROWS.read_text(encoding="utf-8"))[name])
+
+
+def test_json_mode_is_written_only_by_checkpoint_2x(saver):
+    """2.x: unencodable text forces json mode (the advisory's write path). 4.x: never json; the
+    advisory then lives on only through legacy rows, which the tests below load explicitly."""
     mode, _ = saver.serde.dumps_typed({"q": JSON_MODE_TEXT})
-    assert mode == "json"  # precondition of the attack: if this changes, re-check the advisory
+    major = int(version("langgraph-checkpoint").split(".")[0])
+    assert (mode == "json") if major < 3 else (mode != "json")
 
 
 def test_crafted_constructor_is_not_called_on_load(saver):
-    mode, blob = saver.serde.dumps_typed({"q": JSON_MODE_TEXT, "meta": [CRAFTED]})
-    back = saver.serde.loads_typed((mode, blob))
+    back = saver.serde.loads_typed(json_row({"q": "x", "meta": [CRAFTED]}))
     assert back["meta"][0] == CRAFTED  # stays plain data
     assert not isinstance(back["meta"][0], str)
 
@@ -44,29 +82,18 @@ def test_crafted_constructor_is_not_called_on_load(saver):
     {"lc": 2, "type": "constructor", "id": ["subprocess", "list2cmdline"], "args": [["a"]]},
     {"lc": 2, "type": "constructor", "id": ["datetime", "datetime"], "method": "now"},
     {"lc": 2, "type": "constructor", "id": ["builtins", "set"], "method": "clear", "args": [[1]]},
+    {"lc": 2, "type": "constructor", "id": ["builtins", "eval"], "args": ["1+1"]},
+    {"lc": 2, "type": "constructor", "id": ["app", "graphs", "sqlite_checkpointer",
+                                            "HardenedJsonPlusSerializer"]},
 ])
 def test_other_callables_and_methods_are_refused(saver, payload):
-    mode, blob = saver.serde.dumps_typed({"q": JSON_MODE_TEXT, "x": payload})
-    assert saver.serde.loads_typed((mode, blob))["x"] == payload
+    assert saver.serde.loads_typed(json_row({"x": payload}))["x"] == payload
 
 
-def test_types_the_encoder_emits_still_round_trip_in_json_mode(saver):
-    import uuid
-    from decimal import Decimal
-    state = {
-        "q": JSON_MODE_TEXT,
-        "when": datetime.datetime(2026, 12, 3, 8, 0, tzinfo=datetime.timezone.utc),
-        "day": datetime.date(2026, 12, 3),
-        "span": datetime.timedelta(seconds=5),
-        "id": uuid.UUID(int=7),
-        "amount": Decimal("1.5"),
-        "tags": {"a", "b"},
-    }
-    mode, blob = saver.serde.dumps_typed(state)
-    assert mode == "json"
-    back = saver.serde.loads_typed((mode, blob))
-    # json mode itself cannot keep this character (pre-existing, unrelated to SEC-3)
-    assert {k: v for k, v in back.items() if k != "q"} == {k: v for k, v in state.items() if k != "q"}
+def test_types_2x_wrote_in_json_mode_still_revive(saver):
+    back = saver.serde.loads_typed(legacy_row("encoder_types"))
+    # json mode itself cannot keep the trigger character (pre-existing, unrelated to SEC-3)
+    assert {k: v for k, v in back.items() if k != "q"} == ENCODER_TYPES
 
 
 def test_msgpack_mode_is_unchanged(saver):
@@ -103,27 +130,22 @@ def test_graph_get_state_does_not_revive(saver):
 ])
 def test_lc1_secret_and_not_implemented_stay_plain_data(saver, monkeypatch, payload):
     monkeypatch.setenv("SEC3_TEST_SECRET", "must-not-leak")
-    mode, blob = saver.serde.dumps_typed({"q": JSON_MODE_TEXT, "x": payload})
-    back = saver.serde.loads_typed((mode, blob))
+    back = saver.serde.loads_typed(json_row({"x": payload}))
     assert back["x"] == payload
     assert "must-not-leak" not in repr(back)
 
 
-def test_lc1_langchain_document_still_revives(saver):
+def test_lc1_langchain_document_written_by_2x_still_revives(saver):
     from langchain_core.documents import Document
-    doc = Document(page_content="đoạn văn", metadata={"page": 1})
-    mode, blob = saver.serde.dumps_typed({"q": JSON_MODE_TEXT, "docs": [doc]})
-    assert saver.serde.loads_typed((mode, blob))["docs"][0] == doc
+    assert saver.serde.loads_typed(legacy_row("document"))["docs"][0] == Document(
+        page_content=DOC_TEXT, metadata=DOC_META)
 
 
 # agy #243 P3: a paused query's Interrupt must keep its review payload in json mode.
-def test_interrupt_round_trips_in_json_mode(saver):
+def test_interrupt_written_by_2x_in_json_mode_revives(saver):
     from langgraph.types import Interrupt
-    intr = Interrupt(value={"type": "review", "answer": JSON_MODE_TEXT, "job_id": "j1"})
-    mode, blob = saver.serde.dumps_typed({"q": JSON_MODE_TEXT, "i": [intr]})
-    assert mode == "json"
-    back = saver.serde.loads_typed((mode, blob))["i"][0]
-    assert isinstance(back, Interrupt) and back.value["job_id"] == "j1"
+    back = saver.serde.loads_typed(legacy_row("interrupt"))["i"][0]
+    assert isinstance(back, Interrupt) and back.value == INTERRUPT_VALUE
 
 
 # Codex #243 P2: msgpack checkpoints carry extension types the stock loader turns into
@@ -196,3 +218,23 @@ def test_msgpack_round_trip_of_app_state_types(saver):
     back = saver.serde.loads_typed((mode, blob))
     for k in state:
         assert back[k] == state[k], k
+
+
+if __name__ == "__main__":  # json-row fixture generator: OLD pins (checkpoint 2.0.21) only
+    from langchain_core.documents import Document
+    from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+    from langgraph.types import Interrupt
+
+    serde = JsonPlusSerializer()  # the stock encoder the deployed stack used
+    rows = {
+        "encoder_types": {"q": JSON_MODE_TEXT, **ENCODER_TYPES},
+        "interrupt": {"q": JSON_MODE_TEXT, "i": [Interrupt(value=INTERRUPT_VALUE)]},
+        "document": {"q": JSON_MODE_TEXT, "docs": [Document(page_content=DOC_TEXT, metadata=DOC_META)]},
+    }
+    out = {}
+    for name, obj in rows.items():
+        mode, blob = serde.dumps_typed(obj)
+        assert mode == "json", (name, mode)
+        out[name] = base64.b64encode(blob).decode()
+    Path(sys.argv[1]).write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
+    print(f"wrote {sys.argv[1]}")
