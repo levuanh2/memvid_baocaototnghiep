@@ -9988,6 +9988,19 @@ guarded hook (only Document and Interrupt occur). Regression: msgpack cases in
 type the app's graph state uses. Prevention: when hardening a deserializer, enumerate every
 decode path (json object hook AND msgpack ext hook), not only the one the advisory names.
 
+## A11Y-3 Firefox: extra first Tab stop on the landing page (FIXED V9.4, 2026-12-03)
+
+- **Symptom:** on Firefox the first Tab on `/` focused the page wrapper itself (activeElement text =
+  the whole page), not the "StudyMap" brand link; `landing-v6.spec.js:159` failed only on Firefox.
+- **Root cause:** `Landing.jsx` is its own scroll container (`h-screen overflow-y-auto`, because
+  `body { overflow: hidden }`). Firefox puts every scroll container in the sequential Tab order.
+- **Fix:** `tabIndex={-1}` on that wrapper: out of the Tab order, still scrollable through its links.
+  Removed the A11Y-3 entry from `FE/e2e-fixture/xb-known-failures.json`.
+- **Regression:** `landing-v6.spec.js:159` passes on Firefox (19/19 before: 18/19); the CI Firefox
+  smoke no longer excuses it (`xb-smoke-verdict.test.js` "A11Y-3 is fixed" case).
+- **Prevention:** any new full-page scroll wrapper gets `tabIndex={-1}`; run the landing keyboard-order
+  spec on Firefox when changing page wrappers.
+
 ## V94-BACKUP-1: `restore.sh` stopped the stack before validating the archive; `backup.sh` tarred live SQLite (2026-12-03)
 
 - **Symptom:** `scripts/restore.sh <archive> --yes` with a truncated or wrong archive ran
