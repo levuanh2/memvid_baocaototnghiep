@@ -34,6 +34,11 @@ async function open(page, { width = 1440, height = 900, dark = false, empty = fa
     return route.fulfill(json({}));
   });
   await page.goto("/app/study/progress");
+  // Click only after the web fonts are in: with the fallback face the thesis wraps to three lines
+  // and the filter sits 34 px lower, so a click aimed before the swap lands on the legend
+  // (Firefox CI run 47549619375: clicked y=260, button at y=226 after the swap).
+  await expect(page.locator(".lp-page")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
 }
 
 test("the thesis states the server's numbers and the weakest concept", async ({ page }) => {
