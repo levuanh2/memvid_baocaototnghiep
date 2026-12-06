@@ -4726,4 +4726,3 @@ it with monkeypatch, and one test asserts the shipped set is empty.
 
 **Prevention:** a destructive tool's target check must compare against something the caller
 cannot supply on the same command line.
-
