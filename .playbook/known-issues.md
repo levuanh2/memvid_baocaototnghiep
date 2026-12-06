@@ -10081,3 +10081,23 @@ after `index.css`), so a touch screen wider than 767 px still got 40 px. Each no
 collection edit button, and the narrow card menu. It compares raw sizes with a 0.01 px float
 tolerance instead of `Math.round`. Before the fix the coarse cases failed 2/2; after, 3 engines
 ×2 repeats all pass.
+
+## WebKit flake: click right after an Export Studio rail jump can miss (V9.5)
+
+**Symptom:** integ CI 47537529103 (10666f6, after #253 which touched no FE code), WebKit,
+`exact-node-export-v3.spec.js:202` timed out waiting for `me-export-check[data-node-id="B"]`;
+passed on retry. The fixture gate fails on any new flaky test, so CI / required went red.
+
+**Root cause (from the trace, not reproduced locally: 20/20 pass before and after on Windows
+WebKit):** the rail button calls `scrollIntoView({behavior: "smooth"})` on `.export-settings`
+(`scroll-behavior: smooth`). The click on `.export-inline-action` logged "element is not stable"
+twice, then clicked; afterwards the export dialog was still open, so `onRequestBranchSelection`
+never ran. WebKit can hold a frame mid-scroll; the actionability check sees a still box and the
+click lands beside the button when the scroll resumes.
+
+**Fix:** the spec waits until `.export-settings` scrollTop is unchanged for 10 animation frames
+before clicking. No assertion changed or relaxed.
+
+**Prevention:** after any rail jump (or other smooth scroll) in a spec, wait for the scroller to
+settle before clicking inside it. Watch the WebKit fixture job for this test; if it flakes
+again, the mechanism above is wrong and must be re-investigated.
