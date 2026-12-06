@@ -110,7 +110,9 @@ export default function Landing() {
     : { to: "/register", label: "Bắt đầu học" };
 
   return (
-    <div className="h-screen overflow-y-auto" style={{ background: "var(--bg-base)" }}>
+    // tabIndex -1: Firefox puts a scroll container in the Tab order; this one holds the whole page, so
+    // its links already give keyboard scrolling. Without it the first Tab landed on the page itself.
+    <div className="h-screen overflow-y-auto" tabIndex={-1} style={{ background: "var(--bg-base)" }}>
 
       {/* ── NAV (ink in both themes, like the hero it sits on) ── */}
       <header className="lp-ink lp-header sticky top-0 z-20 border-b border-border">
