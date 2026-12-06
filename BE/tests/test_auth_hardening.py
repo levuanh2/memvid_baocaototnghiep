@@ -94,6 +94,9 @@ def _dang_nhap_thanh_cong(monkeypatch, users):
     monkeypatch.setattr(app_auth, "dang_nhap", lambda *a, **k: dict(users.row))
 
 
+# IP = the TCP peer (REMOTE_ADDR). X-Forwarded-For is only honoured from a trusted proxy
+# (V9.6, test_client_ip.py), so these tests vary the peer, not a header the client writes.
+
 # ── 1. Trần cho /auth/login ─────────────────────────────────────────────────
 def test_login_bi_chan_sau_nhieu_lan_sai(client, monkeypatch):
     _dang_nhap_hong(monkeypatch)
@@ -115,10 +118,10 @@ def test_login_khoa_theo_DINH_DANH_chan_botnet_chia_deu_theo_IP(client, monkeypa
 
     for i in range(gioi_han.SO_LAN_TOI_DA):
         client.post("/auth/login", json=than,
-                    headers={"X-Forwarded-For": f"10.0.0.{i}"})     # mỗi lần một IP
+                    environ_base={"REMOTE_ADDR": f"10.0.0.{i}"})     # mỗi lần một IP
 
     # IP thứ N+1 hoàn toàn mới, nhưng cùng định danh ⇒ vẫn bị chặn.
-    r = client.post("/auth/login", json=than, headers={"X-Forwarded-For": "10.0.0.200"})
+    r = client.post("/auth/login", json=than, environ_base={"REMOTE_ADDR": "10.0.0.200"})
     assert r.status_code == 429
 
 
@@ -137,16 +140,16 @@ def test_login_dinh_danh_khac_khong_bi_va_lay_theo_IP_thi_co(client, monkeypatch
     _dang_nhap_hong(monkeypatch)
     for _ in range(gioi_han.SO_LAN_TOI_DA):
         client.post("/auth/login", json={"email": "nguoi-khac@example.com", "password": "x"},
-                    headers={"X-Forwarded-For": "10.1.1.1"})
+                    environ_base={"REMOTE_ADDR": "10.1.1.1"})
 
     # Cùng IP ⇒ trần IP đã đầy ⇒ chặn. Đó là chủ đích: một IP quét nhiều tài khoản
     # chính là ca cần chặn.
     r = client.post("/auth/login", json={"email": EMAIL, "password": "x"},
-                    headers={"X-Forwarded-For": "10.1.1.1"})
+                    environ_base={"REMOTE_ADDR": "10.1.1.1"})
     assert r.status_code == 429
     # IP khác + định danh khác ⇒ chưa chạm trần nào.
     r2 = client.post("/auth/login", json={"email": EMAIL, "password": "x"},
-                     headers={"X-Forwarded-For": "10.9.9.9"})
+                     environ_base={"REMOTE_ADDR": "10.9.9.9"})
     assert r2.status_code == 401
 
 

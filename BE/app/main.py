@@ -714,11 +714,20 @@ def _ovl_num(name: str, default: float) -> float:
     return _num_env(name, default)
 
 
+from app.domains.auth import client_ip as _cip
+
+# Parsed once: a typo in TRUSTED_PROXY_CIDRS stops the process at boot instead of on a request.
+_TRUSTED_PROXIES = _cip.trusted_from_env()
+
+
 def _client_ip() -> str:
-    xff = request.headers.get("X-Forwarded-For", "")
-    if xff:
-        return xff.split(",")[0].strip()
-    return request.remote_addr or "unknown"
+    """Peer address, or the forwarded client when the peer is a trusted proxy (V9.6, D15).
+
+    Before V9.6 this returned the LEFTMOST X-Forwarded-For entry, which the client writes, so
+    every per-IP limit could be skipped by sending a new header value per request.
+    """
+    return _cip.client_ip(request.remote_addr, request.headers.getlist("X-Forwarded-For"),
+                          _TRUSTED_PROXIES)
 
 
 def _rl_scope_id(session_id: str) -> str:

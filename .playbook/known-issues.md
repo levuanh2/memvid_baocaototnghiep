@@ -9988,6 +9988,19 @@ guarded hook (only Document and Interrupt occur). Regression: msgpack cases in
 type the app's graph state uses. Prevention: when hardening a deserializer, enumerate every
 decode path (json object hook AND msgpack ext hook), not only the one the advisory names.
 
+## A11Y-3 Firefox: extra first Tab stop on the landing page (FIXED V9.4, 2026-12-03)
+
+- **Symptom:** on Firefox the first Tab on `/` focused the page wrapper itself (activeElement text =
+  the whole page), not the "StudyMap" brand link; `landing-v6.spec.js:159` failed only on Firefox.
+- **Root cause:** `Landing.jsx` is its own scroll container (`h-screen overflow-y-auto`, because
+  `body { overflow: hidden }`). Firefox puts every scroll container in the sequential Tab order.
+- **Fix:** `tabIndex={-1}` on that wrapper: out of the Tab order, still scrollable through its links.
+  Removed the A11Y-3 entry from `FE/e2e-fixture/xb-known-failures.json`.
+- **Regression:** `landing-v6.spec.js:159` passes on Firefox (19/19 before: 18/19); the CI Firefox
+  smoke no longer excuses it (`xb-smoke-verdict.test.js` "A11Y-3 is fixed" case).
+- **Prevention:** any new full-page scroll wrapper gets `tabIndex={-1}`; run the landing keyboard-order
+  spec on Firefox when changing page wrappers.
+
 ## V94-BACKUP-1: `restore.sh` stopped the stack before validating the archive; `backup.sh` tarred live SQLite (2026-12-03)
 
 - **Symptom:** `scripts/restore.sh <archive> --yes` with a truncated or wrong archive ran
@@ -10058,3 +10071,27 @@ feasible forgery.
 **Owner/ops action:** state the proxy chain, then derive the IP from the trusted hop (or
 `CF-Connecting-IP` when the origin only accepts Cloudflare), and test that a changing XFF from an
 untrusted peer keeps one key.
+
+## Per-IP limits trusted the client-written X-Forwarded-For entry (fixed V9.6, D15)
+
+**Symptom:** found in review of #259 (V9.5): `_client_ip()` returned `X-Forwarded-For`'s FIRST
+entry. Any client could send a new value per request and get a fresh bucket in every per-IP
+limit (`login:ip`, `register:ip`, `grant:ip`, `pass:ip`, Redis `ip:` scope). The tests in
+`test_auth_hardening.py` even simulated "another IP" by sending that header.
+
+**Root cause:** proxies APPEND the address they saw, so only right-hand entries added by
+proxies we control mean anything; the left end is client input. Production's API is behind
+Cloudflare (`Server: cloudflare`), which appends; the client-written part stays on the left.
+
+**Fix:** `app/domains/auth/client_ip.py`. Forwarded headers are read only when the TCP peer is
+in `TRUSTED_PROXY_CIDRS`, walked right to left skipping trusted hops; malformed entry => last
+trusted hop. Empty list = trust nobody. `test_auth_hardening.py` now varies `REMOTE_ADDR`.
+`test_client_ip.py`: spoofing, multiple headers, multi-hop, malformed v4/v6, v4-mapped peer,
+bad CIDR; 4 mutations of the rule all caught.
+
+**Regression risk:** with the variable unset behind Cloudflare, every user shares the edge
+address in the per-IP failure limits (5 failures / 10 min locks that edge). Production must set
+`TRUSTED_PROXY_CIDRS` from the verified chain (`docs/release/v9.6/CLIENT_IP.md`).
+
+**Prevention:** never read a client address from a header without first checking the peer is a
+proxy we trust; tests vary the peer, never a header the client writes.
