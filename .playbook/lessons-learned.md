@@ -4696,3 +4696,11 @@ statement that spends it.
 
 Every proxy appends; nobody strips. Read the list from the right, and only past hops you trust
 by their network address. A test that "changes IP" by setting the header is testing the bug.
+
+## A cancelled smoke job is not a hang until its progress says so (V9.6)
+
+Firefox and WebKit fixture smoke run 347 tests on one worker. On 2026-12-06 several runs were
+cancelled at the 30-minute limit after 300-342 tests, with no stuck test. `CI / required` turns a
+cancelled job into a failure, so the PRs looked red. Read the last `✓`/`✘` count in the job log
+before calling it a hang. The budget was raised to 45 minutes; no test, retry or allowance
+changed.
