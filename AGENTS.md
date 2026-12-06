@@ -4,8 +4,9 @@ Shared instructions for coding agents in this repository (Codex reads this file;
 Claude Code reads `CLAUDE.md`, which carries the same protocol).
 
 Project rules live in `.claude/rules/`. `.claude/rules/AGENTS.md` is mandatory:
-read `.playbook/known-issues.md` and `.playbook/lessons-learned.md` before changing
-code, and update `.playbook` after fixing a bug.
+read `.playbook/known-issues.md` and `.playbook/lessons-learned.md`, plus every file in
+`.playbook/known-issues.d/` and `.playbook/lessons-learned.d/`, before changing code. After
+fixing a bug, add a new file in those directories; do not append to the main files.
 
 ---
 
