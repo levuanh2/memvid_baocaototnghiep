@@ -257,7 +257,9 @@ jobs:
   fixture-smoke-firefox:
     name: Fixture Smoke (Firefox)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # V9.6: 347 tests on 1 worker took 20-26 min and later 30+ min (cancelled at
+    # 300-342/347, no hang). Budget only; no test, retry or allowance changed.
+    timeout-minutes: 45
     needs: detect-changes
     if: >
       github.ref == 'refs/heads/main' ||
@@ -314,7 +316,9 @@ jobs:
   fixture-smoke-webkit:
     name: Fixture Smoke (WebKit)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # V9.6: 347 tests on 1 worker took 20-26 min and later 30+ min (cancelled at
+    # 300-342/347, no hang). Budget only; no test, retry or allowance changed.
+    timeout-minutes: 45
     needs: detect-changes
     if: >
       github.ref == 'refs/heads/main' ||

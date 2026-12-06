@@ -8,6 +8,18 @@ import { openMindAndZoom } from "./mindmapZoom.js";
 const OUT = artifactDir("exact-node-export-v3");
 const marker = (id) => `me-export-check[data-node-id="${id}"]`;
 
+async function waitForScrollToSettle(page, selector) {
+  await page.waitForFunction((sel) => new Promise((resolve) => {
+    const el = document.querySelector(sel);
+    let last = el.scrollTop, still = 0;
+    const tick = () => {
+      if (el.scrollTop === last) still += 1; else { still = 0; last = el.scrollTop; }
+      if (still >= 10) resolve(true); else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }), selector);
+}
+
 async function openSelection(page, { map = "exact-v3", zoom = 0.69, initialAppearance = null } = {}) {
   const appearanceQuery = initialAppearance ? `&initialAppearance=${initialAppearance}` : "";
   await page.goto(`/fixture-harness.html?map=${map}${appearanceQuery}`);
@@ -208,6 +220,10 @@ test("manual suppression survives review navigation and selection changes in the
   await page.locator(".export-rail").getByRole("button", { name: /^Nội dung/ }).click();
   await expect(page.locator(".export-footer__summary")).toContainText("2 node đã chọn · 0 node cha tự thêm · 2 node được xuất");
 
+  // The rail scrolls .export-settings smoothly. WebKit can hold a frame mid-scroll, so the
+  // actionability check sees the button "stable" and the click lands on the label beside it
+  // once the scroll resumes (integ CI 47537529103: dialog stayed open). Click after the scroll ends.
+  await waitForScrollToSettle(page, ".export-settings");
   await page.locator(".export-inline-action").click();
   await page.locator(marker("B")).press("Space");
   await page.locator(marker("C")).press("Space");
