@@ -4666,3 +4666,11 @@ Two runs in one second share a `%Y%m%d-%H%M%S` name, and `mv` silently replaces 
 directory inside an existing one. Reserve names with exclusive creation (`mktemp`, `O_EXCL`,
 `open(..., "x")`), publish the checksum before the artifact it vouches for, refuse an existing
 destination before any destructive step, and use `mv -T` for directories. Test with a frozen clock.
+
+## A cancelled smoke job is not a hang until its progress says so (V9.6)
+
+Firefox and WebKit fixture smoke run 347 tests on one worker. On 2026-12-06 several runs were
+cancelled at the 30-minute limit after 300-342 tests, with no stuck test. `CI / required` turns a
+cancelled job into a failure, so the PRs looked red. Read the last `✓`/`✘` count in the job log
+before calling it a hang. The budget was raised to 45 minutes; no test, retry or allowance
+changed.
