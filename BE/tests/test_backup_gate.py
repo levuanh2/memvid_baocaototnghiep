@@ -382,3 +382,24 @@ def test_a_version_1_manifest_is_refused(world, capsys):
     edit_manifest(world, version=1)
     assert check(world) == 1
     refused_for(capsys, "version is not 2")
+
+@pytest.mark.parametrize("kind", [tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.FIFOTYPE])
+def test_archive_with_a_member_restore_would_refuse_is_refused(world, capsys, kind):
+    """Codex V9.6 #255 P2: the gate must not pass an archive scripts/restore.sh refuses."""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as t:
+        data = b"SQLite format 3\x00"
+        info = tarfile.TarInfo("data/checkpoints.sqlite")
+        info.size = len(data)
+        t.addfile(info, io.BytesIO(data))
+        odd = tarfile.TarInfo("data/link")
+        odd.type = kind
+        odd.linkname = "data/checkpoints.sqlite"
+        t.addfile(odd)
+    archive = world["archive"]
+    archive.write_bytes(buf.getvalue())
+    archive.with_name(archive.name + ".sha256").write_text(
+        f"{hashlib.sha256(buf.getvalue()).hexdigest()}  {archive.name}\n", encoding="utf-8")
+    assert g._tar_ok(archive) is False
+    assert check(world) == 1
+    assert "plain files with safe member names" in capsys.readouterr().err

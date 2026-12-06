@@ -10075,3 +10075,44 @@ tests re-sign after editing, so they fail on content, not on the signature.
 
 **Prevention:** a gate's trust anchor must be something the party it guards against cannot
 write.
+
+## Storage backup: cleartext key, world-readable objects, loose resume (fixed V9.6, Codex #254)
+
+**Symptom (review, not production):** `storage_backup.project` checked only the host and ref, so
+`SUPABASE_URL=http://<ref>.supabase.co` sent the service key in cleartext. Run directories and
+`objects/<sha256>` files took the default umask (0755/0644 with umask 022): users' documents were
+readable by every local account. `--resume` accepted any `.partial` path and skipped any object
+whose size matched, even if it had been rewritten or belonged to another project or bucket.
+
+**Root cause:** the trust checks covered the project identity but not the transport, the
+on-disk permissions or the resume source.
+
+**Fix:**
+- Only the plain `https://<ref>.supabase.co` origin is accepted: no other scheme, port, userinfo,
+  path or query.
+- Directories are created 0700 and object files 0600. An existing `--out` (or resumed run) with
+  group/other bits is refused.
+- A resumed run must carry this ref in its name and, if it has a summary, the same ref and bucket.
+  An object is skipped only when the listing's `updated_at` and size both match the earlier row.
+
+**Regression tests (`test_storage_backup.py`):** http, other port, path, userinfo; modes under
+umask 022 and a 0755 `--out` (POSIX only, so CI Linux); resume of another project, another bucket,
+and an object rewritten at the same size. Mutations removing the https, resume-project and
+resume-updated checks are killed locally; the private-dir mutation needs the POSIX tests (CI).
+
+**Prevention:** a tool that holds a secret validates the full URL, not just the host. A tool that
+writes personal data sets its own modes instead of relying on the umask.
+
+## Backup gate accepted an archive the restore tool refuses (fixed V9.6, Codex #255 P2)
+
+**Symptom (review):** `backup_gate._tar_ok` checked member names only. A fresh, checksummed
+tar.gz with a symlink, hard link or FIFO member under a safe name passed the gate, but
+`scripts/restore.sh` refuses link and special members, so the backup the deploy relied on could
+not be restored.
+
+**Root cause:** two tools read the same archive format with different rules.
+
+**Fix:** the gate accepts plain files and directories only, the same contract as `restore.sh`.
+**Regression:** `test_archive_with_a_member_restore_would_refuse_is_refused` (symlink, hard link,
+FIFO). **Prevention:** when one tool accepts what another must later consume, the accepting check
+is at least as strict as the consumer.

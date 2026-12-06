@@ -61,10 +61,16 @@ def project(env, expect_ref: str) -> tuple[str, str, str]:
     key = (env.get("SUPABASE_SECRET_KEY") or "").strip()
     if not url or not key:
         raise Refused("SUPABASE_URL and SUPABASE_SECRET_KEY are required")
-    host = urlsplit(url).hostname or ""
+    parts = urlsplit(url)
+    host = parts.hostname or ""
     ref = host.split(".")[0] if host.endswith(".supabase.co") else ""
     if not expect_ref or ref != expect_ref:
         raise Refused("SUPABASE_URL is not the project named by --expect-ref")
+    # The secret key travels in every request header: only the plain HTTPS project origin
+    # (Codex V9.6 #254 P1: http:// passed the ref check and sent the key in cleartext).
+    if (parts.scheme != "https" or parts.port not in (None, 443) or parts.username or parts.password
+            or parts.path or parts.query or parts.fragment):
+        raise Refused("SUPABASE_URL must be the plain https:// project origin")
     bucket = (env.get("SUPABASE_STORAGE_BUCKET") or "documents").strip() or "documents"
     return url + "/storage/v1", key, bucket
 
@@ -101,7 +107,8 @@ def list_objects(s, base: str, key: str, bucket: str, prefix: str = "") -> list[
             if it.get("id") is None:
                 out.extend(list_objects(s, base, key, bucket, f"{name}/"))
             else:
-                out.append({"key": name, "size": (it.get("metadata") or {}).get("size")})
+                out.append({"key": name, "size": (it.get("metadata") or {}).get("size"),
+                            "updated": it.get("updated_at")})
         if len(items) < PAGE:
             return out
         offset += PAGE
@@ -118,7 +125,8 @@ def _download(s, base, key, bucket, obj, objects: Path) -> dict:
                        stream=True, timeout=120) as r:
                 if r.status_code != 200:
                     raise RuntimeError(f"download failed: HTTP {r.status_code}")
-                with open(tmp, "xb") as f:
+                # 0600: the bytes are users' documents (Codex V9.6 #254 P1).
+                with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
                     for block in r.iter_content(CHUNK):
                         h.update(block)
                         n += len(block)
@@ -131,7 +139,7 @@ def _download(s, base, key, bucket, obj, objects: Path) -> dict:
                 tmp.unlink()  # same content already stored (dedup); never overwritten
             else:
                 tmp.replace(dest)
-            return {"key": obj["key"], "size": n, "sha256": digest}
+            return {"key": obj["key"], "size": n, "sha256": digest, "updated": obj.get("updated")}
         except Exception as e:  # noqa: BLE001 - retried, then reported without the key
             last = e
             tmp.unlink(missing_ok=True)
@@ -147,6 +155,12 @@ def _outside_repo(out: Path) -> Path:
     if out == REPO_ROOT or REPO_ROOT in out.parents:
         raise Refused("--out is inside the repository; backups hold personal data")
     return out
+
+
+def _private_dir(p: Path) -> None:
+    """Backups hold users' documents unencrypted: no access for group or others."""
+    if os.name == "posix" and p.stat().st_mode & 0o077:
+        raise Refused(f"{p.name} is readable by other users; chmod 700 it first")
 
 
 def _sha256(p: Path) -> str:
@@ -171,12 +185,21 @@ def backup(env, expect_ref: str, out: Path, resume: Path | None = None, s=None) 
         run = resume.resolve()
         if run.parent != out or not run.name.endswith(".partial"):
             raise Refused("--resume must be an unfinished .partial run inside --out")
+        # A resumed run must be of the same project and bucket (Codex V9.6 #254 P2).
+        prior = run / "summary.json"
+        old = json.loads(prior.read_text(encoding="utf-8")) if prior.is_file() else {}
+        if not run.name.startswith(f"storage-{expect_ref}-") or (
+                prior.is_file() and (old.get("project_ref"), old.get("bucket")) != (expect_ref, bucket)):
+            raise Refused("--resume run belongs to another project or bucket")
+        _private_dir(out)
+        _private_dir(run)
     else:
-        out.mkdir(parents=True, exist_ok=True)
+        out.mkdir(mode=0o700, parents=True, exist_ok=True)
+        _private_dir(out)
         stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
         run = out / f"storage-{expect_ref}-{stamp}-{secrets.token_hex(4)}.partial"
-        run.mkdir()  # exclusive: never reuses a directory
-        (run / "objects").mkdir()
+        run.mkdir(mode=0o700)  # exclusive: never reuses a directory
+        (run / "objects").mkdir(mode=0o700)
     manifest = run / "manifest.jsonl"
     done = {}
     if manifest.exists():
@@ -194,7 +217,11 @@ def backup(env, expect_ref: str, out: Path, resume: Path | None = None, s=None) 
     fd = os.open(manifest, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     with os.fdopen(fd, "a", encoding="utf-8") as mf:
         for obj in listed:
-            if obj["key"] in done and (obj.get("size") in (None, done[obj["key"]]["size"])):
+            prev = done.get(obj["key"])
+            # Skip only an object proven unchanged: same size and same updated_at. An object
+            # rewritten at the same size since the first run is fetched again.
+            if (prev and obj.get("updated") is not None and prev.get("updated") == obj["updated"]
+                    and obj.get("size") in (None, prev["size"])):
                 continue
             try:
                 object_url(base, bucket, obj["key"])

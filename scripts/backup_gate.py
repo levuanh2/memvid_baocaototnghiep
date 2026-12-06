@@ -110,6 +110,10 @@ def _tar_ok(archive: Path) -> bool:
             names = []
             for m in t:  # reads to the end: gzip CRC and tar headers are checked
                 names.append(m.name)
+                # Same contract as scripts/restore.sh: plain files and directories only. A link
+                # or device member passed here but was refused at restore (Codex V9.6 #255 P2).
+                if not (m.isfile() or m.isdir()):
+                    return False
                 if m.isfile():
                     f = t.extractfile(m)
                     while f and f.read(1 << 20):
@@ -253,7 +257,7 @@ def check_manifest(m: dict, ref: str, release_sha: str, max_age_hours: float) ->
         elif (m.get("ec2") or {}).get("sha256") != digest:
             out.append("EC2 archive differs from the one recorded in the manifest")
         elif not _tar_ok(archive):
-            out.append("EC2 archive is not a readable tar.gz with safe member names")
+            out.append("EC2 archive is not a readable tar.gz of plain files with safe member names")
         _fresh(archive, start, "EC2 archive", out)
     return out
 

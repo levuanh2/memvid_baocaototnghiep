@@ -1,6 +1,7 @@
 """scripts.storage_backup against an in-memory fake of the Supabase Storage REST API."""
 import hashlib
 import json
+import os
 from urllib.parse import unquote
 
 import pytest
@@ -39,6 +40,7 @@ class FakeStorage:
 
     def __init__(self, objects, page=None, fail=None, lie_size=None):
         self.objects = dict(objects)
+        self.updated = {}                  # key -> updated_at override
         self.fail = dict(fail or {})        # key -> number of failures before success
         self.lie_size = lie_size or {}     # key -> size reported by the listing
         self.gets, self.uploads = [], []
@@ -57,6 +59,7 @@ class FakeStorage:
                     out.append({"name": head, "id": None})
             else:
                 out.append({"name": head, "id": "x",
+                            "updated_at": self.updated.get(k, "2026-12-01T00:00:00.000Z"),
                             "metadata": {"size": self.lie_size.get(k, len(self.objects[k]))}})
         return out
 
@@ -195,6 +198,10 @@ def test_restore_round_trip_into_an_empty_test_bucket(tmp_path):
     ({"SUPABASE_URL": f"https://{PROD}.supabase.co", "SUPABASE_SECRET_KEY": KEY}, "other project"),
     ({"SUPABASE_URL": f"https://{REF}.supabase.co.evil.example", "SUPABASE_SECRET_KEY": KEY}, "lookalike"),
     ({"SUPABASE_URL": f"https://{REF}.supabase.co"}, "no key"),
+    ({"SUPABASE_URL": f"http://{REF}.supabase.co", "SUPABASE_SECRET_KEY": KEY}, "cleartext http"),
+    ({"SUPABASE_URL": f"https://{REF}.supabase.co:8443", "SUPABASE_SECRET_KEY": KEY}, "other port"),
+    ({"SUPABASE_URL": f"https://{REF}.supabase.co/proxy", "SUPABASE_SECRET_KEY": KEY}, "extra path"),
+    ({"SUPABASE_URL": f"https://u:p@{REF}.supabase.co", "SUPABASE_SECRET_KEY": KEY}, "userinfo"),
 ])
 def test_backup_refuses_a_source_that_is_not_the_named_project(tmp_path, e, why):
     fake = FakeStorage(OBJS)
@@ -304,3 +311,68 @@ def test_restore_into_an_unapproved_project_is_refused_whatever_the_labels(tmp_p
 def test_shipped_allowlist_is_empty(monkeypatch):
     monkeypatch.undo()
     assert sb.APPROVED_TEST_REFS == frozenset()
+
+
+# Codex V9.6 #254 review.
+
+posix_only = pytest.mark.skipif(os.name != "posix", reason="POSIX permission bits")
+
+
+@posix_only
+def test_backup_files_are_private_under_a_permissive_umask(tmp_path):
+    old = os.umask(0o022)
+    try:
+        run = sb.backup(env(), REF, tmp_path / "out", s=FakeStorage(OBJS))
+    finally:
+        os.umask(old)
+    for d in (tmp_path / "out", run, run / "objects"):
+        assert d.stat().st_mode & 0o777 == 0o700, d
+    for f in (run / "objects").iterdir():
+        assert f.stat().st_mode & 0o777 == 0o600, f
+    assert (run / "manifest.jsonl").stat().st_mode & 0o777 == 0o600
+
+
+@posix_only
+def test_an_existing_out_dir_readable_by_others_is_refused(tmp_path):
+    out = tmp_path / "shared"
+    out.mkdir()
+    out.chmod(0o755)
+    fake = FakeStorage(OBJS)
+    with pytest.raises(sb.Refused, match="readable by other users"):
+        sb.backup(env(), REF, out, s=fake)
+    assert fake.gets == []
+
+
+def test_resume_refuses_a_run_of_another_project(tmp_path):
+    fake = FakeStorage(OBJS, fail={"user-0/doc-0/file 0.pdf": 99})
+    run = sb.backup(env(), REF, tmp_path, s=fake)
+    other = run.with_name(run.name.replace(REF, PROD))
+    run.rename(other)
+    fake.gets.clear()
+    with pytest.raises(sb.Refused, match="another project"):
+        sb.backup(env(), REF, tmp_path, resume=other, s=fake)
+    assert fake.gets == []
+
+
+def test_resume_refuses_a_run_of_another_bucket(tmp_path):
+    fake = FakeStorage(OBJS, fail={"user-0/doc-0/file 0.pdf": 99})
+    run = sb.backup(env(), REF, tmp_path, s=fake)
+    with pytest.raises(sb.Refused, match="another project or bucket"):
+        sb.backup({**env(), "SUPABASE_STORAGE_BUCKET": "avatars"}, REF, tmp_path, resume=run, s=fake)
+
+
+def test_resume_refetches_an_object_rewritten_at_the_same_size(tmp_path):
+    stuck, changed = "user-0/doc-0/file 0.pdf", "user-1/doc-1/file 1.pdf"
+    fake = FakeStorage(OBJS, fail={stuck: 99})
+    run = sb.backup(env(), REF, tmp_path, s=fake)
+    new = bytes(reversed(OBJS[changed]))
+    assert len(new) == len(OBJS[changed]) and new != OBJS[changed]
+    fake.objects[changed] = new
+    fake.updated[changed] = "2026-12-02T00:00:00.000Z"
+    fake.fail[stuck] = 0
+    fake.gets.clear()
+    final = sb.backup(env(), REF, tmp_path, resume=run, s=fake)
+    assert sorted(fake.gets) == sorted([stuck, changed])
+    row = next(x for x in sb.read_manifest(final) if x["key"] == changed)
+    assert (final / "objects" / row["sha256"]).read_bytes() == new
+    assert sb.verify(final) == []
