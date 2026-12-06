@@ -11,6 +11,7 @@ import {
   readerDocumentReady,
   resolveWorkspaceDocument,
 } from "../../utils/readerModel";
+import { readerNoteSource, selectionInReader } from "../../utils/readerNote";
 
 const PAGE_SIZE = 500;
 
@@ -34,7 +35,7 @@ function ReaderNotice({ icon, title, children, action, actionLabel }) {
   );
 }
 
-export default function ReaderPane({ active = false, selectedSources = [], citation = null }) {
+export default function ReaderPane({ active = false, selectedSources = [], citation = null, onNote = null }) {
   const [documents, setDocuments] = useState([]);
   const [documentsState, setDocumentsState] = useState("loading");
   const [documentsError, setDocumentsError] = useState("");
@@ -60,6 +61,8 @@ export default function ReaderPane({ active = false, selectedSources = [], citat
     if (active && node && savedScrollTop.current != null) node.scrollTop = savedScrollTop.current;
   }, [active]);
   const chunkRefs = useRef(new Map());
+  const paperRef = useRef(null);
+  const [noteHint, setNoteHint] = useState("");
   const lastCitationNonceRef = useRef(citation?.nonce ?? null);
   // Claude review (CI #211): the pane is mounted hidden in every workspace; it must not load
   // the document list, sections or chunk pages until the Reader is first opened.
@@ -124,6 +127,7 @@ export default function ReaderPane({ active = false, selectedSources = [], citat
     setContentError(null);
     setCitationMessage("");
     setHighlightedChunkId(null);
+    setNoteHint("");
     chunkRefs.current.clear();
     if (!documentId || !readerDocumentReady(currentDocument)) {
       setContentState("idle");
@@ -202,6 +206,30 @@ export default function ReaderPane({ active = false, selectedSources = [], citat
     });
   }, [chunks, orderedSections]);
 
+  // V93-F2 (N7): the selected passage (or, with no selection, the cited paragraph) goes to Notes
+  // as a staged draft for this document, with the source the Reader actually shows.
+  const sendToNote = () => {
+    const byId = new Map(chunks.map((c) => [String(c.chunk_id), c]));
+    const picked = selectionInReader(paperRef.current, window.getSelection?.());
+    let text, first, last;
+    if (picked) {
+      first = byId.get(picked.firstChunkId);
+      last = byId.get(picked.lastChunkId) || first;
+      text = picked.text;
+    } else if (highlightedChunkId != null && byId.has(String(highlightedChunkId))) {
+      first = last = byId.get(String(highlightedChunkId));
+      text = String(first.text || "").replace(/\s+/g, " ").trim();
+    }
+    if (!first || !text) {
+      setNoteHint("Bôi đen đoạn văn cần ghi chú trong tài liệu, rồi bấm Ghi chú đoạn này.");
+      return;
+    }
+    setNoteHint("");
+    const sectionOf = (chunk) => (chunk?.section_id == null ? null
+      : sections.find((s) => String(s.section_id) === String(chunk.section_id)) || null);
+    onNote?.({ documentId: currentDocument.document_id, text, source: readerNoteSource({ document: currentDocument, section: sectionOf(first), lastSection: sectionOf(last), first, last }) });
+  };
+
   if (!opened) return null;
   if (documentsState === "loading") {
     return <ReaderNotice icon="BookOpen" title="Đang mở thư viện"><Spinner /> <span className="ml-2">Đang tải tài liệu của bạn…</span></ReaderNotice>;
@@ -250,7 +278,17 @@ export default function ReaderPane({ active = false, selectedSources = [], citat
           onChange={(event) => setManualDocumentId(event.target.value)} className="reader-document-select input-surface min-h-10 max-w-[240px]">
           {documents.map((doc) => <option key={doc.document_id} value={doc.document_id}>{readerDocumentLabel(doc)}{readerDocumentReady(doc) ? "" : " — chưa sẵn sàng"}</option>)}
         </select>
+        {onNote && (
+          <button type="button" className="pill-action !text-small inline-flex flex-shrink-0 items-center gap-1.5 min-h-10"
+            onMouseDown={(e) => e.preventDefault()} onClick={sendToNote} disabled={!chunks.length}
+            title="Đưa đoạn đang bôi đen sang Ghi chú để xem lại trước khi lưu">
+            <Icon name="Pencil" size={14} aria-hidden="true" />Ghi chú đoạn này
+          </button>
+        )}
       </div>
+      {noteHint && (
+        <p data-reader-note-hint="" role="status" className="flex-shrink-0 border-b border-border px-4 py-2 text-small text-text-secondary">{noteHint}</p>
+      )}
 
       {contentState === "error" ? (
         <ReaderNotice icon="TriangleAlert" title={contentError?.stage === "sections" ? "Không tải được mục lục" : "Không tải được nội dung"}
@@ -284,7 +322,7 @@ export default function ReaderPane({ active = false, selectedSources = [], citat
                 <Spinner /> <span className="ml-2">Đang tải {progress.loaded}{progress.total ? ` / ${progress.total}` : ""} đoạn…</span>
               </div>
             )}
-            <article className="reader-paper mx-auto my-4 max-w-[820px] rounded-[10px] border border-border bg-surface-card px-5 py-6 shadow-card sm:px-8 sm:py-8">
+            <article ref={paperRef} className="reader-paper mx-auto my-4 max-w-[820px] rounded-[10px] border border-border bg-surface-card px-5 py-6 shadow-card sm:px-8 sm:py-8">
               <p className="reader-file-note md:hidden mb-5 rounded-[7px] border border-border bg-surface-elevated px-3 py-2 text-caption text-text-secondary">
                 Văn bản đã trích xuất · không phải bản xem trước file gốc
               </p>

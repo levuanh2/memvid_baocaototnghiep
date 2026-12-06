@@ -1,4 +1,4 @@
-from langchain.docstore.document import Document
+from langchain_core.documents import Document
 
 
 def test_remove_chunks_from_lc_index_maps_chunk_id_to_docstore_id(monkeypatch):

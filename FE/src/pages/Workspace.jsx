@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useLocation, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigationType, useSearchParams } from "react-router-dom";
 import MainLayout from "../components/Layout/MainLayout";
 import { resolveInitialTab, resolveInitialRightView } from "../utils/workspaceInit";
 import { setWorkspaceSources } from "../utils/workspaceSourcesBus";
@@ -16,6 +16,7 @@ import { setWorkspaceSources } from "../utils/workspaceSourcesBus";
 export default function Workspace() {
   const [searchParams] = useSearchParams();
   const location = useLocation();
+  const navigationType = useNavigationType();
   const sourceParam = (searchParams.get("source") || "").trim();
   const [selectedSources, setSelectedSources] = useState(() => {
     const stem = (searchParams.get("source") || "").trim();
@@ -59,6 +60,8 @@ export default function Workspace() {
       initialAskAbout={initialAskAbout}
       initialWorkspaceMode={initialWorkspaceMode}
       requestedWorkspaceMode={resolveInitialTab(searchParams.get("tab"))}
+      requestedLocationKey={location.key}
+      requestedNavigationType={navigationType}
       initialRightView={initialRightView}
       tutorRequest={location.state?.openTutor}
     />

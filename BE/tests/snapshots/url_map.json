@@ -427,6 +427,13 @@
     "rule": "/auth/nks/grant"
   },
   {
+    "endpoint": "auth_password_reset",
+    "methods": [
+      "POST"
+    ],
+    "rule": "/auth/password-reset"
+  },
+  {
     "endpoint": "auth_refresh",
     "methods": [
       "POST"

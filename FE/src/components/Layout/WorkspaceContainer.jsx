@@ -43,6 +43,8 @@ export default function WorkspaceContainer({
   // WorkspaceEmptyState has no other way to know a job is running.
   mindmapCreating, mindmapJobLabel, mindmapJobProgress, mindmapJobError, onRetryMindmap,
   readerCitation = null,
+  // V93-F2: ReaderPane's "Ghi chú đoạn này" -> staged Notes draft (MainLayout).
+  onReaderNote = null,
   // W1-4: whether the library has ANY document at all (not just whether one
   // is selected) and the upload trigger, both computed/owned by MainLayout
   // — see its own comment on `uploadTriggerRef` and `hasAnyDocuments`.
@@ -63,7 +65,7 @@ export default function WorkspaceContainer({
       {/* Keep the reader mounted so its scroll position, selected document and loaded pages
           survive mode switches and Focus Mode. */}
       <div className={paneClass(mode === "reader")}>
-        <ReaderPane active={mode === "reader"} selectedSources={selectedSources} citation={readerCitation} />
+        <ReaderPane active={mode === "reader"} selectedSources={selectedSources} citation={readerCitation} onNote={onReaderNote} />
       </div>
 
       <div className={paneClass(mode === "mindmap")}>
@@ -94,7 +96,7 @@ export default function WorkspaceContainer({
 
       <div className={paneClass(mode === "summary")}>
         {hasSummary ? (
-          <SummaryPane data={summaryData} onContextChange={onSummaryContextChange}
+          <SummaryPane data={summaryData} onContextChange={onSummaryContextChange} noteUserId={notesProps?.userId ?? null}
             toolbarExtra={summaryLibrary && (
               <SummaryPicker items={summaryLibrary.items} selectedId={summaryData?.id ?? null}
                 onSelect={summaryLibrary.select} onCreate={summaryLibrary.create}

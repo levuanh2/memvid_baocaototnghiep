@@ -12,6 +12,7 @@ import {
   submitAttempt,
   moTaLoi,
 } from "../../utils/studyApi";
+import { laKhongTimThay } from "../../utils/khongTimThay";
 import { taoSoNhap } from "../../utils/soNhap";
 import "./quizJourney.css";
 
@@ -28,8 +29,17 @@ export default function QuizTaking() {
   const [attemptId, setAttemptId] = useState(null);
   const [answers, setAnswers] = useState({});
   const [index, setIndex] = useState(0);
+  // V93-F7 (P11): moving to another question puts focus on that question (not on the first open).
+  const questionRef = useRef(null);
+  const shownIndex = useRef(null);
+  useEffect(() => {
+    if (shownIndex.current !== null && shownIndex.current !== index) questionRef.current?.focus({ preventScroll: false });
+    shownIndex.current = index;
+  }, [index]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  // V93-F5 (P2): the item is not this user's (403) or gone (404).
+  const [khongTimThay, setKhongTimThay] = useState(false);
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -60,7 +70,7 @@ export default function QuizTaking() {
     setAttemptId(null);
     setAnswers({});
     setLoading(true);
-    setError(null);
+    setError(null); setKhongTimThay(false);
     try {
       // Mở quiz TẠO attempt ngay (FR-07.10); mở lại thì BE trả đúng attempt đang
       // dở nên đáp án nháp cũ hiện lại nguyên vẹn.
@@ -77,7 +87,7 @@ export default function QuizTaking() {
         navigate(`/app/study/result/${body.attempt_id}`, { replace: true });
       }
     } catch (e) {
-      if (!stale()) setError(moTaLoi(e, "Không mở được quiz."));
+      if (!stale()) { setKhongTimThay(laKhongTimThay(e)); setError(moTaLoi(e, "Không mở được quiz.")); }
     } finally {
       if (!stale()) setLoading(false);
     }
@@ -232,6 +242,7 @@ export default function QuizTaking() {
       backTo="/app/study"
       loading={loading}
       error={error && !quiz ? error : null}
+      notFound={khongTimThay && Boolean(error)}
       onRetry={load}
       width="max-w-[1220px]"
       actions={
@@ -308,7 +319,7 @@ export default function QuizTaking() {
               ))}
             </div>
 
-            <h2 className="font-display text-h3 text-text-primary mb-5">
+            <h2 ref={questionRef} tabIndex={-1} className="font-display text-h3 text-text-primary mb-5">
               {current.question_text}
             </h2>
 

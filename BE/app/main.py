@@ -714,11 +714,20 @@ def _ovl_num(name: str, default: float) -> float:
     return _num_env(name, default)
 
 
+from app.domains.auth import client_ip as _cip
+
+# Parsed once: a typo in TRUSTED_PROXY_CIDRS stops the process at boot instead of on a request.
+_TRUSTED_PROXIES = _cip.trusted_from_env()
+
+
 def _client_ip() -> str:
-    xff = request.headers.get("X-Forwarded-For", "")
-    if xff:
-        return xff.split(",")[0].strip()
-    return request.remote_addr or "unknown"
+    """Peer address, or the forwarded client when the peer is a trusted proxy (V9.6, D15).
+
+    Before V9.6 this returned the LEFTMOST X-Forwarded-For entry, which the client writes, so
+    every per-IP limit could be skipped by sending a new header value per request.
+    """
+    return _cip.client_ip(request.remote_addr, request.headers.getlist("X-Forwarded-For"),
+                          _TRUSTED_PROXIES)
 
 
 def _rl_scope_id(session_id: str) -> str:
@@ -1050,6 +1059,36 @@ def auth_login():
     ho_so = _auth.public_user(user)
     ho_so["provider"] = (provider or _app_auth.LOCAL).strip().lower()
     return jsonify({"token": token, "user": ho_so}), 200
+
+
+@app.post('/auth/password-reset')
+def auth_password_reset():
+    """Use a one-time reset link (V9.5 Phase I). The link is made by the operator with
+    `scripts.tao_link_dat_lai_mat_khau`; see `application/dat_lai_mat_khau.py`."""
+    from app.application import dat_lai_mat_khau as _dl
+    from app.domains.auth import gioi_han as _gh
+    import hashlib
+    data = request.json or {}
+    token = str(data.get("token") or "")
+    khoa_ip = f"password-reset:ip:{_client_ip()}"
+    # Per link as well as per IP (V9.6): bounds the hashing work one link can cause from many
+    # addresses. A digest, never the token itself, is kept in memory.
+    khoa_link = "password-reset:link:" + hashlib.sha256(token.encode("utf-8")).hexdigest()[:32]
+    for k in (khoa_ip, khoa_link):
+        duoc, cho = _gh.cho_phep(k)
+        if not duoc:
+            return _rate_limited_response(cho)
+    try:
+        _dl.dat_lai(token, data.get("password") or "")
+    except _dl.MatKhauYeu:
+        _gh.ghi_that_bai(khoa_link)
+        return jsonify({"error": "weak_password"}), 400
+    except (_dl.LinkKhongDung, _dl.TaiKhoanNgoai):
+        _gh.ghi_that_bai(khoa_ip)
+        _gh.ghi_that_bai(khoa_link)
+        return jsonify({"error": "invalid_reset_link"}), 400
+    _gh.xoa(khoa_link)
+    return jsonify({"ok": True}), 200
 
 
 @app.post('/auth/logout')
@@ -2234,22 +2273,11 @@ from app.application.shared import (  # noqa: E402
 
 
 def _detect_query_interrupt(graph: Any, thread_id: str) -> Optional[dict]:
-    """HITL: phát hiện graph đang tạm dừng tại interrupt().
+    """HITL: payload review nếu graph đang tạm dừng tại interrupt(), ngược lại None.
 
-    langgraph 0.2.x KHÔNG đặt key '__interrupt__' trong kết quả invoke → đọc qua get_state().
-    Trả về payload review (dict) nếu đang chờ duyệt, ngược lại None.
-    """
-    try:
-        st = graph.get_state({"configurable": {"thread_id": thread_id}})
-    except Exception:
-        return None
-    if not getattr(st, "next", None):
-        return None
-    for task in getattr(st, "tasks", []) or []:
-        intrs = getattr(task, "interrupts", None) or ()
-        if intrs:
-            return getattr(intrs[0], "value", None) or {}
-    return None
+    Gồm cả review treo từ trước khi nâng langgraph 0.2 -> 1.x (xem app/graphs/hitl.py)."""
+    from app.graphs.hitl import pending_review
+    return pending_review(graph, thread_id)
 
 
 def _mark_query_interrupted(jid: str, review: dict) -> None:
@@ -2865,13 +2893,16 @@ def _ingest_uploaded_file_reserved(
     # bản local CHÍNH LÀ kho lưu nên không bị xoá. Xem `_don_file_tam`.
     stored_path = save_path
     if _storage.is_configured():
+        obj = _storage.object_path(uid or "anonymous", source_id, original)
         try:
             _storage.ensure_bucket()
-            obj = _storage.object_path(uid or "anonymous", source_id, original)
             with open(save_path, "rb") as fh:
                 _storage.upload(obj, fh.read())
             stored_path = obj
         except Exception as exc:
+            # V93-SEC-4: the store may have committed the object before the client saw an
+            # error (e.g. a read timeout). Remove the attempted key either way.
+            _xoa_object_upload_hong(obj)
             if bat_buoc_ben:
                 _go_file_tam(save_path)
                 raise DurableStorageRequired(
@@ -2894,10 +2925,7 @@ def _ingest_uploaded_file_reserved(
         # Naming refused (503) or the row failed: nothing of this upload may stay behind.
         _go_file_tam(save_path)
         if stored_path != save_path:
-            try:
-                _storage.delete(stored_path)
-            except Exception as exc:  # pragma: no cover - best effort clean-up
-                print(f"⚠️ [Storage] Không xoá được object của lượt upload hỏng: {exc}")
+            _xoa_object_upload_hong(stored_path)
         raise
     finally:
         for release in reversed(releases):
@@ -2917,6 +2945,25 @@ def _ingest_uploaded_file_reserved(
         'progress': 0.0,
         'can_query': False,
     }
+
+
+def _xoa_object_upload_hong(key: str) -> None:
+    """V93-SEC-4: delete the object of a failed upload; report the key when that fails.
+
+    `storage.delete` never raises and returns False on failure, so the result must be read.
+    A key that could not be deleted is logged as `STORAGE_ORPHAN document_id=<id>` for
+    `scripts/doi_soat_object_storage.py` (read-only reconciliation) to confirm. Only the
+    document id: the key also holds the user id and the file name, which can be personal
+    (Codex P2 on #239). Residual race: a slow upload may commit AFTER this delete saw 404; the
+    reconciliation script, which lists what is really in the bucket, still finds it."""
+    from app.domains.documents import storage as _storage
+    try:
+        ok = _storage.delete(key)
+    except Exception:  # pragma: no cover - delete() itself never raises
+        ok = False
+    if not ok:
+        print(f"⚠️ [Storage] STORAGE_ORPHAN document_id={_storage.document_id_of(key)} "
+              "(upload hỏng, xoá object thất bại)")
 
 
 def _go_file_tam(duong_dan: str) -> None:

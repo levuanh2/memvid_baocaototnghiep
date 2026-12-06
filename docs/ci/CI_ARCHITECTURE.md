@@ -179,7 +179,7 @@ External providers (FPT AI, live Ollama SLM, live Supabase, AWS EC2) are **stric
 - **`webServer`** (Playwright's own process supervision, so the same config
   works identically in CI and on a developer machine):
   1. `python ../BE/scripts/run_e2e_server.py` — health-checked via `GET /health`.
-  2. `npx serve -s dist -l 4173` — the REAL production build (`FE/dist`,
+  2. `npx vite preview --port 4173 --strictPort --host 127.0.0.1` (was `npx serve -s dist`; `serve` removed in DEP-1) — the REAL production build (`FE/dist`,
      built by the CI step immediately before with `VITE_API_URL` pointed at
      the server above). `-s` (single/SPA mode) gives history-mode fallback
      so a hard reload on a deep route (`/app/study/map/:id`, exercised by

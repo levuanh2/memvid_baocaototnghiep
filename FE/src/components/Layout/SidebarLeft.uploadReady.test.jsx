@@ -54,6 +54,28 @@ describe("SidebarLeft upload-trigger registration", () => {
     expect(clickSpy).toHaveBeenCalledTimes(2);
   });
 
+  // A11Y-5: a centre CTA inside <main tabIndex={-1}> opened the chooser. WebKit focused <main> on
+  // the click, not <body>; cancelling the chooser must still return focus to the CTA.
+  it("cancelling the chooser returns focus to a centre CTA whose click focused <main> (WebKit)", async () => {
+    const onUploadReady = vi.fn();
+    await render(onUploadReady);
+    const trigger = onUploadReady.mock.calls[0][0];
+    const main = document.createElement("main");
+    main.tabIndex = -1;
+    const cta = document.createElement("button");
+    cta.type = "button";
+    main.appendChild(cta);
+    container.appendChild(main);
+    const input = container.querySelector('input[type="file"]');
+    vi.spyOn(input, "click").mockImplementation(() => {});
+
+    cta.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, isPrimary: true }));
+    main.focus();
+    trigger();
+    input.dispatchEvent(new Event("cancel", { bubbles: true }));
+    expect(document.activeElement).toBe(cta);
+  });
+
   it("clears the registered trigger before its file input unmounts", async () => {
     const onUploadReady = vi.fn();
     await render(onUploadReady);

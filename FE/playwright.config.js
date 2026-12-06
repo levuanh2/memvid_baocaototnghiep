@@ -14,6 +14,8 @@ const CI = Boolean(process.env.CI);
 
 export default defineConfig({
   testDir: "./e2e",
+  // V9.3 Task 3: fail the run if a spec writes a git-tracked file (see playwright.output.js).
+  globalSetup: "./playwright.output.js",
   timeout: 45_000,
   expect: { timeout: 10_000 },
   // ponytail: one worker. The suite shares one backend process and one
@@ -62,10 +64,11 @@ export default defineConfig({
     {
       // Real production build (FE/dist, built by the CI step right before
       // this config runs with VITE_API_URL pointed at the server above) —
-      // `-s` gives SPA history-mode fallback so a hard reload on a deep
-      // route (e.g. /app/study/map/:id, exercised by the reload-persistence
-      // spec) doesn't 404 against a plain static file server.
-      command: `npx serve -s dist -l ${FE_PORT}`,
+      // `vite preview` (locked in package-lock, unlike the removed `serve`,
+      // DEP-1) serves dist with SPA history-mode fallback, so a hard reload on
+      // a deep route (e.g. /app/study/map/:id, exercised by the
+      // reload-persistence spec) returns index.html instead of a 404.
+      command: `npx vite preview --port ${FE_PORT} --strictPort --host 127.0.0.1`,
       url: `http://127.0.0.1:${FE_PORT}`,
       timeout: 30_000,
       reuseExistingServer: !CI,

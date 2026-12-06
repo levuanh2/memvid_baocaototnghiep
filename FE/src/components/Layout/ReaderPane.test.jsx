@@ -302,3 +302,60 @@ describe("ReaderPane reading position", () => {
     expect(host.querySelector(".reader-scroll").scrollTop).toBe(420);
   });
 });
+
+// V93-F2 (N7): "Ghi chú đoạn này" hands the selected passage and its real source to Notes.
+describe("ReaderPane note hand-off", () => {
+  const CHUNKS = [
+    { chunk_id: "c0", embedding_id: "90", chunk_index: 0, section_id: "s1", text: "Mở đầu về nhà Lý." },
+    { chunk_id: "c1", embedding_id: "91", chunk_index: 1, section_id: "s1", text: "Nhà Lý dời đô năm 1010." },
+  ];
+  const setup = () => {
+    api.listDocuments.mockResolvedValue([documentRow("d1", "alpha", { title: "Lịch sử.pdf" })]);
+    api.listSections.mockResolvedValue([{ section_id: "s1", title: "Nhà Lý", order_index: 0 }]);
+    api.listChunkPage.mockResolvedValue({ total: 2, chunks: CHUNKS });
+  };
+  const noteButton = () => [...host.querySelectorAll("button")].find((b) => b.textContent.trim() === "Ghi chú đoạn này");
+  const selectIn = (chunkId, start, end) => {
+    const text = host.querySelector(`[data-reader-chunk='${chunkId}'] p`).firstChild;
+    const range = document.createRange();
+    range.setStart(text, start);
+    range.setEnd(text, end);
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(range);
+  };
+  afterEach(() => window.getSelection().removeAllRanges());
+
+  it("sends the selected text with the document, section and paragraph it came from", async () => {
+    setup();
+    const onNote = vi.fn();
+    await render({ onNote });
+    selectIn("c1", 0, 6);
+    await act(async () => { noteButton().click(); });
+    expect(onNote).toHaveBeenCalledWith({ documentId: "d1", text: "Nhà Lý", source: "Lịch sử.pdf · Mục 1: Nhà Lý · đoạn 2" });
+  });
+
+  it("uses the whole cited paragraph when nothing is selected", async () => {
+    setup();
+    const onNote = vi.fn();
+    await render({ onNote, citation: { kind: "chat", stem: "alpha", id: 91, text: "dời đô năm 1010" } });
+    await act(async () => { noteButton().click(); });
+    expect(onNote).toHaveBeenCalledWith({ documentId: "d1", text: "Nhà Lý dời đô năm 1010.", source: "Lịch sử.pdf · Mục 1: Nhà Lý · đoạn 2" });
+  });
+
+  it("explains what to do when there is no selection and no cited paragraph, and sends nothing", async () => {
+    setup();
+    const onNote = vi.fn();
+    await render({ onNote });
+    await act(async () => { noteButton().click(); });
+    expect(onNote).not.toHaveBeenCalled();
+    expect(host.querySelector("[data-reader-note-hint]").textContent).toMatch(/Bôi đen đoạn văn/);
+  });
+
+  it("keeps the selection when the button is pressed with the mouse", async () => {
+    setup();
+    await render({ onNote: vi.fn() });
+    const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    noteButton().dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true);
+  });
+});

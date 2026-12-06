@@ -9383,3 +9383,693 @@ except `test_rollback_preflight.py`, written together with the module it tests.
 - **Prevention:** a deploy gate must exercise the credential it is about to activate, not
   parse it. A privilege verifier must enumerate the server version's full privilege set
   and every object kind the platform grants by default, not only what exists today.
+
+## Workspace mode snapped back after a quick second switch (XB-5, fixed 2026-11-29)
+
+- **Symptom:** In WebKit, about 1 run in 2, picking a mode right after another (reader -> mindmap
+  -> summary) showed the *previous* mode again, and `?tab=` was rewritten to it. 25 fixture tests
+  failed in `chooseMode` (mobile-header x11, workspace-panel-controls x13, font-loading:105).
+  Chromium and Firefox passed by timing only.
+- **Root cause:** two effects in `MainLayout.jsx` sync the mode and the URL. state->URL calls
+  `navigate(..., { replace: true })`; BrowserRouter updates window.history at once but commits the
+  location to React inside `startTransition` (react-router 7.7.1 and 7.18.5). URL->state applied
+  every new `requestedWorkspaceMode`. When the commit of the earlier write reached it after the
+  user's next pick had been queued, it set the older mode, and state->URL then wrote that back.
+- **Fix:** state->URL records the history key each of its writes created
+  (`window.history.state.key` right after `navigate`, `ownTabWriteKeysRef`). URL->state runs on every
+  committed location (`requestedLocationKey` = `location.key`, passed by `Workspace.jsx`): a key we
+  wrote is our echo and is dropped once; every other location is a navigation (Command Palette,
+  Continue, Back/Forward) and wins, even when its `?tab=` equals a write still in flight. A first
+  version matched echoes by tab value; the independent review (Codex, #221) showed it failed for
+  out-of-order echoes and for an external navigation to a pending value. Round 3 (Codex): "dropped
+  once" was still wrong when a push made an app-written entry a real previous entry before its echo
+  committed; Back to it was taken for the echo. A POP (`requestedNavigationType`, from
+  `useNavigationType()` in `Workspace.jsx`) now always applies and drops that key; only a REPLACE/PUSH
+  with our key is skipped. No timer, no extra history entry.
+- **Regression:** `FE/src/components/Layout/MainLayout.modeUrlRace.test.jsx` holds the router
+  commit back (mocked navigate writes window.history, the test chooses when React sees each
+  location): 2 of 4 red before the fix, 4/4 after; review round 2 added out-of-order echoes and an
+  external navigation whose tab equals a pending write (2 red on the value-based version), 7/7;
+  round 3 added Back (POP, window.history aligned) to an app-written entry whose echo never
+  committed (1 red), 8/8. `FE/e2e-fixture/workspace-mode-race.spec.js`
+  (13 tests: rapid switching over all five modes, Chat->Reader->Mindmap->Notes, citation, Back/
+  Forward + reload, generation finishing during a switch, resize tabs<->select) on Chromium,
+  Firefox and WebKit.
+- **Prevention:** when local state is mirrored into the URL and the URL can also drive the state,
+  never apply a URL value without knowing whether the app wrote it. Router commits are not
+  synchronous with `navigate`.
+
+## A fresh mind map was sometimes treated as a library restore (MM-AUTO-1, fixed 2026-11-29)
+
+- **Symptom:** a mind map that finished while the user was in another mode opened Mind Map in
+  WebKit (most runs) but never in Chromium. MainLayout's one-time switch "to a newly populated
+  tab" depended on timing. Summaries always switched.
+- **Root cause:** `handleMindmapDone` (SidebarRight.jsx) adds the record to `mindMaps` and only
+  calls `setShowModalMap(record)` after `await fetchMindMaps()`. The job was already cleared, so
+  the "auto-select the most recent map on load" effect ran first and opened the same record
+  tagged `__restoredOnLoad`, which MainLayout deliberately does not switch to; by the time the
+  real open came, `hadMindmapRef` was already true.
+- **Fix:** a fresh (not resumed) completion marks the auto-select as done before it touches the
+  list, so only the completion opens the map.
+- **Regression:** `workspace-mode-race.spec.js` "a mind map that finishes during a manual switch
+  opens once, and the next choice wins": Chromium 6/6 red before (stayed in Chat), 6/6 green after.
+- **Prevention:** two effects that open the same thing need one owner per cause (restore vs fresh
+  result); an `await` between "data changed" and "open it" lets the other one win.
+
+## A citation click could be lost on hover (CITE-1, open, own Draft PR)
+
+- **Symptom:** clicking a `.cite-chip` sometimes did nothing (about 1 in 20 in Firefox/WebKit).
+- **Root cause:** `onMouseEnter` sets `highlight`; `makeMdComponents` is memoised on `highlight`,
+  so ReactMarkdown gets a new `a` component and remounts every chip; a click whose mousedown and
+  mouseup straddle that commit never fires.
+- **Status:** separate Draft PR; `workspace-mode-race.spec.js` opens its citation by keyboard.
+  Fixed by #222: see "A citation click could be lost on hover (CITE-1, fixed 2026-11-29)".
+
+## A citation click could be lost on hover (CITE-1, fixed 2026-11-29)
+
+- **Symptom:** clicking a `.cite-chip` in a chat answer sometimes did nothing: no Reader, no
+  highlight (about 1 in 20 in Firefox/WebKit E2E, found by workspace-mode-race.spec.js).
+- **Root cause:** `onMouseEnter` sets the shared `highlight`; `ChatArea`'s `mdComponents` was
+  memoised on `highlight`, so every hover gave ReactMarkdown a new `a` component type and React
+  remounted every chip. A click whose mousedown and mouseup straddled that commit hit two different
+  elements and never fired.
+- **Fix:** `CiteChip` reads `highlight` from `CiteHighlightContext` (provided by `AnswerProse`);
+  `makeMdComponents` no longer depends on it, so hover only re-renders the chips in place.
+  Review round 2 (Codex): `handleEvidenceOpen` still depended on `messages`, so every new answer
+  remounted all chips again; it now calls through a ref (`evidenceOpenRef`) and never changes.
+- **Regression:** `ChatArea.citeHover.test.jsx` (harness owns `highlight` like MainLayout): the chip
+  node must survive hover (`isConnected`), turn active, and open the Reader once on click. Red
+  before (chip replaced), green after; round 2 adds "an older answer's chip survives a new answer" (red
+  before the ref, green after).
+- **Prevention:** never derive ReactMarkdown `components` (or any component *type*) from fast-changing
+  state; pass that state through context or props of a stable component.
+
+## Closing a dialog lost focus in Safari/WebKit (A11Y-5, fixed 2026-11-29)
+
+- **Symptom:** Playwright WebKit failed 17 focus-return tests (`round7-1-qa.spec.js:158`,
+  `responsive.spec.js:258` x8, `upload-cta-lifecycle.spec.js:191` x8): after Escape, or after the
+  file chooser closed, focus was on `<body>` instead of the control that opened the dialog.
+- **Root cause:** `Modal`, `GuidedMindmapDialog` and the upload chooser remembered
+  `document.activeElement` at open. In Safari/WebKit a mouse click does not focus a `<button>`
+  (and a mousedown on it blurs whatever had focus), so that was `<body>`. Keyboard users were fine.
+- **Fix:** `utils/dialogOpener.js` — `captureOpener()` returns the focused element, or else the
+  control under the last `pointerdown` (one capture listener); `restoreFocusTo()` focuses it if it
+  is still connected. Used by Modal (so Export Studio and DestructiveConfirmDialog too),
+  GuidedMindmapDialog and SidebarLeft's file chooser (restores only if focus is on `<body>`).
+  Review round 2 (Codex + agy): the rail upload button bypassed `openFileChooser` (now routed
+  through it), and the pointer fallback was never cleared, so a later programmatic dialog could
+  return focus to an unrelated control. The pointer target is now one-shot and forgotten when the
+  click's task ends (and on keydown); `Modal.openerFocus.test.jsx` case 4 was red before.
+  Review round 3 (Codex P2): a gesture that never became a click (touch turned into a scroll, or a
+  press released outside the control) left the control set indefinitely, because only `click`
+  expired it. Now `pointercancel`, and a `pointerup` outside the control, clear it too; cases 5-6
+  were red before. Known ceiling: a touch whose click is suppressed after a `pointerup` on the
+  control keeps it until the next pointerdown, keydown or dialog.
+  Round 4 (the 17 WebKit E2E run): 7 of the 8 `upload-cta-lifecycle.spec.js:191` cases still failed.
+  WebKit does not always leave focus on `<body>`: clicking a centre CTA moves it to the nearest
+  focusable ancestor, `<main id="main-content" tabIndex={-1}>`. `captureOpener()` returned `<main>`,
+  and the chooser restored focus only from `<body>`. Now the pointer control wins whenever the
+  focused element contains it, and the chooser also restores when focus sits on an ancestor of its
+  opener. Red first: one case each in `Modal.openerFocus.test.jsx` and
+  `SidebarLeft.uploadReady.test.jsx`; then WebKit 17/17.
+  Round 5 (Codex P2 on round 3): a press on the control that never clicks it, a right-click or a
+  pen barrel button (button 2), or a primary press that opens the context menu, still left it as a
+  candidate. Only `button === 0` pointerdowns are recorded now, and `contextmenu` clears it; 3 red
+  cases first. Not expired at the pointerup's task boundary: a tap's click arrives in a later task
+  on iOS Safari and Android, which would lose the opener where the fallback is needed. Known
+  ceiling: a primary touch whose click is suppressed after pointerup on the control (the app has
+  no touchend handler that does this).
+  Round 6 (Codex P3): a second finger also reports `button === 0`; the pointerdown must also be
+  `isPrimary`. 1 red case first.
+- **Regression:** `components/ui/Modal.openerFocus.test.jsx` (11 cases: WebKit-style pointer
+  click with no focus, focus moved to a focusable ancestor, keyboard opening, stale and abandoned
+  pointer gestures, secondary buttons, context menu, non-primary touch) and
+  `components/Layout/SidebarLeft.uploadReady.test.jsx` (chooser cancel restores focus from
+  `<main>`); each round's new cases were red first. WebKit E2E: the 17 focus-return tests
+  (`round7-1-qa.spec.js:158`, `responsive.spec.js:258` x8, `upload-cta-lifecycle.spec.js:191` x8)
+  pass, 7 of them failed before round 4.
+- **Prevention:** never use "the element that had focus" as a dialog's opener without a pointer
+  fallback; Safari does not focus buttons on click.
+
+## Hex colours kept the browser's letter case on two save paths (XB-6, fixed 2026-11-29)
+
+- **Symptom:** Playwright WebKit failed `exact-node-export-v3.spec.js:244` and
+  `export-root-color-fidelity.spec.js:131`: after `fill("#A1B2C3")` the colour input reads
+  `#A1B2C3`, where Chromium/Firefox read `#a1b2c3`.
+- **Root cause:** two parts. (1) Engine: WebKit does not lower-case `<input type="color">.value` as
+  the HTML value sanitization requires; Chromium and Firefox do. (2) App: only `ColorField`
+  canonicalised (upper case). `sanitizeAppearancePayload` stored saved colours in whatever case
+  they arrived (localStorage, PATCH body, older records) and the Export Studio custom background
+  kept the browser's case, so equivalent colours could be two different stored strings.
+- **Fix:** `normalizeHexColor` in `utils/mindMapAppearanceV2.js` (valid `#rrggbb` -> upper case,
+  else null) is used by the sanitizer for every colour field, by `ColorField` and by the Export
+  Studio custom background.
+  Review round 2 (Codex): the authoritative save boundary is the backend sanitizer
+  (`BE/services/mindmap/appearance.py`, used by PATCH /mindmaps/<id>/appearance); it copied colours
+  verbatim, so a lower-case record sent back unchanged by the editor, or a direct PATCH, stayed
+  lower case. It now stores `_hex()` (upper case) too; `BE/tests/test_mindmap_appearance_colour_case.py`
+  (sanitizer + PATCH round trip) was red before, green after.
+- **Regression:** `utils/mindMapAppearanceV2.colourCase.test.js` (2 of 3 red before: no
+  normaliser, lower/upper payloads sanitized differently). The two WebKit E2E assertions read the
+  DOM value, which is the engine's serialization. Owner decision (2026-11-30): only those two
+  reads (`exact-node-export-v3.spec.js`, `export-root-color-fidelity.spec.js`) compare
+  case-insensitively, `toHaveValue(/^#a1b2c3$/i)` (still a full exact match); every stored/API
+  colour assertion stays strict upper case and the exported colour checks (`rgb(161, 178, 195)`)
+  are unchanged. Both now pass on Chromium, Firefox and WebKit. Real Safari: NOT RUN.
+- **Prevention:** normalise a value at the boundary where it is stored or compared, never rely on
+  the browser's serialization of a form control.
+
+## Fixture runs rewrote committed docs evidence (TEST-OUT-1, fixed 2026-12-01)
+
+- **Symptom:** a full Firefox/WebKit fixture run on #225's merge left 58 tracked files modified:
+  screenshots and metrics JSON in `docs/ui-ux-v4-1/evidence/` and
+  `docs/ui-ux-v4-design/round6-qa-evidence/`, `round7-qa-evidence/`, now with other engines'
+  pixels. A `git add -A` would have replaced earlier QA rounds' evidence.
+- **Root cause:** five fixture specs (`knowledge-map-header`, `quiz-result-next-step`,
+  `right-panel-tabs`, `round6-library-action-matrix`, `round7-1-qa`) and `e2e/usage-visual.spec.js`
+  wrote straight into `docs/`. Nothing told a run apart from a deliberate evidence refresh, and
+  nothing checked that a run leaves the repo unchanged.
+- **Fix:** `FE/playwright.output.js`. Every run writes under one output root: `FE/test-results/`,
+  or `QA_EVIDENCE_DIR` when set (Playwright empties `test-results/` at the start of every run, so
+  point it outside the repo to keep a run's output). `evidenceDir(rel)` gives
+  `<root>/docs-evidence/<rel>`, or `docs/<rel>` only with `UPDATE_DOCS_EVIDENCE=1`;
+  `artifactDir(rel)` gives `<root>/qa-artifacts/<rel>` and replaces the 27 specs' own
+  `FE/qa-artifacts/` paths (ignored by git, but a second unmanaged output location). Both throw
+  if `rel` resolves outside their root. Its default export is a
+  `globalSetup` in both Playwright configs: it records the mtime of every `git ls-files` path and
+  fails the run if any changed (docs/ exempt only under the opt-in).
+- **Regression:** red `0aed2b3` (guard only): `quiz-result-next-step.spec.js` passed its 2 tests
+  and the run failed, naming the 4 docs PNGs it wrote. Green: the full Chromium fixture suite under
+  the guard wrote 0 tracked files and put the same 58 files under `QA_EVIDENCE_DIR`.
+  `FE/playwright.output.test.js` (Vitest, 13 tests) covers defaults, override, opt-in and path
+  refusal for both helpers.
+  `e2e/usage-visual.spec.js` needs the real backend: changed the same way, NOT RUN.
+- **Prevention:** a test writes under its output directory, never into the repo; the guard makes
+  that a failing run, not a review comment. Lint before committing a mechanical rename: the first
+  fix commit left a local `evidenceDir` shadowing the import in round6 (a parse error that stopped
+  the whole run), caught by `eslint` only after a wasted suite run.
+- **Hardening after agy review of #227 (P2):** (1) the guard watched only tracked files, so a
+  spec writing a *new* file into `docs/` or `FE/src/` passed; it now also records untracked files
+  git would pick up (`git ls-files --cached --others --exclude-standard`). (2) `QA_EVIDENCE_DIR`
+  pointing inside the repo (`.`, `src`, `../docs/tmp`) wrote output into the repo; it is now
+  refused unless under `FE/test-results`, and a relative value resolves from `FE/` in both the JS
+  helper and the Python verifiers (before, Python resolved it from its own CWD). (3)
+  `qa/verify_exact_node_v2_pdf_artifacts.py` still defaulted to `FE/qa-artifacts/exact-node-v2`
+  after its spec moved to `artifactDir("exact-node-v2")`, so it ran on a missing directory; it
+  now uses the same location. Red: 6 new Vitest cases failed (`task3-p2-red.log`); green 21/21.
+  Prevention: when a writer moves, grep the old path for readers (`git grep qa-artifacts`).
+
+## A fixture spec's zoom was overwritten by the initial fit (ZOOM-1, fixed 2026-12-01)
+
+- **Symptom:** `post-pr77-exact-selection.spec.js:58` on WebKit sometimes failed
+  `toContainText("69%")`: the toolbar read 100%. Rare on an idle host (about 0.1% of page loads),
+  1-3% while other suites and agents loaded the machine. Seen on integration `a835d13` and on
+  #225's merge alike, so it held #225 in an A/B study for most of a day.
+- **Root cause:** a test race, not a product defect. `MindElixirView.jsx:516` registers the mind
+  instance (the fixture harness exposes it as `window.__STUDYMAP_FIXTURE__.mind`) before the
+  initial fit poll starts (`:537-553`); the poll's first validated tick calls `mind.scaleFit()` and
+  then sets `data-mindmap-render-state="ready"` (`:355-362`). Four call sites in three specs called
+  `mind.scale(0.69)` as soon as `mind` existed; when the fit tick landed after that, it reset the
+  zoom.
+- **Fix:** `FE/e2e-fixture/mindmapZoom.js` `openMindAndZoom(page, value)` waits for
+  `data-mindmap-render-state="ready"` (no fit runs after it), then scales and checks `scaleVal`.
+  Used by `post-pr77-exact-selection` (2 sites), `exact-branch-artifact-gates`,
+  `exact-node-export-v3`. No timeout, sleep or assertion changed.
+- **Regression:** `mindmap-zoom-before-fit.spec.js` keeps `.me-container` at 0x0 (no fit can run)
+  until the first `mind.scale()` has completed, so an early zoom is followed by the fit; a timer
+  releases the hold 800 ms after exposure for the fixed helper, which never scales while held.
+  Limit: an old-style zoom arriving more than 800 ms after exposure would escape (Playwright's
+  evaluate takes milliseconds; red 3/3 and 9/9). Red
+  `ab8afd2` (helper with the old behaviour): 3/3 fail on Chromium (`scaleVal` 1 / 1 / 0.634).
+  Green: 15/15 (`--repeat-each=5`) on Chromium and WebKit; the three caller specs 16/16 Chromium,
+  15/16 WebKit, where the one failure is `post-pr77:58` timing out at 45 s waiting for a download:
+  TIMING-1 (the test does six export loops near the WebKit budget, same on A and B), still open.
+- **Product note:** a user zoom in the ~70 ms between mount and the first fit is also overwritten.
+  Not reported, not fixed here.
+- **Prevention:** a spec that drives the canvas waits for `data-mindmap-render-state="ready"`, not
+  for an instance to exist; an exposed handle is not a settled component. Synthetic CPU load
+  (12-32 busy threads) and a parallel Chromium suite did NOT reproduce the 1-3% rate: a race whose
+  rate depends on host load needs a deterministic hold like the one above, not a load generator.
+
+## Mind-map caret hit area: missing in Chromium/Firefox, over the node in WebKit (NODE-HIT-1, fixed 2026-11-29)
+
+- **Symptom:** WebKit failed `mindmap-depth-presets.spec.js:262/271/392`: a click on node C was
+  intercepted by its own collapse caret `me-epd`, so in Safari a click on a short node collapsed
+  its branch instead of selecting it. New probe: in Chromium/Firefox a point 5-10px outside the
+  18px caret did not hit the caret at all, so the "40x40 hit target" never existed there.
+- **Root cause:** the 40px target was a `::before { inset: -11px }` on the masked caret host.
+  Chromium and Firefox clip hit-testing to the host's `mask-image`, so the pseudo-element was dead;
+  WebKit does not clip, and the symmetric inset reached over the centre of short nodes. z-index
+  cannot fix it: mind-elixir's `z-index: 9` makes the caret its own stacking context.
+- **Fix:** `mindmap.css`: the host is no longer masked; padding grows it to 40x40 away from its node
+  (down/sideways for bottom carets, outward for main-branch side carets), an equal negative margin
+  keeps the 18px box where mind-elixir puts it, and the glyph is a masked `::before` in the content
+  box. `mindmapImageExport.js` measures a caret's content box for the export frame, so the padding
+  never widens exports.
+  Review (agy P3): the keyboard focus `outline` on the host now drew around the padded 40px box,
+  off-centre (up to 22px past the glyph). The ring is now drawn by `::before` around the visible
+  18px glyph: on `:focus-visible` it grows to 28px (2px offset + 3px ring) with a second mask layer
+  (a rounded ring) and the `--focus` colour; an outline on `::before` would be clipped by its mask.
+  `::before` takes no hits (`pointer-events: none`); `forced-colors` keeps a system outline.
+  Review (agy P2 x2): unmasking the host exposed mind-elixir's expanded-state circle
+  (`me-epd.minus { background-image: ... !important }`), painted across the whole padded box on
+  every expanded caret (hover, selected, touch), not only on focus; it was visible in the first
+  screenshots and missed. `.minus` now clears it with `!important`. A `.minus:focus-visible` rule
+  also capped focus opacity at .8; focus is now 1 for both states. Codex P2: the selected-node .8
+  rule (`me-parent:has(> me-tpc.selected) ...`, specificity 0,4,3 because `:has()` takes its
+  argument's) still beat the focus rule; the focus rule now lists that state explicitly. Its test
+  uses `focus({ focusVisible: true })`, since Tab moves the mind-map selection.
+- **Regression:** `e2e-fixture/mindmap-node-hit-area.spec.js` (node centre hits the node, glyph and
+  the area just outside it hit the caret): red on all three engines before (WebKit: centre; Chromium
+  and Firefox: outside), green after; depth-presets green on WebKit. Second test: the focus ring is
+  28px and centred on the glyph, host outline none (red first: host outline solid, ring 18px).
+  Third test: an expanded caret has no background image, and is opaque when focused (red first:
+  the library circle). Screenshots: `remediation/xb7-focusring-shots/` (`*-minus-*` after the fix).
+- **Prevention:** never build a hit target from a pseudo-element of a masked or clipped element;
+  measure hit targets with `elementFromPoint` in every engine. Enlarging a control's box with
+  padding also moves its focus outline; check keyboard focus whenever a hit area changes. Removing a
+  mask also un-hides every background the library paints with `!important`: check each state.
+
+## Branch markers not re-placed after web fonts in WebKit (XB-7, fixed 2026-11-29)
+
+- **Symptom:** WebKit failed `mindmap-branch-marker.spec.js:83` (right-side markers 6-8px off after
+  late fonts).
+- **Root cause:** markers were re-placed on `document.fonts` `loadingdone`; Playwright WebKit on
+  Windows never fires it (probe: 0 events; Chromium 1, Firefox 2).
+- **Fix:** `mindmapBranchSelectionMode.js` also re-scans from a `ResizeObserver` on every topic, the
+  direct signal that a font re-flowed it. Review (Codex P3): every scan re-observed every topic and
+  never unobserved topics MindElixir replaced. Re-observing a target restarts its observation and
+  fires the callback again, which calls scan, so it could re-scan every frame; replaced topics
+  piled up until unmount. Each topic is now observed once (a Set), and disconnected ones are
+  unobserved. Delta review (Codex P3): pruning ran only while selection mode was active, and
+  `isConnected` kept a topic moved to another container. Now deactivation unobserves every topic
+  (re-observed on activation) and pruning uses `containerEl.contains(tpc)`.
+- **Regression:** the same spec, green on WebKit after; Chromium/Firefox unchanged.
+  `mindmapBranchSelectionMode.test.js` "observes each topic once and unobserves topics that were
+  replaced" (red first: 3 observe calls for one topic), and "unobserves a topic replaced while the
+  mode is inactive / moved out of this container" (2 red first).
+- **Timing note:** `marker-click-resolution.spec.js:113` at 1440px takes ~36s of its 45s budget on
+  Playwright WebKit (18 pans x 250ms plus 120ms per click); under machine load it times out. Same
+  ~36s with the 7695b4a and the current observer code (`remediation/xb7-r4-timing-*.log`).
+- **Prevention:** an observer callback that re-runs the code which calls `observe()` must not
+  re-observe targets it already watches.
+
+## font-loading.spec.js:65 measured Plex Mono against a font with the same metrics (XB-7, test fixed)
+
+- **Root cause (test):** `rendersWith` compared "Plex, monospace" with "monospace"; WebKit on Windows
+  maps `monospace` to Courier New, whose advance equals Plex Mono's (288.05 vs 288.00px), so a loaded
+  Plex looked absent. Plex was loaded (`document.fonts.check` true).
+- **Fix:** the fallback is `serif` (proportional, different width in all three engines). Same proof,
+  no assertion relaxed.
+
+## Export specs measured the app instead of the downloaded artifact (FLAKY-2, fixed 2026-11-30)
+
+- **Symptom:** `export-root-color-fidelity.spec.js:98` failed on Firefox 2 of 19 runs with
+  `backgroundColor` "" for the exported parent; the failure snapshot showed the app, not the SVG.
+  `exact-node-export-v3.spec.js:290` (the nine-case export loop) failed on Firefox with
+  `page.goto: NS_BINDING_ABORTED` and was filed as "timing" (XB-7).
+- **Root cause (test harness):** the specs rendered the downloaded artifact with
+  `page.setContent()` in the page that still held the app. That replaces the document but keeps
+  the window, so the app's scripts and Vite's dev-server client keep running. On Firefox the trace
+  shows "[vite] server connection lost. Polling for restart...", then Playwright "navigated to
+  .../fixture-harness.html": the client reloaded the app over the artifact, and a measurement taken
+  after the reload read the app's node. The loop test also re-opened the app each case while the
+  previous case's stale client could reload it.
+- **Fix:** `e2e-fixture/renderArtifact.js` navigates to `about:blank` (discarding the old window
+  and every script in it) and then sets the artifact. All 9 call sites in 5 specs use it.
+- **Regression:** `e2e-fixture/artifact-render-isolation.spec.js`: after rendering an artifact the
+  app's global (`window.__STUDYMAP_FIXTURE__`) must be gone. Red on Chromium, Firefox and WebKit
+  before (the old window survived), green after. The Firefox loop failure (`NS_BINDING_ABORTED`)
+  is gone (3/3). NOT fixed here: on WebKit the same loop still fails about 1 run in 3 with
+  `mind.scaleVal` staying 1 after `mind.scale(0.69|0.86)` (also in the baseline audit); a separate
+  cause, tracked as ZOOM-1.
+- **Prevention:** never `setContent` test artifacts into a page that ran the app; render them in a
+  fresh window (`about:blank` first, or a new page).
+
+## jumpTo did nothing for a node inside a collapsed branch (fixed 2026-12-02, V93-F3)
+
+- **Symptom:** the new concept list (and any other `jumpTo` caller: timeline, Chat to map) could
+  name a node whose branch is collapsed; selecting it silently did nothing.
+- **Root cause:** `useMindMapController.jumpTo` called `mind.findEle(id)`; a node under a collapsed
+  ancestor has no element until the branch is opened (`findEle` throws / returns nothing).
+- **Fix:** `utils/revealMindNode.js` opens collapsed ancestors top-down with
+  `expandNode(el, true)` (mind-elixir's own reveal sequence), then selects and scrolls. Used by the
+  app controller and the fixture harness controller (new `jumpTo` there).
+- **Second bug found on the way (panel clicks):** the concept panel sits inside `.mm-canvas-wrap`;
+  the background-pan `pointerdown` handler called `setPointerCapture(wrap)`, which retargets the
+  following `click` to the wrap, so mouse clicks on list rows never ran (keyboard worked). Red was
+  the e2e "collapsed branch" test (selected node stayed ""). Fix: `.mm-concept-panel` joins the
+  exclusion list next to `.mm-floating-toolbar`/`.mm-legend` (same hazard as `me-export-check`).
+- **Regression:** `useMindMapController.selectionLifecycle.test.jsx` "jumpTo into a collapsed
+  branch" (real Mind Elixir, red `b4c39f6`); `ConceptList.test.jsx`; `conceptList.test.js`;
+  `e2e-fixture/concept-list.spec.js` (Chromium, Firefox, WebKit).
+- **Prevention:** any new interactive overlay inside `.mm-canvas-wrap` must be added to the pan
+  handler's exclusion list; select map nodes through `revealMindNode`, never `findEle` directly.
+- **Review of #231 (agy P2):** "Chỉ chủ đề trung tâm" (root only) hides branches without collapsing
+  them, so `revealMindNode` leaves root-only first and fires `expandNode` on the bus so the depth
+  preset indicator re-derives. The error overlay covers the toolbar (z 30 over 6), so its card
+  offers "Xem danh sách khái niệm" too. Focus enters the list on open and returns to the toggle
+  on close (a combined `querySelector("a, b")` returns the first in DOM order: it picked the
+  close button, not the active row, until split).
+- **Review of #231 (Codex P2/P3):** the list read the saved record, so an unsaved canvas edit (rename,
+  new node) was missing from it; it now reads the live tree through `liveRecordForExport` (the
+  export's own source) and re-renders on each canvas `operation`. Orphans go under the root as on
+  the canvas; `aria-expanded` dropped (no collapse control).
+
+## Appearance settings: theme instances and a motion choice the OS cannot be overridden by (V93-F4, 2026-12-02)
+
+- **Design (P1/P13):** the account page has "Giao diện": light/dark previews (radiogroup,
+  `aria-checked` pressed state) and "Chuyển động" (Theo hệ thống / Giảm chuyển động), saved in this
+  browser only (`memvid-theme`, `studymap.motion.v1`) and said so on the page. App marks
+  `<html data-motion>`; index.css stops animations and transitions under `reduce`. Owner brief F4
+  supersedes the V6 "one theme control, in the header" decision (test changed accordingly; the
+  no-second-sign-out assertion kept).
+- **Hazard 1 (fixed):** each `useTheme()` call had its own state; a change on the account page left
+  the header toggle's icon stale. Instances now announce a change (`studymap:theme`) and re-read
+  the stored choice. Red: `useTheme.test.jsx` "instances stay in sync".
+- **Hazard 2 (avoided):** a "full motion" option that overrides the OS would be a false promise:
+  existing CSS honours the OS through `@media (prefers-reduced-motion: reduce)`, which a page
+  cannot undo. Only "system" and "reduce" are offered.
+- **Regression:** `motionPreference.test.js`, `ProfileSections.test.jsx` Appearance,
+  `useTheme.test.jsx`, `e2e-fixture/appearance-settings.spec.js` (Chromium, Firefox, WebKit).
+- **Review of #232 (agy P2):** `data-motion` was set only in App's effect, after the first paint;
+  `main.jsx` now applies it before `createRoot` (e2e records it at first render: was `null`). A
+  choice the browser refused to store was lost to other readers and the OS change listener; it is
+  now kept in memory for the page and announced anyway.
+
+## Unknown routes and other users' items: real 404 and a safe no-access state (V93-F5, 2026-12-02)
+
+- **Before:** `*` redirected to `/` (a mistyped or old link dropped the user on the landing page
+  with no explanation); a 403/404 for a document, quiz, attempt or review plan showed the generic
+  error with "Thử lại", which cannot succeed.
+- **Now (P2):** `*` renders `NotFoundPage` (the address shown, "Về trang chủ", "Mở không gian học"
+  when signed in). Study pages set `notFound` from `laKhongTimThay(e)` (403 or 404) on their load
+  error; `StudyShell` then shows "Không mở được nội dung này" with a way back and no retry. The
+  server already isolates users (#209); nothing about the item is shown. `laKhongTimThay` lives in
+  `utils/khongTimThay.js`, not `studyApi.js`: page tests mock the whole API module, and a helper
+  added there was `undefined` in them (QuizTaking.staleOpen crashed to an empty page).
+- **P14:** `StorageNotice` (one per page load, dismissible) says changes only last for this
+  session when local storage is blocked. Every app `setItem` was already in `try`; the only
+  uncaught "blocked" error seen came from the test's own init-script order.
+- **Regression:** `StudyShell.notFound.test.jsx`, `NotFoundPage.test.jsx`, `StorageNotice.test.jsx`,
+  `e2e-fixture/error-states.spec.js`. P15 (state matrix audit) moves to F7 ("full state matrix").
+- **Review of #233 (agy P1/P2):** the server answers 404 both for a missing/foreign attempt
+  ("Attempt not found") and for an owned attempt with no review plan; ReviewGuide treated every 404 as
+  "no plan yet" and offered to build one. Now only "Review plan not found" means that. StorageNotice
+  used a render-time module flag inside `<Suspense>`: a lazy route suspending the first render left
+  the flag set and the notice never showed (login, register); it is mounted once outside Suspense
+  with no flag. Pages reset `khongTimThay` at each load and no longer hide the state behind stale data
+  from a previous item; QuizSetup (`?document=`) gets the state too.
+- **Review of #233 (Codex P2):** on the no-access state StudyShell also drops the previous item's
+  title, subtitle, actions and breadcrumb label (they sat outside the card); ReviewGuide treats a 404
+  as "no plan yet" only for the exact "Review plan not found" body.
+  The breadcrumb is not rendered at all on that state: with no label it fell back to the study
+  context's selected document (Codex delta review).
+
+## Summary "Lưu vào ghi chú" could be overwritten by an open Notes pane (V93-F1 design hazard, prevented 2026-12-02)
+
+- **Hazard:** NotesPane keeps the note it shows in memory (`current.text`) and a pending draft
+  in `notesPreview`'s module map, and saves that copy 600 ms after each keystroke. A second
+  writer in the same tab (Summary's "Lưu vào ghi chú") that only appended to localStorage would
+  have been silently overwritten by the pane's next save, or would itself have dropped text the
+  user was still typing.
+- **Design:** `appendToNote(userId, documentId, block)` builds on the pending draft when there is
+  one (else the stored note), refuses past `NOTE_MAX` without writing, writes, clears the draft,
+  then dispatches `NOTE_WRITTEN_EVENT`. NotesPane listens and, for its own user and document,
+  cancels its save timer and reloads from storage. Target document: `noteCandidates` (summary
+  source stems vs the caller's documents); one match saves, several ask the user, none refuses.
+  A save that finishes after the account or summary changed is dropped, and the document picker
+  is bound to the summary and account it was opened for (#229 review, Codex P2: before that, a
+  picker could outlive a summary switch for one commit and append the new summary to a document
+  that matched only the old one). A late copy result is not announced for another summary.
+- **Regression:** `notesPreview.test.js` (appendToNote x7, noteCandidates),
+  `NotesPane.test.jsx` "a note written elsewhere", `SummaryPane.actions.test.jsx` (12),
+  `e2e-fixture/summary-actions.spec.js` (Chromium, Firefox, WebKit).
+- **Prevention:** any new writer of a note goes through `appendToNote` (or dispatches
+  `NOTE_WRITTEN_EVENT`); never `writeNote` a note another component may hold in memory.
+
+## Reader passage to Notes: staged, never saved on arrival (V93-F2 design, 2026-12-02)
+
+- **Contract (N7):** "Ghi chú đoạn này" in the Reader toolbar sends the selected text (or, with no
+  selection, the cited paragraph) with its real source: document label, `Mục <order+1>: <section>`,
+  `đoạn <chunk_index+1>` or a range. MainLayout stores it as `noteHandoff` for the signed-in user
+  and switches to Notes with `setWorkspaceMode("notes")` (the same path as a Reader citation, so
+  the XB-5 `?tab=` echo rules apply). NotesPane picks the passage's own document and shows the
+  passage in a staged region; the note is untouched until "Thêm vào ghi chú", which appends the
+  quote and source and saves once. "Bỏ đoạn trích" discards. Refused past `NOTE_MAX`; another
+  account's hand-off is ignored and cleared on account change; a missing document is reported.
+- **Hazards avoided:** the button's `mousedown` is prevented, otherwise some browsers collapse the
+  selection before `click` and the hand-off reads nothing. The quote is built from the loaded
+  chunk metadata, never from free text, so the source cannot point at another document.
+- **Regression:** `readerNote.test.js` (5), `ReaderPane.test.jsx` "note hand-off" (4),
+  `NotesPane.test.jsx` "passage from the Reader" (6), `e2e-fixture/reader-to-notes.spec.js`
+  (Chromium, Firefox, WebKit).
+- **Review of #230 (Codex P2/P3):** a selection from one section into the next was cited with the
+  first section only; the source now names both (`Mục 1: A – Mục 2: B`). Both ends of a selection
+  must be inside paragraphs: text from a heading or the file notice is refused (hint shown), never
+  cited as a paragraph. #229 and #230 both edit NotesPane: when both are integrated, keep the
+  `NOTE_WRITTEN_EVENT` listener and the staged region, and test an append while a passage is staged.
+
+## Notes: a second tab could silently overwrite the first (P9, fixed 2026-12-02, V93-F6)
+
+- **Symptom (design gap, scope P9):** two tabs on the same note; each saved its own copy 600 ms
+  after typing, so the later save replaced the other tab's text with no notice.
+- **Fix:** `writeNoteIfUnchanged(user, doc, text, base)` writes only over the version this tab last
+  loaded or saved (`savedAt`); otherwise it returns `conflict` and writes nothing. NotesPane keeps
+  `base`, listens to `storage` for its own key only (other accounts and documents ignored): with
+  nothing unsaved it shows the other text; with unsaved typing it opens a conflict region showing
+  the other tab's text, pauses autosave, and the user picks "Giữ bản của tab này", "Dùng bản của
+  tab khác" or "Giữ cả hai" (refused past the note limit). A save that finds a newer version with
+  no event seen also becomes a conflict.
+- **Review of #234 (agy P1/P2):** `savedAt` (ms) was the version: two saves in the same millisecond
+  shared it and a stale tab could overwrite. Each save now stores a unique `rev` (older notes fall
+  back to `savedAt`). A pending draft carries the version it was typed over, and the session-end
+  flush writes it only over that version; a newer version from another tab is kept and the draft
+  counts as not saved (the existing loss notice). Delete is disabled while a conflict is open;
+  choosing the other tab's text reports it as saved.
+- **Review of #234 (Codex P1/P2):** a conflict arriving while the delete confirmation was open left
+  "Xoá" active (it deleted the other tab's version): the confirmation now closes and `remove()` refuses
+  during a conflict. "Giữ bản của tab này"/"Giữ cả hai" wrote unconditionally over a third tab's
+  newer save; they now write only over the version shown and refresh the conflict otherwise. A draft
+  the session-end flush refuses is kept under `studymap.notes.v1.recovered:<user>:<doc>` and offered
+  on the next visit ("Thêm bản nháp vào ghi chú" / "Bỏ bản nháp").
+- **Delta review of #234 (Codex P1/P2/P3):** a second refused session draft replaced the first
+  recovered one; it is now added after it. A refused draft that was kept for recovery is no longer
+  reported as lost on the login screen (`flushPendingNotes` returns `recovered`). Returning to a
+  document brings its still-pending draft back to the editor with the version it was typed over;
+  the next save re-checks it (conflict again if the other tab's version is newer).
+- **Integration review (Codex P2, after #229/#230/#234 were merged):** "Dùng bản của tab khác"
+  copied the version shown in the conflict without re-reading storage, so a third tab's newer save
+  (event not yet delivered) was hidden and the stale text reported as saved. It now re-reads and,
+  if the version changed, shows the newer one as the conflict. Merge notes: F1's append listener
+  records the new version; F2's staged add keeps the version; `appendToNote` writes a pending draft
+  only over its version.
+- **Regression:** `notesPreview.test.js` writeNoteIfUnchanged (3), `NotesPane.test.jsx` "another
+  tab" (7), `e2e-fixture/notes-conflict.spec.js` (two real pages; Chromium, Firefox, WebKit).
+
+## Quiz focus and touch targets (V93-F7 P11/P3, fixed 2026-12-02)
+
+- **P11 symptom:** moving to another question in QuizTaking left focus on the "Câu sau" button, so a
+  screen reader never announced the new question; the result page put focus nowhere.
+- **Fix:** the question heading (`tabIndex -1`) takes focus on every question change (not on the
+  first open); `StudyShell focusTitle` focuses the page title once content is in (QuizResult).
+  Red `be4a1ea` (4/4), `e2e-fixture/quiz-focus.spec.js` at 390 and 1440 px.
+- **P3:** at <=1024 px the global-header controls were 40x40 (Tailwind `w-10 h-10`); scope P3 asks
+  44x44 on touch widths (desktop 40 px accepted by the owner). One rule in index.css lifts them
+  with `min-width/min-height: 44px`. The extra 4 px per control overflowed the header at 360-375 px
+  (382 > 375). A first fix (gap 0 and padding 0 at 341-400 px) passed every size/overflow test but
+  put the controls against the screen edges and each other (screenshots; flagged by a side-agent
+  review, Firefox still overflowed 4 px at 360). Second fix hid the Library link at <=400 px; it
+  broke the critical-flow contract `e2e/study-library-navigation.spec.js` (390 px keeps a separate,
+  hit-testable Library link in the header), found only by PR CI. Final: at <=389 px (360/375/384
+  phones) the Library link moves into the tools menu (was <=340 px); from 390 px it stays (380 px
+  overflowed by 2 px). Spacing stays as before (8 px edges). `header-touch-targets.spec.js` measures
+  controls at 320-1440 px incl. 389/390/400, overflow, edge/gap spacing (>=4 px above 340 px), the
+  menu entry at 360/375/389 and the header link at 390/412.
+- **481-559 px overflow (agy P2 on #237):** above 480 px the header also showed Nguồn, Dẫn chứng
+  and Tập trung; with 40 px controls the row already overflowed at 481-511 px (pre-existing), with
+  44 px it needed ~532 px (481 px overflowed by 51). Those three now hide up to 559 px (was 480);
+  the tools menu always offers all three. Spec covers 481/500/536/560/600/640 px.
+- **Per-item title focus (Codex P3 on #237):** `StudyShell focusTitle` took a boolean and a
+  once-per-mount guard; the router reuses `/app/study/result/:attemptId` when only the id changes,
+  so a second result got no focus. It now takes the item id (`QuizResult` passes `attemptId`) and
+  focuses once per id; a quiet reload of the same id does not take focus back
+  (`StudyShell.focusTitle.test.jsx`, red 1/4 before the fix).
+  Codex delta P2: on an A -> B route change the first render still shows A with loading false,
+  so the per-id guard focused A's title and recorded B. `QuizResult` now passes `focusTitle`
+  only when `result.attempt_id` equals the route's `attemptId` (`QuizResult.titleFocus.test.jsx`,
+  real StudyShell, B held then released; red before the fix).
+- **Prevention:** a width change to a header control must run the laptop/mobile header specs at
+  320, 360, 375 and 390 px on all three engines, and someone must look at a screenshot: a
+  size/overflow test passes a layout that only fits by removing all spacing.
+  Hiding or moving a header control must also run `e2e/` critical flows (or grep `e2e/` for the
+  control's name): the fixture specs do not hold every product contract.
+- **Harness note:** two Playwright runs on the same port share one Vite server
+  (`reuseExistingServer`); when the first ends, the second gets ERR_CONNECTION_REFUSED. Give
+  concurrent runs different `E2E_FIXTURE_PORT`s.
+
+## Failed upload could leave an untracked private storage object (V93-SEC-4, fixed 2026-12-02)
+
+- **Symptom (review of #209, indep-209-r2.md P3):** a private object in the bucket that no
+  `documents` row points to, so normal document clean-up never finds it.
+- **Root cause:** (1) when the store committed the upload but the client got an error or a timeout,
+  `_ingest_uploaded_file_reserved` removed only the local temp file and never deleted the attempted
+  key; (2) after a naming/row failure the clean-up called `storage.delete()` and ignored its
+  result, but `delete()` never raises and returns False on failure.
+- **Fix:** the attempted key is deleted on every upload exception (production 503 and the dev
+  fallback); `_xoa_object_upload_hong` reads the delete result and logs
+  `STORAGE_ORPHAN document_id=<id>` when it fails (document id only: the key also holds the user
+  id and the file name, which can be personal; Codex P2 on #239). The script prints document ids
+  only; a key not shaped `{user}/{uuid}/{file}` prints as `sha256:<12 hex>`, never a path
+  segment (Codex P2 on the #239 delta: a legacy key's middle segment can be a person's name). `storage.list_keys()` + `storage.orphan_keys()` and the
+  read-only `scripts/doi_soat_object_storage.py` list objects that no row (soft-deleted included)
+  points to, skipping `index/` and `_index_persistence_probe/`. Nothing is deleted automatically.
+  Residual race (accepted): a slow upload can commit after the clean-up delete already saw 404;
+  the reconciliation script lists what is really in the bucket and still finds it.
+- **Regression:** `BE/tests/test_storage_orphans.py` (in-memory store; 4 handler tests red on the
+  old main.py). Needs `TEST_DATABASE_URL` (the upload reserves usage first).
+- **Prevention:** any call to a best-effort helper that returns a status (`delete() -> bool`)
+  must read it; a compensating action after a remote write must assume the write may have
+  succeeded even when the call raised; never log a storage key, which embeds user id and
+  file name.
+
+## notes-conflict e2e depended on the browser being faster than the autosave (V93-NOTES-TIMING, fixed 2026-12-03)
+
+- **Symptom (Phase 6 full WebKit run on integ 130c5f7):** `notes-conflict.spec.js:44` failed 3/3 on
+  WebKit, also on the F6 PR head that had passed four times: no `[data-notes-conflict]` in tab B.
+- **Root cause, test timing (not a product bug):** the test needs B's typing to be unsaved when A
+  saves, but B's autosave fires 600 ms after typing. The trace showed 790 ms from B's fill to A's
+  blur (WebKit with other load on the machine), so B saved first and the conflict correctly opened in
+  tab A (screenshot: "Bản đã lưu ở tab khác: bản của tab B" in A). Deterministic repro: a probe with
+  700 ms between B's fill and A's fill fails the old test on Chromium too.
+- **Fix (test only):** the test installs the context clock and pauses it for the B-types / A-saves
+  window, so no timer in either tab fires until it resumes. No sleep added, no assertion changed.
+  The same 700 ms probe passes on Chromium, Firefox and WebKit (probe kept as evidence in
+  `remediation/phase6/probe-notes-slow.spec.js`).
+- **Prevention:** a test whose scenario depends on a timer NOT having fired yet must control that
+  timer (Playwright `clock`), never rely on the browser finishing several actions inside its delay.
+
+## V93-SEC-3: checkpoint load could call any Python callable (CVE-2025-64439 class), fixed by serde hardening (2026-12-03)
+
+- **Symptom (local probe, benign payload):** a checkpoint written in langgraph-checkpoint 2.0.21's
+  "json" mode is revived on load by importing and CALLING whatever a constructor-shaped dict names,
+  with no allowlist; a benign probe callable was executed through `graph.get_state()`. The
+  app-side trigger and route are kept in the private QA record (public repository).
+- **Root cause:** GHSA-wwqv-p2pp-99h5 / CVE-2025-64439 in langgraph-checkpoint < 3; the fix
+  upstream is a major upgrade (blocked on this dev machine: langgraph 1.x pulls ormsgpack, see the
+  ormsgpack entry). Reaching RCE also needs an attacker-shaped dict inside graph state; no such
+  path was demonstrated, but it was not ruled out either, so it is treated as reachable.
+- **Fix:** `app/graphs/sqlite_checkpointer.py` builds every SqliteSaver with
+  `HardenedJsonPlusSerializer`: json-mode constructors are revived only for the stdlib/langgraph
+  types the encoder itself writes (datetime family, ZoneInfo, UUID, Decimal, set/frozenset/deque,
+  Send) and only with the method it writes; anything else stays a plain dict. msgpack mode is
+  unchanged.
+- **Regression:** `tests/test_checkpoint_serde_hardening.py` (4 fail on the old saver, 8 pass):
+  json-mode precondition, crafted constructor not called, other callables/methods refused, encoder
+  types still round-trip, msgpack unchanged, `graph.get_state()` does not revive.
+- **Prevention:** never deserialize stored state with a reviver that imports by name; when the
+  langgraph major upgrade lands (SEC-3 experimental branch), drop the subclass only after the
+  same tests pass against the new serializer.
+
+V93-SEC-3 review follow-up (2026-12-03, agy #243): `lc: 1` dicts bypassed the constructor allowlist
+and reached langchain_core's Reviver, which resolves `{"type": "secret"}` ids from `os.environ`
+and raises on `not_implemented`. Both now stay plain data. `langgraph.types.Interrupt` was missing
+from the allowlist, so a json-mode checkpoint dropped a paused query's review payload; added.
+Regression: `tests/test_checkpoint_serde_hardening.py` (4 new cases red on bea01a7).
+Codex #243 P2 (same day): msgpack-mode checkpoints bypassed the json allowlist; the stock
+`_msgpack_ext_hook` imports and calls any module/name an extension payload names. Only a raw
+checkpoint write can plant one (post-compromise), but `HardenedJsonPlusSerializer.loads_typed`
+now decodes msgpack with a guarded hook and an EXACT allowlist (stdlib value types the encoder
+writes, langgraph Send/Interrupt, langchain_core Document; a module-prefix rule still let any app
+class be constructed, Codex re-review); the only method is datetime `fromisoformat`; refused
+payloads load as None. 15,250 local checkpoint rows decode identically with the stock and the
+guarded hook (only Document and Interrupt occur). Regression: msgpack cases in
+`tests/test_checkpoint_serde_hardening.py` (7 red before), plus a msgpack round trip of every
+type the app's graph state uses. Prevention: when hardening a deserializer, enumerate every
+decode path (json object hook AND msgpack ext hook), not only the one the advisory names.
+
+## A11Y-3 Firefox: extra first Tab stop on the landing page (FIXED V9.4, 2026-12-03)
+
+- **Symptom:** on Firefox the first Tab on `/` focused the page wrapper itself (activeElement text =
+  the whole page), not the "StudyMap" brand link; `landing-v6.spec.js:159` failed only on Firefox.
+- **Root cause:** `Landing.jsx` is its own scroll container (`h-screen overflow-y-auto`, because
+  `body { overflow: hidden }`). Firefox puts every scroll container in the sequential Tab order.
+- **Fix:** `tabIndex={-1}` on that wrapper: out of the Tab order, still scrollable through its links.
+  Removed the A11Y-3 entry from `FE/e2e-fixture/xb-known-failures.json`.
+- **Regression:** `landing-v6.spec.js:159` passes on Firefox (19/19 before: 18/19); the CI Firefox
+  smoke no longer excuses it (`xb-smoke-verdict.test.js` "A11Y-3 is fixed" case).
+- **Prevention:** any new full-page scroll wrapper gets `tabIndex={-1}`; run the landing keyboard-order
+  spec on Firefox when changing page wrappers.
+
+## V94-BACKUP-1: `restore.sh` stopped the stack before validating the archive; `backup.sh` tarred live SQLite (2026-12-03)
+
+- **Symptom:** `scripts/restore.sh <archive> --yes` with a truncated or wrong archive ran
+  `compose stop`, moved `data/` aside and then failed in `tar -xzf`: the backend stayed down with a
+  partial `data/` until someone restored by hand. `backup.sh` tarred `*.sqlite` files of a running
+  stack; WAL-mode files (`logs.sqlite`, and any writer) can be captured mid-write, and no checksum
+  was written, so a corrupt archive was only found at restore time.
+- **Root cause:** restore did its destructive steps first and its only validation (`tar -x`) last;
+  backup treated SQLite as plain files.
+- **Fix (`fix/v94-ec2-backup-restore`):** backup snapshots every `*.sqlite` with the SQLite online
+  backup API (+ `integrity_check`), appends the snapshots to the tar, verifies the archive and writes
+  `.sha256`. Restore checks checksum (when present), tar readability, members only under `data/`,
+  no `..`, required `memory/checkpoints.sqlite`, extracts into a staging dir and runs
+  `integrity_check` on every SQLite file — all before `compose stop`; then swaps the staged dir in.
+- **Regression:** `scripts/tests/test_backup_restore.sh` (CI job "Deploy script tests"): live WAL
+  rows survive a backup/restore; truncated archive, checksum mismatch, member outside `data/`,
+  missing checkpoints file and corrupt SQLite are refused with no docker call and an unchanged data
+  dir. The old `restore.sh` fails it ("stack touched before the archive was validated").
+- **Not covered:** Postgres and Supabase Storage. Production is on the Supabase Free plan (owner,
+  2026-12-03): no managed backup, no PITR. A logical `pg_dump` + Storage export is a manual owner
+  step before a migrating release.
+- **Codex #249 follow-up (same day):** symlink/hard-link members are refused (a link could point
+  `data/memory/checkpoints.sqlite` outside `data/` and pass the integrity check); any failure after
+  `compose stop` moves the new data to `data.failed-restore-<stamp>`, puts the previous data back
+  and restarts; backup and restore take the deploy lock, so neither runs during a deploy, rollback
+  or the other. Regression: scenarios 7–9 of `scripts/tests/test_backup_restore.sh`.
+- **Codex V9.5 phase A (2026-12-05), name collisions:** archive names had one-second
+  resolution and `mv` replaced an earlier archive and its `.sha256`; a failed `sha256sum` after the
+  `mv` left a final-name archive without a sidecar, which restore accepted. `restore.sh` moved
+  `data/` into `data.pre-restore-<stamp>` with plain `mv`, which NESTS into an existing directory
+  instead of failing, then reported success. Root cause: names assumed uniqueness from the clock,
+  and `mv src existing-dir` does not fail. Fix: the archive name is reserved by `mktemp --suffix`
+  (random part); the checksum is computed on the partial and published before the archive; a
+  new-format name without a sidecar is refused as an unfinished backup; the aside/failed
+  destinations are checked absent before `compose stop`, and every directory move uses `mv -T`.
+  Regression: scenarios 10–13 of `scripts/tests/test_backup_restore.sh` (fixed `date` shim); the
+  old scripts fail scenario 10.
+
+## test_mindmap_enrich: order-dependent title lookups (FIXED V9.4, 2026-12-03)
+
+- **Symptom:** `test_enrich_nested_children_become_detail_nodes` failed once in CI
+  (`assert [] == ['0']`, run 47084631631 on #250 at 9a52655), green on the next runs.
+- **Root cause:** `enrich_branches` runs branches in a thread pool and merges them with
+  `as_completed`. The fakes gave BOTH skeleton branches the same children, so two nodes shared each
+  title; the second branch filters key "0" out (not its key). `next(n for n in nodes if title == ...)`
+  picked whichever branch finished first. Same pattern in the "merges" and "numeric keys" tests.
+- **Fix:** the fakes answer children only for branch "1. Khái niệm"; a guard test asserts exactly
+  one such node exists. Test-only; the product filter was right all along.
+- **Regression:** 10 consecutive local runs of the file, all green.
+- **Prevention:** a fake for parallel work must give each worker a distinguishable answer, or the
+  assertion must not depend on merge order. Note for product: node ids in an enriched map still
+  follow completion order (not deterministic across runs).
+
+## WebKit flake: click right after an Export Studio rail jump can miss (V9.5)
+
+**Symptom:** integ CI 47537529103 (10666f6, after #253 which touched no FE code), WebKit,
+`exact-node-export-v3.spec.js:202` timed out waiting for `me-export-check[data-node-id="B"]`;
+passed on retry. The fixture gate fails on any new flaky test, so CI / required went red.
+
+**Root cause (from the trace, not reproduced locally: 20/20 pass before and after on Windows
+WebKit):** the rail button calls `scrollIntoView({behavior: "smooth"})` on `.export-settings`
+(`scroll-behavior: smooth`). The click on `.export-inline-action` logged "element is not stable"
+twice, then clicked; afterwards the export dialog was still open, so `onRequestBranchSelection`
+never ran. WebKit can hold a frame mid-scroll; the actionability check sees a still box and the
+click lands beside the button when the scroll resumes.
+
+**Fix:** the spec waits until `.export-settings` scrollTop is unchanged for 10 animation frames
+before clicking. No assertion changed or relaxed.
+
+**Prevention:** after any rail jump (or other smooth scroll) in a spec, wait for the scroller to
+settle before clicking inside it. Watch the WebKit fixture job for this test; if it flakes
+again, the mechanism above is wrong and must be re-investigated.

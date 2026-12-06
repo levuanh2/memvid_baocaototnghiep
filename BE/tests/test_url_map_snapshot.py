@@ -116,9 +116,12 @@ def test_tong_so_route_khop(client, cu):
     +1 ngày 2026-11-18 (provisional practice regrade, #159 mục 17): `POST
       /api/practice/<practice_quiz_id>/regrade` — như trên cho bài luyện tập, chấm ngay
       trong request (luyện tập không có job nền).
+    +1 ngày 2026-12-05 (V9.5 Phase I, #259): `POST /auth/password-reset` — dùng liên kết đặt
+      lại mật khẩu một lần do operator tạo (`scripts.tao_link_dat_lai_mat_khau`); không lộ
+      tài khoản nào tồn tại.
     Con số ở đây CỐ Ý viết cứng — sửa nó là một dòng diff mà người review phải nhìn
     thấy, đúng mục đích của cả file này."""
-    assert len(_hien_tai()) == len(cu) == 113
+    assert len(_hien_tai()) == len(cu) == 114
 
 
 def test_khong_co_cap_duong_dan_method_trung(client):

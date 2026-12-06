@@ -4,6 +4,7 @@
 // mocked at the network layer (pattern copied from
 // FE/e2e-fixture/library-mode-navigation.spec.js).
 import { test, expect } from "@playwright/test";
+import { evidenceDir } from "../playwright.output.js";
 import { mkdir } from "node:fs/promises";
 
 const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
@@ -14,8 +15,8 @@ const NODES = [
   { node_id: "concept-scheduling", title: "Điều phối tiến trình", node_type: "concept", parent_node_id: "section-process" },
 ];
 
-const EVIDENCE_DIR = "../docs/ui-ux-v4-1/evidence/w5-2";
-test.beforeAll(async () => { await mkdir(new URL(EVIDENCE_DIR, import.meta.url), { recursive: true }); });
+const EVIDENCE_DIR = evidenceDir("ui-ux-v4-1/evidence/w5-2");
+test.beforeAll(async () => { await mkdir(EVIDENCE_DIR, { recursive: true }); });
 
 async function openMapPage(page) {
   await page.addInitScript(() => localStorage.setItem("memvid-token", "fixture-token"));

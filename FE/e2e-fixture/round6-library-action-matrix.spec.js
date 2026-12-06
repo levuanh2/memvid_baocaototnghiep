@@ -1,8 +1,9 @@
 import { test, expect } from "@playwright/test";
+import { evidenceDir } from "../playwright.output.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-const evidenceDir = path.resolve(process.cwd(), "../docs/ui-ux-v4-design/round6-qa-evidence");
+const EVIDENCE_DIR = evidenceDir("ui-ux-v4-design/round6-qa-evidence");
 const summaryIds = Array.from({ length: 42 }, (_, index) => `doc-${index + 1}`)
   .filter((id) => !["doc-1", "doc-8", "doc-15", "doc-22", "doc-29", "doc-36"].includes(id));
 const viewports = [
@@ -13,7 +14,7 @@ const responsiveMatrixViewports = [
   [1440, 900], [1024, 768], [1023, 900], [768, 1024], [767, 1024], [390, 844], [320, 568],
 ];
 
-test.beforeAll(async () => mkdir(evidenceDir, { recursive: true }));
+test.beforeAll(async () => mkdir(EVIDENCE_DIR, { recursive: true }));
 
 test("desktop matrix has exact membership, count parity, and measured control density", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -46,8 +47,8 @@ test("desktop matrix has exact membership, count parity, and measured control de
       firstRowHeight: Math.round(rows[0].getBoundingClientRect().height),
     };
   });
-  await page.screenshot({ path: path.join(evidenceDir, "library-matrix-desktop-1440.png"), fullPage: false });
-  await writeFile(path.join(evidenceDir, "matrix-density-metrics.json"), `${JSON.stringify(metrics, null, 2)}\n`, "utf8");
+  await page.screenshot({ path: path.join(EVIDENCE_DIR, "library-matrix-desktop-1440.png"), fullPage: false });
+  await writeFile(path.join(EVIDENCE_DIR, "matrix-density-metrics.json"), `${JSON.stringify(metrics, null, 2)}\n`, "utf8");
   expect(metrics).toMatchObject({ rowCount: 42, uniqueUuidCount: 42 });
   expect(metrics.rowInteractiveControls).toBe(42 * 5);
 });
@@ -63,7 +64,7 @@ test("mobile uses the portalled complete-tools sheet with all seven learning sur
   await expect(dialog.locator('[data-surface="mindmap"]')).toBeVisible();
   await expect(dialog.locator('[data-surface="studymap"]')).toBeVisible();
   await expect(dialog.locator("[data-management-action]")).toHaveCount(4);
-  await page.screenshot({ path: path.join(evidenceDir, "library-matrix-mobile-390-tools.png"), fullPage: false });
+  await page.screenshot({ path: path.join(EVIDENCE_DIR, "library-matrix-mobile-390-tools.png"), fullPage: false });
 });
 
 for (const [width, height] of viewports) {
@@ -96,7 +97,7 @@ for (const [width, height] of viewports) {
         };
       });
       expect(geometry).toEqual({ globalOverflow: 0, clippedRows: [], clippedControls: 0, smallTargets: 0 });
-      await page.screenshot({ path: path.join(evidenceDir, `library-${width}x${height}-${theme}.png`), fullPage: false });
+      await page.screenshot({ path: path.join(EVIDENCE_DIR, `library-${width}x${height}-${theme}.png`), fullPage: false });
     });
   }
 }
@@ -217,26 +218,26 @@ test("captures four task views, empty state, desktop menu, and bulk scope change
   for (const [view, count] of [["continue", 1], ["needs_summary", 36], ["needs_quiz", 35]]) {
     await page.locator(`[data-task-view="${view}"]`).click();
     await expect(page.locator("[data-document-row]")).toHaveCount(count);
-    await page.screenshot({ path: path.join(evidenceDir, `library-view-${view}.png`), fullPage: false });
+    await page.screenshot({ path: path.join(EVIDENCE_DIR, `library-view-${view}.png`), fullPage: false });
   }
   await page.goto("/round6-library-qa.html?query=khong-co-ket-qua");
   await expect(page.getByText("Không có tài liệu phù hợp")).toBeVisible();
-  await page.screenshot({ path: path.join(evidenceDir, "library-composed-empty.png"), fullPage: false });
+  await page.screenshot({ path: path.join(EVIDENCE_DIR, "library-composed-empty.png"), fullPage: false });
 
   await page.goto("/round6-library-qa.html");
   await page.locator("[data-document-row]").first().locator("[data-tools-trigger]").click();
   await expect(page.locator(".document-tools--desktop")).toBeVisible();
-  await page.screenshot({ path: path.join(evidenceDir, "library-desktop-more-menu.png"), fullPage: false });
+  await page.screenshot({ path: path.join(EVIDENCE_DIR, "library-desktop-more-menu.png"), fullPage: false });
   await page.keyboard.press("Escape");
 
   const rows = page.locator("[data-document-row]");
   await rows.nth(0).locator('input[type="checkbox"]').check();
   await rows.nth(1).locator('input[type="checkbox"]').check();
-  await page.screenshot({ path: path.join(evidenceDir, "library-bulk-before-task-change.png"), fullPage: false });
+  await page.screenshot({ path: path.join(EVIDENCE_DIR, "library-bulk-before-task-change.png"), fullPage: false });
   await page.locator('[data-task-view="needs_summary"]').click();
   await expect(page.locator('[data-document-id="doc-1"]')).toHaveCount(0);
   await expect(page.locator('[data-document-id="doc-2"] input[type="checkbox"]')).toBeChecked();
-  await page.screenshot({ path: path.join(evidenceDir, "library-bulk-after-task-change.png"), fullPage: false });
+  await page.screenshot({ path: path.join(EVIDENCE_DIR, "library-bulk-after-task-change.png"), fullPage: false });
 });
 
 test("320px tools sheet is contained, scrollable, and uses 44px targets", async ({ page }) => {
@@ -259,7 +260,7 @@ test("320px tools sheet is contained, scrollable, and uses 44px targets", async 
   expect(metrics.right).toBeLessThanOrEqual(metrics.width);
   expect(metrics.minTarget).toBeGreaterThanOrEqual(44);
   expect(metrics.scrollable).toBe(true);
-  await page.screenshot({ path: path.join(evidenceDir, "library-mobile-320-tools-dark.png"), fullPage: false });
+  await page.screenshot({ path: path.join(EVIDENCE_DIR, "library-mobile-320-tools-dark.png"), fullPage: false });
 });
 
 test("dark-mode keyboard and programmatic focus remain visibly tokenized", async ({ page }) => {

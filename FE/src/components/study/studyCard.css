@@ -47,7 +47,7 @@
 .study-card__badge--flag { border-color: transparent; background: var(--accent-subtle); color: var(--text-primary); }
 .study-card__badge--flag svg { color: var(--accent); }
 .study-card__file { margin-top: 4px; color: var(--text-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.study-card__menu-trigger { width: 32px; height: 32px; }
+.study-card__menu-trigger { width: 40px; height: 40px; } /* A11Y-1: was 32 */
 
 /* State line: shown instead of the tools when the document cannot be studied yet */
 .study-card__state {
@@ -112,7 +112,7 @@
 /* V6 Library view switcher (one list, several views). Pressed = the current view. */
 .library-views { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
 .library-views__item {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px;
+  display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; /* A11Y-1: was 36 */
   border: 1px solid var(--border-color); border-radius: 999px; background: var(--bg-card);
   color: var(--text-secondary); font-size: 13px; font-weight: 500;
   transition: border-color 150ms ease, color 150ms ease, background-color 150ms ease;
@@ -135,3 +135,9 @@
 .library-resume__name { color: var(--text-primary); font-size: 16px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .library-resume__cta { min-height: 44px; }
 @media (max-width: 450px) { .library-resume__cta { width: 100%; justify-content: center; } }
+
+/* A11Y-1 (V9.6, Codex #263 P2): a touch pointer gets 44px at every width, not only below 768px. */
+@media (pointer: coarse) {
+  .library-views__item { min-height: 44px; }
+  .study-card__menu-trigger { width: 44px; height: 44px; }
+}

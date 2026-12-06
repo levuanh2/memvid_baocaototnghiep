@@ -114,3 +114,8 @@ reports/
 # `docs/nks-api.md` — tức là chặn mất chính bản đã làm sạch cần được commit.
 docs/NKS API.md
 docs/NKS API.docx
+
+# Firefox/WebKit fixture runs (ci.yml fixture-smoke-*, fixture-audit.yml fixture-full-xb)
+FE/test-results-*/
+FE/playwright-*-report.json
+FE/playwright-*-full.json

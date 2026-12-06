@@ -72,7 +72,7 @@ base_env() {
     TEST_HOOK_MARKER="$HOOK_MARKER" TEST_MOVE_SHA="${TEST_MOVE_SHA:-}" \
     TEST_FAIL_PHASE="${TEST_FAIL_PHASE:-}" TEST_FAIL_CODE="${TEST_FAIL_CODE:-75}" \
     TEST_PREFLIGHT_OUTPUT="${TEST_PREFLIGHT_OUTPUT-archive_schema=0 history_topics=0 guard=0}" \
-    TEST_PREFLIGHT_CODE="${TEST_PREFLIGHT_CODE:-0}" "$@"
+    TEST_PREFLIGHT_CODE="${TEST_PREFLIGHT_CODE:-0}" TEST_GATE_CODE="${TEST_GATE_CODE:-0}" "$@"
 }
 
 reset_controls() {
@@ -80,7 +80,7 @@ reset_controls() {
   rm -f "$HOOK_MARKER"
   : >"$CURL_LOG"
   unset CI_SUCCESS_SHAS CI_MODE TEST_HOOK_PHASE TEST_HOOK_ACTION TEST_MOVE_SHA TEST_FAIL_PHASE TEST_FAIL_CODE \
-    TEST_PREFLIGHT_OUTPUT TEST_PREFLIGHT_CODE
+    TEST_PREFLIGHT_OUTPUT TEST_PREFLIGHT_CODE TEST_GATE_CODE
 }
 
 run_deploy() {
@@ -207,6 +207,18 @@ exit 0
 SHIM
 chmod +x "$SHIM_DIR/docker"
 
+# The pre-migration backup gate (scripts/backup_gate.py, tested in BE/tests/test_backup_gate.py)
+# is modelled here: it is logged in call order and fails with TEST_GATE_CODE.
+REAL_PY3="$(command -v python3 || true)"
+cat >"$SHIM_DIR/python3" <<SHIM
+#!/usr/bin/env bash
+case "\$*" in
+  *backup_gate.py*) printf 'backup-gate %s\\n' "\$*" >>"\$DOCKER_LOG"; exit "\${TEST_GATE_CODE:-0}" ;;
+esac
+exec "$REAL_PY3" "\$@"
+SHIM
+chmod +x "$SHIM_DIR/python3"
+
 cat >"$ENV_FILE" <<'ENV'
 DATABASE_URL=dummy
 SUPABASE_URL=dummy
@@ -245,6 +257,33 @@ grep -E 'compose .* up -d$|compose .* build$' "$DOCKER_LOG" | grep 'mig=set' \
 grep -q 'dummy-owner' "$DOCKER_LOG" && { cat "$DOCKER_LOG" >&2; fail "the owner URL appeared on a command line"; }
 pass "the owner URL reaches only migration and verification, never a command line or the services"
 
+# Pre-migration backup gate (V9.5 Phase D); scenario A's log is still in DOCKER_LOG here.
+gate_line="$(grep -n 'backup_gate.py check' "$DOCKER_LOG" | head -1 | cut -d: -f1)"
+mig_line="$(grep -n 'scripts.run_migrations' "$DOCKER_LOG" | head -1 | cut -d: -f1)"
+[ -n "$gate_line" ] && [ "$gate_line" -lt "$mig_line" ] \
+  || { cat "$DOCKER_LOG" >&2; fail "backup gate did not run before the migration"; }
+grep -q "backup_gate.py check .*--release-sha $A_SHA" "$DOCKER_LOG" \
+  || { cat "$DOCKER_LOG" >&2; fail "backup gate was not given the release SHA"; }
+pass "the backup gate runs before the migration, for the release SHA"
+
+# A refused backup gate stops the deploy before any migration or activation.
+reset_controls
+TEST_GATE_CODE=1
+run_deploy 1 "$A_SHA"
+assert_called 'backup_gate.py check'
+assert_not_called 'scripts.run_migrations'
+assert_not_called 'compose .* up -d$'
+grep -q 'pre-migration backup gate refused' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "gate refusal not reported"; }
+pass "refused backup gate: no migration, no activation"
+
+# Break-glass does not bypass the backup gate.
+reset_controls
+TEST_GATE_CODE=1
+expect_status 1 base_env env MEMVID_BREAK_GLASS=1 bash "$SERVER/scripts/deploy.sh" "$A_SHA"
+assert_not_called 'scripts.run_migrations'
+grep -q "pre-migration backup gate refused" "$OUTPUT" || { cat "$OUTPUT" >&2; fail "break-glass run failed for another reason"; }
+pass "break-glass does not bypass the backup gate"
+
 # A failed database verification stops the deploy before the new backend starts.
 reset_controls
 TEST_FAIL_PHASE=verify TEST_FAIL_CODE=3
@@ -277,6 +316,19 @@ grep -q 'must not be in' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "owner URL in th
 assert_not_called 'compose .* build$'
 cp "$ENV_FILE.roles-bak" "$ENV_FILE"
 pass "the owner URL in the runtime env file is refused before build"
+
+# Task63 (Codex recheck): the offline-model and E2E harness flags never reach a deploy host.
+for e2e_var in E2E_FAKE_LLM E2E_REAL_GRAPHS E2E_PROCESS E2E_HOSTED_TEST; do
+  cp "$ENV_FILE" "$ENV_FILE.e2e-bak"
+  printf '%s=1\n' "$e2e_var" >>"$ENV_FILE"
+  reset_controls
+  run_deploy 1 "$A_SHA"
+  grep -q "$e2e_var must not be set on a deploy host" "$OUTPUT" \
+    || { cat "$OUTPUT" >&2; fail "$e2e_var in the runtime env file was not refused"; }
+  assert_not_called 'compose .* build$'
+  cp "$ENV_FILE.e2e-bak" "$ENV_FILE"
+done
+pass "E2E harness flags in the runtime env file are refused before build"
 
 # A group- or world-readable owner credential file: refused.
 chmod 644 "$MIGRATION_ENV_FILE"

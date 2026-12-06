@@ -155,6 +155,37 @@ test("the view and the search survive leaving the Library and coming back", asyn
 test("the scroll position survives leaving the Library and coming back", async ({ page }) => {
   await openLibrary(page, { width: 1024 });
   await page.setViewportSize({ width: 1024, height: 500 });
+  // V9.5: openLibrary waits for the heading only. On a slow runner the list was not rendered yet,
+  // the page was 500 px tall and scrollTo(900) clamped to 0 for good (CI run 47542503999). Scroll
+  // only once the page can scroll that far.
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(1400);
+  await page.evaluate(() => window.scrollTo({ top: 900 }));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(800);
+  await page.goto("/app");
+  await page.goBack();
+  await expect(page.locator(".study-card").first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(800);
+});
+
+// V9.3 Task 5 root cause of the CI flake above (run 45416413978 trace: goto("/app") 10ms after
+// scrollTo, scrollY 0 after Back for 10s). The position was saved only from "scroll" events, which
+// fire on the next rendering frame, and on React unmount, which a full-page navigation never runs.
+// Leaving before that frame kept the stale 0. Deterministic here: "scroll" listeners are delayed
+// past the navigation (the CI timing), and the browser's own scroll restoration is off, so only the
+// app's guarantee is under test.
+test("the Library keeps its position when the page is left before the scroll event fires", async ({ page }) => {
+  await page.addInitScript(() => {
+    history.scrollRestoration = "manual";
+    const add = window.addEventListener.bind(window);
+    window.addEventListener = (type, fn, opts) => (type === "scroll"
+      ? add(type, (e) => setTimeout(() => fn(e), 500), opts)
+      : add(type, fn, opts));
+  });
+  await openLibrary(page, { width: 1024 });
+  await page.setViewportSize({ width: 1024, height: 500 });
+  // Same readiness wait as the test above (Codex V9.6 #260 P1): scroll only once the list makes
+  // the page tall enough, or scrollTo(900) clamps to 0 on a slow /api/library.
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(1400);
   await page.evaluate(() => window.scrollTo({ top: 900 }));
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(800);
   await page.goto("/app");

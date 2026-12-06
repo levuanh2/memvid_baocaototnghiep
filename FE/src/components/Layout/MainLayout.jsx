@@ -89,6 +89,9 @@ export default function MainLayout({
   initialWorkspaceMode = "chat", initialRightView = "evidence",
   // Current `?tab=` (Workspace.jsx). Undefined in tests that mount MainLayout alone.
   requestedWorkspaceMode,
+  // `location.key` of that URL: changes on every committed navigation, even one that keeps `?tab=`.
+  requestedLocationKey,
+  requestedNavigationType,
   // Nonce from Command Palette "Mở Gia sư AI" (router state), V4.1 W3-1.
   tutorRequest,
 }) {
@@ -212,13 +215,26 @@ export default function MainLayout({
   // here via `onMindmapDataChange`/`onSummaryDataChange` instead of portaling
   // a modal — see SidebarRight.jsx's two small forwarding effects.
   const [workspaceMode, setWorkspaceMode] = useState(initialWorkspaceMode);
-  // A navigation that stays on /app (Command Palette "Tóm tắt", Continue) keeps
-  // this component mounted, so the initial value alone misses a new `?tab=`.
-  // The effect below that writes the mode into the URL keeps both equal, so
-  // this never fights a click.
+  // A navigation that stays on /app (Command Palette "Tóm tắt", Continue, Back/
+  // Forward) keeps this component mounted, so the initial value alone misses a
+  // new `?tab=`. XB-5: the effect further down writes the mode into `?tab=`, and
+  // React Router commits that location in a transition, so it can arrive AFTER
+  // the user picked another mode. Each write is identified by the history key it
+  // created (`window.history.state.key`, which becomes `location.key`), never by
+  // its tab value: a committed location whose key we wrote is our own echo and is
+  // dropped once; any other location is a navigation (Command Palette, Continue,
+  // Back/Forward) and wins, even when its tab equals a write still in flight.
+  // Keys of writes React never committed (batched away) cannot come back: replace
+  // gave their history entry a newer key. A POP (Back/Forward) is always the
+  // user's navigation, even to an entry we wrote whose echo never committed (a
+  // push made it a previous entry first): it applies and drops that key.
+  const ownTabWriteKeysRef = useRef(new Set());
   useEffect(() => {
-    if (requestedWorkspaceMode) setWorkspaceMode(requestedWorkspaceMode);
-  }, [requestedWorkspaceMode]);
+    if (!requestedWorkspaceMode) return;
+    const ownEcho = ownTabWriteKeysRef.current.delete(requestedLocationKey);
+    if (ownEcho && requestedNavigationType !== "POP") return;
+    setWorkspaceMode(requestedWorkspaceMode);
+  }, [requestedWorkspaceMode, requestedLocationKey, requestedNavigationType]);
   // Round 3 CI-blocking regression fix: this used to reuse the DESKTOP
   // persisted `panel.collapsed.left` preference to decide whether the
   // tablet overlay was open. Desktop defaults to collapsed=false (open) at
@@ -268,6 +284,8 @@ export default function MainLayout({
       { pathname: window.location.pathname, search: search ? `?${search}` : "", hash: window.location.hash },
       { replace: true, state: window.history.state?.usr },
     );
+    const key = window.history.state?.key;
+    if (key) ownTabWriteKeysRef.current.add(key);
   }, [navigate, workspaceMode]);
   // Auto-switch to a newly-populated tab ONCE (null → non-null), not on every
   // later update (Save/regenerate) — those must not yank the user off Chat.
@@ -294,6 +312,17 @@ export default function MainLayout({
     setReaderCitation({ ...citation, nonce: Date.now() });
     setWorkspaceMode("reader");
   }, []);
+  // V93-F2 (N7): a Reader passage for the signed-in user's note, staged in Notes (never saved on
+  // arrival). Same mode switch as a citation, so the ?tab= echo rules (XB-5) apply unchanged.
+  const userIdForNotes = user?.id ?? null;
+  const [noteHandoff, setNoteHandoff] = useState(null);
+  useEffect(() => { setNoteHandoff(null); }, [userIdForNotes]);
+  const onReaderNote = useCallback((passage) => {
+    if (!userIdForNotes) return;
+    setNoteHandoff({ ...passage, userId: userIdForNotes, nonce: Date.now() });
+    setWorkspaceMode("notes");
+  }, [userIdForNotes]);
+  const onNoteHandoffDone = useCallback(() => setNoteHandoff(null), []);
   const openTimeline = useCallback(() => {
     setRightView("timeline");
     if (panel.drawer) openRight(); else setRightCollapsed(false);
@@ -973,9 +1002,9 @@ export default function MainLayout({
             <StudyToolsMenu open={headerSurface === "study-tools"} onClose={closeHeaderSurface} onSelect={openStudyTool}
               triggerRef={studyToolsTriggerRef}
               extraActions={[
-                ...(viewportWidth <= 340 ? [{ key: "library", label: "Thư viện học tập", icon: "BookOpen", onSelect: () => navigate("/app/study") }] : []),
+                ...(viewportWidth <= 389 ? [{ key: "library", label: "Thư viện học tập", icon: "BookOpen", onSelect: () => navigate("/app/study") }] : []),
                 // V9.3 P4b: the same two controls as the header buttons (which have no room at
-                // <=480px), named alike and reporting whether their panel is open.
+                // <=559px), named alike and reporting whether their panel is open.
                 { key: "sources", label: "Nguồn", icon: "FolderOpen", onSelect: toggleSources, checked: sourcesOpen },
                 { key: "evidence", label: "Dẫn chứng", icon: "Quote", onSelect: toggleEvidence, checked: evidenceOpen },
                 // V9.3 P4: phones enter Focus Mode here (the header has no room for a 40px
@@ -1214,7 +1243,8 @@ export default function MainLayout({
             summaryListLoading={libraries.summaryInitialLoading}
             onSummaryContextChange={setSummaryContext}
             readerCitation={readerCitation}
-            notesProps={{ active: workspaceMode === "notes", userId: user?.id ?? null, selectedSources }}
+            notesProps={{ active: workspaceMode === "notes", userId: user?.id ?? null, selectedSources, handoff: noteHandoff, onHandoffDone: onNoteHandoffDone }}
+            onReaderNote={onReaderNote}
             controller={mindMapController}
           />
         </main>

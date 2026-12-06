@@ -9,6 +9,7 @@ import DestructiveConfirmDialog from "../ui/DestructiveConfirmDialog";
 import { nguonConDangXuLy, nhoNguon, quenNguon } from "../../utils/nguonDangXuLy";
 import { taoBoTheoDoiNguon } from "../../utils/theoDoiNguon";
 import { mergeSources, reconcileSelectedSources, formatFileName } from "../../utils/sourceReconciliation";
+import { captureOpener, restoreFocusTo } from "../../utils/dialogOpener";
 
 /** Phase sau FAISS: memory tree. memory_tree_ready = đã xong — không hiện « đang tối ưu ». */
 const SUBSTATUS_OPTIMIZING = new Set(["faiss_ready", "building_memory_tree"]);
@@ -101,10 +102,19 @@ export default function SidebarLeft({ selectedSources, setSelectedSources, onSou
   const railUploadFocusRef = useMemo(uploadFocusHandoffRef, []);
   const panelUploadFocusRef = useMemo(uploadFocusHandoffRef, []);
   const fileChooserOpenRef = useRef(false);
+  // A11Y-5: the control that opened the chooser gets focus back when it closes (Safari/WebKit
+  // never focused it on click, so focus would otherwise stay on <body>).
+  const chooserOpenerRef = useRef(null);
   const pollersRef = useRef({});
   const completionRefreshTimerRef = useRef(null);
   const settleFileChooser = useCallback(() => {
     fileChooserOpenRef.current = false;
+    const opener = chooserOpenerRef.current;
+    chooserOpenerRef.current = null;
+    // Restore only if focus is lost: on <body>, or on an ancestor of the opener (WebKit focuses
+    // <main tabIndex={-1}> when a CTA inside it is clicked).
+    const active = document.activeElement;
+    if (!active || active === document.body || active.contains(opener)) restoreFocusTo(opener);
   }, []);
   const registerFileInput = useCallback((node) => {
     fileInputRef.current?.removeEventListener("cancel", settleFileChooser);
@@ -115,6 +125,7 @@ export default function SidebarLeft({ selectedSources, setSelectedSources, onSou
     const input = fileInputRef.current;
     if (!input || fileChooserOpenRef.current) return false;
     fileChooserOpenRef.current = true;
+    chooserOpenerRef.current = captureOpener();
     input.click();
     return true;
   }, []);
@@ -450,7 +461,7 @@ export default function SidebarLeft({ selectedSources, setSelectedSources, onSou
           })}
         </div>
         <button type="button" ref={railUploadFocusRef} data-upload-cta className={`source-rail__add${uploading ? " is-busy" : ""}`}
-          onClick={() => fileInputRef.current?.click()} disabled={uploading}
+          onClick={() => openFileChooser()} disabled={uploading}
           aria-label={uploading ? "Đang tải tài liệu" : "Tải tài liệu lên"}
           title={uploading ? "Đang tải tài liệu" : "Tải tài liệu lên"}>
           {uploading ? <Spinner size={16} /> : <Icon name="Plus" size={17} />}
@@ -476,7 +487,7 @@ export default function SidebarLeft({ selectedSources, setSelectedSources, onSou
         </div>
         {/* Khổ hẹp: đóng ngăn kéo. Khổ rộng: thu cột về gáy sách. */}
         <button onClick={onClose}
-          className={`icon-btn w-8 h-8${collapsible ? "" : " md:hidden"}`}
+          className={`icon-btn tap-target w-8 h-8${collapsible ? "" : " md:hidden"}`}
           aria-label={collapsible ? "Thu gọn cột" : "Đóng"}
           title={collapsible ? "Thu gọn cột" : "Đóng"}>
           <Icon name="X" size={16} />
@@ -711,7 +722,7 @@ export default function SidebarLeft({ selectedSources, setSelectedSources, onSou
                     <Spinner size={16} className="text-text-muted" />
                   ) : (
                     <>
-                      <button ref={(node) => { menuTriggerRefs.current[idx] = node; }} onClick={() => setMenuOpen(menuOpen === idx ? null : idx)} className="w-7 h-7 rounded-control inline-flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-surface-elevated transition-colors" aria-label="Tuỳ chọn" aria-haspopup="true" aria-expanded={menuOpen === idx}>
+                      <button ref={(node) => { menuTriggerRefs.current[idx] = node; }} onClick={() => setMenuOpen(menuOpen === idx ? null : idx)} className="tap-target w-7 h-7 rounded-control inline-flex items-center justify-center text-text-muted hover:text-text-primary hover:bg-surface-elevated transition-colors" aria-label="Tuỳ chọn" aria-haspopup="true" aria-expanded={menuOpen === idx}>
                         <Icon name="MoreVertical" size={14} />
                       </button>
                       {menuOpen === idx && (

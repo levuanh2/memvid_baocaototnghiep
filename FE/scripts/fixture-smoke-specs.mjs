@@ -34,6 +34,7 @@ export const REQUIRED = [
   "e2e-fixture/library-mode-navigation.spec.js",    // Library actions opened the wrong mode
   "e2e-fixture/knowledge-map-header.spec.js",       // knowledge-map exits and export menu
   "e2e-fixture/a11y-names.spec.js",                 // controls without an accessible name
+  "e2e-fixture/a11y1-touch-targets.spec.js",        // V9.6 A11Y-1: 40px / 44px control floor
 ];
 
 export const WHEN_PRESENT = [

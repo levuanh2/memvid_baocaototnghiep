@@ -351,8 +351,11 @@ export default function DocumentList() {
       }));
     } catch { /* storage unavailable */ } };
     save();
+    // "scroll" fires a frame after the scroll and React never unmounts on a full-page navigation:
+    // also save on pagehide, which always runs before the page is left (V9.3 Task 5).
     window.addEventListener("scroll", save, { passive: true });
-    return () => { save(); window.removeEventListener("scroll", save); };
+    window.addEventListener("pagehide", save);
+    return () => { save(); window.removeEventListener("scroll", save); window.removeEventListener("pagehide", save); };
   }, [matrixStorageKey, taskView, truyVan, cheDoSap, chonBoSuuTap, chonThe, boLoc, hienLuuTru]);
 
   useEffect(() => {
@@ -371,8 +374,11 @@ export default function DocumentList() {
       catch { /* storage unavailable */ }
     };
     save();
+    // V9.3 Task 5 (CI flake root cause): a full-page navigation within the frame after a scroll left
+    // a stale scrollY, because "scroll" had not fired yet and no unmount runs. pagehide always does.
     window.addEventListener("scroll", save, { passive: true });
-    return () => { save(); window.removeEventListener("scroll", save); };
+    window.addEventListener("pagehide", save);
+    return () => { save(); window.removeEventListener("scroll", save); window.removeEventListener("pagehide", save); };
   }, [user?.id, nhom, truyVan]);
 
   useEffect(() => {
@@ -583,13 +589,13 @@ export default function DocumentList() {
             {uploading ? <><Spinner size={13} /> Đang tải lên…</> : <><Icon name="Upload" size={14} /> Tải tài liệu lên</>}
           </button>
           {/* V9.3 P3b: the dashboard's entry while the bottom navigation keeps four items. */}
-          <Link to="/app/study/dashboard" className="pill-action text-small inline-flex items-center gap-1.5">
+          <Link to="/app/study/dashboard" className="pill-action tap-target text-small inline-flex items-center gap-1.5">
             <Icon name="LayoutDashboard" size={13} aria-hidden="true" /> Tổng quan
           </Link>
           {/* Demo Mode — chỉ hiện khi có tài liệu THẬT đủ sẵn sàng; không có thì
               không vẽ nút, không hứa một bản xem thử không tồn tại. */}
           {taiLieuDemo && (
-            <button type="button" className="pill-action text-small inline-flex items-center gap-1.5"
+            <button type="button" className="pill-action tap-target text-small inline-flex items-center gap-1.5"
               // V4.1 W5-1 (owner A7): say that the document is picked automatically.
               title={`Tự động chọn tài liệu đã sẵn sàng nhất của bạn (${taiLieuDemo.display_name || taiLieuDemo.title || "không tên"}) và mở để xem Tóm tắt, Sơ đồ tư duy, Gia sư AI`}
               onClick={() => moBeMat(taiLieuDemo, beMatDemoDauTien(taiLieuDemo))}>
@@ -688,7 +694,7 @@ export default function DocumentList() {
 
         <label className="sr-only" htmlFor="che-do-sap">Sắp xếp</label>
         <select id="che-do-sap" value={cheDoSap} onChange={(e) => setCheDoSap(e.target.value)}
-                className="rounded-control px-2.5 py-2 text-small outline-none"
+                className="tap-target rounded-control px-2.5 py-2 text-small outline-none"
                 style={{ background: "var(--bg-card)", color: "var(--text-primary)",
                          border: "1px solid var(--border-color)" }}>
           {CHE_DO_SAP.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
@@ -696,7 +702,7 @@ export default function DocumentList() {
 
         <div className="relative">
           <button type="button" onClick={() => setMoBangLoc((v) => !v)}
-                  className="pill-action !py-2"
+                  className="pill-action tap-target !py-2"
                   aria-expanded={moBangLoc}>
             <Icon name="Filter" size={13} /> Lọc{boLoc.length ? ` (${boLoc.length})` : ""}
           </button>
@@ -733,7 +739,7 @@ export default function DocumentList() {
         {/* Frontend V2, Library wave — density toggle (Find-Open-Study-Review
             artifact, Phase B). Same CSS-variant-only contract as StudyCard's
             own `matDo` prop: no new data, no new fetch. */}
-        <button type="button" onClick={doiMatDo} className="pill-action !py-2"
+        <button type="button" onClick={doiMatDo} className="pill-action tap-target !py-2"
                 aria-pressed={matDo === "compact"}
                 title={matDo === "compact" ? "Đang xem gọn — bấm để xem đầy đủ" : "Đang xem đầy đủ — bấm để xem gọn"}>
           <Icon name={matDo === "compact" ? "AlignJustify" : "Rows3"} size={13} />

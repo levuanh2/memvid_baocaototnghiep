@@ -4448,3 +4448,246 @@ and python-docx's Font.name sets w:ascii/w:hAnsi but leaves the template's w:asc
 headings were Calibri Light from the theme.) Fix: set Normal, Title and Heading 1-9 and drop the *Theme
 attributes. Regression: test_docx_every_heading_and_title_style_resolves_to_the_chosen_font (red
 before, sans and serif). Prevention: assert the resolved style XML, not just style.font.name.
+
+## Library scroll restoration flake: root cause found in a CI trace (V9.3 Task 5, 2026-11-26)
+
+Symptom: library-one-list.spec.js "scroll position survives" failed only in CI (run 45416413978:
+scrollY 0 after Back for 10 s). Five local hypotheses had been ruled out (see "Three flaky fixture
+tests" above), and 60 runs under load passed locally.
+Evidence: the CI trace (artifact playwright-fixture-report) shows goto("/app") 10 ms after
+scrollTo(900). Root cause, product bug: DocumentList saved the position only from "scroll" events,
+which fire on the next rendering frame, and in the effect cleanup, which a full-page navigation never
+runs. Leaving before that frame (a fast click/keyboard navigation, a loaded CI runner) kept the stale
+0, and Chromium's own restoration did not cover it either. Locally the old page always rendered one
+more frame before the navigation committed, so the scroll event fired in time.
+Fix: both Library save effects also save on `pagehide`, which always runs before the page is left.
+Regression: "the Library keeps its position when the page is left before the scroll event fires"
+(scroll listeners delayed past the navigation, native restoration off): red (scrollY 0, the CI
+number) before, green after; library-one-list x3 = 57/57.
+Prevention: state that must survive leaving a page is saved on pagehide too, never only from
+frame-driven events or React cleanup. When a flake only reproduces in CI, read its trace first.
+
+## Dependency security: react-router-dom 7.7.1 -> 7.18.5, postcss 8.5.6 -> 8.5.32 (V9.3 Task 6, 2026-11-26)
+
+`npm audit --omit=dev` at 365130f: 15 (7 moderate, 8 high). The browser-runtime ones were
+react-router <7.18.0 (open redirect via backslash in <Link>/useNavigate GHSA-wrjc-x8rr-h8h6, plus
+SSR/framework-mode advisories that do not apply to this SPA) and postcss (build-time CSS stringify /
+source-map advisories). Upgraded to versions published more than two weeks earlier; audit now 10
+(7 moderate, 3 high), all transitive build tooling (picomatch, minimatch, brace-expansion, glob,
+nanoid, source-map-js, yaml, uuid via react-d3-tree): tracked in v93-open-issues.md, not runtime.
+Checks: Vitest 2325/2325, build, lint 63 (baseline); CI Fixture Smoke and Critical Flows.
+
+## A router echo is not a navigation (XB-5, 2026-11-29)
+
+React Router's BrowserRouter changes window.history synchronously and commits the location to
+React in a transition. Any "URL -> state" effect therefore sees the app's own writes late, possibly
+after a newer user action. Tell echoes from external navigations explicitly (record what you wrote,
+key the effect on `location.key`), and test it by holding the commit back in a unit test: real
+browsers only show the race by timing (WebKit ~50%, Chromium 0/6), which makes E2E alone a poor
+red test.
+
+## A build plugin in dependencies pulls its peers into production (V93-DEP-4, 2026-12-02)
+
+`@tailwindcss/typography` sat in `dependencies`; its peer `tailwindcss` and the whole Tailwind tree
+were then counted as production, so `npm audit --omit=dev` reported a critical (`cross-spawn`) that
+never ships to users. Moving the plugin to `devDependencies` cut production advisories 11 -> 2 with
+0 version changes and a byte-identical bundle. Prevention: build-time plugins (Tailwind, PostCSS,
+Vite plugins) go in devDependencies; check `npm audit --omit=dev` when adding one; edit
+package.json by hand and run `npm install --package-lock-only` (`npm install --save-dev <pkg>` on an
+existing dependency bumps its range instead of moving it).
+
+## A scenario that needs a timer not to have fired must own the clock (V93-NOTES-TIMING, 2026-12-03)
+
+`notes-conflict.spec.js` needed "B has unsaved typing" when A saves, while B's autosave runs 600 ms
+after typing. On a fast machine three Playwright actions fit inside 600 ms; on WebKit under load
+they took 790 ms and the app (correctly) produced the mirror-image conflict in the other tab. The
+assertion was right; the precondition was a race. Pause `context.clock` for the window instead of
+hoping the browser is fast, and prove it with a probe that adds the delay on purpose (red before,
+green after) rather than with repeat runs on one machine.
+
+## A drag that ends off-viewport can lose its pointerup; never let a pan outlive the button (V9.3 TIMING-1, 2026-12-03)
+
+`marker-click-resolution @390px` failed 3/3 on Firefox only: six dot clicks "changed nothing".
+Event logs showed the click's pointerdown landing on `.map-container`, and that click moving the
+canvas by hundreds of pixels. Root cause: at 390 px the spec's horizontal `pan()` drags from
+x=195 to x=-55. Playwright-Firefox drops the out-of-viewport `pointerup`, so the background-pan
+handler in `MindElixirView` stayed armed; the next plain hover (no button) panned the canvas
+away from the dot just measured. Chromium delivers the captured pointerup, so it passed. Fix: a
+mouse `pointermove` with `buttons === 0` ends the pan (the same state a real user hits after
+releasing outside the window). Regression: `MindElixirView.backgroundPan.test.jsx` (red before).
+
+Same PR: fixed `waitForTimeout` pauses in the marker spec replaced by observable waits (canvas
+transform + marker positions identical on two animation frames; marker states changed / restored),
+and the six post-pr77 pairs split into one test each (one 45 s test took 43-44 s on WebKit).
+Coverage unchanged (dots clicked 48/48/42 per viewport). Evidence:
+`studymap-qa-execution/v9.3/remediation/timing1/` (before/after x3 + traces, 3 engines).
+Prevention: diagnose cross-browser misses with an event-target log before touching waits; a
+fixed pause hides a lost event instead of exposing it.
+
+## 2026-11-22 — A project guard by substring is not a guard; exit 2 from argparse is not a refusal
+
+Task63 (Codex BLOCK on the Supabase test-project plan):
+- The first probe accepted any URL that merely contained the test project ref. An empty ref
+  matched everything. `--local` checked nothing. Every failure still exited 0.
+- Root cause: each check tested text, not structure. Results were written to JSON and never
+  turned into an exit code.
+- Fix: `BE/scripts/supabase_test_probe.py` parses each URL. It requires a pooler host, a
+  port per mode, user exactly `<role>.<ref>`, database `postgres` and no query. It requires
+  20-letter refs and refuses the production ref anywhere. `--local` accepts loopback
+  `*_test` only. Every case has a verdict, and any failure exits 1.
+- Related fixes on the same branch:
+  - `verify_supabase_storage --strict-env` refuses before `.env` can refill a missing
+    variable.
+  - `E2E_FAKE_LLM=1` is a fake at the `llm_factory` seam that refuses to start beside a
+    real key.
+  - `run_e2e_server E2E_REAL_GRAPHS=1` keeps the real graphs and ingest.
+- Regression: the red runs of `tests/test_supabase_test_probe.py`,
+  `test_storage_strict_env.py` and `test_fake_llm.py`.
+- While writing the red tests, the strict-env cases first passed: argparse rejecting the
+  unknown `--strict-env` flag also exits 2. The test now requires the refusal text and
+  forbids "unrecognized arguments".
+- Prevention: a subprocess exit-code test must assert WHY it exited, not only the code.
+
+## An offline fake model must reach each flow's success path, not just "parse" (V9.3 Task 4, 2026-12-03)
+
+#199's E2E_FAKE_LLM answered every JSON prompt with `{}`. That parses, but quiz generation then
+failed ("no `questions` array"), and mind-map outline/enrich/relations and summary
+summarize/synthesize never called the model at all: they return a degraded skeleton whenever
+`SKIP_MODEL_LOAD=1`, which the E2E server always sets. A GATE-1 hosted run would have
+"passed" without ever writing a quiz or an enriched map. Now `llm_factory.llm_disabled()`
+(SKIP_MODEL_LOAD=1 and not E2E_FAKE_LLM) gates those LLM calls, and `fake_reply` returns, per
+flow, JSON that cites only the ids/labels the prompt offers, so the app's own validators accept
+it. Tests run the real parsers and validators (`tests/test_fake_llm.py`, red on b3e1f4c).
+Prevention: a fake provider's test asserts the flow's success outcome (accepted questions,
+non-degraded map, non-empty summary), never only that the output is JSON.
+## Green Chromium CI said nothing about Safari or Firefox (V93-PROC-2, 2026-12-03)
+
+CI installed only Chromium, so 12/12 green PRs (#236-#240) shipped with WebKit/Firefox state known
+only from manual full runs, and a WebKit-only test race (notes-conflict) surfaced overnight instead
+of on the PR. Now `fixture-smoke-firefox` and `fixture-smoke-webkit` run the same smoke specs per
+engine, are required by `CI / required` (`scripts/ci_required_gate.py`), and fail on any failed or
+flaky test not listed by exact browser + file + title in `FE/e2e-fixture/xb-known-failures.json`.
+That list holds OPEN defects with bug ids, printed on every run, never "accepted"; an entry whose
+test passes is flagged for removal. The full Firefox/WebKit suite is a manual dispatch of Fixture
+Audit (`cross_browser=true`), never scheduled.
+CI also runs for PRs into `integ/v6-trial` and on `edited`, so retargeting a PR re-runs CI against
+the new base instead of leaving checks from a run against the old base as the latest evidence.
+Prevention: a dependency or UI change is not verified until all three engines ran on that SHA.
+
+## Local test runs: one run, real node_modules, stop the whole process tree (V93 Task 8, 2026-12-03)
+
+- A worktree whose `FE/node_modules` is a junction to another checkout makes Vite refuse the
+  @fontsource files ("outside of Vite serving allow list"): fonts fall back and layout and timing
+  results are not comparable. Run `npm ci` in the worktree for any browser measurement.
+- On Windows, stopping a backgrounded `sh script.sh` ended only the outer shell; the script and its
+  Playwright/Vite children kept running and a second run wrote into the same output directory.
+  Before a rerun: check no fixture port (99xx) is listening and no old script process remains, kill
+  the whole tree (`taskkill /T`), use a lock directory and unique ports/output dirs per run.
+- Validate a generated PR body before `gh pr edit --body-file` (an encode error once produced an
+  empty file that wiped #239's body), and re-read the head SHA after retargeting a PR.
+
+## A verdict script that overrides the runner's exit code must re-check everything the exit code meant (V9.3 PROC-2 review, 2026-12-03)
+
+The Firefox/WebKit smoke jobs keep Playwright's exit code (known open defects make it 1) and let
+`xb-smoke-verdict.mjs` decide. The first version only looked for unlisted failed/flaky tests, so
+an all-skipped report, a report with runner-level `errors` (spec import failure, globalSetup /
+teardown error) or a run that never reached one smoke spec would have been green (Codex P1, agy P2).
+Engine output dirs `FE/test-results-<engine>/` were also not gitignored, so `guardTrackedFiles()`
+would have thrown in teardown on any failure. Now the verdict fails on report `errors`, on tests
+that did not run (skipped without an explicit `test.skip`) or have an unknown status, on zero
+executed tests, and on any given smoke spec with no test for the engine; outputs are ignored.
+Prevention: when a script replaces an exit code, list every way the runner signals failure and
+add a regression test for each (`scripts/xb-smoke-verdict.test.js`).
+
+## `pg_dump --schema=public` restores only into a database without `public` (V9.4 GATE-1 drill, 2026-12-03)
+
+PG15+ `pg_dump -n public` emits `CREATE SCHEMA public`; every new database already has it, so a
+plain `pg_restore` into a fresh database fails ("schema public already exists"). Thanks to
+`--single-transaction --exit-on-error` the target stayed empty. `scripts/pg_restore_drill.py`
+restores with `--use-list` minus the `SCHEMA - public` entry (and its COMMENT). Prevention: a
+restore drill runs end to end on a real server before it is documented; take the dump's row counts
+from the SAME snapshot (`pg_export_snapshot` + `pg_dump --snapshot`), or a live source makes the
+comparison meaningless.
+Codex #250 follow-up: a production URL's query string (e.g. `sslpassword=`, `options=`) passed the
+production guard and reached `--dbname` in argv; host/db string equality missed `localhost` vs
+`127.0.0.1`; a loopback tunnel to a hosted database passed the loopback check; a dump failing its
+TOC check was still restored. Now: only `sslmode`/`connect_timeout`/`application_name` query keys;
+loopback aliases compared as one host; target refused when its cluster has Supabase roles or the
+same `pg_control_system()` identifier + database as the source; TOC failure skips the restore.
+Execution-path tests drive `restore()`/`main()` with a fake connection and assert no write.
+
+## Restore drill: loopback is not proof of a local target (V9.4, Codex #250 re-review 2)
+
+A port forward to another (non-Supabase) cluster looks like 127.0.0.1, and a hand-kept list of
+catalogs (class/proc/type/collation/...) missed schema-owned objects such as text-search
+dictionaries and operator families. Now the operator names the disposable cluster by
+`--target-cluster-id` (its `system_identifier`), and emptiness sweeps every pg_catalog table with
+an oid `*namespace` column. Real evidence: v9.4/evidence/pg-drill/drill-run6 (wrong id, refused),
+drill-run7 (only a ts dictionary in public, refused), drill-run8 (PASS). Prevention: identify a
+write target by something the server proves about itself and the operator states up front, never
+by the address used to reach it; derive object lists from the catalog, not from memory.
+
+## A check on one connection does not protect a write on another (V9.5, 2026-12-05)
+
+`pg_restore_drill.py` verified the target (cluster id, name, emptiness) on a psycopg connection,
+closed it, and let `pg_restore --dbname` open a new one; a port forward or listener swapped in
+between would have received the restore. Root cause: identity was checked by address, and the
+address is not the server. Fix: render the dump to SQL offline and apply it with ONE `psql
+--single-transaction -v ON_ERROR_STOP=1` session whose first statement re-checks every target
+property server-side (`binding_guard_sql`). Same review: dump/report names gained a random suffix
+with `O_EXCL` reservation, and a run that raised renames its dump to `.dump.incomplete` with a
+`.FAILED.json`. Regression: `test_restore_is_one_transaction...`, `test_binding_guard_...`,
+`test_same_second_runs_never_share_artifacts`, `test_failed_run_marks_its_dump_incomplete`, plus
+the live probes in V9.5 `evidence/pg-drill-session-bound.txt`. Prevention: whenever a guard and a
+write are separate processes, move the guard into the writer's session or transaction.
+
+## A dump rendered offline does not know the server it will run on (V9.5, #250)
+
+**Symptom:** the first live CI run of the session-bound restore failed on PostgreSQL 16:
+`psql ... restore.sql:13: ERROR: unrecognized configuration parameter "transaction_timeout"`.
+
+**Root cause:** #250 moved the restore from `pg_restore --dbname` to `pg_restore --file` + one
+`psql` session (so the guard and the write share a connection). Connected, pg_restore 17 emits
+`SET transaction_timeout` only to servers that have it; rendering to a file it cannot know, so
+it always emits it. The client tools (17) were newer than the target server (16). Unit tests
+stubbed `_run`, so only the live test could see it.
+
+**Fix:** `version_portable()` replaces exactly that line with a plain-SQL `DO` block that runs
+the SET only when the writing session's own `server_version_num` is >= 170000. No pre-check, so
+no new check/use gap. A first attempt used psql `\if`; pg_restore 17.6+ opens the script with
+`\restrict`, which forbids meta-commands (CI f746c12), so the fix must stay plain SQL.
+
+**Prevention / regression:** `test_transaction_timeout_runs_only_on_servers_that_know_it`
+(unit) and `test_pg_restore_drill_live.py` on the CI PG16 service. Any further move from a
+connected tool to rendered SQL must be run live against an older server, not only stubbed.
+
+## Firefox makes scroll containers Tab stops (V9.4, A11Y-3)
+
+A page-level `overflow-y: auto` wrapper became the first Tab stop on Firefox only; Chromium skips a
+scroller that has focusable children, WebKit skips it entirely. Keyboard-order tests must run on
+Firefox to see it. When a known-failure allowlist entry is fixed, remove the entry and make the
+verdict tests derive their example from the list instead of naming one bug.
+
+## A destructive restore validates everything before its first destructive step (V9.4, 2026-12-03)
+
+`restore.sh` stopped services and moved the data dir aside, then let `tar -x` be the first check of
+the archive; a bad archive meant downtime plus a half-written data dir. Order for any restore:
+verify (checksum, listing, paths, required files), stage the full extraction next to the target,
+check the staged content (SQLite `integrity_check`), and only then stop, swap with `mv`, start.
+Never `tar` a live SQLite file (WAL rows may sit in `-wal`); use the online backup API. Test the
+refusal paths by asserting the stack was never called and the data dir is byte-identical.
+
+## Never trust a timestamp to make a name unique; never `mv` a directory onto a name (V9.5, 2026-12-05)
+
+Two runs in one second share a `%Y%m%d-%H%M%S` name, and `mv` silently replaces a file or nests a
+directory inside an existing one. Reserve names with exclusive creation (`mktemp`, `O_EXCL`,
+`open(..., "x")`), publish the checksum before the artifact it vouches for, refuse an existing
+destination before any destructive step, and use `mv -T` for directories. Test with a frozen clock.
+
+## A cancelled smoke job is not a hang until its progress says so (V9.6)
+
+Firefox and WebKit fixture smoke run 347 tests on one worker. On 2026-12-06 several runs were
+cancelled at the 30-minute limit after 300-342 tests, with no stuck test. `CI / required` turns a
+cancelled job into a failure, so the PRs looked red. Read the last `✓`/`✘` count in the job log
+before calling it a hang. The budget was raised to 45 minutes; no test, retry or allowance
+changed.

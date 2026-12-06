@@ -1,12 +1,13 @@
 // Visual + measurement QA for the global header across the release matrix. Same mocked-API
 // harness as mobile-header.spec.js. Writes captures and measurements.json to
-// MOBILE_HEADER_QA_DIR (default ./qa-artifacts/mobile-header). No generation, no provider.
+// MOBILE_HEADER_QA_DIR (default artifactDir("mobile-header")). No generation, no provider.
 import { test, expect } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
 import { MODE_SELECT, chooseMode, waitForModeControl } from "./workspaceMode.js";
 import fs from "node:fs";
 import path from "node:path";
 
-const OUT = process.env.MOBILE_HEADER_QA_DIR || path.join(process.cwd(), "qa-artifacts", "mobile-header");
+const OUT = process.env.MOBILE_HEADER_QA_DIR || artifactDir("mobile-header");
 fs.mkdirSync(OUT, { recursive: true });
 const RESULTS = {};
 

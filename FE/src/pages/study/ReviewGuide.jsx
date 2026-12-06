@@ -13,6 +13,7 @@ import { Icon } from "../../components/ui/Icon";
 import Spinner from "../../components/ui/Spinner";
 import { useStudyJob } from "../../hooks/useStudyJob";
 import { MASTERY_LABEL, moTaLoi, generatePractice, generateReviewPlan, getReviewPlan } from "../../utils/studyApi";
+import { laKhongTimThay } from "../../utils/khongTimThay";
 import "./quizJourney.css";
 
 // "Luyện ngay" smart defaults — byte-identical to the prior hardcoded
@@ -31,6 +32,8 @@ export default function ReviewGuide() {
   const [plan, setPlan] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  // V93-F5 (P2): the item is not this user's (403) or gone (404).
+  const [khongTimThay, setKhongTimThay] = useState(false);
   const [busy, setBusy] = useState(false);
   const [practiceFor, setPracticeFor] = useState(null);
   const [customizeItem, setCustomizeItem] = useState(null);
@@ -51,13 +54,15 @@ export default function ReviewGuide() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    setError(null);
+    setError(null); setKhongTimThay(false);
     try {
       setPlan(await getReviewPlan(attemptId));
     } catch (e) {
       // Chưa có plan (404) không phải lỗi — chỉ là chưa tạo. Trang tự tạo giúp.
-      if (e?.status === 404) setPlan(null);
-      else setError(moTaLoi(e, "Không tải được kế hoạch ôn tập."));
+      // agy review of #233: the server sends 404 both for a missing/foreign attempt and for an owned
+      // attempt without a plan (review_plans.py); only "Review plan not found" means "no plan yet".
+      if (e?.status === 404 && e?.message === "Review plan not found") setPlan(null);
+      else { setKhongTimThay(laKhongTimThay(e)); setError(moTaLoi(e, "Không tải được kế hoạch ôn tập.")); }
     } finally {
       setLoading(false);
     }
@@ -75,6 +80,7 @@ export default function ReviewGuide() {
     try {
       setPlan(await generateReviewPlan(attemptId, { force }));
     } catch (e) {
+      setKhongTimThay(laKhongTimThay(e));
       setError(moTaLoi(e, "Không tạo được kế hoạch ôn tập."));
     } finally {
       setBusy(false);
@@ -120,6 +126,7 @@ export default function ReviewGuide() {
       backLabel="Kết quả"
       loading={loading}
       error={error}
+      notFound={khongTimThay && Boolean(error)}
       onRetry={load}
       width="max-w-[1050px]"
       actions={

@@ -3,8 +3,14 @@ name: CI
 on:
   push:
     branches: ["main"]
+  # V9.3 PROC-2: PRs into the integration branch get their own run against that
+  # base. `edited` re-runs CI when a PR is retargeted, so checks from a run
+  # against the old base are never the latest evidence (it also re-runs on a
+  # title/body edit; the older run is cancelled). Deploys only follow a push
+  # run on main (deploy.yml).
   pull_request:
-    branches: ["main"]
+    branches: ["main", "integ/v6-trial"]
+    types: [opened, synchronize, reopened, edited]
 
 # Concurrency control:
 # - PRs: cancel outdated in-progress runs when a new commit is pushed.
@@ -242,6 +248,124 @@ jobs:
           path: |
             FE/playwright-fixture-report/
             FE/test-results/
+          retention-days: 10
+
+  # V9.3 PROC-2: the same smoke specs on Firefox and WebKit, one job per engine
+  # (own runner, own artifacts). Every spec runs; scripts/xb-smoke-verdict.mjs
+  # fails the job on any failed or flaky test that is not an open defect listed
+  # by exact test id in e2e-fixture/xb-known-failures.json.
+  fixture-smoke-firefox:
+    name: Fixture Smoke (Firefox)
+    runs-on: ubuntu-latest
+    # V9.6: 347 tests on 1 worker took 20-26 min and later 30+ min (cancelled at
+    # 300-342/347, no hang). Budget only; no test, retry or allowance changed.
+    timeout-minutes: 45
+    needs: detect-changes
+    if: >
+      github.ref == 'refs/heads/main' ||
+      needs.detect-changes.outputs.frontend == 'true' ||
+      needs.detect-changes.outputs.shared == 'true'
+    defaults:
+      run:
+        working-directory: FE
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: FE/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Firefox
+        run: npx playwright install --with-deps firefox
+
+      - name: Run fixture smoke specs on Firefox
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: playwright-firefox-report.json
+        run: |
+          set -euo pipefail
+          node scripts/fixture-smoke-specs.mjs > "$RUNNER_TEMP/fixture-smoke-specs.txt"
+          mapfile -t specs < "$RUNNER_TEMP/fixture-smoke-specs.txt"
+          test "${#specs[@]}" -gt 0
+          rc=0
+          npx playwright test -c playwright.crossbrowser.config.js --project=firefox --workers=1             --reporter=list,json --output=test-results-firefox "${specs[@]}" || rc=$?
+          echo "playwright exit code: $rc (the verdict below decides)"
+          node scripts/xb-smoke-verdict.mjs playwright-firefox-report.json firefox "${specs[@]}"
+
+      - name: Upload Firefox report & traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-fixture-firefox
+          path: |
+            FE/playwright-firefox-report.json
+            FE/test-results-firefox/
+          retention-days: 10
+
+  # V9.3 PROC-2: the same smoke specs on Firefox and WebKit, one job per engine
+  # (own runner, own artifacts). Every spec runs; scripts/xb-smoke-verdict.mjs
+  # fails the job on any failed or flaky test that is not an open defect listed
+  # by exact test id in e2e-fixture/xb-known-failures.json.
+  fixture-smoke-webkit:
+    name: Fixture Smoke (WebKit)
+    runs-on: ubuntu-latest
+    # V9.6: 347 tests on 1 worker took 20-26 min and later 30+ min (cancelled at
+    # 300-342/347, no hang). Budget only; no test, retry or allowance changed.
+    timeout-minutes: 45
+    needs: detect-changes
+    if: >
+      github.ref == 'refs/heads/main' ||
+      needs.detect-changes.outputs.frontend == 'true' ||
+      needs.detect-changes.outputs.shared == 'true'
+    defaults:
+      run:
+        working-directory: FE
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: FE/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright WebKit
+        run: npx playwright install --with-deps webkit
+
+      - name: Run fixture smoke specs on WebKit
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: playwright-webkit-report.json
+        run: |
+          set -euo pipefail
+          node scripts/fixture-smoke-specs.mjs > "$RUNNER_TEMP/fixture-smoke-specs.txt"
+          mapfile -t specs < "$RUNNER_TEMP/fixture-smoke-specs.txt"
+          test "${#specs[@]}" -gt 0
+          rc=0
+          npx playwright test -c playwright.crossbrowser.config.js --project=webkit --workers=1             --reporter=list,json --output=test-results-webkit "${specs[@]}" || rc=$?
+          echo "playwright exit code: $rc (the verdict below decides)"
+          node scripts/xb-smoke-verdict.mjs playwright-webkit-report.json webkit "${specs[@]}"
+
+      - name: Upload WebKit report & traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-fixture-webkit
+          path: |
+            FE/playwright-webkit-report.json
+            FE/test-results-webkit/
           retention-days: 10
 
   # ---------------------------------------------------------------------------
@@ -604,10 +728,13 @@ jobs:
       - name: Prove deployment guards are covered
         run: bash scripts/tests/test_deploy_guard_mutations.sh
 
+      - name: Backup and restore scenarios (EC2 data dir)
+        run: bash scripts/tests/test_backup_restore.sh
+
       - name: ShellCheck deploy scripts when available
         run: |
           if command -v shellcheck >/dev/null 2>&1; then
-            shellcheck -x -S warning scripts/deploy_gate.sh scripts/deploy.sh scripts/deploy_remote.sh scripts/deploy_preflight.sh scripts/rollback.sh scripts/tests/test_deploy_pinning.sh scripts/tests/test_deploy_guard_mutations.sh
+            shellcheck -x -S warning scripts/deploy_gate.sh scripts/deploy.sh scripts/deploy_remote.sh scripts/deploy_preflight.sh scripts/rollback.sh scripts/backup.sh scripts/restore.sh scripts/tests/test_deploy_pinning.sh scripts/tests/test_deploy_guard_mutations.sh scripts/tests/test_backup_restore.sh
           else
             echo "::notice::shellcheck is not installed on this runner"
           fi
@@ -702,6 +829,8 @@ jobs:
       - docker-build-test
       - docker-compose-run-test
       - fixture-smoke
+      - fixture-smoke-firefox
+      - fixture-smoke-webkit
     # Fails unless every job the path filter makes required RAN and succeeded.
     # The old inline check only rejected failure/cancelled, so an `abandoned`
     # detect-changes (GitHub outage, PR #148 run 42673104752 attempt 2) skipped

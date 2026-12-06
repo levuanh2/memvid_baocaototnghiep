@@ -6,6 +6,11 @@ import { StudyContextProvider } from "./study/StudyContextProvider";
 import App from "./App";
 import ErrorBoundary from "./components/ui/ErrorBoundary";
 import "./index.css";
+import { applyMotionPreference, readMotionPreference } from "./utils/motionPreference";
+
+// V93-F4 (#232 review P2): mark <html data-motion> before the first render, so a saved
+// "Giảm chuyển động" holds from the first paint, not only after App mounts.
+applyMotionPreference(readMotionPreference());
 
 // Phase 6, Step 8 — Promise bị reject mà không ai `.catch()` trước đây biến
 // mất hoàn toàn (chỉ có dòng cảnh báo mặc định của trình duyệt trong DevTools,

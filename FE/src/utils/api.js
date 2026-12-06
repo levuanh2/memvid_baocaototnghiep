@@ -106,6 +106,16 @@ async function _authJson(res) {
   return body;
 }
 
+// One-time reset link made by the operator (V9.5). Token comes from the URL fragment.
+export const resetPassword = async ({ token, password }) => {
+  const res = await apiFetch(`/auth/password-reset`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token, password }),
+  });
+  return _authJson(res); // { ok: true }
+};
+
 export const registerUser = async ({ email, password, display_name }) => {
   const res = await apiFetch(`/auth/register`, {
     method: "POST",

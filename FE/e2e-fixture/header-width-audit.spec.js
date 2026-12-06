@@ -1,11 +1,12 @@
 // Breakpoint audit for the global header (diagnostic, not a gate). Measures the full
 // desktop header's natural width, then checks overflow and child boxes across widths.
 import { test } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
 import { waitForModeControl } from "./workspaceMode.js";
 import fs from "node:fs";
 import path from "node:path";
 
-const OUT = process.env.HEADER_AUDIT_DIR || path.join(process.cwd(), "qa-artifacts", "header-width-audit");
+const OUT = process.env.HEADER_AUDIT_DIR || artifactDir("header-width-audit");
 fs.mkdirSync(OUT, { recursive: true });
 
 const API = /localhost:8080\//;

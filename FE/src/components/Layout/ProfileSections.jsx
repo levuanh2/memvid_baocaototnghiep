@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Icon } from "../ui/Icon";
 import Spinner from "../ui/Spinner";
 import ChangePasswordDialog from "./ChangePasswordDialog";
 import { formatTokens, usageByActivity, useAiUsage } from "../../hooks/useAiUsage";
+import { useTheme } from "../../hooks/useTheme";
+import { useMotionPreference } from "../../hooks/useMotionPreference";
 
 /**
  * V6 — the rest of the account page, under the personal details: what the account has used
@@ -12,13 +14,16 @@ import { formatTokens, usageByActivity, useAiUsage } from "../../hooks/useAiUsag
  * below it), with a rule between sections. Usage is the same `/usage/me` the header chip
  * reads, shown here in full (by activity).
  *
- * Deliberately NOT here: a theme control (owner decision: one theme control, in the header
- * and the phone menu) and sign-out (the account menu, visible at every width, has it).
+ * V9.3 F4 (owner brief, scope P1/P13): an Appearance section (theme previews, motion), saved in
+ * this browser only. This supersedes the V6 "one theme control, in the header" decision; the
+ * header toggle stays and both stay in sync (useTheme). Not here: sign-out (the account menu,
+ * visible at every width, has it).
  */
 export default function ProfileSections({ laNks, email, onLogout }) {
   return (
     <div className="profile-sections">
       <UsageSection />
+      <AppearanceSection />
       {/* Only NKS accounts have an NKS password; for a local account the section does not exist. */}
       {laNks && <SecuritySection email={email} onLogout={onLogout} />}
     </div>
@@ -123,6 +128,69 @@ function SecuritySection({ email, onLogout }) {
         onClose={() => setMoDoiMatKhau(false)}
         onDoiXong={() => { setMoDoiMatKhau(false); onLogout?.({ lyDo: "doi-mat-khau" }); }}
       />
+    </Section>
+  );
+}
+
+// V93-F4 (P1/P13): appearance for this browser — theme previews and a motion choice. Nothing here
+// is stored on the account; the wording says so.
+function RadioCards({ label, options, value, onChange }) {
+  const refs = useRef([]);
+  const index = Math.max(0, options.findIndex((o) => o.value === value));
+  const move = (to) => {
+    const next = (to + options.length) % options.length;
+    onChange(options[next].value);
+    refs.current[next]?.focus();
+  };
+  return (
+    <div role="radiogroup" aria-label={label} className="appearance-options">
+      {options.map((o, i) => (
+        <button key={o.value} type="button" role="radio" aria-checked={o.value === value}
+          ref={(el) => { refs.current[i] = el; }} tabIndex={i === index ? 0 : -1}
+          className="appearance-option" onClick={() => onChange(o.value)}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); move(i + 1); }
+            else if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); move(i - 1); }
+          }}>
+          {o.preview}
+          <span className="appearance-option__label">{o.label}</span>
+          {o.hint && <span className="appearance-option__hint">{o.hint}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const ThemePreview = ({ dark }) => (
+  <span className={`appearance-preview${dark ? " appearance-preview--dark" : ""}`} aria-hidden="true">
+    <span className="appearance-preview__bar" />
+    <span className="appearance-preview__card"><span /><span /></span>
+  </span>
+);
+
+function AppearanceSection() {
+  const { isDark, setLight, setDark } = useTheme();
+  const { pref, choose, saved } = useMotionPreference();
+  const systemReduces = typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+  return (
+    <Section id="profile-appearance" title="Giao diện">
+      <p className="text-small text-text-secondary mb-3">Chỉ lưu trên trình duyệt này, không đồng bộ sang thiết bị khác.</p>
+      <h3 className="text-small font-medium text-text-secondary mb-2">Màu nền</h3>
+      <RadioCards label="Màu nền" value={isDark ? "dark" : "light"}
+        onChange={(v) => (v === "dark" ? setDark() : setLight())}
+        options={[
+          { value: "light", label: "Nền sáng", preview: <ThemePreview dark={false} /> },
+          { value: "dark", label: "Nền tối", preview: <ThemePreview dark /> },
+        ]} />
+      <h3 className="text-small font-medium text-text-secondary mt-4 mb-2">Chuyển động</h3>
+      <RadioCards label="Chuyển động" value={pref} onChange={choose}
+        options={[
+          { value: "system", label: "Theo hệ thống", hint: systemReduces ? "Thiết bị đang yêu cầu giảm chuyển động" : "Thiết bị không yêu cầu giảm chuyển động" },
+          { value: "reduce", label: "Giảm chuyển động", hint: "Tắt hiệu ứng chuyển cảnh và hoạt ảnh trên trình duyệt này" },
+        ]} />
+      {!saved && (
+        <p role="alert" className="mt-2 text-small text-text-primary">Trình duyệt đang chặn lưu cục bộ: lựa chọn chỉ áp dụng cho lần mở trang này.</p>
+      )}
     </Section>
   );
 }

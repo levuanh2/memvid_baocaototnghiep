@@ -1,8 +1,9 @@
 # CLAUDE.md
 
 Repository instructions for Claude Code. Project rules live in `.claude/rules/`
-(`AGENTS.md` there is mandatory: read `.playbook/known-issues.md` and
-`.playbook/lessons-learned.md` before changing code). This file adds the
+(`AGENTS.md` there is mandatory: read `.playbook/known-issues.md`,
+`.playbook/lessons-learned.md` and the files in their `.d/` directories before changing
+code; new entries go in a new `.d/` file). This file adds the
 cross-agent collaboration protocol only.
 
 ---
