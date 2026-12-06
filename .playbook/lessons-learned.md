@@ -4657,6 +4657,13 @@ no new check/use gap. A first attempt used psql `\if`; pg_restore 17.6+ opens th
 (unit) and `test_pg_restore_drill_live.py` on the CI PG16 service. Any further move from a
 connected tool to rendered SQL must be run live against an older server, not only stubbed.
 
+## Firefox makes scroll containers Tab stops (V9.4, A11Y-3)
+
+A page-level `overflow-y: auto` wrapper became the first Tab stop on Firefox only; Chromium skips a
+scroller that has focusable children, WebKit skips it entirely. Keyboard-order tests must run on
+Firefox to see it. When a known-failure allowlist entry is fixed, remove the entry and make the
+verdict tests derive their example from the list instead of naming one bug.
+
 ## A destructive restore validates everything before its first destructive step (V9.4, 2026-12-03)
 
 `restore.sh` stopped services and moved the data dir aside, then let `tar -x` be the first check of
