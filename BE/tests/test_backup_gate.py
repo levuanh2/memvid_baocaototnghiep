@@ -411,3 +411,24 @@ def test_the_cli_offers_no_signer_or_signature_override(world, capsys):
         check(world, extra=("--signers", str(world["signers"])))
     with pytest.raises(SystemExit):
         check(world, extra=("--signature", f"{world['manifest']}.sig"))
+
+
+def test_committed_signers_are_well_formed_owner_keys():
+    """Every committed signer line binds the gate's principal to the manifest namespace with an
+    ed25519 public key. A malformed line would silently match no signature (fail-closed, but a
+    release blocker found only at deploy time)."""
+    import base64
+    import struct
+
+    lines = [l for l in g.SIGNERS.read_text(encoding="utf-8").splitlines()
+             if l.strip() and not l.lstrip().startswith("#")]
+    assert lines, "no signer: every deploy would be refused"
+    for line in lines:
+        principal, options, keytype, b64 = line.split()[:4]
+        assert principal == g.PRINCIPAL
+        assert options == f'namespaces="{g.NAMESPACE}"'
+        assert keytype == "ssh-ed25519"
+        blob = base64.b64decode(b64, validate=True)
+        n = struct.unpack(">I", blob[:4])[0]
+        assert blob[4:4 + n] == b"ssh-ed25519"
+        assert len(blob) == 4 + n + 4 + 32
