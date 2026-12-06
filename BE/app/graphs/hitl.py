@@ -28,12 +28,14 @@ def pending_review(graph: Any, thread_id: str) -> Optional[dict]:
     thread has no single interrupt that can be tied to its one waiting node, it raises
     ReviewStateUnknown instead of returning None.
     """
-    if getattr(graph, "checkpointer", None) is None:
-        return None  # compiled without a checkpointer (HITL off): nothing can be paused
     config = {"configurable": {"thread_id": thread_id}}
     try:
         st = graph.get_state(config)
     except Exception as exc:
+        if getattr(graph, "checkpointer", None) is None:
+            # Compiled without a checkpointer (HITL off; build_query_graph refuses HITL
+            # without one): get_state cannot work and nothing can be paused.
+            return None
         raise ReviewStateUnknown("could not read the query graph state") from exc
     waiting = tuple(getattr(st, "next", None) or ())
     if not waiting:

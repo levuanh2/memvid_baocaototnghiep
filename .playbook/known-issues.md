@@ -10127,3 +10127,11 @@ before clicking. No assertion changed or relaxed.
 **Prevention:** after any rail jump (or other smooth scroll) in a spec, wait for the scroller to
 settle before clicking inside it. Watch the WebKit fixture job for this test; if it flakes
 again, the mechanism above is wrong and must be re-investigated.
+
+**Regression caught by CI on `4db4eea`:** the first version returned `None` up front for any graph
+without a `checkpointer` attribute. The `test_query_resume_endpoint` mock graph has none, so its
+paused review read as "no review" and was finalized. 5 integration tests failed.
+- **Fix:** `None` only when `get_state` *fails* on a graph without a checkpointer. A readable
+  paused state always yields its review.
+- **Test:** `test_paused_graph_that_exposes_no_checkpointer_attribute_still_returns_its_review`.
+- **Lesson:** guard on the failure, not on how the object looks.

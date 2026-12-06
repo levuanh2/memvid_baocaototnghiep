@@ -128,3 +128,13 @@ def test_resume_worker_records_an_error_and_never_finalizes_when_the_review_stat
     assert r.status_code == 202
     assert finalized == []
     assert m.query_jobs[jid]["status"] == "error"
+
+
+def test_paused_graph_that_exposes_no_checkpointer_attribute_still_returns_its_review():
+    """Regression (CI on 4db4eea): a readable paused state is a review, whatever the graph
+    object exposes. Only an unreadable state of a graph without a checkpointer means 'none'."""
+    class NoAttrGraph:
+        def get_state(self, config):
+            return paused("ReviewGate", tasks=[review_task(REVIEW)])
+
+    assert pending_review(NoAttrGraph(), "t") == REVIEW
