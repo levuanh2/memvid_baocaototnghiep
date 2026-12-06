@@ -62,3 +62,22 @@ describe("useTheme — initial-mount fallback (contract unchanged)", () => {
     expect(container.querySelector('[data-testid="is-dark"]').textContent).toBe("false");
   });
 });
+
+// V93-F4: the account page's Appearance section and the header toggle are separate useTheme()
+// instances; a change in one must show in the other (the header icon must not go stale).
+describe("useTheme — instances stay in sync", () => {
+  it("a change made through one instance updates every other instance", async () => {
+    localStorage.setItem(STORAGE_KEY, "light");
+    let setDarkFromA;
+    function A() { const t = useTheme(); setDarkFromA = t.setDark; return <span data-testid="a">{String(t.isDark)}</span>; }
+    function B() { const t = useTheme(); return <span data-testid="b">{String(t.isDark)}</span>; }
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => root.render(<><A /><B /></>));
+    await act(async () => setDarkFromA());
+    expect(container.querySelector('[data-testid="a"]').textContent).toBe("true");
+    expect(container.querySelector('[data-testid="b"]').textContent).toBe("true");
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+  });
+});

@@ -2,12 +2,13 @@
 // with getBoundingClientRect, hit-tests the centre and four edge points with elementFromPoint,
 // and records the canvas zoom from its computed transform. Not an offsetWidth-based check.
 import { test, expect } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const OUT = path.join(__dirname, "..", "qa-artifacts", "marker-screen-size");
+const OUT = artifactDir("marker-screen-size");
 fs.mkdirSync(OUT, { recursive: true });
 const RESULTS = {};
 const VIEWPORTS = [{ w: 1440, h: 1024 }, { w: 1024, h: 768 }, { w: 390, h: 844 }];

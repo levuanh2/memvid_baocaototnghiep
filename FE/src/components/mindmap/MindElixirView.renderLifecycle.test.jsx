@@ -107,6 +107,12 @@ describe("MindElixir render lifecycle", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(12_000); });
     expect(host.querySelector('[data-mindmap-render-state="error"]')).toBeTruthy();
     expect(host.querySelector('button[data-action="retry-mindmap-render"]')).toBeTruthy();
+    // V93-F3 (agy review P2): the overlay covers the toolbar, so the error card itself offers the
+    // concept list, which works without the canvas.
+    const open = host.querySelector('button[data-action="open-concept-list"]');
+    expect(open?.textContent).toContain("Xem danh sách khái niệm");
+    await act(async () => { open.click(); });
+    expect(host.querySelector('[role="tree"][aria-label="Danh sách khái niệm"]')).toBeTruthy();
   });
 
   it("stays waiting, with no error, while the container never has size (hidden time is not budgeted)", async () => {

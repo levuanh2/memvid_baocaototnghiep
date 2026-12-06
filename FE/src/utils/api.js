@@ -89,6 +89,8 @@ export async function _appError(res) {
   const err = new Error(body?.error || `HTTP ${res.status}`);
   err.status = res.status;
   err.code = body?.error || `http_${res.status}`;
+  // The whole body, for machine fields next to the message (e.g. `ma`).
+  err.body = body;
   return err;
 }
 
@@ -103,6 +105,16 @@ async function _authJson(res) {
   }
   return body;
 }
+
+// One-time reset link made by the operator (V9.5). Token comes from the URL fragment.
+export const resetPassword = async ({ token, password }) => {
+  const res = await apiFetch(`/auth/password-reset`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token, password }),
+  });
+  return _authJson(res); // { ok: true }
+};
 
 export const registerUser = async ({ email, password, display_name }) => {
   const res = await apiFetch(`/auth/register`, {

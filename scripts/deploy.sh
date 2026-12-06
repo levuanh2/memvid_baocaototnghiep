@@ -151,8 +151,24 @@ compose build
 if [ -n "$DEPLOY_SHA" ]; then
   require_current_main "before migration"
 fi
+# V9.5 Phase D: no migration without a fresh, intact backup of THIS project for THIS release
+# (PostgreSQL dump, Storage, EC2 data). No override, break-glass included: fix the backup and
+# rerun. docs/release/v9.5/BACKUP_RUNBOOK.md, "Pre-migration backup gate".
+BACKUP_MANIFEST="${MEMVID_BACKUP_MANIFEST:-$BACKUP_DIR/release-backup.json}"
+log "step 5a/7: checking the pre-migration backup ($BACKUP_MANIFEST)"
+python3 "$SCRIPT_DIR/backup_gate.py" check --manifest "$BACKUP_MANIFEST" --env-file "$ENV_FILE" \
+  --release-sha "$APP_BUILD_SHA" \
+  || die "pre-migration backup gate refused — migration NOT run; the running backend was left as is"
 log "step 5/7: running database migration (scripts.run_migrations — the sanctioned production entry point)"
-compose run --rm -e ALEMBIC_ALLOW_PRODUCTION=1 backend python -m scripts.run_migrations --moi-truong production
+compose_migration backend python -m scripts.run_migrations --moi-truong production
+
+# `alembic upgrade head` exiting 0 only proves the revision was stamped. Prove the schema
+# from the catalogs before the new backend starts; read-only, never repairs anything. On
+# failure the old containers keep serving (nothing below runs) and the deploy fails.
+log "step 5b/7: verifying the database schema (scripts.verify_db_schema, read-only)"
+if ! compose_migration backend python -m scripts.verify_db_schema --moi-truong production; then
+  die "database verification failed after migration — new backend NOT started; the running one was left as is. Do not downgrade; follow docs/RUNBOOK_SUBMIT_KEY_INDEX.md"
+fi
 
 log "step 6/7: starting backend"
 if [ -n "$DEPLOY_SHA" ]; then

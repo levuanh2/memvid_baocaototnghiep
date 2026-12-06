@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 from typing import Any, List, Optional
 
-from langchain.retrievers import EnsembleRetriever
+from langchain_classic.retrievers import EnsembleRetriever
 from langchain_core.documents import Document
 from langchain_core.retrievers import BaseRetriever
 from pydantic import ConfigDict, Field

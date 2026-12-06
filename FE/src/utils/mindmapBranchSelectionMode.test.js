@@ -14,6 +14,103 @@ function buildParent({ id, topic }) {
 }
 
 describe("attachBranchSelectionMode", () => {
+  // V9.3 Task 6C: a web font that finishes after the markers were placed re-flows the topics
+  // without a DOM mutation; the markers must be re-placed on FontFaceSet "loadingdone".
+  it("re-places markers when web fonts finish loading, and stops listening on detach", async () => {
+    const fonts = new EventTarget();
+    const had = Object.getOwnPropertyDescriptor(document, "fonts");
+    Object.defineProperty(document, "fonts", { configurable: true, value: fonts });
+    try {
+      const container = document.createElement("div");
+      document.body.appendChild(container);
+      const main = document.createElement("me-main");
+      main.className = "rhs";
+      const parent = buildParent({ id: "a", topic: "Alpha" });
+      main.appendChild(parent);
+      container.appendChild(main);
+      const tpc = parent.querySelector("me-tpc");
+      let width = 100;
+      Object.defineProperty(tpc, "offsetLeft", { configurable: true, get: () => 0 });
+      Object.defineProperty(tpc, "offsetWidth", { configurable: true, get: () => width });
+      handle = attachBranchSelectionMode(container, { isActiveRef: { current: true }, isSelectedFn: () => false, onToggle: vi.fn() });
+      const check = () => container.querySelector("me-export-check");
+      expect(check().style.left).toContain("100px");
+      width = 124; // the web font arrived: the topic is wider now
+      fonts.dispatchEvent(new Event("loadingdone"));
+      expect(check().style.left).toContain("124px");
+      handle.detach(); handle = null;
+      width = 150;
+      fonts.dispatchEvent(new Event("loadingdone")); // no listener left: nothing throws or re-adds
+      expect(container.querySelector("me-export-check")).toBeNull();
+    } finally {
+      if (had) Object.defineProperty(document, "fonts", had); else delete document.fonts;
+    }
+  });
+
+  // XB-7 review (Codex P3): MindElixir replaces topics inside the same container. Each topic is
+  // observed once (re-observing one restarts its observation and re-fires the callback, which
+  // calls scan again), and a topic that left the DOM is unobserved instead of piling up.
+  it("observes each topic once and unobserves topics that were replaced", async () => {
+    const calls = [];
+    const Had = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      observe(el) { calls.push(["observe", el]); }
+      unobserve(el) { calls.push(["unobserve", el]); }
+      disconnect() { calls.push(["disconnect"]); }
+    };
+    try {
+      const container = document.createElement("div");
+      document.body.appendChild(container);
+      const first = buildParent({ id: "a", topic: "Alpha" });
+      container.appendChild(first);
+      const tpcA = first.querySelector("me-tpc");
+      handle = attachBranchSelectionMode(container, { isActiveRef: { current: true }, isSelectedFn: () => false, onToggle: vi.fn() });
+      handle.resync();
+      handle.resync();
+      expect(calls.filter(([op, el]) => op === "observe" && el === tpcA)).toHaveLength(1);
+
+      first.replaceWith(buildParent({ id: "b", topic: "Beta" })); // MindElixir re-render
+      handle.resync();
+      const tpcB = container.querySelector("me-tpc");
+      expect(calls).toContainEqual(["unobserve", tpcA]);
+      expect(calls.filter(([op, el]) => op === "observe" && el === tpcB)).toHaveLength(1);
+    } finally {
+      globalThis.ResizeObserver = Had;
+    }
+  });
+
+  // Codex delta P3: pruning must also run while selection mode is inactive, and a topic that left
+  // this container (moved elsewhere, still connected) is no longer ours to observe.
+  it.each([
+    ["replaced while the mode is inactive", (first, _container, isActiveRef) => {
+      isActiveRef.current = false;
+      first.replaceWith(buildParent({ id: "b", topic: "Beta" }));
+    }],
+    ["moved out of this container", (first) => { document.body.appendChild(first); }],
+  ])("unobserves a topic %s", async (_name, change) => {
+    const calls = [];
+    const Had = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      observe(el) { calls.push(["observe", el]); }
+      unobserve(el) { calls.push(["unobserve", el]); }
+      disconnect() { calls.push(["disconnect"]); }
+    };
+    try {
+      const container = document.createElement("div");
+      document.body.appendChild(container);
+      const first = buildParent({ id: "a", topic: "Alpha" });
+      container.appendChild(first);
+      const tpcA = first.querySelector("me-tpc");
+      const isActiveRef = { current: true };
+      handle = attachBranchSelectionMode(container, { isActiveRef, isSelectedFn: () => false, onToggle: vi.fn() });
+      change(first, container, isActiveRef);
+      handle.resync();
+      expect(calls).toContainEqual(["unobserve", tpcA]);
+    } finally {
+      globalThis.ResizeObserver = Had;
+    }
+  });
+
   it("injects no checkbox while inactive", async () => {
     const container = document.createElement("div");
     document.body.appendChild(container);

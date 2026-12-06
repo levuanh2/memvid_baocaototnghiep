@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { evidenceDir } from "../playwright.output.js";
 
 // PR #121/#148 renamed the result-page review action "Xem lại 2 câu cần ôn" ->
 // "Xem lại câu chưa đúng" (owner-approved; a partial answer is "chưa đúng", not "sai").
@@ -12,7 +13,8 @@ async function expectTwoInReview(page) {
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-const evidence = (name) => `../docs/ui-ux-v4-design/round7-qa-evidence/${name}.png`;
+const EVIDENCE_DIR = evidenceDir("ui-ux-v4-design/round7-qa-evidence");
+const evidence = (name) => resolve(EVIDENCE_DIR, `${name}.png`);
 
 async function noHorizontalOverflow(page) {
   const overflow = await page.evaluate(() => ({
@@ -386,7 +388,7 @@ test("visual metrics: tablet rail containment and destructive action contrast", 
     expect.soft(acknowledgementBox?.height || 0, `${theme} acknowledgement target height`).toBeGreaterThanOrEqual(44);
   }
 
-  const outputDir = resolve("..", "docs", "ui-ux-v4-design", "round7-qa-evidence");
+  const outputDir = EVIDENCE_DIR;
   mkdirSync(outputDir, { recursive: true });
   const label = process.env.R71_METRICS_LABEL || "final";
   writeFileSync(resolve(outputDir, `visual-metrics-${label}.json`), `${JSON.stringify(report, null, 2)}\n`);
@@ -505,7 +507,7 @@ test("visual metrics: mobile targets, local overflow and Quiz semantic contrast"
   expect.soft(report.layouts.review820.contained).toBe(true);
   expect.soft(report.layouts.review820.overlap).toBe(false);
 
-  const outputDir = resolve("..", "docs", "ui-ux-v4-design", "round7-qa-evidence");
+  const outputDir = EVIDENCE_DIR;
   mkdirSync(outputDir, { recursive: true });
   const label = process.env.R71_METRICS_LABEL || "final";
   writeFileSync(resolve(outputDir, `interaction-metrics-${label}.json`), `${JSON.stringify(report, null, 2)}\n`);

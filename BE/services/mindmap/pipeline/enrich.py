@@ -148,7 +148,8 @@ def enrich_branches(mm_input: dict, skeleton_nodes: list[dict], *, model: str,
                     cancel_cb: Optional[Callable[[], bool]] = None,
                     job_id: str = "", usage_context=None) -> tuple[list[dict], bool]:
     t = _Timer()
-    if os.getenv("SKIP_MODEL_LOAD") == "1":
+    from app.clients.llm_factory import llm_disabled
+    if llm_disabled():
         # Không có LLM = khung xương chưa được làm giàu — phải khai degraded,
         # không được im lặng trả skeleton như bản "hoàn chỉnh".
         _log(job_id, "error", t.ms(), {"stage": "enrich", "reason": "skip_model_load",

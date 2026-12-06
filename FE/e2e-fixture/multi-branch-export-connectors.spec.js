@@ -1,10 +1,12 @@
 import { expect, test } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
+import { renderArtifact } from "./renderArtifact.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const OUT = path.join(HERE, "..", "qa-artifacts", "multi-branch-export-connectors");
+const OUT = artifactDir("multi-branch-export-connectors");
 const marker = (id) => `me-export-check[data-node-id="${id}"]`;
 
 async function installOffscreenGeometryTrace(page) {
@@ -93,7 +95,7 @@ async function exportMixedBranchSvg(page, ids) {
 }
 
 async function inspectExportedTopology(page, svg, edges) {
-  await page.setContent(svg);
+  await renderArtifact(page, svg);
   return page.evaluate((expectedEdges) => {
     const nodeRects = Object.fromEntries([...document.querySelectorAll("me-tpc[data-nodeid]")].map((topic) => {
       const rect = topic.getBoundingClientRect();

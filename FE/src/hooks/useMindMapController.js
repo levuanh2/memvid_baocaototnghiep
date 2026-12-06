@@ -5,6 +5,7 @@
 // whoever owns both the canvas and the Inspector (WorkspaceContainer/MainLayout),
 // so both consume the SAME state instead of two copies of it.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { revealMindNode } from "../utils/revealMindNode";
 import { buildGraphIndex, relationsFor, headingPath, findNodeByChunk as findNodeByChunkInIndex, allNodeSummaries } from "../utils/mindmapGraph";
 import { useStudyContext } from "../study/useStudyContext";
 
@@ -112,13 +113,9 @@ export function useMindMapController(data) {
     if (!preserveExportIntent) setLastSelectedForExport(null);
   }, []);
 
-  const jumpTo = useCallback((id) => {
-    const mind = mindRef.current;
-    const tpc = mind?.findEle?.(id);
-    if (!tpc) return;
-    mind.selectNode(tpc);
-    mind.scrollIntoView?.(tpc, true);
-  }, []);
+  // V93-F3: opens collapsed ancestors first (revealMindNode); before, a node inside a collapsed
+  // branch had no element and jumpTo silently did nothing.
+  const jumpTo = useCallback((id) => { revealMindNode(mindRef.current, id); }, []);
 
   // Feature Pack A (Research Timeline) — a timeline entry's "Jump" must be
   // real or absent, never a dead click (per review). `sidecarRef` is built

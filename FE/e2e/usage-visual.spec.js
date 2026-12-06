@@ -1,15 +1,14 @@
 import { test, expect } from "@playwright/test";
+import { evidenceDir } from "../playwright.output.js";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { registerAndEnterApp } from "./fixtures.js";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const evidenceDir = path.resolve(__dirname, "../../docs/qa-screenshots/usage-metering");
+const EVIDENCE_DIR = evidenceDir("qa-screenshots/usage-metering");
 
 test("usage popover stays readable on desktop and mobile", async ({ browser }) => {
-  fs.mkdirSync(evidenceDir, { recursive: true });
+  fs.mkdirSync(EVIDENCE_DIR, { recursive: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
 
@@ -37,7 +36,7 @@ test("usage popover stays readable on desktop and mobile", async ({ browser }) =
   const dialog = page.getByRole("dialog", { name: "Mức sử dụng AI" });
   await expect(dialog).toBeVisible();
   await page.screenshot({
-    path: path.join(evidenceDir, "usage-desktop-1440x900.png"),
+    path: path.join(EVIDENCE_DIR, "usage-desktop-1440x900.png"),
     fullPage: true,
   });
 
@@ -48,7 +47,7 @@ test("usage popover stays readable on desktop and mobile", async ({ browser }) =
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(390);
   await page.screenshot({
-    path: path.join(evidenceDir, "usage-mobile-390x844.png"),
+    path: path.join(EVIDENCE_DIR, "usage-mobile-390x844.png"),
     fullPage: true,
   });
 

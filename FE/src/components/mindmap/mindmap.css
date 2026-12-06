@@ -13,7 +13,7 @@
    viewport instead of collapsing to content height. */
 .me-container { width: 100%; height: 100%; min-height: 0; }
 .me-container { outline: none; }
-.me-container :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.me-container :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 
 /* Render lifecycle: keep the canvas sized while Mind Elixir settles, but block
    accidental node/toolbar interaction until connector geometry is validated. */
@@ -94,20 +94,20 @@ html.dark .me-container { --mm-relation: #7e90c4; }
    `--selected`) draws independently of this box's fill/border and is
    unaffected either way. */
 .me-container me-root me-tpc:not([data-export-source-role="section"]):not([data-export-source-role="concept"]):not([data-export-source-role="detail"]) {
-  font-family: Aptos, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--font-display);
   font-weight: 600;
   font-size: 16px;
   line-height: 1.25;
   letter-spacing: normal;
   background: var(--accent-cta) !important;
-  color: #fff !important;
+  color: var(--on-primary) !important;
   border: 0 !important;
   border-radius: 8px !important;
   padding: 8px 16px !important;
   max-width: 260px;
 }
 .me-container me-main > me-wrapper > me-parent > me-tpc {
-  font-family: Aptos, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--font-display);
   font-weight: 600;
   font-size: 14px;
   line-height: 1.3;
@@ -116,7 +116,7 @@ html.dark .me-container { --mm-relation: #7e90c4; }
   border-radius: 6px !important;
 }
 .me-container me-main me-wrapper me-wrapper > me-parent > me-tpc {
-  font-family: Aptos, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--font-display);
   font-size: 13px;
   font-weight: 500;
   line-height: 1.3;
@@ -174,7 +174,7 @@ html.dark .me-container { --mm-relation: #7e90c4; }
    not only jsdom. `color` is set alongside it for the same at-root-position
    safety net, matching `--main-color` (section's actual live text color). */
 .mm-export-offscreen me-tpc[data-export-source-role="section"] {
-  font-family: Aptos, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--font-display);
   font-weight: 600;
   font-size: 14px;
   line-height: 1.3;
@@ -187,7 +187,7 @@ html.dark .me-container { --mm-relation: #7e90c4; }
 }
 
 .mm-export-offscreen me-tpc[data-export-source-role="concept"] {
-  font-family: Aptos, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--font-display);
   font-weight: 500;
   font-size: 13px;
   line-height: 1.3;
@@ -200,7 +200,7 @@ html.dark .me-container { --mm-relation: #7e90c4; }
 }
 
 .mm-export-offscreen me-tpc[data-export-source-role="detail"] {
-  font-family: Aptos, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--font-display);
   font-weight: 400;
   font-size: 12px;
   line-height: 1.35;
@@ -737,34 +737,46 @@ html.dark .me-container { --mm-relation: #7e90c4; }
    a real child would become the click target instead of <me-epd> itself
    and silently break the toggle. */
 .map-container me-epd.mm-epd {
-  /* mind-elixir's own base rule sets width/height:18px and background-image
-     to its default plus/minus glyph; override the glyph only — width/height
-     and the top/left percentage math elsewhere in this stylesheet all
-     assume that native 18px box, and changing it would misposition every
-     caret relative to its node. The 40px hit target below is layered on
-     top via ::before instead, so the visible icon can stay small while the
-     clickable area meets the 40x40 floor. */
+  /* NODE-HIT-1 (V9.3 final QA). The 18px box mind-elixir positions is kept (its top/left/right
+     math is unchanged); padding grows it to a 40x40 hit target and the same negative margin puts
+     the 18px content box back exactly where it was. The padding only grows AWAY from the caret's
+     own node: by default the caret sits on the node's bottom edge, so it grows down and sideways;
+     a main-branch caret sits on the node's outer side (rules below).
+     Why not a ::before inset as before: (1) Chromium and Firefox clip hit-testing to the host's
+     mask-image, so a masked host's ::before was never clickable there (the "40px" target was the
+     18px glyph); (2) WebKit does not clip it, and the symmetric inset reached over the centre of a
+     short node, so in Safari a click on that node collapsed its branch. The glyph is therefore a
+     masked ::before inside the content box, and the host itself is not masked. */
+  --mm-epd-pt: 0px; --mm-epd-pr: 11px; --mm-epd-pb: 22px; --mm-epd-pl: 11px;
+  /* collapsed = chevron-right; .minus (expanded) = chevron-down */
+  --mm-epd-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='9 18 15 12 9 6'/%3E%3C/svg%3E");
+  box-sizing: content-box;
+  padding: var(--mm-epd-pt) var(--mm-epd-pr) var(--mm-epd-pb) var(--mm-epd-pl);
+  margin: calc(-1 * var(--mm-epd-pt)) calc(-1 * var(--mm-epd-pr)) calc(-1 * var(--mm-epd-pb)) calc(-1 * var(--mm-epd-pl));
   background-image: none;
+  background-color: transparent;
+}
+.map-container .lhs > me-wrapper > me-parent > me-epd.mm-epd { --mm-epd-pt: 11px; --mm-epd-pr: 0px; --mm-epd-pb: 11px; --mm-epd-pl: 22px; }
+.map-container .rhs > me-wrapper > me-parent > me-epd.mm-epd { --mm-epd-pt: 11px; --mm-epd-pr: 22px; --mm-epd-pb: 11px; --mm-epd-pl: 0px; }
+/* The visible caret: an 18px masked square in the content box. A pseudo-element is painted and
+   hit-tested as its host (no DOM identity), so mind-elixir's raw-tagName click check still sees
+   <me-epd>. It takes no hits itself (pointer-events: none): the host's padded box is the target. */
+/* mind-elixir paints its own expanded circle with `background-image: ... !important`. The base rule
+   above clears the collapsed one; this clears that one too. While the host was masked the image was
+   hidden by the mask; now it would fill the whole padded box. */
+.map-container me-parent me-epd.mm-epd.minus { background-image: none !important; }
+.map-container me-epd.mm-epd.minus { --mm-epd-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E"); }
+.map-container me-epd.mm-epd::before {
+  content: "";
+  position: absolute;
+  left: var(--mm-epd-pl); top: var(--mm-epd-pt);
+  width: 18px; height: 18px;
+  background-color: var(--text-secondary);
   -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
   -webkit-mask-position: center; mask-position: center;
   -webkit-mask-size: 14px 14px; mask-size: 14px 14px;
-  background-color: var(--text-secondary);
-  /* collapsed = chevron-right */
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='9 18 15 12 9 6'/%3E%3C/svg%3E");
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='9 18 15 12 9 6'/%3E%3C/svg%3E");
-}
-.map-container me-epd.mm-epd.minus {
-  /* expanded = chevron-down */
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
-}
-/* Enlarge the clickable/tappable area to ~40x40 without moving the visible
-   18px box mind-elixir positions via its own top/left math. A pseudo-
-   element's painted area is still attributed to its host element on click
-   (pseudo-elements have no DOM identity of their own to become
-   event.target), so this is safe under the raw-tagName click check above. */
-.map-container me-epd.mm-epd::before {
-  content: ""; position: absolute; inset: -11px;
+  -webkit-mask-image: var(--mm-epd-glyph); mask-image: var(--mm-epd-glyph);
+  pointer-events: none;
 }
 /* Visibility: mind-elixir's own default already keeps the COLLAPSED-state
    glyph always visible (opacity:.8, no gating — a real fully-hidden branch
@@ -772,18 +784,35 @@ html.dark .me-container { --mm-relation: #7e90c4; }
    state glyph until hover/touch. `:has()` extends that same fade-in rule to
    keyboard focus and to the node currently being selected, per spec
    ("hiện rõ khi hover, focus hoặc node đang selected"). */
-.map-container me-parent:has(> me-tpc.selected) me-epd.mm-epd.minus,
-.map-container me-epd.mm-epd.minus:focus-visible {
+.map-container me-parent:has(> me-tpc.selected) me-epd.mm-epd.minus {
   opacity: .8;
 }
-.map-container me-epd.mm-epd:focus-visible {
+/* The `.minus` selectors are listed for specificity: they must beat every .8 rule for expanded
+   carets, so a focused caret and its ring are fully opaque. The selected-node one is needed because
+   `:has()` takes its argument's specificity (0,4,3 above). */
+.map-container me-epd.mm-epd:focus-visible,
+.map-container me-epd.mm-epd.minus:focus-visible,
+.map-container me-parent:has(> me-tpc.selected) me-epd.mm-epd.minus:focus-visible {
   opacity: 1;
-  /* Phase C Round 2: keyboard focus is interactive, not a status signal —
-     accent only (was forest, with a dead accent fallback since --forest is
-     always declared). */
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 4px;
+  /* The host is the padded 40px hit box (NODE-HIT-1), so an outline here would sit off-centre
+     around invisible padding. The ring is drawn by ::before around the visible 18px glyph instead
+     (an outline there would be clipped by its mask): a 28px box = 18px + 2px offset + 3px ring, a
+     second mask layer for the ring, accent --focus for the ring and the glyph colour inside.
+     Phase C Round 2: keyboard focus is interactive, not a status signal — accent only. */
+  outline: none;
+}
+.map-container me-epd.mm-epd:focus-visible::before {
+  left: calc(var(--mm-epd-pl) - 5px); top: calc(var(--mm-epd-pt) - 5px);
+  width: 28px; height: 28px;
+  background: linear-gradient(var(--text-secondary), var(--text-secondary)) center / 18px 18px no-repeat, var(--focus);
+  -webkit-mask-image: var(--mm-epd-glyph), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28' fill='none' stroke='%23000' stroke-width='3'%3E%3Crect x='1.5' y='1.5' width='25' height='25' rx='5'/%3E%3C/svg%3E");
+  mask-image: var(--mm-epd-glyph), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28' fill='none' stroke='%23000' stroke-width='3'%3E%3Crect x='1.5' y='1.5' width='25' height='25' rx='5'/%3E%3C/svg%3E");
+  -webkit-mask-size: 14px 14px, 100% 100%; mask-size: 14px 14px, 100% 100%;
+  -webkit-mask-position: center, 0 0; mask-position: center, 0 0;
+}
+@media (forced-colors: active) {
+  /* Forced colours may drop the painted ring; keep a system outline (around the hit box). */
+  .map-container me-epd.mm-epd:focus-visible { outline: 3px solid CanvasText; outline-offset: 2px; }
 }
 /* Hidden-descendant-count badge — a data attribute, not a DOM child (same
    raw-tagName constraint as the icon swap above). `content: attr(...)`
@@ -792,7 +821,7 @@ html.dark .me-container { --mm-relation: #7e90c4; }
 .map-container me-epd.mm-epd[data-hidden-count]::after {
   content: "+" attr(data-hidden-count);
   position: absolute;
-  left: 100%; top: 50%; transform: translateY(-50%);
+  left: calc(100% - var(--mm-epd-pr)); top: calc(var(--mm-epd-pt) + 9px); transform: translateY(-50%);
   margin-left: 3px;
   padding: 0 4px;
   min-width: 14px;
@@ -865,18 +894,18 @@ html.dark .me-container { --mm-relation: #7e90c4; }
   pointer-events: auto;
 }
 .map-container me-export-check:hover .mm-export-check__dot {
-  box-shadow: 0 0 0 3px rgba(18, 108, 242, 0.18);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent);
 }
 .map-container me-export-check.is-checked .mm-export-check__dot {
-  background: #126CF2;
-  border-color: #126CF2;
+  background: var(--accent-cta);
+  border-color: var(--accent-cta);
 }
 .map-container me-export-check.is-checked .mm-export-check__dot::after {
   content: "";
   position: absolute;
   left: calc(6px * var(--mm-marker-inv, 1)); top: calc(3px * var(--mm-marker-inv, 1));
   width: calc(4px * var(--mm-marker-inv, 1)); height: calc(8px * var(--mm-marker-inv, 1));
-  border: solid #fff; border-width: 0 calc(2px * var(--mm-marker-inv, 1)) calc(2px * var(--mm-marker-inv, 1)) 0;
+  border: solid var(--on-primary); border-width: 0 calc(2px * var(--mm-marker-inv, 1)) calc(2px * var(--mm-marker-inv, 1)) 0;
   transform: rotate(45deg);
 }
 /* Auto-context: an ancestor pulled in to keep the explicit picks connected
@@ -886,16 +915,16 @@ html.dark .me-container { --mm-relation: #7e90c4; }
    chosen". Clicking it suppresses (handled in mindmapBranchSelectionMode.js,
    not here), which drops it to the plain/.is-auto-suppressed look below. */
 .map-container me-export-check.is-auto-context .mm-export-check__dot {
-  background: rgba(18, 108, 242, 0.14);
+  background: var(--brand-soft);
   border-style: dashed;
-  border-color: #126CF2;
+  border-color: var(--accent-cta);
 }
 .map-container me-export-check.is-auto-context .mm-export-check__dot::after {
   content: "";
   position: absolute;
   left: calc(5.5px * var(--mm-marker-inv, 1)); top: calc(8.5px * var(--mm-marker-inv, 1));
   width: calc(9px * var(--mm-marker-inv, 1)); height: calc(2px * var(--mm-marker-inv, 1));
-  background: #126CF2;
+  background: var(--accent-cta);
   border-radius: 1px;
 }
 /* Suppressed auto-context: user clicked it off. Plain dot (same as an
@@ -911,7 +940,7 @@ html.dark .me-container { --mm-relation: #7e90c4; }
 }
 .map-container me-export-check:focus-visible .mm-export-check__dot {
   box-shadow: 0 0 0 calc(2px * var(--mm-marker-inv, 1)) var(--bg-card, #fff),
-              0 0 0 calc(4px * var(--mm-marker-inv, 1)) #126CF2;
+              0 0 0 calc(4px * var(--mm-marker-inv, 1)) var(--focus);
 }
 
 /* Selection bar — "Đã chọn N nhánh · Xóa chọn · Tiếp tục · Hủy", overlaid
@@ -943,10 +972,10 @@ html.dark .me-container { --mm-relation: #7e90c4; }
 .mm-selection-bar { bottom: 64px; max-width: calc(100% - 32px); }
 .mm-selection-bar__hint { color: var(--text-secondary); }
 .mm-selection-bar__badge {
-  padding: 2px 10px; border-radius: 999px; background: #126CF2; color: #fff; font-weight: 600;
+  padding: 2px 10px; border-radius: 999px; background: var(--accent-cta); color: var(--on-primary); font-weight: 600;
 }
 .mm-selection-bar__primary {
-  background: #126CF2 !important; color: #fff !important; font-weight: 600;
+  background: var(--accent-cta) !important; color: var(--on-primary) !important; font-weight: 600;
 }
 .mm-selection-bar__primary:disabled { opacity: .4; }
 /* Narrow screens: full-width bottom bar with the device safe area; legend hides
@@ -972,4 +1001,28 @@ html.dark .me-container { --mm-relation: #7e90c4; }
 .mm-fullscreen-corner {
   min-width: 40px;
   min-height: 40px;
+}
+
+/* V93-F3 (N9/P7): linear concept list. A panel over the canvas (right side), above the render
+   overlay (z 30) so it stays usable when the canvas is not ready or failed. Full width on phones. */
+.mm-concept-panel {
+  position: absolute; top: 12px; right: 12px; bottom: 12px; z-index: 35;
+  width: min(340px, calc(100% - 24px)); display: flex; flex-direction: column;
+  background: var(--bg-card); color: var(--text-primary);
+  border: 1px solid var(--border-color); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+.mm-concept-panel__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 4px 14px; }
+.mm-concept-panel__head h2 { font: 600 0.9375rem/1.3 var(--font-display); margin: 0; }
+.mm-concept-panel__hint { padding: 0 14px 8px; font-size: 0.75rem; color: var(--text-secondary); border-bottom: 1px solid var(--border-color); }
+.mm-concept-panel .concept-list { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 6px; list-style: none; }
+.mm-concept-panel .concept-list__empty { padding: 14px; }
+.concept-list__item {
+  min-height: 40px; display: flex; align-items: center; padding-block: 6px; padding-inline-end: 10px;
+  border-radius: 7px; font-size: 0.875rem; line-height: 1.35; cursor: pointer; color: var(--text-primary);
+}
+.concept-list__item:hover { background: var(--bg-elevated, var(--bg-base)); }
+.concept-list__item.is-selected { background: color-mix(in srgb, var(--accent) 14%, transparent); font-weight: 600; }
+.concept-list__item:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+@media (max-width: 560px) {
+  .mm-concept-panel { top: 52px; right: 8px; left: 8px; bottom: 8px; width: auto; }
 }
