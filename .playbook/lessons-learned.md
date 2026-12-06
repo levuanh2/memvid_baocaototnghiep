@@ -4726,3 +4726,11 @@ it with monkeypatch, and one test asserts the shipped set is empty.
 
 **Prevention:** a destructive tool's target check must compare against something the caller
 cannot supply on the same command line.
+
+## A cancelled smoke job is not a hang until its progress says so (V9.6)
+
+Firefox and WebKit fixture smoke run 347 tests on one worker. On 2026-12-06 several runs were
+cancelled at the 30-minute limit after 300-342 tests, with no stuck test. `CI / required` turns a
+cancelled job into a failure, so the PRs looked red. Read the last `✓`/`✘` count in the job log
+before calling it a hang. The budget was raised to 45 minutes; no test, retry or allowance
+changed.
