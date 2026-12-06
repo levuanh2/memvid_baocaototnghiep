@@ -4573,42 +4573,6 @@ executed tests, and on any given smoke spec with no test for the engine; outputs
 Prevention: when a script replaces an exit code, list every way the runner signals failure and
 add a regression test for each (`scripts/xb-smoke-verdict.test.js`).
 
-## A new scenario inserted mid-way through another one empties its log (V9.5 Phase D)
-
-Adding the backup-gate scenarios to `test_deploy_pinning.sh` right after scenario A's first
-`pass` put a `reset_controls` before A's owner-URL assertions; they then grepped an empty-ish
-log and passed vacuously. `test_deploy_guard_mutations.sh` caught it (`owner-url-not-passed
-escaped the harness`). Rule: new scenarios go after the last assertion of the previous one, and
-every new guard gets its own mutation (`backup-gate-ignored`).
-
-## Storage restore: trust the backup's own identity, encode every key segment (V9.5, #254)
-
-Codex review of #254 found three real gaps, all fixed with tests:
-- **Deny ref from the caller:** `--deny-ref` was only checked against `--expect-ref`. A mistyped deny ref with URL and expect-ref both on production allowed an upload into an empty production bucket. Now the denied project is the backup's own `summary.json` `project_ref`, and the target must differ from it.
-- **Key traversal:** `quote(key)` keeps `/`, so `../otherbucket/x` was normalised by `requests` into another bucket. Now `object_url()` refuses empty, `.`, `..`, control and backslash segments and encodes each segment with `safe=""`. Unsafe keys in a listing are counted as failed and never fetched.
-- **Verify read only the manifest rows:** a `.partial` run or a manifest with a dropped row verified clean, and restore uploaded the subset. Now verify also requires a final name, `status: complete`, 0 failed, and listed = stored = rows with matching bytes.
-
-**Prevention:** a safety check that compares two caller-supplied values protects against typos of one, not of both. Bind to identity recorded by the tool itself.
-
-## A backup gate must check content, not labels (V9.5, #255)
-
-The first gate (6ead15c) passed its own fixture, which was made of `PGDMP fake dump bytes`, an
-empty Storage manifest and `tar bytes`. In other words it only checked JSON fields and checksums
-the operator supplied. Codex found three gaps:
-- **Fabricated content:** passed.
-- **Wrong project:** a real dump of another project passed. The report's `source` was never compared with the deploy's ref.
-- **Age window:** artifacts were dated against `created_utc - 24 h`, so they could be ~48 h old.
-
-**Fix:**
-- PGDMP magic, size and table count; dump `source` bound to `db.<ref>` or `postgres.<ref>`.
-- Full `storage_backup.verify` and at least one object.
-- gzip decompressed to the end, because `tarfile` alone accepted a truncated file whose sidecar matched. The tests caught this.
-- Every artifact must be younger than 24 h from now.
-- 27 tests.
-
-**Prevention:** build the test fixture from realistic artifacts. A fixture of placeholders proves the gate accepts placeholders. Residual risk: an operator with root fabricating a consistent set needs signed provenance (owner decision).
-
-
 ## `pg_dump --schema=public` restores only into a database without `public` (V9.4 GATE-1 drill, 2026-12-03)
 
 PG15+ `pg_dump -n public` emits `CREATE SCHEMA public`; every new database already has it, so a
@@ -4693,39 +4657,6 @@ Two runs in one second share a `%Y%m%d-%H%M%S` name, and `mv` silently replaces 
 directory inside an existing one. Reserve names with exclusive creation (`mktemp`, `O_EXCL`,
 `open(..., "x")`), publish the checksum before the artifact it vouches for, refuse an existing
 destination before any destructive step, and use `mv -T` for directories. Test with a frozen clock.
-
-## Two tools that share a file format need one test that uses both (V9.5, #255 round 2)
-
-The gate parsed the drill report's `source` as a URL with a user name. The drill actually writes
-`sanitize(url)`, which is `host:port/db` with no scheme and no user. So the gate would refuse
-every genuine production backup: fail-closed, but a deploy outage (Codex round 2 P1).
-
-The gate's tests passed because their fixture was hand-written in the format the gate expected.
-On a pooler URL the sanitized `source` cannot name the project anyway: every project in a region
-shares the pooler host.
-
-**Fix:**
-- The drill writes `source_ref`, from host `db.<ref>` or pooler user `postgres.<ref>` on
-  `*.pooler.supabase.com`. It never includes a secret.
-- The gate compares `source_ref` with the deploy's ref.
-- The gate tests build the report with the drill's own `sanitize()` and `source_ref()`.
-
-**Prevention:** when one tool reads what another writes, the reader's test fixture comes from the
-writer's code, never from a copy of the format typed by hand.
-
-## A restore target needs identity from outside the request (V9.5, #254 round 2)
-
-Binding `--deny-ref` to the backup's own `summary.json` closed one mislabel: production restored
-onto itself. It left another open. Take a backup of test project A, set `--deny-ref A`, and
-point the target at production B: every label check passed (Codex round 2 P1). Every value
-checked came from the caller or from a file the caller controls.
-
-**Fix:** `APPROVED_TEST_REFS` in `storage_backup.py`, changed only through a reviewed PR and
-empty as shipped. Every restore is refused until the owner adds a free test project. Tests set
-it with monkeypatch, and one test asserts the shipped set is empty.
-
-**Prevention:** a destructive tool's target check must compare against something the caller
-cannot supply on the same command line.
 
 ## A cancelled smoke job is not a hang until its progress says so (V9.6)
 
