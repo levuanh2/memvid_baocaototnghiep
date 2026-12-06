@@ -135,3 +135,9 @@
 .library-resume__name { color: var(--text-primary); font-size: 16px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .library-resume__cta { min-height: 44px; }
 @media (max-width: 450px) { .library-resume__cta { width: 100%; justify-content: center; } }
+
+/* A11Y-1 (V9.6, Codex #263 P2): a touch pointer gets 44px at every width, not only below 768px. */
+@media (pointer: coarse) {
+  .library-views__item { min-height: 44px; }
+  .study-card__menu-trigger { width: 44px; height: 44px; }
+}

@@ -34,14 +34,17 @@ async function open(page, url, width) {
 
 async function expectFloor(locator, floor) {
   await expect(locator).toBeVisible();
+  // Raw size, not rounded: 39.6 must fail. 0.01px absorbs float noise (Firefox reports a 44px box
+  // as 43.99999237).
   const box = await locator.boundingBox();
-  expect.soft(Math.round(box.height), `height of ${locator}`).toBeGreaterThanOrEqual(floor);
-  expect.soft(Math.round(box.width), `width of ${locator}`).toBeGreaterThanOrEqual(floor);
+  expect.soft(box.height, `height of ${locator}`).toBeGreaterThanOrEqual(floor - 0.01);
+  expect.soft(box.width, `width of ${locator}`).toBeGreaterThanOrEqual(floor - 0.01);
 }
 
 const LIBRARY = {
   wide: (p) => [
     p.getByRole("button", { name: "Tạo bộ sưu tập" }),
+    p.getByRole("button", { name: "Sửa Học kỳ 1" }),
     p.getByRole("button", { name: /^Học kỳ 1/ }),
     p.getByRole("group", { name: "Xem tài liệu" }).getByRole("button", { name: /^Tất cả/ }),
     p.getByRole("button", { name: "Tuỳ chọn tài liệu" }),
@@ -51,6 +54,7 @@ const LIBRARY = {
   ],
   narrow: (p) => [
     p.getByRole("combobox").first(),
+    p.getByRole("button", { name: "Tuỳ chọn tài liệu" }),
     p.getByRole("button", { name: /^Lọc/ }),
     p.getByRole("button", { name: /^Xem gọn/ }),
     p.getByRole("link", { name: "Tổng quan" }).first(),
@@ -80,3 +84,19 @@ for (const [width, floor, lib, ws] of [[1440, 40, "wide", "wide"], [1024, 40, "w
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   });
 }
+
+// Codex V9.6 #263 P2: a touch laptop or landscape tablet (coarse pointer, wide screen) gets the
+// 44px floor too. hasTouch makes (pointer: coarse) match in Chromium, Firefox and WebKit.
+test.describe("coarse pointer", () => {
+  test.use({ hasTouch: true });
+  for (const [width, lib, ws] of [[1440, "wide", "wide"], [1024, "wide", "narrow"]]) {
+    test(`${width}px touch: Library and Workspace controls are at least 44px`, async ({ page }) => {
+      await open(page, "/app/study", width);
+      expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
+      await expect(page.getByRole("heading", { name: "Thư viện học tập" })).toBeVisible();
+      for (const c of LIBRARY[lib](page)) await expectFloor(c, 44);
+      await open(page, "/app", width);
+      for (const c of WORKSPACE[ws](page)) await expectFloor(c, 44);
+    });
+  }
+});

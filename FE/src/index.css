@@ -1491,3 +1491,6 @@ html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-mo
     min-height: 44px;
   }
 }
+@media (pointer: coarse) {
+  .source-filter-trigger { flex-basis: 44px; width: 44px; height: 44px; }
+}
