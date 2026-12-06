@@ -345,12 +345,11 @@ def test_an_existing_out_dir_readable_by_others_is_refused(tmp_path):
 
 def test_resume_refuses_a_run_of_another_project(tmp_path):
     fake = FakeStorage(OBJS, fail={"user-0/doc-0/file 0.pdf": 99})
-    run = sb.backup(env(), REF, tmp_path, s=fake)
-    other = run.with_name(run.name.replace(REF, PROD))
-    run.rename(other)
-    fake.gets.clear()
+    run = sb.backup(env(PROD), PROD, tmp_path, s=FakeStorage(OBJS, fail={"user-0/doc-0/file 0.pdf": 99}))
+    renamed = run.with_name(run.name.replace(PROD, REF))  # the name alone must not be trusted
+    run.rename(renamed)
     with pytest.raises(sb.Refused, match="another project"):
-        sb.backup(env(), REF, tmp_path, resume=other, s=fake)
+        sb.backup(env(), REF, tmp_path, resume=renamed, s=fake)
     assert fake.gets == []
 
 
@@ -376,3 +375,45 @@ def test_resume_refetches_an_object_rewritten_at_the_same_size(tmp_path):
     row = next(x for x in sb.read_manifest(final) if x["key"] == changed)
     assert (final / "objects" / row["sha256"]).read_bytes() == new
     assert sb.verify(final) == []
+
+
+def interrupted_run(tmp_path, monkeypatch):
+    """A run killed during the download loop: run.json and some manifest rows, no summary."""
+    fake = FakeStorage(OBJS)
+    calls = {"n": 0}
+    real = sb._download
+
+    def die_after_three(*a, **k):
+        calls["n"] += 1
+        if calls["n"] > 3:
+            raise KeyboardInterrupt
+        return real(*a, **k)
+    monkeypatch.setattr(sb, "_download", die_after_three)
+    with pytest.raises(KeyboardInterrupt):
+        sb.backup(env(), REF, tmp_path, s=fake)
+    monkeypatch.setattr(sb, "_download", real)
+    (run,) = [p for p in tmp_path.iterdir() if p.name.endswith(".partial")]
+    assert not (run / "summary.json").exists() and len(sb.read_manifest(run)) == 3
+    return run
+
+
+def test_resume_of_an_interrupted_run_refuses_another_bucket(tmp_path, monkeypatch):
+    run = interrupted_run(tmp_path, monkeypatch)  # a "documents" run, killed before its summary
+    fake = FakeStorage(OBJS)
+    with pytest.raises(sb.Refused, match="another project or bucket"):
+        sb.backup({**env(), "SUPABASE_STORAGE_BUCKET": "avatars"}, REF, tmp_path, resume=run, s=fake)
+    assert fake.gets == []
+
+
+def test_resume_of_an_interrupted_run_finishes_it(tmp_path, monkeypatch):
+    run = interrupted_run(tmp_path, monkeypatch)
+    fake = FakeStorage(OBJS)
+    final = sb.backup(env(), REF, tmp_path, resume=run, s=fake)
+    assert len(fake.gets) == len(OBJS) - 3 and sb.verify(final) == []
+
+
+def test_resume_without_run_identity_is_refused(tmp_path, monkeypatch):
+    run = interrupted_run(tmp_path, monkeypatch)
+    (run / "run.json").unlink()
+    with pytest.raises(sb.Refused, match="no readable run.json"):
+        sb.backup(env(), REF, tmp_path, resume=run, s=FakeStorage(OBJS))
