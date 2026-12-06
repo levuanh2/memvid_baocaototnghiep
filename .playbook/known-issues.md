@@ -9988,19 +9988,6 @@ guarded hook (only Document and Interrupt occur). Regression: msgpack cases in
 type the app's graph state uses. Prevention: when hardening a deserializer, enumerate every
 decode path (json object hook AND msgpack ext hook), not only the one the advisory names.
 
-## SEC-4 orphan delete stays dry-run only (V9.5 Phase E)
-
-The guarded delete (#251) re-checks Storage, database and both job stores immediately before
-each delete, but the re-check and `storage.delete()` remain two operations. A writer outside the
-app (an operator, manual SQL) can attach the old key in that gap (Codex residual P2). The race is
-not closed in code. Closing it needs a claim/quarantine step (move to a quarantine prefix,
-re-check, delete after a grace period) or a write-path lock in the app.
-
-**Decision taken here:** `--yes` is refused (exit 2) and nothing is deleted from the command line.
-Detect and dry-run plans still work. The delete logic stays covered by tests through `_delete()`.
-Re-enabling needs owner decision 12 and a reviewed code change. No risk was accepted on the
-owner's behalf.
-
 ## A11Y-3 Firefox: extra first Tab stop on the landing page (FIXED V9.4, 2026-12-03)
 
 - **Symptom:** on Firefox the first Tab on `/` focused the page wrapper itself (activeElement text =
