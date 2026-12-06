@@ -23,6 +23,7 @@ import StorageNotice from "./components/ui/StorageNotice";
 const CommandPalette = lazy(() => import("./components/palette/CommandPalette"));
 const Login = lazy(() => import("./pages/Login"));
 const Register = lazy(() => import("./pages/Register"));
+const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 // V9.3 P2c: labelled preview, public, never part of sign-in (owner D3).
 const Onboarding = lazy(() => import("./pages/Onboarding"));
 const Workspace = lazy(() => import("./pages/Workspace"));
@@ -70,6 +71,7 @@ export default function App() {
         <Route path="/" element={<Landing />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/onboarding" element={<Onboarding />} />
         <Route
           path="/app"
