@@ -153,3 +153,43 @@ def test_cli_only_links_to_a_frontend_origin_the_backend_trusts(store, capsys, m
             cli.main(["--user-id", UID, "--base-url", "https://app.example"])
     assert cli.main(["--user-id", UID, "--base-url", "http://localhost:5173"]) == 0
     assert capsys.readouterr().out.startswith("http://localhost:5173/reset-password#")
+
+
+# ── Rate limits (V9.6) ──────────────────────────────────────────────────────────────────
+@pytest.fixture
+def _limits():
+    from app.domains.auth import gioi_han
+    gioi_han.reset_for_tests()
+    yield gioi_han
+    gioi_han.reset_for_tests()
+
+
+def test_one_link_is_limited_even_from_many_addresses(store, client, _limits):
+    t = dl.tao_token(UID)
+    for i in range(_limits.SO_LAN_TOI_DA):
+        r = client.post("/auth/password-reset", json={"token": t, "password": "short"},
+                        environ_base={"REMOTE_ADDR": f"203.0.113.{i}"})
+        assert r.get_json() == {"error": "weak_password"}
+    r = client.post("/auth/password-reset", json={"token": t, "password": "new-password-1"},
+                    environ_base={"REMOTE_ADDR": "198.51.100.99"})
+    assert r.status_code == 429
+    assert check_password_hash(store["password_hash"], "old-password")   # nothing changed
+
+
+def test_a_spoofed_forwarded_header_does_not_reset_the_ip_limit(store, client, _limits, monkeypatch):
+    import app.main as main
+    monkeypatch.setattr(main, "_TRUSTED_PROXIES", ())
+    for i in range(_limits.SO_LAN_TOI_DA):
+        client.post("/auth/password-reset", json={"token": f"forged-{i}", "password": "new-password-1"},
+                    headers={"X-Forwarded-For": f"10.0.0.{i}"}, environ_base={"REMOTE_ADDR": "203.0.113.9"})
+    r = client.post("/auth/password-reset", json={"token": "forged-new", "password": "new-password-1"},
+                    headers={"X-Forwarded-For": "10.9.9.9"}, environ_base={"REMOTE_ADDR": "203.0.113.9"})
+    assert r.status_code == 429
+
+
+def test_success_clears_the_link_counter_but_the_link_is_dead(store, client, _limits):
+    t = dl.tao_token(UID)
+    client.post("/auth/password-reset", json={"token": t, "password": "short"})
+    assert client.post("/auth/password-reset", json={"token": t, "password": "new-password-1"}).status_code == 200
+    r = client.post("/auth/password-reset", json={"token": t, "password": "new-password-2"})
+    assert r.get_json() == {"error": "invalid_reset_link"}     # replay refused

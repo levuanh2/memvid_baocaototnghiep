@@ -1067,18 +1067,27 @@ def auth_password_reset():
     `scripts.tao_link_dat_lai_mat_khau`; see `application/dat_lai_mat_khau.py`."""
     from app.application import dat_lai_mat_khau as _dl
     from app.domains.auth import gioi_han as _gh
-    khoa_ip = f"password-reset:ip:{_client_ip()}"
-    duoc, cho = _gh.cho_phep(khoa_ip)
-    if not duoc:
-        return _rate_limited_response(cho)
+    import hashlib
     data = request.json or {}
+    token = str(data.get("token") or "")
+    khoa_ip = f"password-reset:ip:{_client_ip()}"
+    # Per link as well as per IP (V9.6): bounds the hashing work one link can cause from many
+    # addresses. A digest, never the token itself, is kept in memory.
+    khoa_link = "password-reset:link:" + hashlib.sha256(token.encode("utf-8")).hexdigest()[:32]
+    for k in (khoa_ip, khoa_link):
+        duoc, cho = _gh.cho_phep(k)
+        if not duoc:
+            return _rate_limited_response(cho)
     try:
-        _dl.dat_lai(str(data.get("token") or ""), data.get("password") or "")
+        _dl.dat_lai(token, data.get("password") or "")
     except _dl.MatKhauYeu:
+        _gh.ghi_that_bai(khoa_link)
         return jsonify({"error": "weak_password"}), 400
     except (_dl.LinkKhongDung, _dl.TaiKhoanNgoai):
         _gh.ghi_that_bai(khoa_ip)
+        _gh.ghi_that_bai(khoa_link)
         return jsonify({"error": "invalid_reset_link"}), 400
+    _gh.xoa(khoa_link)
     return jsonify({"ok": True}), 200
 
 

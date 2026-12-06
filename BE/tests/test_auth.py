@@ -204,3 +204,34 @@ def test_refresh_rejected_after_token_revoked(client):
 
     r = client.post("/auth/refresh", headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 401
+
+
+# V9.6 — one reset link used twice at the same moment, on the real users table: the
+# compare-and-set UPDATE lets exactly one through, and the old session dies.
+def test_reset_link_used_concurrently_succeeds_once(client):
+    import threading
+
+    from app.application import dat_lai_mat_khau as dl
+
+    _, reg = _register(client)
+    uid, session = reg.get_json()["user"]["id"], reg.get_json()["token"]
+    link = dl.tao_token(uid)
+    start, results = threading.Barrier(4), []
+
+    def use(pw):
+        start.wait()
+        try:
+            dl.dat_lai(link, pw)
+            results.append("ok")
+        except dl.LinkKhongDung:
+            results.append("refused")
+
+    threads = [threading.Thread(target=use, args=(f"new-password-{i}",)) for i in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(results) == ["ok", "refused", "refused", "refused"]
+    assert client.get("/auth/me", headers={"Authorization": f"Bearer {session}"}).status_code == 401
+    with pytest.raises(dl.LinkKhongDung):
+        dl.dat_lai(link, "another-password-9")          # replay after the race
