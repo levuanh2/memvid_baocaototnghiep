@@ -150,16 +150,25 @@ test("Gate 1: Chromium 69% keeps exact A/B marker selection through overlapping 
 
 async function capturePdfRequest(page, mode, pageSize = "A4") {
   let requestBody;
+  let statusServed = false;
   await page.unrouteAll({ behavior: "wait" });
+  // Both flags are set only after `route.fulfill` resolves. If the test moves on while a
+  // fulfill is still in flight, the next call's `unrouteAll` races it ("Route is already
+  // handled!") and WebKit stopped intercepting: the next export POST reached the absent
+  // backend and failed with "Load failed" (CI run 47669046623).
   await page.route("**/mindmaps/*/exports", async (route) => {
-    requestBody = route.request().postDataJSON();
+    const body = route.request().postDataJSON();
     await route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify({ job_id: `gate-${mode}`, status: "queued" }) });
+    requestBody = body;
   });
-  await page.route(`**/mindmaps/exports/gate-${mode}`, (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({ job_id: `gate-${mode}`, status: "done", progress: 100, result: { node_count: 4 } }),
-  }));
+  await page.route(`**/mindmaps/exports/gate-${mode}`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ job_id: `gate-${mode}`, status: "done", progress: 100, result: { node_count: 4 } }),
+    });
+    statusServed = true;
+  });
 
   await openSelectionAt69(page);
   // At 69% a deep-left marker can sit under the fixed map selector. Keyboard
@@ -185,7 +194,7 @@ async function capturePdfRequest(page, mode, pageSize = "A4") {
     await page.screenshot({ path: path.join(ARTIFACT_DIR, "h4-content-fit-option.png"), fullPage: true });
   }
   await page.getByRole("button", { name: "Xuất PDF" }).click();
-  await expect.poll(() => Boolean(requestBody), { timeout: 30_000 }).toBe(true);
+  await expect.poll(() => Boolean(requestBody) && statusServed, { timeout: 30_000 }).toBe(true);
 
   expect({ ...requestBody.scope, selected_branch_root_ids: [...requestBody.scope.selected_branch_root_ids].sort() }).toEqual({
     scope_type: "selected_branches",
