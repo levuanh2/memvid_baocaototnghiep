@@ -1063,12 +1063,13 @@ export default function MainLayout({
                 // V9.3 P4: phones enter Focus Mode here (the header has no room for a 40px
                 // toggle at 375-390px); the visible exit button appears once it is on.
                 { key: "focus", label: "Tập trung", icon: "Maximize", onSelect: enterFocus },
-                {
+                // V7: from 1024px the app top bar carries the one theme button.
+                ...(desktopFrame ? [] : [{
                   key: "theme",
                   label: isDark ? "Chuyển sang nền sáng" : "Chuyển sang nền tối",
                   icon: isDark ? "Sun" : "Moon",
                   onSelect: toggleTheme,
-                },
+                }]),
               ]} />
           </div>
           {/* IA pass (round 5), nav-ownership: Inspector is the ONLY

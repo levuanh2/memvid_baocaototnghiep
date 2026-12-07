@@ -115,15 +115,10 @@ describe("MainLayout — mobile/tablet theme control reachability", () => {
     expect(matches).toHaveLength(1);
   });
 
-  it("at 1440 the compact theme action remains in the CSS-hidden extra-actions group", async () => {
+  it("at 1440 the menu has no theme action: the app top bar has the only one (V7)", async () => {
     await render({ width: 1440 });
     await openOverflowMenu();
-    const item = themeMenuItem();
-    expect(item).toBeTruthy();
-    // The Round 8.1 header extends compact mode beyond Tailwind's lg
-    // boundary. The extra group is hidden by default and enabled only by
-    // the measured <=1100px media contract in index.css.
-    expect(item.closest(".study-tools-menu__extra")).toBeTruthy();
+    expect(themeMenuItem()).toBeFalsy();
   });
 
   // V6 header (owner decision): the desktop header has ONE theme control, named like the
