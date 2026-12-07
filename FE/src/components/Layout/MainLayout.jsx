@@ -1051,6 +1051,9 @@ export default function MainLayout({
             <StudyToolsMenu open={headerSurface === "study-tools"} onClose={closeHeaderSurface} onSelect={openStudyTool}
               triggerRef={studyToolsTriggerRef}
               extraActions={[
+                // V7: phones have no header room for the menu button; Ôn tập, Thông báo and Cài đặt
+                // (not in the bottom navigation) are reached through the sidebar drawer from here.
+                ...(viewportWidth <= 700 ? [{ key: "nav", label: "Mở menu điều hướng", icon: "Menu", onSelect: openMenu }] : []),
                 ...(viewportWidth <= 389 ? [{ key: "library", label: "Thư viện học tập", icon: "BookOpen", onSelect: () => navigate("/app/study") }] : []),
                 // V9.3 P4b: the same two controls as the header buttons (which have no room at
                 // <=559px), named alike and reporting whether their panel is open.

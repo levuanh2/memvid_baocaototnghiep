@@ -126,13 +126,14 @@ function ProfilePageShell({ onBack, children }) {
 
   // V7 (owner, 2026-12-07): the "Cài đặt" page sits in the app frame like every signed-in page.
   return (
-    <AppFrame>
+    <AppFrame navLocked={!onBack}>
       {({ openMenu, menuOpen, menuControls, unread }) => (
         <div className="app-page">
-          <header className="app-page__topbar">
+          <a href="#main-content" className="skip-link">Bỏ qua đến nội dung chính</a>
+          <header className="app-page__topbar" inert={!onBack ? "" : undefined}>
             <AppTopbar crumb="Cài đặt" onMenu={openMenu} menuOpen={menuOpen} menuControls={menuControls} unread={unread} />
           </header>
-          <main className="max-w-[760px] px-5 lg:px-9 py-7 lg:py-10">
+          <main id="main-content" tabIndex={-1} className="app-main max-w-[760px] px-5 lg:px-9 py-7 lg:py-10">
             <button type="button" onClick={onBack} disabled={!onBack}
               className="inline-flex min-h-[44px] items-center gap-1.5 text-small text-text-muted hover:text-accent transition-theme disabled:opacity-50 disabled:pointer-events-none">
               <Icon name="ArrowLeft" size={14} aria-hidden="true" /> Quay lại

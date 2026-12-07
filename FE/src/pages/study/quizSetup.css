@@ -2,8 +2,9 @@
 .qz-layout { display: grid; gap: 24px; grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr); align-items: start; }
 @media (max-width: 1023px) {
   .qz-layout { grid-template-columns: minmax(0, 1fr); }
-  /* One column: the setup (the page's job) comes first, the explanation after it. */
-  .qz-setup { order: -1; }
+  /* One column: the intro stays first (DOM and reading order agree) but drops the fact list, so
+     the setup comes into view sooner. */
+  .qz-facts { display: none; }
 }
 .qz-intro, .qz-setup { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 14px; padding: 28px; }
 @media (max-width: 640px) { .qz-intro, .qz-setup { padding: 20px; } }
