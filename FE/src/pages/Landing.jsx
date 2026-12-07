@@ -26,7 +26,7 @@ import { useTheme } from "../hooks/useTheme";
 import "./landing.css";
 
 const HERO_MODES = [
-  { id: "map", label: "Sơ đồ kiến thức", Icon: Network },
+  { id: "map", label: "Sơ đồ tư duy", Icon: Network },
   { id: "chat", label: "Hỏi có dẫn chứng", Icon: MessageSquareQuote },
   { id: "quiz", label: "Luyện tập", Icon: CheckSquare },
 ];

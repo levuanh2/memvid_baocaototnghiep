@@ -2,7 +2,7 @@ import { tenHienThi } from "../../utils/thuVienTaiLieu";
 
 /** Two to four letters naming the document: the initials of its first words ("Giáo trình Hệ
  * điều hành" -> "GTH"), or the file type when the title gives nothing. */
-export function maTaiLieu(doc) {
+function maTaiLieu(doc) {
   const words = tenHienThi(doc).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d")
     .split(/[^A-Za-z0-9]+/).filter(Boolean);
   const code = words.slice(0, 3).map((w) => w[0]).join("").toUpperCase();

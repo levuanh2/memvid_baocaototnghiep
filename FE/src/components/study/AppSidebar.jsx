@@ -38,7 +38,7 @@ export const SIDEBAR_GROUPS = [
   },
 ];
 
-export function normalisePath(pathname) {
+function normalisePath(pathname) {
   return pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
 }
 

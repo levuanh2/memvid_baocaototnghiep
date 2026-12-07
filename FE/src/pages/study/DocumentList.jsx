@@ -594,7 +594,7 @@ export default function DocumentList() {
             className={`${coTiepTuc ? "btn-secondary" : "btn-seal"} library-add inline-flex items-center gap-2`}
             data-emphasis={coTiepTuc ? "secondary" : "primary"}
             disabled={uploading} onClick={() => fileRef.current?.click()}>
-            {uploading ? <><Spinner size={13} /> Đang tải lên…</> : <><Icon name="Plus" size={16} aria-hidden="true" /> Thêm tài liệu</>}
+            {uploading ? <><Spinner size={13} /> Đang tải lên…</> : <><Icon name="Plus" size={16} aria-hidden="true" /> Tải tài liệu lên</>}
           </button>
           {/* V7: "Tổng quan" moved to the sidebar (and the phone bottom nav). */}
           {/* Demo Mode — chỉ hiện khi có tài liệu THẬT đủ sẵn sàng; không có thì

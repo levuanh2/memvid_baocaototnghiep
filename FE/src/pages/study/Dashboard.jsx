@@ -98,7 +98,7 @@ function TongQuan({ user }) {
       onRetry={() => taiThuVien()}
       actions={
         <Link to="/app/study" className="btn-seal dash-add">
-          <Icon name="Plus" size={16} aria-hidden="true" /> Thêm tài liệu
+          <Icon name="Plus" size={16} aria-hidden="true" /> Tải tài liệu lên
         </Link>
       }
     >

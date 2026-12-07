@@ -79,7 +79,7 @@ afterEach(() => {
 
 describe("Dashboard V9.3", () => {
   // V7 (owner, 2026-12-07): reference layout. The greeting is the title, the top bar names
-  // the page, the hero resumes the last document; "Thêm tài liệu" and the resume button are
+  // the page, the hero resumes the last document; "Tải tài liệu lên" and the resume button are
   // the two filled actions the reference shows.
   it("greets the learner and puts the resume document first", async () => {
     await render();
@@ -87,7 +87,7 @@ describe("Dashboard V9.3", () => {
     expect(host.querySelector(".app-topbar__crumb-current").textContent).toBe("Tổng quan");
     expect(host.querySelector(".dash-hero__title").textContent).toBe("Kinh tế vi mô");
     expect([...host.querySelectorAll("main .btn-seal")].map((b) => b.textContent.trim()))
-      .toEqual(["Thêm tài liệu", "Tiếp tục phiên học"]);
+      .toEqual(["Tải tài liệu lên", "Tiếp tục phiên học"]);
   });
 
   it("shows today's review queue, recent activity and the week from the V7 APIs", async () => {

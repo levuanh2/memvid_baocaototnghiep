@@ -172,7 +172,7 @@ describe("Library upload V9.3", () => {
     const close = [...queue.querySelectorAll("button")].find((b) => b.textContent.includes("Ẩn danh sách"));
     close.focus();
     await act(async () => { close.click(); });
-    expect(document.activeElement.textContent).toMatch(/Thêm tài liệu/); // V7 label of the upload button
+    expect(document.activeElement.textContent).toMatch(/Tải tài liệu lên/);
   });
 
   // Codex recheck P1 (#202): the quiet refresh still set the PAGE error when it failed, so a
