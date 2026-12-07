@@ -884,6 +884,27 @@ export default function MainLayout({
   // shared top bar, with a title block naming what is being studied. Below that the phone/tablet
   // header stays as it was. Rendered by width (not CSS) so one account menu exists at a time.
   const desktopFrame = viewportWidth >= 1024;
+  // V7: from 1024px the title block sits above the workspace header, so the fixed overlays
+  // (tablet source rail, mind-map tools) start below the header's real bottom, not at 56px.
+  // Phones keep 56px: there the shell may be transformed (useAppHeight pan), and its fixed
+  // children are positioned against it.
+  const wsHeaderRef = useRef(null);
+  useLayoutEffect(() => {
+    const header = wsHeaderRef.current;
+    const shell = header?.closest(".workspace-shell");
+    if (!header || !shell) return undefined;
+    if (!desktopFrame || typeof ResizeObserver === "undefined") {
+      shell.style.removeProperty("--ws-top");
+      return undefined;
+    }
+    const set = () => shell.style.setProperty("--ws-top", `${Math.round(header.getBoundingClientRect().bottom)}px`);
+    set();
+    // The title block above can change height (wrapping, Focus Mode hides it) and move the header.
+    const ro = new ResizeObserver(set);
+    ro.observe(header);
+    if (header.previousElementSibling) ro.observe(header.previousElementSibling);
+    return () => ro.disconnect();
+  }, [desktopFrame]);
   const selectedNames = selectedSources
     .map((key) => sources.find((s) => (s.video_stem || s.video) === key)?.filename)
     .filter(Boolean);
@@ -925,7 +946,7 @@ export default function MainLayout({
       {/* ── TOP HEADER ── V9.3 P4b: z-[45] keeps the header above drawer backdrops (z-30) and
           drawers (z-40) so "Nguồn"/"Dẫn chứng" stay usable while a panel is open; modals (z-50)
           still cover it. */}
-      <header
+      <header ref={wsHeaderRef}
         className="workspace-global-header relative z-[45] flex items-center gap-1.5 lg:gap-4 px-2 lg:px-5 h-[56px] border-b border-border flex-shrink-0 transition-theme"
         style={{ background: "var(--bg-sidebar)" }}
       >
@@ -1153,7 +1174,7 @@ export default function MainLayout({
                 // this aside's right edge (same negative-margin technique
                 // PanelDivider already uses on desktop) and would otherwise
                 // be clipped.
-                : `workspace-source-rail-overlay fixed top-[56px] left-0 h-[calc(var(--app-height,100dvh)-56px)] z-40
+                : `workspace-source-rail-overlay fixed top-[var(--ws-top,56px)] left-0 h-[calc(var(--app-height,100dvh)-var(--ws-top,56px))] z-40
                    bg-surface-sidebar border-r border-border shadow-card-hover`
             }
             style={{ width: !tabletShelfOpen ? 56 : panel.width.left }}
@@ -1212,7 +1233,7 @@ export default function MainLayout({
               inert={leftSurfaceHidden ? true : undefined}
               className={
                 panel.drawer
-                  ? `fixed top-[56px] left-0 h-[calc(var(--app-height,100dvh)-56px)] z-40 w-[252px] shrink-0
+                  ? `fixed top-[var(--ws-top,56px)] left-0 h-[calc(var(--app-height,100dvh)-var(--ws-top,56px))] z-40 w-[252px] shrink-0
                      bg-surface-sidebar border-r border-border
                      transition-transform duration-200 ease-in-out
                      ${leftOpen ? "translate-x-0" : "-translate-x-full"}`
@@ -1361,7 +1382,7 @@ export default function MainLayout({
               inert={rightSurfaceHidden ? true : undefined}
               className={
                 mindmapToolOverlay
-                  ? "mindmap-tools-overlay fixed top-[56px] right-3 bottom-3 z-40 w-[340px] bg-surface-sidebar border border-border rounded-[12px] shadow-card-hover overflow-hidden transition-opacity duration-150"
+                  ? "mindmap-tools-overlay fixed top-[var(--ws-top,56px)] right-3 bottom-3 z-40 w-[340px] bg-surface-sidebar border border-border rounded-[12px] shadow-card-hover overflow-hidden transition-opacity duration-150"
                   : panel.drawer
                   // Gia sư AI trên mobile là bottom sheet (đúng yêu cầu Step 1),
                   // Bằng chứng vẫn là ngăn kéo trượt từ cạnh phải như cũ — cùng
