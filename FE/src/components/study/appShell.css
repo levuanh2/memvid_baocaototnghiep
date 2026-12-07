@@ -203,7 +203,7 @@ html.dark .app-sidebar__link[aria-current="page"] { background: var(--accent-sub
   .workspace-frame .workspace-home-link,
   .workspace-frame .study-library-link { display: none !important; }
   .workspace-frame .workspace-global-header {
-    height: 54px; padding-inline: 20px !important; gap: 8px !important;
+    padding-inline: 20px !important; gap: 8px !important;
     background: var(--bg-card) !important;
   }
   /* Underline tabs (reference), same tablist and buttons. */

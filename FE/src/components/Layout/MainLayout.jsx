@@ -42,9 +42,10 @@ import AppTopbar from "../study/AppTopbar";
 // Bands come from measured widths with a wide (Linux-like) font, see
 // .playbook/lessons-learned.md "Laptop header" and the QA header-measure-*.json evidence.
 // V7 (owner, 2026-12-07): the frame took the brand, library, theme and account out of this row,
-// so the five tabs show from 1280px (was 1600px) and panel labels from 1440px.
-const PANEL_BTN = "w-10 min-[1440px]:w-auto min-[1440px]:px-3";
-const PANEL_LABEL = "hidden min-[1440px]:inline";
+// so the five tabs show from 1366px (was 1600px) and panel labels from 1600px (laptop-header
+// measured the header too tight at 1280px and overflowing at 1440px with a wide fallback font).
+const PANEL_BTN = "w-10 min-[1600px]:w-auto min-[1600px]:px-3";
+const PANEL_LABEL = "hidden min-[1600px]:inline";
 const LIBRARY_BTN = "w-10 min-[1366px]:w-auto min-[1366px]:px-3";
 const LIBRARY_LABEL = "hidden min-[1366px]:inline";
 
@@ -872,7 +873,7 @@ export default function MainLayout({
   const modeHintCounted = useRef(false);
   useEffect(() => {
     if (!showModeHint || modeHintCounted.current) return;
-    if (!window.matchMedia?.("(max-width: 1279px)").matches) return;
+    if (!window.matchMedia?.("(max-width: 1365px)").matches) return;
     modeHintCounted.current = true;
     const visits = readModeHintVisits();
     if (visits >= MODE_HINT_MAX_VISITS) return;

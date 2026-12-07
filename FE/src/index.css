@@ -1332,7 +1332,7 @@
 .workspace-mode-hint__ok:hover { background: var(--bg-sidebar); }
 .workspace-mode-hint__ok:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .workspace-mode-select select:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-@media (max-width: 1279px) { /* V7: was 1599px (tabs from 1280px inside the app frame) */
+@media (max-width: 1365px) { /* V7: was 1599px (tabs from 1366px inside the app frame) */
   .workspace-global-header .workspace-mode-switch { display: none; }
   .workspace-mode-select { display: flex; margin-inline: auto; }
 }
