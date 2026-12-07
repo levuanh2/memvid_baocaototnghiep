@@ -11,6 +11,7 @@ import {
   MoreVertical, MousePointerClick, Network, PanelRight, Pencil, Plus, Quote, RotateCcw, Rows3, Scale, Scan, ScrollText,
   Search, Send, Sliders, Spline, Square, Sun, Target, Trash2, TrendingDown, TriangleAlert, Unlink, Upload, UserRound, X, Save,
   Sparkles, Star, Tag, Pin, Zap, ZoomIn, ZoomOut, LayoutDashboard,
+  Home, Bell, Settings, Repeat, LineChart, ClipboardCheck, Lightbulb, MessageCircle, Calendar, Play, LayoutGrid, List, CheckCheck,
 } from "lucide-react";
 
 const ICONS = {
@@ -21,6 +22,7 @@ const ICONS = {
   MoreVertical, MousePointerClick, Network, PanelRight, Pencil, Plus, Quote, RotateCcw, Rows3, Scale, Scan, ScrollText,
   Search, Send, Sliders, Spline, Square, Sun, Target, Trash2, TrendingDown, TriangleAlert, Unlink, Upload, UserRound, X, Save,
   Sparkles, Star, Tag, Pin, Zap, ZoomIn, ZoomOut, LayoutDashboard,
+  Home, Bell, Settings, Repeat, LineChart, ClipboardCheck, Lightbulb, MessageCircle, Calendar, Play, LayoutGrid, List, CheckCheck,
 };
 
 /**

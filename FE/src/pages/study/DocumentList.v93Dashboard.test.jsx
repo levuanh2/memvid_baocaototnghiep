@@ -59,7 +59,7 @@ describe("Library after the V9.3 dashboard split", () => {
   });
 
   it("links to the dashboard", () => {
-    const link = host.querySelector("a[href='/app/study/dashboard']");
+    const link = [...host.querySelectorAll("a[href='/app/study/dashboard']")].find((a) => /Tổng quan/.test(a.textContent));
     expect(link).not.toBeNull();
     expect(link.textContent).toMatch(/Tổng quan/);
   });

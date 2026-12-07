@@ -1,0 +1,71 @@
+/* V7 Ôn tập and Thông báo pages (owner, 2026-12-07), after the reference design. Tokens only. */
+.rv-layout { display: grid; gap: 24px; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); align-items: start; }
+.rv-main, .rv-side { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.rv-eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--text-secondary); }
+.rv-chip { padding: 3px 10px; border-radius: 6px; background: var(--bg-elevated); color: var(--text-secondary); font-size: 13px; }
+.rv-empty { padding: 24px; font-size: 14px; color: var(--text-secondary); }
+
+.rv-hero {
+  display: flex; align-items: center; gap: 24px; padding: 32px;
+  background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 14px;
+  box-shadow: inset 4px 0 0 var(--brand);
+}
+.rv-hero__title { margin-top: 12px; font-family: var(--font-display); font-size: clamp(22px, 2vw, 28px); font-weight: 800; line-height: 1.25; letter-spacing: -.02em; color: var(--text-primary); }
+.rv-hero__body { margin-top: 10px; font-size: 15px; color: var(--text-secondary); }
+.rv-hero__cta { display: inline-flex; align-items: center; gap: 10px; margin-top: 22px; min-height: 44px; padding: 0 20px; border-radius: 8px; }
+.rv-hero__badge { flex-shrink: 0; display: flex; align-items: center; justify-content: center; width: 84px; height: 84px; border-radius: 999px; background: var(--brand-soft); color: var(--accent); }
+
+.rv-card { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 14px; overflow: hidden; }
+.rv-card__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 20px 24px; border-bottom: 1px solid var(--border-color); }
+.rv-card__title { font-size: 17px; font-weight: 700; color: var(--text-primary); }
+
+.rv-queue > li { display: flex; align-items: center; gap: 14px; padding: 16px 24px; }
+.rv-queue > li + li { border-top: 1px solid var(--border-color); }
+.rv-queue__icon { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; flex-shrink: 0; border-radius: 8px; background: var(--bg-elevated); color: var(--text-secondary); }
+.rv-queue__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rv-queue__topic { font-size: 15px; font-weight: 700; color: var(--text-primary); overflow-wrap: anywhere; }
+a.rv-queue__topic:hover { text-decoration: underline; text-underline-offset: 3px; }
+.rv-queue__doc { font-size: 13px; color: var(--text-secondary); }
+.rv-queue__meta { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-size: 13px; color: var(--text-secondary); }
+.rv-queue__done { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; }
+.rv-tag { padding: 2px 8px; border-radius: 5px; font-size: 11px; font-weight: 600; background: var(--bg-elevated); color: var(--text-secondary); }
+.rv-tag[data-status="critical_gap"] { background: var(--brand-soft); color: var(--accent); }
+
+.rv-cal { padding: 22px 22px 0; }
+.rv-cal .rv-card__title { margin-bottom: 12px; }
+.rv-cal__nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.rv-cal__month { font-size: 14px; font-weight: 700; color: var(--text-primary); }
+.rv-cal__grid { width: 100%; margin-top: 10px; border-collapse: collapse; table-layout: fixed; }
+.rv-cal__grid th { padding: 8px 0; font-size: 13px; font-weight: 500; color: var(--text-secondary); }
+.rv-cal__grid td { position: relative; height: 44px; text-align: center; vertical-align: middle; }
+.rv-cal__day { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 38px; border-radius: 8px; font-size: 14px; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.rv-cal__grid td[data-today] .rv-cal__day { background: var(--text-primary); color: var(--bg-card); font-weight: 700; }
+.rv-cal__dot { position: absolute; left: 50%; bottom: 3px; width: 4px; height: 4px; margin-left: -2px; border-radius: 999px; background: var(--accent); }
+.rv-cal__grid td[data-today] .rv-cal__dot { background: var(--brand); }
+.rv-cal__foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 12px; padding: 14px 0 18px; border-top: 1px solid var(--border-color); font-size: 13px; color: var(--text-secondary); }
+
+.rv-why { padding: 22px; }
+.rv-why__title { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 700; color: var(--text-primary); }
+.rv-why p { margin-top: 10px; font-size: 14px; line-height: 1.6; color: var(--text-secondary); }
+
+/* Thông báo */
+.nt-list > li + li { border-top: 1px solid var(--border-color); }
+.nt-item { display: flex; align-items: flex-start; gap: 14px; padding: 18px 24px; }
+.nt-item[data-unread] { background: color-mix(in srgb, var(--brand-soft) 45%, transparent); }
+.nt-item__icon { display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; flex-shrink: 0; border-radius: 8px; background: var(--bg-elevated); color: var(--text-primary); }
+.nt-item__body { flex: 1; min-width: 0; }
+.nt-item__title { font-size: 15px; font-weight: 700; color: var(--text-primary); }
+.nt-item__text { margin-top: 2px; font-size: 14px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.nt-item__at { margin-top: 6px; font-size: 12px; color: var(--text-secondary); }
+.nt-item__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.nt-filter { display: inline-flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--bg-elevated); }
+.nt-filter button { min-height: 36px; padding: 0 14px; border-radius: 8px; font-size: 14px; color: var(--text-secondary); }
+.nt-filter button[aria-pressed="true"] { background: var(--bg-card); color: var(--text-primary); font-weight: 700; box-shadow: var(--shadow-card); }
+
+@media (max-width: 1100px) { .rv-layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) {
+  .rv-hero { padding: 22px; }
+  .rv-hero__badge { display: none; }
+  .rv-queue > li { flex-wrap: wrap; padding: 14px 16px; }
+  .rv-queue__meta { flex-direction: row; }
+}

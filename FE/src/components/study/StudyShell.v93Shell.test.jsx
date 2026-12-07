@@ -106,7 +106,7 @@ describe("StudyShell V9.3 shell", () => {
     await render(<StudyShell title="T" error="Chưa tải được tài liệu" onRetry={onRetry} />);
     const alert = container.querySelector("[role='alert']");
     expect(alert.textContent).toContain("Chưa tải được tài liệu");
-    container.querySelector("button").click();
+    [...container.querySelectorAll("button")].find((b) => b.textContent === "Thử lại").click();
     expect(onRetry).toHaveBeenCalled();
   });
 

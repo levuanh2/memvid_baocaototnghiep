@@ -11,9 +11,14 @@ import { StudyContextProvider } from "../../study/StudyContextProvider";
 import {
   getLibrary, getProgressAttempts, getProgressConcepts, getProgressOverview,
 } from "../../utils/studyApi";
+import { getRecentActivity, getReviewQueue, getWeeklyActivity } from "../../utils/v7Api";
 import Dashboard from "./Dashboard";
 
 let currentUser = { id: "u1", display_name: "Lan" };
+vi.mock("../../utils/v7Api", async (original) => ({
+  ...(await original()),
+  getReviewQueue: vi.fn(), getWeeklyActivity: vi.fn(), getRecentActivity: vi.fn(),
+}));
 vi.mock("../../auth/useAuth", () => ({ useAuth: () => ({ user: currentUser }) }));
 vi.mock("../../utils/studyApi", async (original) => ({
   ...(await original()),
@@ -38,6 +43,9 @@ const ATTEMPTS = [
   { attempt_id: "a2", quiz_id: "q2", quiz_title: "Quiz đang làm", status: "in_progress", submitted_at: null, quiz_type: "diagnostic" },
 ];
 
+const WEEK = ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"]
+  .map((date, i) => ({ date, minutes: 0, events: i }));
+
 const flush = async () => act(async () => { for (let i = 0; i < 8; i += 1) await Promise.resolve(); });
 
 async function render() {
@@ -49,7 +57,7 @@ async function render() {
 }
 const text = () => host.textContent;
 const section = (name) => [...host.querySelectorAll("section")].find((s) => s.getAttribute("aria-label") === name
-  || s.querySelector("h2")?.textContent === name);
+  || s.querySelector("h2, h3")?.textContent === name);
 const button = (name) => [...host.querySelectorAll("button")].find((b) => b.textContent.trim() === name);
 
 beforeEach(() => {
@@ -59,6 +67,9 @@ beforeEach(() => {
   getProgressOverview.mockResolvedValue(OVERVIEW);
   getProgressConcepts.mockResolvedValue(WEAK);
   getProgressAttempts.mockResolvedValue(ATTEMPTS);
+  getReviewQueue.mockResolvedValue([{ id: "r1", topic: "Độ co giãn", est_minutes: 5 }]);
+  getWeeklyActivity.mockResolvedValue({ days: WEEK, basis: "x" });
+  getRecentActivity.mockResolvedValue([{ kind: "attempt_submitted", title: "Hoàn thành bài kiểm tra", subtitle: "Kinh tế vi mô", at: hoursAgo(1), link: "/app/study/result/a1" }]);
   window.matchMedia = vi.fn(() => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
 });
 afterEach(() => {
@@ -67,12 +78,35 @@ afterEach(() => {
 });
 
 describe("Dashboard V9.3", () => {
-  it("greets the learner and puts the resume document first, with one filled action", async () => {
+  // V7 (owner, 2026-12-07): reference layout. The greeting is the title, the top bar names
+  // the page, the hero resumes the last document; "Thêm tài liệu" and the resume button are
+  // the two filled actions the reference shows.
+  it("greets the learner and puts the resume document first", async () => {
     await render();
-    expect(host.querySelector("h1").textContent).toBe("Tổng quan");
-    expect(text()).toContain("Lan");
-    expect(host.querySelector(".learning-home__title").textContent).toBe("Kinh tế vi mô");
-    expect(host.querySelectorAll(".btn-seal")).toHaveLength(1);
+    expect(host.querySelector("h1").textContent).toBe("Chào Lan, hôm nay học gì?");
+    expect(host.querySelector(".app-topbar__crumb-current").textContent).toBe("Tổng quan");
+    expect(host.querySelector(".dash-hero__title").textContent).toBe("Kinh tế vi mô");
+    expect([...host.querySelectorAll("main .btn-seal")].map((b) => b.textContent.trim()))
+      .toEqual(["Thêm tài liệu", "Tiếp tục phiên học"]);
+  });
+
+  it("shows today's review queue, recent activity and the week from the V7 APIs", async () => {
+    await render();
+    expect(section("Nhịp học hôm nay").textContent).toContain("Ôn 1 mục kiến thức");
+    expect(section("Nhịp học hôm nay").textContent).toContain("Độ co giãn, khoảng 5 phút");
+    expect(section("Hoạt động gần đây").textContent).toContain("Hoàn thành bài kiểm tra");
+    // No minutes measured this week, so the chart counts activity and says so.
+    expect(section("Hoạt động trong tuần").querySelectorAll(".dash-week > li")).toHaveLength(7);
+  });
+
+  it("says when a V7 block cannot load instead of showing numbers", async () => {
+    getWeeklyActivity.mockRejectedValue(new Error("500"));
+    getRecentActivity.mockRejectedValue(new Error("500"));
+    getReviewQueue.mockRejectedValue(new Error("500"));
+    await render();
+    expect(text()).toContain("Chưa tải được số liệu tuần này.");
+    expect(text()).toContain("Chưa tải được hoạt động gần đây.");
+    expect(text()).toContain("Chưa tải được hàng đợi ôn tập");
   });
 
   it("shows practice indicators with what each one counts", async () => {
@@ -85,10 +119,9 @@ describe("Dashboard V9.3", () => {
     expect(s.textContent).toMatch(/1.*cần củng cố/);
   });
 
-  it("invents no reading time, no mastery percentage and no weekly history", async () => {
+  it("invents no reading time and no mastery percentage", async () => {
     await render();
-    expect(text()).not.toMatch(/phút|giờ đọc|thời lượng/i);
-    expect(text()).not.toMatch(/tuần/i);
+    expect(text()).not.toMatch(/giờ đọc|thời lượng/i);
     expect(section("Cần củng cố").textContent).not.toMatch(/%/);
     expect(section("Cần củng cố").textContent).toContain("Cần ôn lại");
   });
@@ -119,7 +152,7 @@ describe("Dashboard V9.3", () => {
   it("keeps the library part when the progress data fails, and retries only that part", async () => {
     getProgressOverview.mockRejectedValueOnce(new Error("500"));
     await render();
-    expect(host.querySelector(".learning-home")).not.toBeNull();
+    expect(host.querySelector(".dash-hero")).not.toBeNull();
     const s = section("Kết quả luyện tập");
     expect(s.textContent).toMatch(/Chưa tải được/);
     expect(getLibrary).toHaveBeenCalledTimes(1);
@@ -147,7 +180,7 @@ describe("Dashboard V9.3", () => {
   it("sends an empty library to the Library to upload, with no resume block", async () => {
     getLibrary.mockResolvedValue({ documents: [], collections: [] });
     await render();
-    expect(host.querySelector(".learning-home")).toBeNull();
+    expect(host.querySelector(".dash-hero")).toBeNull();
     const link = [...host.querySelectorAll("a")].find((a) => /Tải tài liệu lên/.test(a.textContent));
     expect(link.getAttribute("href")).toBe("/app/study");
   });
@@ -155,15 +188,15 @@ describe("Dashboard V9.3", () => {
   it("shows the page error with a retry when the library cannot load", async () => {
     getLibrary.mockRejectedValueOnce(new Error("500"));
     await render();
-    expect(host.querySelector(".learning-home")).toBeNull();
+    expect(host.querySelector(".dash-hero")).toBeNull();
     await act(async () => { button("Thử lại").click(); });
     await flush();
-    expect(host.querySelector(".learning-home")).not.toBeNull();
+    expect(host.querySelector(".dash-hero")).not.toBeNull();
   });
 
   it("links only to real routes", async () => {
     await render();
-    const real = [/^\/app$/, /^\/app\/study$/, /^\/app\/study\/dashboard$/, /^\/app\/study\/progress$/, /^\/app\/study\/quiz\/new$/, /^\/app\/study\/practice\/[\w-]+$/,
+    const real = [/^\/app\/study\/review$/, /^\/app\/notifications$/, /^\/app\/profile$/, /^\/app$/,/^\/app\/study$/, /^\/app\/study\/dashboard$/, /^\/app\/study\/progress$/, /^\/app\/study\/quiz\/new$/, /^\/app\/study\/practice\/[\w-]+$/,
       /^\/app\/study\/quiz\/[\w-]+$/, /^\/app\/study\/result\/[\w-]+$/];
     for (const a of host.querySelectorAll("a[href]:not([href^='#'])")) {
       expect(real.some((r) => r.test(a.getAttribute("href"))), a.getAttribute("href")).toBe(true);

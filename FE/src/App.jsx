@@ -37,6 +37,9 @@ const ReviewGuide = lazy(() => import("./pages/study/ReviewGuide"));
 const Practice = lazy(() => import("./pages/study/Practice"));
 const LearningProgress = lazy(() => import("./pages/study/LearningProgress"));
 const ProfilePage = lazy(() => import("./pages/ProfilePage"));
+// V7 (owner, 2026-12-07): review schedule and notifications.
+const ReviewSchedule = lazy(() => import("./pages/study/ReviewSchedule"));
+const Notifications = lazy(() => import("./pages/study/Notifications"));
 
 /** Cùng một khung tải cho mọi lần đổi route lazy — một dòng, không layout
  * shift lớn vì các trang này đều tự vẽ khung xương/tiêu đề riêng ngay khi mount;
@@ -89,6 +92,8 @@ export default function App() {
         <Route path="/app/study/quiz/new" element={<ProtectedRoute><QuizSetup /></ProtectedRoute>} />
         <Route path="/app/study/quiz/:quizId" element={<ProtectedRoute><QuizTaking /></ProtectedRoute>} />
         <Route path="/app/study/result/:attemptId" element={<ProtectedRoute><QuizResult /></ProtectedRoute>} />
+        <Route path="/app/study/review" element={<ProtectedRoute><ReviewSchedule /></ProtectedRoute>} />
+        <Route path="/app/notifications" element={<ProtectedRoute><Notifications /></ProtectedRoute>} />
         <Route path="/app/study/review/:attemptId" element={<ProtectedRoute><ReviewGuide /></ProtectedRoute>} />
         <Route path="/app/study/practice/:quizId" element={<ProtectedRoute><Practice /></ProtectedRoute>} />
         <Route path="/app/study/progress" element={<ProtectedRoute><LearningProgress /></ProtectedRoute>} />
