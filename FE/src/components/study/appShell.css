@@ -185,7 +185,8 @@ html.dark .app-sidebar__link[aria-current="page"] { background: var(--accent-sub
 .app-main:focus, .app-main:focus-visible { outline: none; }
 
 /* ── V7 workspace inside the frame (>=1024px) ───────────────────────────────────────── */
-.workspace-frame .workspace-shell { height: 100%; }
+/* Phones/tablets keep `.app-shell-height` (visible viewport, on-screen keyboard: mobile-viewport spec). */
+@media (min-width: 1024px) { .workspace-frame .workspace-shell { height: 100%; } }
 .workspace-v7-head { flex: none; background: var(--bg-card); }
 .workspace-title {
   display: flex; align-items: flex-end; justify-content: space-between; gap: 16px;
