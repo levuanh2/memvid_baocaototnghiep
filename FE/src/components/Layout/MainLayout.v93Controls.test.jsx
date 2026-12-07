@@ -20,6 +20,7 @@ beforeAll(() => {
 const spies = vi.hoisted(() => ({ workspace: vi.fn(), inspector: vi.fn(), apiFetch: vi.fn(), mode: null }));
 
 vi.mock("react-router-dom", () => ({
+  useLocation: () => ({ pathname: "/app" }),
   Link: ({ children, to, ...rest }) => <a href={to} {...rest}>{children}</a>,
   useNavigate: () => vi.fn(),
 }));

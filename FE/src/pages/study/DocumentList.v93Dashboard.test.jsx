@@ -71,7 +71,7 @@ describe("Library after the V9.3 dashboard split", () => {
     expect(resume.textContent).toContain("Tài liệu A");
     expect(resume.querySelectorAll(".btn-seal")).toHaveLength(1);
     expect(host.querySelectorAll(".btn-seal")).toHaveLength(1);
-    const upload = [...host.querySelectorAll("button")].find((b) => /Tải tài liệu lên/.test(b.textContent));
+    const upload = [...host.querySelectorAll("button")].find((b) => /Thêm tài liệu/.test(b.textContent));
     expect(upload.getAttribute("data-emphasis")).toBe("secondary");
   });
 });
@@ -84,7 +84,7 @@ describe("Library with nothing to continue", () => {
     await act(async () => root.render(<MemoryRouter><StudyContextProvider><DocumentList /></StudyContextProvider></MemoryRouter>));
     await flush();
     expect(host.querySelector(".library-resume")).toBeNull();
-    const upload = [...host.querySelectorAll("button")].find((b) => /Tải tài liệu lên/.test(b.textContent));
+    const upload = [...host.querySelectorAll("button")].find((b) => /Thêm tài liệu/.test(b.textContent));
     expect(upload.getAttribute("data-emphasis")).toBe("primary");
   });
 });

@@ -19,6 +19,7 @@ beforeAll(() => {
 const spies = vi.hoisted(() => ({ workspace: vi.fn(), inspector: vi.fn(), apiFetch: vi.fn(), chatProps: null }));
 
 vi.mock("react-router-dom", () => ({
+  useLocation: () => ({ pathname: "/app" }),
   Link: ({ children, to, ...rest }) => <a href={to} {...rest}>{children}</a>,
   useNavigate: () => vi.fn(),
 }));
@@ -68,7 +69,8 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const shell = () => container.firstElementChild;
+// V7: the workspace sits inside the app frame, so the shell is no longer the first child.
+const shell = () => container.querySelector(".workspace-shell");
 const focusButton = () => container.querySelector("button[data-focus-toggle]");
 const press = async (key) => { await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); }); };
 const hiddenInFocus = (el) => Boolean(el.closest(".focus-hide"));
@@ -84,7 +86,7 @@ describe("Workspace Focus Mode", () => {
     expect(shell().getAttribute("data-focus")).toBe("true");
     expect(focusButton().getAttribute("aria-pressed")).toBe("true");
     expect(focusButton().getAttribute("aria-label")).toBe("Thoát tập trung");
-    for (const sel of [".workspace-home-link", ".study-library-link", "nav.app-bottom-nav", ".workspace-theme-toggle"]) {
+    for (const sel of [".workspace-home-link", ".study-library-link", "nav.app-bottom-nav", ".workspace-v7-head"]) {
       expect(hiddenInFocus(container.querySelector(sel)), sel).toBe(true);
     }
     expect(hiddenInFocus(leftAside())).toBe(true);

@@ -41,6 +41,7 @@ vi.mock("react-router-dom", () => {
   return {
     Link: ({ children, to, ...rest }) => <a href={to} {...rest}>{children}</a>,
     useNavigate: () => navigate,
+    useLocation: () => ({ pathname: "/app" }),
   };
 });
 vi.mock("../../auth/useAuth", () => ({

@@ -183,3 +183,47 @@ html.dark .app-sidebar__link[aria-current="page"] { background: var(--accent-sub
 /* main takes programmatic focus after navigation (skip-link target); a ring around the whole
    page there is noise, not a focus indicator. Interactive children keep theirs. */
 .app-main:focus, .app-main:focus-visible { outline: none; }
+
+/* ── V7 workspace inside the frame (>=1024px) ───────────────────────────────────────── */
+.workspace-frame .workspace-shell { height: 100%; }
+.workspace-v7-head { flex: none; background: var(--bg-card); }
+.workspace-title {
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 16px;
+  padding: 18px 28px 10px;
+}
+.workspace-title .app-page__eyebrow { margin-bottom: 4px; }
+.workspace-title__name {
+  font-family: var(--font-display); font-size: 24px; font-weight: 800; line-height: 1.2;
+  color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.workspace-title__meta { margin-top: 4px; font-size: 13px; color: var(--text-secondary); }
+.workspace-title__practice { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 8px; font-weight: 600; }
+@media (min-width: 1024px) {
+  /* The sidebar carries the brand and the library; the top bar carries theme and account. */
+  .workspace-frame .workspace-home-link,
+  .workspace-frame .study-library-link { display: none !important; }
+  .workspace-frame .workspace-global-header {
+    height: 54px; padding-inline: 20px !important; gap: 8px !important;
+    background: var(--bg-card) !important;
+  }
+  /* Underline tabs (reference), same tablist and buttons. */
+  .workspace-frame .workspace-mode-switch {
+    margin-inline: 0 auto !important; padding: 0 !important; gap: 4px !important; height: 100%;
+    border: 0 !important; border-radius: 0 !important; background: transparent !important;
+  }
+  .workspace-frame .workspace-mode-switch [role="tab"] {
+    height: 100% !important; padding-inline: 12px !important; border-radius: 0 !important;
+    background: transparent !important; color: var(--text-secondary) !important;
+    box-shadow: inset 0 -2px 0 transparent; font-size: 15px !important;
+  }
+  .workspace-frame .workspace-mode-switch [role="tab"]:hover { color: var(--text-primary) !important; }
+  .workspace-frame .workspace-mode-switch [role="tab"][aria-selected="true"] {
+    color: var(--text-primary) !important; font-weight: 700 !important; box-shadow: inset 0 -2px 0 var(--text-primary);
+  }
+  .workspace-frame .workspace-mode-select { margin-inline: 0 auto !important; }
+  .workspace-frame .workspace-mode-hint { position: absolute; top: calc(100% + 10px); left: 0; transform: none; }
+  .workspace-frame .workspace-panel-toggle[aria-expanded="true"] {
+    background: var(--brand-soft); border-color: var(--brand); color: var(--text-primary);
+  }
+  html.dark .workspace-frame .workspace-panel-toggle[aria-expanded="true"] { background: var(--accent-subtle); }
+}

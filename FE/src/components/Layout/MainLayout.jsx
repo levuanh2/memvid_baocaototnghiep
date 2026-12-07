@@ -29,6 +29,8 @@ import { apiFetch, _appError } from "../../utils/api";
 import { mergeSources, formatFileName } from "../../utils/sourceReconciliation";
 import { nguonConDangXuLy } from "../../utils/nguonDangXuLy";
 import { useAppHeight } from "../../hooks/useAppHeight";
+import AppFrame from "../study/AppFrame";
+import AppTopbar from "../study/AppTopbar";
 
 // Round 11 (mockup parity, explicit user decision) — the Chat/Mind Map/
 // Summary mode switch, moved here from the now-deleted LessonHeader.jsx
@@ -39,8 +41,10 @@ import { useAppHeight } from "../../hooks/useAppHeight";
 // label on 1366-1599px laptops; from 1600px five labelled tabs need that room back until 1800px.
 // Bands come from measured widths with a wide (Linux-like) font, see
 // .playbook/lessons-learned.md "Laptop header" and the QA header-measure-*.json evidence.
-const PANEL_BTN = "w-10 min-[1280px]:max-[1599px]:w-auto min-[1280px]:max-[1599px]:px-3 min-[1800px]:w-auto min-[1800px]:px-3";
-const PANEL_LABEL = "hidden min-[1280px]:max-[1599px]:inline min-[1800px]:inline";
+// V7 (owner, 2026-12-07): the frame took the brand, library, theme and account out of this row,
+// so the five tabs show from 1280px (was 1600px) and panel labels from 1440px.
+const PANEL_BTN = "w-10 min-[1440px]:w-auto min-[1440px]:px-3";
+const PANEL_LABEL = "hidden min-[1440px]:inline";
 const LIBRARY_BTN = "w-10 min-[1366px]:w-auto min-[1366px]:px-3";
 const LIBRARY_LABEL = "hidden min-[1366px]:inline";
 
@@ -867,17 +871,54 @@ export default function MainLayout({
   const modeHintCounted = useRef(false);
   useEffect(() => {
     if (!showModeHint || modeHintCounted.current) return;
-    if (!window.matchMedia?.("(max-width: 1599px)").matches) return;
+    if (!window.matchMedia?.("(max-width: 1279px)").matches) return;
     modeHintCounted.current = true;
     const visits = readModeHintVisits();
     if (visits >= MODE_HINT_MAX_VISITS) return;
     try { localStorage.setItem(MODE_HINT_VISITS_KEY, String(visits + 1)); } catch { /* blocked: may come back next visit */ }
   }, [showModeHint, viewportWidth]);
 
+  // V7 (owner, 2026-12-07): from 1024px the workspace sits in the app frame (sidebar) under the
+  // shared top bar, with a title block naming what is being studied. Below that the phone/tablet
+  // header stays as it was. Rendered by width (not CSS) so one account menu exists at a time.
+  const desktopFrame = viewportWidth >= 1024;
+  const selectedNames = selectedSources
+    .map((key) => sources.find((s) => (s.video_stem || s.video) === key)?.filename)
+    .filter(Boolean);
+
   return (
+    <AppFrame className="app-frame--fixed workspace-frame">
+    {({ openMenu, menuOpen, menuControls, unread }) => (
     <div className="app-shell-height workspace-shell flex flex-col overflow-hidden font-body transition-theme" data-focus={focusMode ? "true" : "false"} style={{ background: "var(--bg-base)", color: "var(--text-primary)" }}>
 
       <a href="#main-content" className="skip-link">Bỏ qua đến nội dung chính</a>
+
+      {desktopFrame && (
+        <div className="workspace-v7-head focus-hide">
+          <div className="app-page__topbar">
+            <AppTopbar crumb="Không gian học" onMenu={openMenu} menuOpen={menuOpen} menuControls={menuControls}
+              unread={unread} user={user} onLogout={handleLogout} onShowShortcuts={() => setShortcutsOpen(true)} />
+          </div>
+          <div className="workspace-title">
+            <div className="min-w-0">
+              <p className="app-page__eyebrow">Không gian học</p>
+              <p className="workspace-title__name" title={selectedNames.join(", ") || undefined}>
+                {selectedNames.length === 1 ? formatFileName(selectedNames[0])
+                  : selectedNames.length > 1 ? `${selectedNames.length} tài liệu đang học cùng lúc`
+                    : "Chọn tài liệu để bắt đầu"}
+              </p>
+              <p className="workspace-title__meta">
+                {sourcesState === "ready"
+                  ? `${selectedSources.length} nguồn đang chọn · ${sources.length} tài liệu trong thư mục nguồn`
+                  : "Đang tải thư mục nguồn…"}
+              </p>
+            </div>
+            <Link to="/app/study/quiz/new" className="btn-secondary workspace-title__practice">
+              <Icon name="ClipboardCheck" size={16} aria-hidden="true" /> Luyện tập
+            </Link>
+          </div>
+        </div>
+      )}
 
       {/* ── TOP HEADER ── V9.3 P4b: z-[45] keeps the header above drawer backdrops (z-30) and
           drawers (z-40) so "Nguồn"/"Dẫn chứng" stay usable while a panel is open; modals (z-50)
@@ -1039,18 +1080,14 @@ export default function MainLayout({
           {/* V6 header (owner decision): ONE theme control. It carries the same name as the
               phone menu item ("Chuyển sang nền …"): the action, not the current state, so the
               two places read as one control. The keyboard-shortcut help moved into the
-              account menu; the `?` key still opens it. */}
-          <button type="button" onClick={toggleTheme}
-                  className="workspace-theme-toggle hidden lg:inline-flex icon-btn w-10 h-10"
-                  title={isDark ? "Chuyển sang nền sáng" : "Chuyển sang nền tối"}
-                  aria-label={isDark ? "Chuyển sang nền sáng" : "Chuyển sang nền tối"}>
-            <Icon name={isDark ? "Sun" : "Moon"} size={16} />
-          </button>
+              account menu; the `?` key still opens it.
+              V7: from 1024px that control is in the shared top bar (AppTopbar); below it, in the
+              "Công cụ học" menu. The header no longer carries its own. */}
 
           <UsageChip />
 
           {/* Account: ảnh + tên + menu (hồ sơ · đổi mật khẩu · phím tắt · đăng xuất) */}
-          {user && <AccountMenu user={user} onLogout={handleLogout} onShowShortcuts={() => setShortcutsOpen(true)} />}
+          {user && !desktopFrame && <AccountMenu user={user} onLogout={handleLogout} onShowShortcuts={() => setShortcutsOpen(true)} />}
         </div>
       </header>
 
@@ -1376,5 +1413,7 @@ export default function MainLayout({
           trong Command Palette đều mở đúng overlay này. */}
       <ShortcutsOverlay open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
+    )}
+    </AppFrame>
   );
 }

@@ -11,8 +11,11 @@ const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigat
  * V7 top bar of every signed-in page: where you are, search, notifications, account.
  * `crumb` is the current page's name; `onMenu` opens the sidebar drawer below 1024px.
  */
-export default function AppTopbar({ crumb, onMenu, menuOpen = false, menuControls, unread = 0 }) {
-  const { user, logout } = useAuth();
+export default function AppTopbar({ crumb, onMenu, menuOpen = false, menuControls, unread = 0, user: userProp, onLogout, onShowShortcuts }) {
+  // The workspace passes its own user and logout (it owns the forced-logout flow).
+  const auth = useAuth();
+  const user = userProp ?? auth.user;
+  const logout = auth.logout;
   const navigate = useNavigate();
   const { isDark, toggleTheme } = useTheme();
   // Same rule as the workspace: a forced logout (password changed) says why on the login page.
@@ -57,7 +60,7 @@ export default function AppTopbar({ crumb, onMenu, menuOpen = false, menuControl
           <Icon name="Bell" size={18} aria-hidden="true" />
           {unread > 0 && <span className="app-topbar__dot" aria-hidden="true" />}
         </Link>
-        {user && <AccountMenu user={user} onLogout={handleLogout} />}
+        {user && <AccountMenu user={user} onLogout={onLogout || handleLogout} onShowShortcuts={onShowShortcuts} />}
       </div>
     </div>
   );
