@@ -119,9 +119,14 @@ def test_tong_so_route_khop(client, cu):
     +1 ngày 2026-12-05 (V9.5 Phase I, #259): `POST /auth/password-reset` — dùng liên kết đặt
       lại mật khẩu một lần do operator tạo (`scripts.tao_link_dat_lai_mat_khau`); không lộ
       tài khoản nào tồn tại.
+    +9 ngày 2026-12-07 (V7 activity/review): `GET /api/review/queue`,
+      `GET /api/review/calendar`, `POST /api/review/items/<item_id>/reviewed`,
+      `GET /api/progress/weekly`, `GET /api/activity/recent`, `GET /api/notifications`,
+      `GET /api/notifications/unread-count`, `POST /api/notifications/<notification_id>/read`,
+      `POST /api/notifications/read-all`.
     Con số ở đây CỐ Ý viết cứng — sửa nó là một dòng diff mà người review phải nhìn
     thấy, đúng mục đích của cả file này."""
-    assert len(_hien_tai()) == len(cu) == 114
+    assert len(_hien_tai()) == len(cu) == 123
 
 
 def test_khong_co_cap_duong_dan_method_trung(client):
