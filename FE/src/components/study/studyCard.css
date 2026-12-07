@@ -189,7 +189,7 @@ html.dark .library-collections button[aria-pressed="true"] { background: var(--a
 .library-collections button[aria-pressed="true"] .text-small { color: var(--text-primary); font-weight: 700; }
 .library-toolbar .header-search { min-height: 46px; max-width: 380px; border-radius: 8px !important; background: var(--bg-card); }
 .library-toolbar select { min-height: 46px; border-radius: 8px; padding-inline: 12px; }
-.library-views__item { min-height: 42px; padding: 0 16px; border-radius: 999px; font-size: 14px; }
+.library-views__item { min-height: 44px; padding: 0 16px; border-radius: 999px; font-size: 14px; }
 .library-views__item[aria-pressed="true"] { border-color: var(--text-primary); background: var(--text-primary); color: var(--bg-card); }
 .library-views__item[aria-pressed="true"] .library-views__count { color: inherit; opacity: .75; }
 /* An odd last tool spans the row instead of leaving a half-empty slot (agy QA). */

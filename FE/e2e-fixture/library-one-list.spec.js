@@ -58,7 +58,7 @@ async function openLibrary(page, { width = 1440, dark = false, library = () => j
     return route.fulfill(json({}));
   });
   await page.goto("/app/study");
-  await expect(page.getByRole("heading", { name: "Thư viện học tập" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Thư viện của bạn" })).toBeVisible();
 }
 
 
@@ -112,7 +112,7 @@ test("a view with nothing in it says so and offers the way back to 'Tất cả'"
 
 test("one filled action above the list: 'Tiếp tục' when there is one, otherwise upload", async ({ page }) => {
   await openLibrary(page);
-  const upload = page.locator("header button", { hasText: "Tải tài liệu lên" }).first();
+  const upload = page.locator("button.library-add", { hasText: "Tải tài liệu lên" });
   await expect(upload).toHaveAttribute("data-emphasis", "secondary");
   await expect(page.locator(".btn-seal:visible")).toHaveCount(1);
   await expect(page.locator(".library-resume .btn-seal")).toHaveCount(1);
@@ -120,7 +120,7 @@ test("one filled action above the list: 'Tiếp tục' when there is one, otherw
 
 test("with nothing to continue, upload is the filled action and nothing pretends to resume", async ({ page }) => {
   await openLibrary(page, { library: () => json({ documents: [NEVER_OPENED, PROCESSING], collections: [] }) });
-  const upload = page.locator("header button", { hasText: "Tải tài liệu lên" }).first();
+  const upload = page.locator("button.library-add", { hasText: "Tải tài liệu lên" });
   await expect(upload).toHaveAttribute("data-emphasis", "primary");
   await expect(page.locator(".btn-seal:visible")).toHaveCount(1);
   await expect(page.getByRole("button", { name: /Tiếp tục/ })).toHaveCount(0);
@@ -146,25 +146,26 @@ test("the view and the search survive leaving the Library and coming back", asyn
   await expect(page.locator(".study-card")).toHaveCount(1);
   await page.goto("/app");
   await page.goBack();
-  await expect(page.getByRole("heading", { name: "Thư viện học tập" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Thư viện của bạn" })).toBeVisible();
   await expect(view(page, "Cần xử lý")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("textbox", { name: "Tìm trong thư viện" })).toHaveValue("scan");
   await expect(page.locator(".study-card")).toHaveCount(1);
 });
 
+// V7: the app frame is the page's scroller (body is overflow:hidden), so positions are the frame's.
 test("the scroll position survives leaving the Library and coming back", async ({ page }) => {
   await openLibrary(page, { width: 1024 });
   await page.setViewportSize({ width: 1024, height: 500 });
   // V9.5: openLibrary waits for the heading only. On a slow runner the list was not rendered yet,
   // the page was 500 px tall and scrollTo(900) clamped to 0 for good (CI run 47542503999). Scroll
   // only once the page can scroll that far.
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(1400);
-  await page.evaluate(() => window.scrollTo({ top: 900 }));
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(800);
+  await expect.poll(() => page.evaluate(() => document.querySelector(".app-frame").scrollHeight)).toBeGreaterThan(1400);
+  await page.evaluate(() => document.querySelector(".app-frame").scrollTo({ top: 900 }));
+  await expect.poll(() => page.evaluate(() => document.querySelector(".app-frame").scrollTop)).toBeGreaterThan(800);
   await page.goto("/app");
   await page.goBack();
   await expect(page.locator(".study-card").first()).toBeVisible();
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(800);
+  await expect.poll(() => page.evaluate(() => document.querySelector(".app-frame").scrollTop)).toBeGreaterThan(800);
 });
 
 // V9.3 Task 5 root cause of the CI flake above (run 45416413978 trace: goto("/app") 10ms after
@@ -185,13 +186,13 @@ test("the Library keeps its position when the page is left before the scroll eve
   await page.setViewportSize({ width: 1024, height: 500 });
   // Same readiness wait as the test above (Codex V9.6 #260 P1): scroll only once the list makes
   // the page tall enough, or scrollTo(900) clamps to 0 on a slow /api/library.
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(1400);
-  await page.evaluate(() => window.scrollTo({ top: 900 }));
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(800);
+  await expect.poll(() => page.evaluate(() => document.querySelector(".app-frame").scrollHeight)).toBeGreaterThan(1400);
+  await page.evaluate(() => document.querySelector(".app-frame").scrollTo({ top: 900 }));
+  await expect.poll(() => page.evaluate(() => document.querySelector(".app-frame").scrollTop)).toBeGreaterThan(800);
   await page.goto("/app");
   await page.goBack();
   await expect(page.locator(".study-card").first()).toBeVisible();
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(800);
+  await expect.poll(() => page.evaluate(() => document.querySelector(".app-frame").scrollTop)).toBeGreaterThan(800);
 });
 
 for (const width of [320, 390, 768, 1024, 1440]) {

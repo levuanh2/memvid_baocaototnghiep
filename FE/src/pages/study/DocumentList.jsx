@@ -74,6 +74,27 @@ const KHOA_MAT_DO = "memvidx.library.density.v1";
 // Card renderer (V6): the chosen view, the search text and the scroll position survive leaving
 // the Library (opening a document) and coming back, for this tab only.
 const TIEN_TO_TRANG_THAI_THE = "memvidx.library.cards.v1";
+
+// V7: the app frame (`.app-frame`) is the page's scroller, not the window (body is overflow:hidden).
+// Saved and restored positions read the frame. The last value is cached because the unmount save
+// runs after the frame has left the DOM (a detached element reports scrollTop 0).
+function cuonTrang() {
+  const khung = document.querySelector(".app-frame");
+  let y = khung ? khung.scrollTop : window.scrollY;
+  return {
+    doc: () => {
+      if (!khung) y = window.scrollY;
+      else if (khung.isConnected) y = khung.scrollTop;
+      return y;
+    },
+    nghe: (fn) => {
+      const dich = khung || window;
+      dich.addEventListener("scroll", fn, { passive: true });
+      return () => dich.removeEventListener("scroll", fn);
+    },
+  };
+}
+const cuonToi = (top) => (document.querySelector(".app-frame") || window).scrollTo({ top });
 function docTrangThaiThe(userId) {
   const macDinh = { nhom: "tat_ca", truyVan: "", scrollY: 0 };
   if (!userId) return macDinh;
@@ -342,49 +363,51 @@ export default function DocumentList() {
 
   useEffect(() => {
     if (!LIBRARY_ACTION_MATRIX) return;
+    const cuon = cuonTrang();
     const save = () => { try {
       if (!matrixStorageKey) return;
       sessionStorage.setItem(matrixStorageKey, serializeLibraryState({
         view: taskView, query: truyVan, sort: cheDoSap, collectionId: chonBoSuuTap,
         tags: chonThe, filterKeys: boLoc, includeArchived: hienLuuTru,
-        scrollY: window.scrollY,
+        scrollY: cuon.doc(),
       }));
     } catch { /* storage unavailable */ } };
     save();
     // "scroll" fires a frame after the scroll and React never unmounts on a full-page navigation:
     // also save on pagehide, which always runs before the page is left (V9.3 Task 5).
-    window.addEventListener("scroll", save, { passive: true });
+    const boNghe = cuon.nghe(save);
     window.addEventListener("pagehide", save);
-    return () => { save(); window.removeEventListener("scroll", save); window.removeEventListener("pagehide", save); };
+    return () => { save(); boNghe(); window.removeEventListener("pagehide", save); };
   }, [matrixStorageKey, taskView, truyVan, cheDoSap, chonBoSuuTap, chonThe, boLoc, hienLuuTru]);
 
   useEffect(() => {
     if (!LIBRARY_ACTION_MATRIX || loading || matrixScrollRestoredRef.current
         || !matrixInitial.scrollY || !matrixListRef.current) return undefined;
     matrixScrollRestoredRef.current = true;
-    const frame = requestAnimationFrame(() => window.scrollTo({ top: matrixInitial.scrollY }));
+    const frame = requestAnimationFrame(() => cuonToi(matrixInitial.scrollY));
     return () => cancelAnimationFrame(frame);
   }, [loading, matrixInitial.scrollY, matrixProjection.rows.length]);
 
   useEffect(() => {
     if (LIBRARY_ACTION_MATRIX || !user?.id) return undefined;
     const khoa = `${TIEN_TO_TRANG_THAI_THE}:${encodeURIComponent(user.id)}`;
+    const cuon = cuonTrang();
     const save = () => {
-      try { sessionStorage.setItem(khoa, JSON.stringify({ nhom, truyVan, scrollY: window.scrollY })); }
+      try { sessionStorage.setItem(khoa, JSON.stringify({ nhom, truyVan, scrollY: cuon.doc() })); }
       catch { /* storage unavailable */ }
     };
     save();
     // V9.3 Task 5 (CI flake root cause): a full-page navigation within the frame after a scroll left
     // a stale scrollY, because "scroll" had not fired yet and no unmount runs. pagehide always does.
-    window.addEventListener("scroll", save, { passive: true });
+    const boNghe = cuon.nghe(save);
     window.addEventListener("pagehide", save);
-    return () => { save(); window.removeEventListener("scroll", save); window.removeEventListener("pagehide", save); };
+    return () => { save(); boNghe(); window.removeEventListener("pagehide", save); };
   }, [user?.id, nhom, truyVan]);
 
   useEffect(() => {
     if (LIBRARY_ACTION_MATRIX || loading || theScrollRestoredRef.current || !theInitial?.scrollY) return undefined;
     theScrollRestoredRef.current = true;
-    const frame = requestAnimationFrame(() => window.scrollTo({ top: theInitial.scrollY }));
+    const frame = requestAnimationFrame(() => cuonToi(theInitial.scrollY));
     return () => cancelAnimationFrame(frame);
   }, [loading, theInitial]);
 
