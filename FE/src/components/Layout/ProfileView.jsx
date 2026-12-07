@@ -134,14 +134,17 @@ function ProfilePageShell({ onBack, children }) {
             <AppTopbar crumb="Cài đặt" onMenu={openMenu} menuOpen={menuOpen} menuControls={menuControls} unread={unread} />
           </header>
           <main id="main-content" tabIndex={-1} className="app-main max-w-[760px] px-5 lg:px-9 py-7 lg:py-10">
-            <button type="button" onClick={onBack} disabled={!onBack}
-              className="inline-flex min-h-[44px] items-center gap-1.5 text-small text-text-muted hover:text-accent transition-theme disabled:opacity-50 disabled:pointer-events-none">
-              <Icon name="ArrowLeft" size={14} aria-hidden="true" /> Quay lại
-            </button>
             <p className="app-page__eyebrow">Cá nhân</p>
-            <h1 ref={tieuDeRef} tabIndex={-1} className="app-page__title outline-none">
-              Hồ sơ tài khoản
-            </h1>
+            {/* Back sits on the title's row (round7-1 QA: it must not push the title down). */}
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={onBack} disabled={!onBack} aria-label="Quay lại"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg text-small text-text-muted hover:text-accent transition-theme disabled:opacity-50 disabled:pointer-events-none">
+                <Icon name="ArrowLeft" size={18} aria-hidden="true" />
+              </button>
+              <h1 ref={tieuDeRef} tabIndex={-1} className="app-page__title outline-none">
+                Hồ sơ tài khoản
+              </h1>
+            </div>
             <div className="surface-card mt-6 px-5 py-6 sm:px-7 sm:py-8">{children}</div>
           </main>
         </div>

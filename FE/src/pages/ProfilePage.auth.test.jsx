@@ -55,7 +55,7 @@ describe("Round 7 full-page Profile", () => {
 
   it("back button navigates(-1) when opened via app navigation, and to /app when opened directly", async () => {
     let c = await renderReady(LOCAL_USER);
-    const back = () => [...c.querySelectorAll("button")].find((b) => b.textContent.includes("Quay lại"));
+    const back = () => c.querySelector('button[aria-label="Quay lại"]'); // V7: icon button beside the title
     await act(async () => back().click());
     expect(navigate).toHaveBeenCalledWith(-1);
 

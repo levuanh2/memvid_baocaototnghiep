@@ -65,7 +65,9 @@ for (const width of [390, 1024, 1440]) {
       await expect(toggle(page)).toBeVisible();
       // The mode control stays: the tab row, or the "Chế độ học" select at <=700px (P4b).
       await expect(page.locator(`.workspace-mode-switch:visible, ${MODE_SELECT}:visible`)).toHaveCount(1);
-      await expect(page.locator(".workspace-home-link")).toBeHidden();
+      // V7: from 1024px the home link is in the app sidebar, which Focus Mode hides too.
+      const home = page.locator(width >= 1024 ? "aside.app-sidebar a.app-sidebar__brand" : ".workspace-home-link");
+      await expect(home).toBeHidden();
       await expect(page.locator(".study-library-link")).toBeHidden();
       await expect(page.locator("nav.app-bottom-nav")).toBeHidden();
       await expect(composer(page)).toHaveValue(draft);
@@ -75,7 +77,7 @@ for (const width of [390, 1024, 1440]) {
 
       await page.keyboard.press("Escape");
       await expect(toggle(page)).toHaveAttribute("aria-pressed", "false");
-      await expect(page.locator(".workspace-home-link")).toBeVisible();
+      await expect(home).toBeVisible();
       await expect(composer(page)).toHaveValue(draft);
       const after = await page.evaluate(() => ({
         panels: localStorage.getItem("memvidx.panels.v1"),
@@ -102,7 +104,7 @@ test("390px: opening the evidence sheet closes the source drawer", async ({ page
   await openWorkspace(page, { width: 390 });
   await page.getByRole("button", { name: "Mở công cụ học" }).click();
   await page.getByRole("menuitemcheckbox", { name: "Nguồn" }).click();
-  const left = page.locator("aside").first();
+  const left = page.locator("aside:not(.app-sidebar)").first(); // V7: the app sidebar is the first aside
   await expect(left).not.toHaveAttribute("aria-hidden", "true");
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Mở công cụ học" }).click();

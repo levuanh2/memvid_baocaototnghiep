@@ -38,7 +38,10 @@ for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
     await openMapPage(page);
 
-    const veThuVien = page.getByRole("link", { name: "Về Thư viện" });
+    // V7: from 1024px the page back link is hidden; the app sidebar's "Thư viện" is the exit.
+    const veThuVien = width >= 1024
+      ? page.getByRole("navigation", { name: "Điều hướng chính" }).getByRole("link", { name: "Thư viện", exact: true })
+      : page.getByRole("link", { name: "Về Thư viện" });
     await expect(veThuVien).toBeVisible();
     await expect(veThuVien).toHaveAttribute("href", "/app/study");
 

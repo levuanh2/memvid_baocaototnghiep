@@ -60,7 +60,7 @@ test("Library knowledge-map action keeps its own document route", async ({ page 
 
 test("Library document menu opens and closes from the keyboard", async ({ page }) => {
   await openLibrary(page);
-  const trigger = page.locator('[aria-haspopup="menu"]').first();
+  const trigger = page.locator('.study-card [aria-haspopup="menu"]').first(); // V7: the top bar's account menu comes first
   await trigger.focus();
   await page.keyboard.press("Enter");
 

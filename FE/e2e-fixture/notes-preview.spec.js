@@ -158,7 +158,7 @@ test("logout keeps the saved note for the next login of the same account", async
   await chooseMode(page, "Ghi chú");
   await note(page).fill("giữ qua đăng xuất");
   await expect(page.getByText(/Đã lưu trên trình duyệt này/)).toBeVisible();
-  await page.locator('header button[aria-haspopup="menu"][aria-label^="Tài khoản"]').click();
+  await page.getByRole("button", { name: /^Tài khoản/ }).click(); // V7: top bar from 1024px
   await page.getByRole("menuitem", { name: /Đăng xuất/ }).click();
   await expect(page).not.toHaveURL(/\/app/);
   expect(await page.evaluate(() => localStorage.getItem("studymap.notes.v1:u1:doc-1"))).toContain("giữ qua đăng xuất");

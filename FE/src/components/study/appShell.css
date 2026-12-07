@@ -187,7 +187,8 @@ html.dark .app-sidebar__link[aria-current="page"] { background: var(--accent-sub
 /* ── V7 workspace inside the frame (>=1024px) ───────────────────────────────────────── */
 /* Phones/tablets keep `.app-shell-height` (visible viewport, on-screen keyboard: mobile-viewport spec). */
 @media (min-width: 1024px) { .workspace-frame .workspace-shell { height: 100%; } }
-.workspace-v7-head { flex: none; background: var(--bg-card); }
+/* Above the workspace header (z 45): the top bar's account/notification menus open over it. */
+.workspace-v7-head { flex: none; background: var(--bg-card); position: relative; z-index: 50; }
 .workspace-title {
   display: flex; align-items: flex-end; justify-content: space-between; gap: 16px;
   padding: 18px 28px 10px;
