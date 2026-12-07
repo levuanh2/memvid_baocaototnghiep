@@ -42,12 +42,17 @@ export default function Register() {
 
   return (
     <AuthFrame
+      kicker="Tạo không gian riêng"
       title="Tạo tài khoản"
-      lede="Tạo tài khoản StudyMap bằng email để bắt đầu học với tài liệu của bạn."
+      lede="Đăng ký bằng email để lưu tài liệu, sơ đồ tư duy và bài tự kiểm tra của bạn."
       footer={(
-        <p className="auth-switch">
-          Đã có tài khoản? <Link to={`/login${nextQuery}`}>Đăng nhập</Link>
-        </p>
+        <>
+          <p className="auth-switch">
+            <span>Đã có tài khoản?</span>
+            <Link to={`/login${nextQuery}`}>Đăng nhập</Link>
+          </p>
+          <Link to="/" className="auth-back">← Về trang giới thiệu</Link>
+        </>
       )}
     >
       <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
