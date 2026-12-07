@@ -2,25 +2,36 @@
 from datetime import datetime, timezone
 
 from sqlalchemy import func, select, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.db import session_scope
-from app.db.models import Document, Job, Notification, ReviewPlan, ReviewPlanItem
+from app.db.models import Document, Notification, ReviewPlan, ReviewPlanItem
+from app.domains.activity.job_events import terminal_jobs
 
 
 def _insert(s, user_id, key, kind, title, body, link):
-    s.execute(insert(Notification).values(user_id=user_id, event_key=key, kind=kind,
-        title=title, body=body, link=link).on_conflict_do_nothing(
-        constraint="uq_notifications_user_event"))
+    dialect = s.get_bind().dialect.name
+    values = dict(user_id=user_id, event_key=key, kind=kind,
+                  title=title, body=body, link=link)
+    if dialect == "sqlite":
+        statement = sqlite_insert(Notification).values(**values).on_conflict_do_nothing(
+            index_elements=(Notification.user_id, Notification.event_key))
+    else:
+        statement = pg_insert(Notification).values(**values).on_conflict_do_nothing(
+            constraint="uq_notifications_user_event")
+    s.execute(statement)
 
 
 def materialize(s, user_id):
     now = datetime.now(timezone.utc)
     today = now.date().isoformat()
     review_rows = s.execute(select(ReviewPlanItem).join(ReviewPlan,
-        ReviewPlan.id == ReviewPlanItem.review_plan_id).where(
+        ReviewPlan.id == ReviewPlanItem.review_plan_id).join(Document,
+        Document.id == ReviewPlan.document_id).where(
         ReviewPlan.user_id == user_id, ReviewPlanItem.archived_at.is_(None),
-        ReviewPlanItem.due_at.is_not(None), ReviewPlanItem.due_at <= now)).scalars()
+        Document.status != "deleted", ReviewPlanItem.due_at.is_not(None),
+        ReviewPlanItem.due_at <= now)).scalars()
     for item in review_rows:
         _insert(s, user_id, f"review:{item.id}:{today}", "review_due", "Đến hạn ôn",
                 item.topic, "/app/study/review")
@@ -30,38 +41,17 @@ def materialize(s, user_id):
         _insert(s, user_id, f"{kind}:{doc.id}", kind,
                 "Đã xử lý xong tài liệu" if doc.status == "completed" else "Xử lý tài liệu thất bại",
                 doc.title, "/app/study")
-    for job in s.execute(select(Job).where(Job.user_id == user_id,
-        Job.job_type.in_(("mindmap", "summary")),
-        Job.status.in_(("completed", "failed")))).scalars():
-        kind = f"{job.job_type}_{job.status}"
-        inputs = job.input_json if isinstance(job.input_json, dict) else {}
-        document_id = inputs.get("document_id")
+    for job_id, job_type, outcome, _, document_id in terminal_jobs(s, user_id):
+        if job_type not in ("mindmap", "summary"):
+            continue
+        kind = f"{job_type}_{outcome}"
         title = {("mindmap", "completed"): "Đã tạo sơ đồ tư duy",
                  ("mindmap", "failed"): "Tạo sơ đồ tư duy thất bại",
                  ("summary", "completed"): "Đã tạo tóm tắt",
-                 ("summary", "failed"): "Tạo tóm tắt thất bại"}[(job.job_type, job.status)]
-        _insert(s, user_id, f"job:{job.id}:{job.status}", kind,
-                title, "Đã hoàn thành" if job.status == "completed" else "Vui lòng thử lại",
+                 ("summary", "failed"): "Tạo tóm tắt thất bại"}[(job_type, outcome)]
+        _insert(s, user_id, f"job:{job_id}:{outcome}", kind,
+                title, "Đã hoàn thành" if outcome == "completed" else "Vui lòng thử lại",
                 f"/app/study/map/{document_id}" if document_id else "/app/study")
-    from app.domains.jobs.jobs_store import db_path, get_conn
-    if db_path().exists():
-        conn = get_conn()
-        try:
-            rows = conn.execute("SELECT job_id, job_type, status FROM jobs WHERE user_id=? "
-                "AND job_type IN ('mindmap','summary') AND status IN ('done','error')",
-                (user_id,)).fetchall()
-        finally:
-            conn.close()
-        for job_id, job_type, status in rows:
-            result = "completed" if status == "done" else "failed"
-            kind = f"{job_type}_{result}"
-            title = {("mindmap", "completed"): "Đã tạo sơ đồ tư duy",
-                     ("mindmap", "failed"): "Tạo sơ đồ tư duy thất bại",
-                     ("summary", "completed"): "Đã tạo tóm tắt",
-                     ("summary", "failed"): "Tạo tóm tắt thất bại"}[(job_type, result)]
-            _insert(s, user_id, f"job:{job_id}:{result}", kind, title,
-                    "Đã hoàn thành" if result == "completed" else "Vui lòng thử lại",
-                    "/app/study")
 
 
 def as_dict(row):
