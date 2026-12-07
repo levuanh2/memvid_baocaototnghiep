@@ -1,4 +1,4 @@
-// V9.3 follow-up to #212 (owner decision 2026-11-25): below 1600px the five modes sit inside the
+// V7: thresholds moved with the tabs (now from 1366px). V9.3 follow-up to #212 (owner decision 2026-11-25): below 1366px the five modes sit inside the
 // "Chế độ học" select, so a learner may never see the new Đọc nguồn and Ghi chú modes. A one-time
 // note under the select names them. Browser-only (localStorage), no request, never takes focus.
 import { test, expect } from "@playwright/test";
@@ -43,7 +43,7 @@ async function openApp(page, { width, dark = false, blockStorage = false, blockK
 
 const hint = (page) => page.locator('#workspace-mode-hint[role="note"]');
 
-for (const width of [320, 375, 390, 1024, 1366, 1536]) {
+for (const width of [320, 375, 390, 1024, 1280, 1365]) {
   for (const dark of [false, true]) {
     test(`${width}px ${dark ? "dark" : "light"}: first visit names the modes in the select, fits, takes no focus`, async ({ page }) => {
       await openApp(page, { width, dark });
@@ -76,7 +76,7 @@ for (const width of [320, 375, 390, 1024, 1366, 1536]) {
 }
 
 test("'Đã hiểu' hides the note for good, by mouse or keyboard, and sends nothing", async ({ page }) => {
-  const { requests } = await openApp(page, { width: 1366 });
+  const { requests } = await openApp(page, { width: 1280 });
   const before = requests.length;
   const ok = page.getByRole("button", { name: "Đã hiểu" });
   await ok.focus();
@@ -93,7 +93,7 @@ test("'Đã hiểu' hides the note for good, by mouse or keyboard, and sends not
 });
 
 test("choosing a mode in the select counts as seen", async ({ page }) => {
-  await openApp(page, { width: 1366 });
+  await openApp(page, { width: 1280 });
   await expect(hint(page)).toBeVisible();
   await chooseMode(page, "Đọc nguồn");
   await expect(hint(page)).toHaveCount(0);
@@ -102,23 +102,23 @@ test("choosing a mode in the select counts as seen", async ({ page }) => {
   await expect(hint(page)).toHaveCount(0);
 });
 
-test("from 1600px the five tabs are on screen: no note", async ({ page }) => {
-  await openApp(page, { width: 1600 });
+test("from 1366px the five tabs are on screen: no note", async ({ page }) => {
+  await openApp(page, { width: 1366 });
   await expect(page.getByRole("tab", { name: "Ghi chú" })).toBeVisible();
   await expect(hint(page)).toBeHidden();
 });
 
-test("resizing to the tab band hides the note; back below 1600px shows it again until seen", async ({ page }) => {
-  await openApp(page, { width: 1366 });
+test("resizing to the tab band hides the note; back below 1366px shows it again until seen", async ({ page }) => {
+  await openApp(page, { width: 1280 });
   await expect(hint(page)).toBeVisible();
-  await page.setViewportSize({ width: 1600, height: 900 });
-  await expect(hint(page)).toBeHidden();
   await page.setViewportSize({ width: 1366, height: 900 });
+  await expect(hint(page)).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 900 });
   await expect(hint(page)).toBeVisible();
 });
 
 test("Focus Mode hides the note; leaving it brings the note back", async ({ page }) => {
-  await openApp(page, { width: 1366 });
+  await openApp(page, { width: 1280 });
   // Keyboard: a pointer press anywhere already sets the note aside for this visit.
   await page.locator("[data-focus-toggle]").focus();
   await page.keyboard.press("Enter");
@@ -130,14 +130,14 @@ test("Focus Mode hides the note; leaving it brings the note back", async ({ page
 });
 
 test("a returning learner who has seen it gets no note", async ({ page }) => {
-  await openApp(page, { width: 1366, seen: true });
+  await openApp(page, { width: 1280, seen: true });
   await expect(hint(page)).toHaveCount(0);
 });
 
 test("blocked storage: the note still shows and 'Đã hiểu' still closes it", async ({ page }) => {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await openApp(page, { width: 1366, blockStorage: true });
+  await openApp(page, { width: 1280, blockStorage: true });
   await expect(hint(page)).toBeVisible();
   await page.getByRole("button", { name: "Đã hiểu" }).click();
   await expect(hint(page)).toHaveCount(0);
@@ -147,7 +147,7 @@ test("blocked storage: the note still shows and 'Đã hiểu' still closes it", 
 // Side-agent finding: the first full run had 51 specs blocked by the floating note. It must never
 // block: its body lets clicks through to what is under it, and the first press anywhere outside
 // "Đã hiểu" hides it for this visit (not saved, so it comes back on the next visit until seen).
-for (const width of [390, 1024, 1366]) {
+for (const width of [390, 1024, 1280]) {
   test(`${width}px first visit: a click under the note reaches the page, and the note steps aside`, async ({ page }) => {
     await openApp(page, { width });
     const note = hint(page);
@@ -187,7 +187,7 @@ test("opening the tools menu or a side drawer hides the note while it is open", 
 // Owner decision (2026-11-25): the note shows on at most 3 visits where it is actually on screen,
 // then stops by itself. "Đã hiểu" or a mode change through the select still end it at once.
 test("the note shows on three visits at most, then stops by itself", async ({ page }) => {
-  await openApp(page, { width: 1366 });
+  await openApp(page, { width: 1280 });
   for (let visit = 1; visit <= 3; visit += 1) {
     if (visit > 1) { await page.reload(); await waitForModeControl(page); }
     await expect(hint(page), `visit ${visit}`).toBeVisible();
@@ -197,10 +197,10 @@ test("the note shows on three visits at most, then stops by itself", async ({ pa
   await expect(hint(page)).toHaveCount(0);
 });
 
-test("visits where the note is not on screen (from 1600px) do not count", async ({ page }) => {
-  await openApp(page, { width: 1600 });
+test("visits where the note is not on screen (from 1366px) do not count", async ({ page }) => {
+  await openApp(page, { width: 1366 });
   for (let visit = 1; visit <= 3; visit += 1) { await page.reload(); await waitForModeControl(page); }
-  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.reload();
   await waitForModeControl(page);
   await expect(hint(page)).toBeVisible();
@@ -209,7 +209,7 @@ test("visits where the note is not on screen (from 1600px) do not count", async 
 // Independent review of #213 (P3): a first visit that opens straight into Mind Map put the note over
 // the map's contextual toolbar row. No note in Mind Map mode; it does not count as a visit there.
 test("opening straight into Mind Map shows no note over its toolbar row, and that visit does not count", async ({ page }) => {
-  await openApp(page, { width: 1366, path: "/app?tab=mindmap" });
+  await openApp(page, { width: 1280, path: "/app?tab=mindmap" });
   await expect(page.locator('nav[role="tablist"] [role="tab"][title="Sơ đồ tư duy"]')).toHaveAttribute("aria-selected", "true");
   await expect(hint(page)).toHaveCount(0);
   expect(await page.evaluate((k) => localStorage.getItem(`${k}.visits`), KEY)).toBeNull();
@@ -233,21 +233,21 @@ for (const bad of ["abc", "-2", "NaN", "1.5", " ", "Infinity"]) {
   // A corrupted count is read as 0 (independent review of #216, P3: "at most three" also passed a
   // note that never showed): the note shows on exactly three visits and the counter ends at "3".
   test(`a corrupted visit count (${JSON.stringify(bad)}) counts as zero: three visits, then it ends`, async ({ page }) => {
-    await openApp(page, { width: 1366, preset: { [VISITS]: bad } });
+    await openApp(page, { width: 1280, preset: { [VISITS]: bad } });
     expect(await visitsUntilGone(page)).toBe(3);
     expect(await page.evaluate((k) => localStorage.getItem(k), VISITS)).toBe("3");
   });
 }
 
 test("the visit count never goes past three, and stops being written once the note is done", async ({ page }) => {
-  await openApp(page, { width: 1366 });
+  await openApp(page, { width: 1280 });
   expect(await visitsUntilGone(page)).toBe(3);
   for (let i = 0; i < 3; i += 1) { await page.reload(); await waitForModeControl(page); }
   expect(await page.evaluate((k) => localStorage.getItem(k), VISITS)).toBe("3");
 });
 
 test("'Đã hiểu' ends it with no further visit writes", async ({ page }) => {
-  await openApp(page, { width: 1366 });
+  await openApp(page, { width: 1280 });
   await page.getByRole("button", { name: "Đã hiểu" }).click();
   const before = await page.evaluate((k) => localStorage.getItem(k), VISITS);
   for (let i = 0; i < 2; i += 1) { await page.reload(); await waitForModeControl(page); }
@@ -258,7 +258,7 @@ test("'Đã hiểu' ends it with no further visit writes", async ({ page }) => {
 test("a blocked visit counter alone: the note still shows and 'Đã hiểu' still ends it", async ({ page }) => {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await openApp(page, { width: 1366, blockKeys: [VISITS] });
+  await openApp(page, { width: 1280, blockKeys: [VISITS] });
   await expect(hint(page)).toBeVisible();
   await page.getByRole("button", { name: "Đã hiểu" }).click();
   await expect(hint(page)).toHaveCount(0);
