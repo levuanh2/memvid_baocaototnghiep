@@ -45,6 +45,9 @@ class BstGia:
         self.dem_liet_ke += 1
         return list(self.rows.values())
 
+    def dem_luu_tru(self, user_id):
+        return 0
+
     def lay(self, collection_id, user_id=None):
         return dict(self.rows[collection_id]) if collection_id in self.rows else None
 
@@ -142,7 +145,7 @@ def moi_truong(be, monkeypatch):
     def cai_dat(collections=None, rows=None):
         bst = BstGia(collections)
         docs = DocsGia(rows)
-        for ten in ("liet_ke", "lay", "tao", "cap_nhat", "xoa"):
+        for ten in ("liet_ke", "dem_luu_tru", "lay", "tao", "cap_nhat", "xoa"):
             monkeypatch.setattr(bst_mod, ten, getattr(bst, ten))
         for ten in ("all_rows", "get", "set_library_fields", "touch_opened",
                     "languages_for", "ai_counts", "bulk_library_fields",
