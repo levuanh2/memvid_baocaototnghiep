@@ -229,3 +229,9 @@ html.dark .app-sidebar__link[aria-current="page"] { background: var(--accent-sub
 }
 /* A heading that receives focus on page load (tabindex=-1) is a reading position, not a control. */
 .app-page__title[tabindex="-1"]:focus, .app-page__title[tabindex="-1"]:focus-visible { outline: none; }
+/* Focus Mode in the workspace hides the app sidebar too (Codex review, V7). */
+.app-frame:has(.workspace-shell[data-focus="true"]) { grid-template-columns: minmax(0, 1fr); }
+.app-frame:has(.workspace-shell[data-focus="true"]) .app-sidebar { display: none; }
+/* Workspace 701-1023px: the header's way into the sidebar drawer (phones use the bottom nav). */
+.workspace-menu-button { display: none; }
+@media (min-width: 701px) and (max-width: 1023px) { .workspace-menu-button { display: inline-flex; } }

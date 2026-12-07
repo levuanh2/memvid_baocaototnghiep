@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import StudyShell, { EmptyState } from "../../components/study/StudyShell";
 import { Icon } from "../../components/ui/Icon";
@@ -28,13 +28,17 @@ const baoDoi = () => window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED));
 export default function Notifications() {
   const [chiChuaDoc, setChiChuaDoc] = useState(false);
   const [ds, setDs] = useState({ dangTai: true, loi: null, items: [] });
+  // Only the latest request may write: switching filters quickly must not show an older list.
+  const luot = useRef(0);
 
   const tai = useCallback(async (unreadOnly) => {
+    const l = ++luot.current;
     setDs((d) => ({ ...d, dangTai: true, loi: null }));
     try {
-      setDs({ dangTai: false, loi: null, items: await getNotifications({ unreadOnly }) });
+      const items = await getNotifications({ unreadOnly });
+      if (l === luot.current) setDs({ dangTai: false, loi: null, items });
     } catch (e) {
-      setDs({ dangTai: false, loi: moTaLoi(e, "Không tải được thông báo."), items: [] });
+      if (l === luot.current) setDs({ dangTai: false, loi: moTaLoi(e, "Không tải được thông báo."), items: [] });
     }
   }, []);
   useEffect(() => { tai(chiChuaDoc); }, [tai, chiChuaDoc]);

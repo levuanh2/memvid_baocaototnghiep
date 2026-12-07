@@ -19,9 +19,10 @@ export const SIDEBAR_GROUPS = [
       { key: "workspace", label: "Không gian học", to: "/app", icon: "MessageCircle",
         match: (p) => p === "/app" },
       { key: "practice", label: "Luyện tập", to: "/app/study/quiz/new", icon: "ClipboardCheck",
-        match: (p) => /^\/app\/study\/(quiz|result|practice)(\/|$)/.test(p) || /^\/app\/study\/review\/[^/]+/.test(p) },
+        match: (p) => /^\/app\/study\/(quiz|result|practice)(\/|$)/.test(p) },
       { key: "review", label: "Ôn tập", to: "/app/study/review", icon: "Repeat", badge: "review",
-        match: (p) => p === "/app/study/review" },
+        // The review guide of an attempt (/app/study/review/<id>) is part of Ôn tập too.
+        match: (p) => p === "/app/study/review" || p.startsWith("/app/study/review/") },
       { key: "progress", label: "Tiến độ", to: "/app/study/progress", icon: "LineChart",
         match: (p) => p === "/app/study/progress" },
     ],

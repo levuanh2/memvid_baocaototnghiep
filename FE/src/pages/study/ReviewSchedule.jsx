@@ -26,6 +26,9 @@ export default function ReviewSchedule() {
   const [lich, setLich] = useState({ dangTai: true, loi: null, days: [] });
   const [dangLuu, setDangLuu] = useState(null);
   const luot = useRef(0);
+  // One Idempotency-Key per item until the server confirms it: a retry after a lost response
+  // (even past midnight) reuses it, so one review never advances the spacing twice.
+  const khoaOn = useRef(new Map());
 
   const taiHangDoi = useCallback(async () => {
     setHangDoi((h) => ({ ...h, dangTai: true, loi: null }));
@@ -53,7 +56,9 @@ export default function ReviewSchedule() {
   const daOn = async (item) => {
     setDangLuu(item.id);
     try {
-      await markReviewed(item.id, `review-${item.id}-${localDate(new Date())}`);
+      if (!khoaOn.current.has(item.id)) khoaOn.current.set(item.id, `review-${item.id}-${localDate(new Date())}-${Date.now()}`);
+      await markReviewed(item.id, khoaOn.current.get(item.id));
+      khoaOn.current.delete(item.id);
       setHangDoi((h) => ({ ...h, items: h.items.filter((i) => i.id !== item.id) }));
       window.dispatchEvent(new Event(REVIEW_CHANGED));
       taiLich(thang.y, thang.m);

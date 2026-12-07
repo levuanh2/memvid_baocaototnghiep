@@ -494,8 +494,15 @@ export default function DocumentList() {
 
   // Roving tabindex: đúng MỘT thẻ nhận Tab, mũi tên đi giữa các thẻ. Cho mọi thẻ
   // `tabIndex=0` thì người dùng bàn phím phải Tab 300 lần để đi qua thư viện.
+  // V7 grid: cards that share the first card's row = the number of columns right now.
+  const soCotLuoi = () => {
+    const the = [...theRefs.current.entries()].sort(([a], [b]) => a - b).map(([, el]) => el);
+    const dau = the[0]?.offsetTop;
+    if (dau == null) return 1;
+    return Math.max(1, the.filter((el) => el.offsetTop === dau).length);
+  };
   const xuLyPhim = (e, doc, chiSo) => {
-    const kq = phimDanhSach(e, { chiSo, tong: danhSachHien.length });
+    const kq = phimDanhSach(e, { chiSo, tong: danhSachHien.length, cot: soCotLuoi() });
     if (!kq) return;
     e.preventDefault();
     if (kq.loai === "focus") {

@@ -927,6 +927,14 @@ export default function MainLayout({
         className="workspace-global-header relative z-[45] flex items-center gap-1.5 lg:gap-4 px-2 lg:px-5 h-[56px] border-b border-border flex-shrink-0 transition-theme"
         style={{ background: "var(--bg-sidebar)" }}
       >
+        {/* V7: below 1024px the app sidebar is a drawer; 701-1023px reach it here (CSS shows
+            this button only there; phones have the bottom navigation). */}
+        {!desktopFrame && (
+          <button type="button" className="workspace-menu-button focus-hide icon-btn w-10 h-10 flex-shrink-0 items-center justify-center"
+            onClick={openMenu} aria-label="Mở menu điều hướng" aria-expanded={menuOpen} aria-controls={menuControls}>
+            <Icon name="Menu" size={20} aria-hidden="true" />
+          </button>
+        )}
 
         {/* Wordmark — a stamped seal + serif name. This IS the seal-stamp
             signature itself (Signature Contract §7) — stays --seal

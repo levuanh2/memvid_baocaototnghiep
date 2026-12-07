@@ -29,7 +29,17 @@ export default function AppFrame({ children, className = "" }) {
     if (!menuOpen) return undefined;
     const onKey = (e) => { if (e.key === "Escape") setMenuOpen(false); };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // Drawer: focus moves into it (the page behind is inert), and returns to where it was
+    // (the menu button) on close, unless the user already moved it somewhere else.
+    const truoc = document.activeElement;
+    const nav = document.getElementById(SIDEBAR_ID);
+    nav?.querySelector("a[href], button:not([disabled])")?.focus();
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      const hienTai = document.activeElement;
+      const lac = !hienTai || hienTai === document.body || nav?.contains(hienTai);
+      if (lac && truoc instanceof HTMLElement && truoc.isConnected) truoc.focus();
+    };
   }, [menuOpen]);
 
   return (
@@ -37,7 +47,7 @@ export default function AppFrame({ children, className = "" }) {
       <AppSidebarView id={SIDEBAR_ID} pathname={pathname} user={user}
         counts={{ notifications: unread, review }} />
       {menuOpen && <div className="app-frame__scrim" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
-      <div className="app-frame__page">
+      <div className="app-frame__page" inert={menuOpen ? "" : undefined}>
         {children({ openMenu: () => setMenuOpen((v) => !v), menuOpen, menuControls: SIDEBAR_ID, unread })}
       </div>
     </div>
