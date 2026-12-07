@@ -3624,7 +3624,9 @@ def api_collections_list():
     if err:
         return err
     scope = uid if _auth_protect_enabled() else None
-    return jsonify({"collections": _bo_suu_tap.liet_ke(scope)})
+    archived_count = getattr(_bo_suu_tap, "dem_luu_tru", lambda _scope: 0)(scope)
+    return jsonify({"collections": _bo_suu_tap.liet_ke(scope),
+                    "archived_document_count": archived_count})
 
 
 @app.post('/api/collections')
@@ -4637,6 +4639,152 @@ def api_practice_comparison(practice_quiz_id: str):
             practice_quiz_id, uid, bat_buoc_chu_so_huu=_auth_protect_enabled()))
     except attempts_uc.AttemptError as exc:
         return _attempt_err(exc)
+
+
+def _v7_tz():
+    try:
+        offset = int(request.args.get("tz", "0"))
+        if not -840 <= offset <= 840:
+            raise ValueError
+        return offset, None
+    except ValueError:
+        return None, (jsonify({"error": "tz must be an integer minute offset from -840 to 840"}), 400)
+
+
+@app.get('/api/review/queue')
+def api_review_queue():
+    uid, err = _require_usage_user()
+    if err:
+        return err
+    from app.domains.review import schedule
+    return jsonify(schedule.queue(uid))
+
+
+@app.get('/api/review/calendar')
+def api_review_calendar():
+    uid, err = _require_usage_user()
+    if err:
+        return err
+    offset, err = _v7_tz()
+    if err:
+        return err
+    from datetime import datetime, timedelta, timezone
+    from app.domains.review import schedule
+    value = request.args.get("month") or (datetime.now(timezone.utc) +
+                                          timedelta(minutes=offset)).strftime("%Y-%m")
+    try:
+        month = datetime.strptime(value, "%Y-%m")
+        if month.strftime("%Y-%m") != value:
+            raise ValueError
+    except ValueError:
+        return jsonify({"error": "month must be YYYY-MM"}), 400
+    return jsonify(schedule.calendar(uid, month, offset))
+
+
+@app.post('/api/review/items/<item_id>/reviewed')
+def api_review_item_reviewed(item_id):
+    uid, err = _require_usage_user()
+    if err:
+        return err
+    from uuid import UUID
+    from app.domains.review import schedule
+    try:
+        UUID(item_id)
+    except ValueError:
+        return jsonify({"error": "Review item not found"}), 404
+    key = request.headers.get("Idempotency-Key")
+    if key is not None and (not 16 <= len(key) <= 128 or
+                            not all(c.isascii() and (c.isalnum() or c in "_-") for c in key)):
+        return jsonify({"error": "Invalid Idempotency-Key"}), 400
+    try:
+        result = schedule.reviewed(uid, item_id, key)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 409
+    return jsonify(result) if result else (jsonify({"error": "Review item not found"}), 404)
+
+
+@app.get('/api/progress/weekly')
+def api_progress_weekly():
+    uid, err = _require_usage_user()
+    if err:
+        return err
+    offset, err = _v7_tz()
+    if err:
+        return err
+    from datetime import date, datetime, timedelta, timezone
+    from app.domains.activity import service
+    value = request.args.get("week_start")
+    if value:
+        try:
+            start = date.fromisoformat(value)
+            if start.isoformat() != value:
+                raise ValueError
+        except ValueError:
+            return jsonify({"error": "week_start must be YYYY-MM-DD"}), 400
+    else:
+        today = (datetime.now(timezone.utc) + timedelta(minutes=offset)).date()
+        start = today - timedelta(days=today.weekday())
+    return jsonify(service.weekly(uid, start, offset))
+
+
+@app.get('/api/activity/recent')
+def api_activity_recent():
+    uid, err = _require_usage_user()
+    if err:
+        return err
+    from app.domains.activity import service
+    try:
+        limit = int(request.args.get("limit", "10"))
+        if not 1 <= limit <= 50:
+            raise ValueError
+    except ValueError:
+        return jsonify({"error": "limit must be an integer from 1 to 50"}), 400
+    return jsonify(service.recent(uid, limit))
+
+
+@app.get('/api/notifications')
+def api_notifications():
+    uid, err = _require_usage_user()
+    if err:
+        return err
+    from app.domains.activity import notifications
+    flag = request.args.get("unread_only", "false").lower()
+    if flag not in ("true", "false", "1", "0"):
+        return jsonify({"error": "unread_only must be a boolean"}), 400
+    return jsonify(notifications.list_items(uid, flag in ("true", "1")))
+
+
+@app.get('/api/notifications/unread-count')
+def api_notifications_unread_count():
+    uid, err = _require_usage_user()
+    if err:
+        return err
+    from app.domains.activity import notifications
+    return jsonify(notifications.unread_count(uid))
+
+
+@app.post('/api/notifications/<notification_id>/read')
+def api_notification_read(notification_id):
+    uid, err = _require_usage_user()
+    if err:
+        return err
+    from uuid import UUID
+    from app.domains.activity import notifications
+    try:
+        UUID(notification_id)
+    except ValueError:
+        return jsonify({"error": "Notification not found"}), 404
+    result = notifications.mark_read(uid, notification_id)
+    return jsonify(result) if result else (jsonify({"error": "Notification not found"}), 404)
+
+
+@app.post('/api/notifications/read-all')
+def api_notifications_read_all():
+    uid, err = _require_usage_user()
+    if err:
+        return err
+    from app.domains.activity import notifications
+    return jsonify(notifications.mark_all_read(uid))
 
 
 @app.get('/api/progress/overview')

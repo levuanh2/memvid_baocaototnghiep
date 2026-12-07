@@ -110,6 +110,11 @@ APP_TABLE_PRIVILEGES: Dict[str, Tuple[str, ...]] = {
         "INSERT",
         "UPDATE(title, summary, node_type, level, order_index, metadata_json)",
     ),
+    "notifications": (
+        "SELECT",
+        "INSERT",
+        "UPDATE(read_at)",
+    ),
     # history (R1): saved, graded, regraded; identity read-only
     "quiz_answers": (
         "SELECT",
@@ -141,10 +146,14 @@ APP_TABLE_PRIVILEGES: Dict[str, Tuple[str, ...]] = {
         "SELECT",
         "INSERT",
     ),
+    "review_actions": (
+        "SELECT",
+        "INSERT",
+    ),
     "review_plan_items": (
         "SELECT",
         "INSERT",
-        "UPDATE(topic, priority, reason, status, mastery_score, review_tasks_json, archived_at)",
+        "UPDATE(topic, priority, reason, status, mastery_score, review_tasks_json, archived_at, due_at, last_reviewed_at, spacing_step)",
     ),
     # regeneration moves created_at (issue #18 option B)
     "review_plans": (

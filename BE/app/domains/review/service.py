@@ -275,6 +275,7 @@ def _persist(attempt_id: str, quiz_id: str, weak: List[Dict[str, Any]],
             reason = written.get("reason") or reason
             tasks = (written.get("review_tasks") or tasks)[:MAX_TASKS]
             item_id = str(uuid.uuid4())
+            from app.domains.review.schedule import initial_due
             s.add(ReviewPlanItem(
                 id=item_id, review_plan_id=plan_id,
                 concept_mastery_id=concept.get("concept_mastery_id"),
@@ -283,6 +284,7 @@ def _persist(attempt_id: str, quiz_id: str, weak: List[Dict[str, Any]],
                 topic=concept["concept_name"][:255], priority=concept["priority"],
                 reason=reason, status=concept["status"],
                 mastery_score=concept["mastery_score"], review_tasks_json=tasks,
+                due_at=initial_due(concept["status"], now),
             ))
             s.flush()
             for chunk_id in concept.get("chunk_ids") or []:

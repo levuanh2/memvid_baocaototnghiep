@@ -57,6 +57,16 @@ def liet_ke(user_id: Optional[str]) -> List[Dict[str, Any]]:
         return [_hang(c, n) for c, n in s.execute(q).all()]
 
 
+def dem_luu_tru(user_id: Optional[str]) -> int:
+    """Number of archived, non-deleted documents for the library shortcut."""
+    with session_scope() as s:
+        q = select(func.count(Document.id)).where(Document.archived_at.is_not(None),
+            Document.status != "deleted")
+        if user_id is not None:
+            q = q.where(Document.user_id == user_id)
+        return int(s.execute(q).scalar_one())
+
+
 def lay(collection_id: str, user_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """Bộ sưu tập của người khác đọc ra `None` — route biến nó thành 404, không 403:
     403 xác nhận id đó có thật, và đó là một oracle."""
