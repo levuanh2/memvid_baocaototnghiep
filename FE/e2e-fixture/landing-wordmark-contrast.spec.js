@@ -43,7 +43,8 @@ async function openWorkspace(page, dark) {
     return route.fulfill(json({}));
   });
   await page.goto("/app");
-  await expect(page.locator(".workspace-wordmark")).toBeVisible();
+  // V7 places the signed-in brand wordmark in the persistent left sidebar from lg upward.
+  await expect(page.locator(".app-sidebar__wordmark")).toBeVisible();
 }
 
 async function measuredColors(page) {
@@ -117,15 +118,16 @@ for (const dark of [false, true]) {
       };
     });
     await openWorkspace(page, dark);
-    const workspace = await page.locator("header.workspace-global-header").evaluate((element) => {
-      const wordmark = element.querySelector(".workspace-wordmark");
+    const workspace = await page.locator("aside.app-sidebar").evaluate((element) => {
+      const wordmark = element.querySelector(".app-sidebar__wordmark");
+      const map = wordmark.querySelector(".text-seal") || wordmark;
       return {
         study: getComputedStyle(wordmark).color,
-        map: getComputedStyle(wordmark.querySelector(".text-seal")).color,
+        map: getComputedStyle(map).color,
         background: getComputedStyle(element).backgroundColor,
       };
     });
-    for (const [place, colors] of Object.entries({ landingFooter: footer, mainLayoutHeader: workspace })) {
+    for (const [place, colors] of Object.entries({ landingFooter: footer, appSidebar: workspace })) {
       console.log(`OTHER_WORDMARK_CONTRAST ${JSON.stringify({
         theme,
         place,
@@ -154,7 +156,7 @@ test("only the wordmark text changes colour: every other seal-coloured element k
       const ins = getComputedStyle(inside.querySelector(".text-seal")).color;
       outside.remove(); inside.remove();
       const real = [...document.querySelectorAll(".text-seal")]
-        .filter((el) => !el.closest(".lp-wordmark, .lp-footer-wordmark, .workspace-wordmark"))
+        .filter((el) => !el.closest(".lp-wordmark, .lp-footer-wordmark, .workspace-wordmark, .app-sidebar__wordmark"))
         .map((el) => getComputedStyle(el).color);
       return { seal: color("var(--seal)"), brand: color("var(--brand-text)"), out, ins, real };
     });
@@ -174,6 +176,6 @@ test("capture: footer and app header wordmarks, light and dark", async ({ page }
     await openLanding(page, dark);
     await page.locator("footer").first().screenshot({ path: `${out}/wordmark-footer-${theme}-${tag}.png` });
     await openWorkspace(page, dark);
-    await page.locator(".workspace-home-link").screenshot({ path: `${out}/wordmark-app-header-${theme}-${tag}.png` });
+    await page.locator(".app-sidebar__brand").screenshot({ path: `${out}/wordmark-app-header-${theme}-${tag}.png` });
   }
 });

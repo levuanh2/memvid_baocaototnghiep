@@ -74,10 +74,11 @@ for (const width of WIDTHS) {
       await expect(hero.getByRole("link", { name: "Bắt đầu học" })).toBeVisible();
       await expect(hero.locator(".btn-seal")).toHaveCount(1);
 
-      // The specimen (answer + cited passage) is visible.
+      // The specimen (answer + interactive citation trigger + cited passage) is visible.
       const specimen = page.locator("[data-landing-specimen]");
       await expect(specimen).toBeVisible();
-      await expect(specimen.locator(".cite-chip")).toHaveCount(2);
+      await expect(specimen.locator(".lp-cite-btn")).toHaveCount(1);
+      await expect(specimen.locator("#lp-evidence-quote")).toBeVisible();
 
       if (width < 768) await expectTouchTargets(page);
 
@@ -126,21 +127,30 @@ test("landing copy uses the product's own names, not internal ones", async ({ pa
 
 test("specimens are readable by assistive technology and labelled as samples", async ({ page }) => {
   await open(page, { width: 1280 });
-  const figures = page.locator("main figure");
-  await expect(figures).toHaveCount(5);
-  for (const figure of await figures.all()) {
-    await expect(figure.locator("figcaption")).toContainText("Ví dụ minh họa");
-    expect(await figure.evaluate((el) => el.closest("[aria-hidden='true']") !== null)).toBe(false);
-  }
+  const checkVisibleFigures = async (expectedCount) => {
+    const figures = page.locator("main figure");
+    await expect(figures).toHaveCount(expectedCount);
+    for (const figure of await figures.all()) {
+      await expect(figure.locator("figcaption")).toContainText("Ví dụ minh họa");
+      expect(await figure.evaluate((el) => el.closest("[aria-hidden='true']") !== null)).toBe(false);
+    }
+  };
+  await checkVisibleFigures(3);
   // The specimen classes keep their own type (a broader `.lp-row p` rule once overrode them).
   const size = (selector) => page.locator(selector).evaluate((el) => getComputedStyle(el).fontSize);
   expect(await size(".lp-quiz__q")).toBe("17px");
   expect(await size(".lp-quiz__why")).toBe("13px");
+
+  // Switching story tabs mounts the other two sample figures with the same AT/sample labelling.
+  for (const label of ["Tóm tắt ý chính", "Sơ đồ tư duy"]) {
+    await page.getByRole("tab", { name: label }).click();
+    await checkVisibleFigures(3);
+  }
 });
 
 test("section links are anchors that scroll to their sections", async ({ page }) => {
   await open(page, { width: 1280 });
-  for (const [name, id] of [["Cách học", "quytrinh"], ["Công cụ", "tinhnang"], ["Hỏi đáp", "hoidap"]]) {
+  for (const [name, id] of [["Cách học mới", "quytrinh"], ["Khám phá sản phẩm", "tinhnang"], ["Hỏi đáp", "hoidap"]]) {
     const link = page.locator("header").getByRole("link", { name, exact: true });
     await expect(link).toHaveAttribute("href", `#${id}`);
     await link.click();
@@ -159,10 +169,10 @@ test("with reduced motion, a section link jumps without animating", async ({ pag
 test("keyboard order is header, then the hero actions", async ({ page }) => {
   await open(page, { width: 1280 });
   const seen = [];
-  for (let i = 0; i < 9; i += 1) {
+  for (let i = 0; i < 10; i += 1) {
     await page.keyboard.press("Tab");
     seen.push(await page.evaluate(() => document.activeElement?.textContent?.trim() || document.activeElement?.getAttribute("aria-label")));
   }
-  // V9.3: the brand mark is now a link home, first in the header.
-  expect(seen).toEqual(["StudyMap", "Cách học", "Công cụ", "Hỏi đáp", "Đổi giao diện sáng/tối", "Đăng nhập", "Bắt đầu", "Bắt đầu học", "Xem cách học"]);
+  // V7: skip link leads into the header brand link, nav links, controls, then hero actions.
+  expect(seen).toEqual(["Bỏ qua điều hướng", "StudyMap", "Cách học mới", "Khám phá sản phẩm", "Hỏi đáp", "Đổi giao diện sáng/tối", "Đăng nhập", "Bắt đầu", "Bắt đầu học", "Xem cách học"]);
 });
