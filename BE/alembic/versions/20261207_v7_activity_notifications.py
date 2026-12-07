@@ -10,15 +10,18 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column("review_plan_items", sa.Column("due_at", sa.DateTime(timezone=True)))
-    op.add_column("review_plan_items", sa.Column("last_reviewed_at", sa.DateTime(timezone=True)))
-    op.add_column("review_plan_items", sa.Column("spacing_step", sa.Integer(), nullable=False, server_default="0"))
+    # Tests may create the current ORM schema, stamp an older revision, then upgrade.
+    # Production upgrades also need to tolerate an interrupted/reapplied migration.
+    op.execute("ALTER TABLE review_plan_items ADD COLUMN IF NOT EXISTS due_at TIMESTAMPTZ")
+    op.execute("ALTER TABLE review_plan_items ADD COLUMN IF NOT EXISTS last_reviewed_at TIMESTAMPTZ")
+    op.execute("ALTER TABLE review_plan_items ADD COLUMN IF NOT EXISTS spacing_step INTEGER NOT NULL DEFAULT 0")
     op.execute("""UPDATE review_plan_items SET due_at = created_at +
         CASE status WHEN 'critical_gap' THEN INTERVAL '0 day'
                     WHEN 'review_needed' THEN INTERVAL '1 day'
                     ELSE INTERVAL '3 days' END
         WHERE archived_at IS NULL AND due_at IS NULL""")
-    op.create_index("ix_review_items_due_active", "review_plan_items", ["due_at"], postgresql_where=sa.text("archived_at IS NULL"))
+    op.create_index("ix_review_items_due_active", "review_plan_items", ["due_at"],
+                    postgresql_where=sa.text("archived_at IS NULL"), if_not_exists=True)
     op.create_table("review_actions",
         sa.Column("id", UUID(as_uuid=False), primary_key=True),
         sa.Column("user_id", UUID(as_uuid=False), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
@@ -29,8 +32,10 @@ def upgrade() -> None:
         sa.Column("spacing_step", sa.Integer(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.UniqueConstraint("user_id", "idempotency_key", name="uq_review_actions_user_key"),
+        if_not_exists=True,
     )
-    op.create_index("ix_review_actions_item", "review_actions", ["review_item_id"])
+    op.create_index("ix_review_actions_item", "review_actions", ["review_item_id"],
+                    if_not_exists=True)
     op.execute('ALTER TABLE public."review_actions" ENABLE ROW LEVEL SECURITY')
     op.create_table("notifications",
         sa.Column("id", UUID(as_uuid=False), primary_key=True),
@@ -43,8 +48,10 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
         sa.Column("read_at", sa.DateTime(timezone=True)),
         sa.UniqueConstraint("user_id", "event_key", name="uq_notifications_user_event"),
+        if_not_exists=True,
     )
-    op.create_index("ix_notifications_user_read", "notifications", ["user_id", "read_at"])
+    op.create_index("ix_notifications_user_read", "notifications", ["user_id", "read_at"],
+                    if_not_exists=True)
     op.execute('ALTER TABLE public."notifications" ENABLE ROW LEVEL SECURITY')
 
 

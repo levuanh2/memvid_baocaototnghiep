@@ -331,6 +331,10 @@ def test_v7_migration_up_and_down(monkeypatch):
     monkeypatch.setattr(module, "op", Op())
     module.upgrade()
     assert module.down_revision == "20261119_review_item_guard"
+    assert all("IF NOT EXISTS" in args[0] for name, args, _ in calls
+               if name == "execute" and "ADD COLUMN" in args[0])
+    assert all(kwargs.get("if_not_exists") is True for name, _, kwargs in calls
+               if name in ("create_table", "create_index"))
     assert any(name == "create_table" and args[0] == "notifications"
                for name, args, _ in calls)
     assert any(name == "execute" and "WHERE archived_at IS NULL" in args[0]
@@ -341,3 +345,50 @@ def test_v7_migration_up_and_down(monkeypatch):
                for name, args, _ in calls)
     assert {args[1] for name, args, _ in calls if name == "drop_column"} == {
         "spacing_step", "last_reviewed_at", "due_at"}
+
+
+def test_v7_new_review_plan_sets_initial_due(monkeypatch):
+    """The first plan has no archived predecessor but still needs a due timestamp."""
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+    from app.db.models import Quiz, QuizAttempt, ReviewPlanItem
+    from app.domains.review import service
+    from app.domains.attempts import repository as attempts_repo
+
+    added = []
+
+    class EmptyResult:
+        def scalar_one_or_none(self):
+            return None
+
+    class Session:
+        def get(self, model, _id, **_kwargs):
+            if model is QuizAttempt:
+                return SimpleNamespace(graded_at=None, user_id="user-a")
+            if model is Quiz:
+                return SimpleNamespace(document_id="doc-a")
+            raise AssertionError(model)
+
+        def execute(self, _statement):
+            return EmptyResult()
+
+        def add(self, row):
+            added.append(row)
+
+        def flush(self):
+            pass
+
+    @contextmanager
+    def fake_scope():
+        yield Session()
+
+    monkeypatch.setattr(service, "session_scope", fake_scope)
+    monkeypatch.setattr(attempts_repo, "claim_is_live", lambda _attempt: False)
+    result = service._persist("attempt-a", "quiz-a", [{
+        "concept_name": "Khái niệm", "priority": 1, "status": "review_needed",
+        "mastery_score": 0.4,
+    }], {}, None)
+    item = next(row for row in added if isinstance(row, ReviewPlanItem))
+    assert result is not None
+    assert item.due_at.tzinfo is not None
+    assert item.due_at > datetime.now(timezone.utc)

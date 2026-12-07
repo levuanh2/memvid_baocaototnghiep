@@ -245,6 +245,7 @@ def _persist(attempt_id: str, quiz_id: str, weak: List[Dict[str, Any]],
         if not summary:
             summary = (f"Có {len(weak)} chủ đề cần ôn lại sau bài làm này."
                        if weak else "Bài làm không còn chủ đề nào cần ôn thêm.")
+        now = datetime.now(timezone.utc)
         if old is None:
             s.add(ReviewPlan(id=plan_id, attempt_id=str(attempt_id), user_id=attempt.user_id,
                              document_id=document_id, summary=summary))
@@ -255,7 +256,6 @@ def _persist(attempt_id: str, quiz_id: str, weak: List[Dict[str, Any]],
             # them still visible) and the new ones join the same plan. `created_at` is
             # the plan's generation time: it moves, or #190 would mark the new topics
             # outdated against a result graded before the regeneration.
-            now = datetime.now(timezone.utc)
             s.execute(update(ReviewPlanItem)
                       .where(ReviewPlanItem.review_plan_id == old.id,
                              ReviewPlanItem.archived_at.is_(None))
