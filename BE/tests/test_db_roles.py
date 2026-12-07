@@ -269,7 +269,7 @@ def test_rls_shows_the_app_and_readonly_roles_every_row(app_conn, owner_conn):
     tables = [r[0] for r in owner_conn.execute(sa.text(
         "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
         "WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity ORDER BY 1"))]
-    assert len(tables) == 26, tables
+    assert len(tables) == 28, tables
     ro_url = (os.getenv("TEST_READONLY_DATABASE_URL") or "").strip()
     ro_engine = None
     if ro_url:
@@ -351,6 +351,10 @@ _SEED = [
     ("review_plan_items", "INSERT INTO review_plan_items (id, review_plan_id, topic, priority, reason, status, "
                           "mastery_score, review_tasks_json) VALUES (:item, :plan, 'T', 1, 'r', 'critical_gap', 0, '[]')"),
     ("review_item_chunks", "INSERT INTO review_item_chunks (id, review_item_id, chunk_id) VALUES (:ichunk, :item, :chunk)"),
+    ("review_actions", "INSERT INTO review_actions (id, user_id, review_item_id, idempotency_key, last_reviewed_at, due_at, spacing_step) "
+                       "VALUES (:action, :user, :item, :tag, now(), now() + interval '1 day', 1)"),
+    ("notifications", "INSERT INTO notifications (id, user_id, kind, title, body, link, event_key) "
+                      "VALUES (:notification, :user, 'review_due', 'Due', 'Seed', '/app/study/review', :tag)"),
     ("quizzes (practice)", "INSERT INTO quizzes (id, user_id, document_id, title, quiz_type, question_count, difficulty, "
                            "status, source_review_item_id, source_attempt_id) "
                            "VALUES (:pquiz, :user, :doc, 'Practice', 'practice', 1, 'easy', 'ready', :item, :att)"),
@@ -375,14 +379,14 @@ _SEED = [
 
 def test_every_table_with_a_row_seeded_as_the_app_role_is_seen_by_every_role(app_conn,
                                                                             owner_conn):
-    """Real data on all 26 RLS tables (and alembic_version), inserted by the app role
+    """Real data on all 28 RLS tables (and alembic_version), inserted by the app role
     (each policy's WITH CHECK runs), then counted by owner, app and read-only."""
     import uuid
 
     ids = {k: str(uuid.uuid4()) for k in (
         "user", "doc", "section", "chunk", "coll", "ident", "job", "map", "node1", "node2",
         "edge", "nchunk", "quiz", "q", "qchunk", "att", "ans", "cm", "plan", "item",
-        "ichunk", "pquiz", "aval")}
+        "ichunk", "pquiz", "aval", "action", "notification")}
     tag = "rls_seed_" + ids["user"][:8]
     params = {**ids, "email": f"{tag}@example.com", "tag": tag}
     ro_url = (os.getenv("TEST_READONLY_DATABASE_URL") or "").strip()
@@ -394,7 +398,7 @@ def test_every_table_with_a_row_seeded_as_the_app_role_is_seen_by_every_role(app
         tables = [t for (t,) in owner_conn.execute(sa.text(
             "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
             "WHERE n.nspname = 'public' AND c.relkind = 'r' ORDER BY 1"))]
-        assert len(tables) == 27, tables
+        assert len(tables) == 29, tables
         ro = None
         if ro_url:
             from shared.migration_guard import chuan_hoa_driver

@@ -3997,7 +3997,8 @@ def api_study_maps_generate():
     job_id = str(uuid.uuid4())
     from app.domains.jobs.jobs_store import create_job
     create_job(job_id, job_type="study_map_generation", status="pending", progress=0,
-               current_node="Queued", user_id=uid)
+               current_node="Queued", user_id=uid,
+               source_ids_json=json.dumps([document_id]))
     from app.jobs.queue import enqueue_job
     res = enqueue_job(run_study_map_job, args=(job_id, document_id, uid),
                       queue="mindmap", job_id=job_id)
@@ -4670,15 +4671,19 @@ def api_review_calendar():
         return err
     from datetime import datetime, timedelta, timezone
     from app.domains.review import schedule
-    value = request.args.get("month") or (datetime.now(timezone.utc) +
-                                          timedelta(minutes=offset)).strftime("%Y-%m")
+    value = request.args.get("month")
+    if value is None:
+        value = (datetime.now(timezone.utc) + timedelta(minutes=offset)).strftime("%Y-%m")
     try:
         month = datetime.strptime(value, "%Y-%m")
         if month.strftime("%Y-%m") != value:
             raise ValueError
     except ValueError:
         return jsonify({"error": "month must be YYYY-MM"}), 400
-    return jsonify(schedule.calendar(uid, month, offset))
+    try:
+        return jsonify(schedule.calendar(uid, month, offset))
+    except (ValueError, OverflowError):
+        return jsonify({"error": "month is outside the supported date range"}), 400
 
 
 @app.post('/api/review/items/<item_id>/reviewed')
@@ -4689,7 +4694,7 @@ def api_review_item_reviewed(item_id):
     from uuid import UUID
     from app.domains.review import schedule
     try:
-        UUID(item_id)
+        item_id = str(UUID(item_id))
     except ValueError:
         return jsonify({"error": "Review item not found"}), 404
     key = request.headers.get("Idempotency-Key")
@@ -4714,7 +4719,7 @@ def api_progress_weekly():
     from datetime import date, datetime, timedelta, timezone
     from app.domains.activity import service
     value = request.args.get("week_start")
-    if value:
+    if value is not None:
         try:
             start = date.fromisoformat(value)
             if start.isoformat() != value:
@@ -4724,7 +4729,10 @@ def api_progress_weekly():
     else:
         today = (datetime.now(timezone.utc) + timedelta(minutes=offset)).date()
         start = today - timedelta(days=today.weekday())
-    return jsonify(service.weekly(uid, start, offset))
+    try:
+        return jsonify(service.weekly(uid, start, offset))
+    except (ValueError, OverflowError):
+        return jsonify({"error": "week_start is outside the supported date range"}), 400
 
 
 @app.get('/api/activity/recent')

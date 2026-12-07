@@ -32,6 +32,12 @@ def test_v7_routes_validate_queries(client, monkeypatch):
     assert client.get("/api/progress/weekly?week_start=nope").status_code == 400
     assert client.get("/api/activity/recent?limit=0").status_code == 400
     assert client.get("/api/notifications?unread_only=maybe").status_code == 400
+    assert client.get("/api/review/calendar?month=").status_code == 400
+    assert client.get("/api/progress/weekly?week_start=").status_code == 400
+    for value in ("9999-12", "0001-01&tz=60"):
+        assert client.get(f"/api/review/calendar?month={value}").status_code == 400
+    for value in ("9999-12-28&tz=-60", "0001-01-01&tz=60"):
+        assert client.get(f"/api/progress/weekly?week_start={value}").status_code == 400
 
 
 def test_v7_routes_pass_authenticated_user(client, monkeypatch):
@@ -113,6 +119,14 @@ def test_v7_empty_review_queries_are_user_scoped(monkeypatch):
         assert "review_plans.user_id" in sql
         assert "user-a" in statement.params.values()
         assert "review_plan_items.archived_at IS NULL" in sql
+        assert "documents.status !=" in sql
+
+
+def test_v7_job_time_normalization():
+    from app.domains.activity.job_events import utc
+    naive = datetime(2026, 12, 7, 12, 0)
+    assert utc(naive).isoformat() == "2026-12-07T12:00:00+00:00"
+    assert utc("2026-12-07T12:00:00Z").isoformat() == "2026-12-07T12:00:00+00:00"
 
 
 def test_v7_queue_includes_attempt_id(monkeypatch):
@@ -145,9 +159,14 @@ def test_v7_queue_includes_attempt_id(monkeypatch):
 
 def test_v7_notification_insert_is_idempotent_per_user_and_event():
     from app.domains.activity import notifications
+    from sqlalchemy import create_engine
+    from sqlalchemy.dialects.sqlite import dialect as sqlite_dialect
     statements = []
 
     class Session:
+        def get_bind(self):
+            return create_engine("postgresql://")
+
         def execute(self, statement):
             statements.append(statement.compile())
 
@@ -157,6 +176,119 @@ def test_v7_notification_insert_is_idempotent_per_user_and_event():
     assert "ON CONFLICT ON CONSTRAINT uq_notifications_user_event DO NOTHING" in str(statements[0])
     assert "user-a" in statements[0].params.values()
     assert "review:item:2026-12-07" in statements[0].params.values()
+
+    class SQLiteSession:
+        def get_bind(self):
+            return create_engine("sqlite://")
+
+        def execute(self, statement):
+            statements.append(statement.compile(dialect=sqlite_dialect()))
+
+    notifications._insert(SQLiteSession(), "user-a", "event-1", "review_due",
+                          "Đến hạn ôn", "Chủ đề", "/app/study/review")
+    assert "ON CONFLICT (user_id, event_key) DO NOTHING" in str(statements[-1])
+
+
+def test_v7_notification_insert_executes_on_sqlite():
+    from sqlalchemy import create_engine, select, func
+    from app.db.models import Notification
+    from app.domains.activity import notifications
+
+    engine = create_engine("sqlite://")
+    Notification.__table__.create(engine)
+
+    class Session:
+        def __init__(self, connection):
+            self.connection = connection
+
+        def get_bind(self):
+            return self.connection
+
+        def execute(self, statement):
+            return self.connection.execute(statement)
+
+    with engine.begin() as conn:
+        session = Session(conn)
+        for _ in range(2):
+            notifications._insert(session, "00000000-0000-0000-0000-000000000001",
+                                  "review:item:2026-12-07", "review_due", "Đến hạn ôn",
+                                  "Chủ đề", "/app/study/review")
+        assert conn.execute(select(func.count()).select_from(Notification)).scalar_one() == 1
+
+
+def test_v7_reviewed_canonicalizes_uuid(client, monkeypatch):
+    import app.main as main
+    from app.domains.review import schedule
+    monkeypatch.setattr(main, "_current_user_id", lambda: "user-a")
+    received = []
+    monkeypatch.setattr(schedule, "reviewed", lambda uid, item, key:
+                        received.append((uid, item, key)) or {"id": item})
+    response = client.post("/api/review/items/AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA/reviewed",
+                           headers={"Idempotency-Key": "canonical-uuid-1234"})
+    assert response.status_code == 200
+    assert received == [("user-a", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "canonical-uuid-1234")]
+
+
+def test_v7_column_decisions_cover_notifications_and_review_actions():
+    from shared.db_roles import APP_TABLE_PRIVILEGES, READ_ONLY_BY_DESIGN
+    assert APP_TABLE_PRIVILEGES["notifications"][-1] == "UPDATE(read_at)"
+    assert set(READ_ONLY_BY_DESIGN["notifications"]) == {"kind", "title", "body", "link", "event_key"}
+    assert "UPDATE" not in " ".join(APP_TABLE_PRIVILEGES["review_actions"])
+    assert set(READ_ONLY_BY_DESIGN["review_actions"]) == {
+        "idempotency_key", "last_reviewed_at", "due_at", "spacing_step"}
+
+
+def test_v7_job_events_read_guided_and_study_map_stores(tmp_path, monkeypatch):
+    import sqlite3
+    from pathlib import Path
+    from types import SimpleNamespace
+    from app.domains.activity import job_events
+    from app.domains.jobs import jobs_store
+
+    path = tmp_path / "jobs.sqlite"
+    with sqlite3.connect(path) as conn:
+        conn.execute("CREATE TABLE jobs (job_id TEXT, user_id TEXT, job_type TEXT, status TEXT, "
+                     "updated_at TEXT, result_json TEXT, source_ids_json TEXT, map_id TEXT, result_map_id TEXT)")
+        conn.execute("INSERT INTO jobs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     ("study-1", "user-a", "study_map_generation", "done",
+                      "2026-12-07T12:00:00", '{}', '["doc-1"]', None, None))
+    monkeypatch.setattr(jobs_store, "db_path", lambda: Path(path))
+    monkeypatch.setattr(jobs_store, "get_conn", lambda: sqlite3.connect(path))
+
+    doc = SimpleNamespace(id="doc-1", metadata_json={"source_stem": "source-1"})
+    guided = SimpleNamespace(job_id="guided-1", status="failed", completed_at=None,
+                             updated_at=datetime(2026, 12, 7, 13, 0),
+                             source_ids_json=["source-1"])
+
+    class Result:
+        def __init__(self, values):
+            self.values = values
+
+        def scalars(self):
+            return self
+
+        def all(self):
+            return self.values
+
+        def __iter__(self):
+            return iter(self.values)
+
+    class Session:
+        def execute(self, statement):
+            sql = str(statement)
+            if "FROM guided_mindmap_jobs" in sql:
+                return Result([guided])
+            if "FROM jobs" in sql:
+                return Result([])
+            if "FROM documents" in sql:
+                return Result([doc])
+            raise AssertionError(sql)
+
+    rows = job_events.terminal_jobs(Session(), "user-a")
+    assert {(row[0], row[1], row[2], row[4]) for row in rows} == {
+        ("study-1", "mindmap", "completed", "doc-1"),
+        ("guided-1", "mindmap", "failed", "doc-1")}
+    assert all(row[3].tzinfo is not None for row in rows)
 
 
 def test_v7_weekly_counts_only_attempt_duration(monkeypatch):

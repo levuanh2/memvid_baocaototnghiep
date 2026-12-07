@@ -195,6 +195,8 @@ APP_TABLE_PRIVILEGES: Dict[str, Tuple[str, ...]] = {
 # table's UPDATE list: a new column fails `tests/test_db_roles.py` (CI role step) until
 # someone decides, in the migration's pull request.
 READ_ONLY_BY_DESIGN: Dict[str, Tuple[str, ...]] = {
+    "notifications": ("kind", "title", "body", "link", "event_key"),
+    "review_actions": ("idempotency_key", "last_reviewed_at", "due_at", "spacing_step"),
     "quiz_questions": ("question_text", "question_type", "options_json", "correct_answer",
                        "explanation", "difficulty", "concept_tags_json", "order_index"),
     "concept_masteries": ("concept_name", "correct_count", "earned_score", "total_count",

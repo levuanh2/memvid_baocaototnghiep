@@ -27,7 +27,8 @@ def queue(user_id):
         rows = s.execute(select(ReviewPlanItem, ReviewPlan, Document)
             .join(ReviewPlan, ReviewPlan.id == ReviewPlanItem.review_plan_id)
             .join(Document, Document.id == ReviewPlan.document_id)
-            .where(ReviewPlan.user_id == user_id, ReviewPlanItem.archived_at.is_(None),
+            .where(ReviewPlan.user_id == user_id, Document.status != "deleted",
+                   ReviewPlanItem.archived_at.is_(None),
                    ReviewPlanItem.due_at.is_not(None), ReviewPlanItem.due_at <= now)
             .order_by(ReviewPlanItem.due_at, ReviewPlanItem.priority)).all()
         return {"items": [{"id": item.id, "topic": item.topic,
@@ -44,19 +45,24 @@ def calendar(user_id, month, offset):
     with session_scope() as s:
         due = s.execute(select(ReviewPlanItem.due_at)
             .join(ReviewPlan, ReviewPlan.id == ReviewPlanItem.review_plan_id)
-            .where(ReviewPlan.user_id == user_id, ReviewPlanItem.archived_at.is_(None),
+            .join(Document, Document.id == ReviewPlan.document_id)
+            .where(ReviewPlan.user_id == user_id, Document.status != "deleted",
+                   ReviewPlanItem.archived_at.is_(None),
                    ReviewPlanItem.due_at >= start, ReviewPlanItem.due_at < end)).scalars()
         return {"days": _calendar_days(due, offset)}
 
 
 def month_bounds(month, offset):
-    start = datetime(month.year, month.month, 1, tzinfo=timezone.utc) - timedelta(minutes=offset)
-    end_month = month.month + 1
-    end_year = month.year
-    if end_month == 13:
-        end_month, end_year = 1, end_year + 1
-    end = datetime(end_year, end_month, 1, tzinfo=timezone.utc) - timedelta(minutes=offset)
-    return start, end
+    try:
+        start = datetime(month.year, month.month, 1, tzinfo=timezone.utc) - timedelta(minutes=offset)
+        end_month = month.month + 1
+        end_year = month.year
+        if end_month == 13:
+            end_month, end_year = 1, end_year + 1
+        end = datetime(end_year, end_month, 1, tzinfo=timezone.utc) - timedelta(minutes=offset)
+        return start, end
+    except (OverflowError, ValueError) as exc:
+        raise ValueError("month is outside the supported date range") from exc
 
 
 def _calendar_days(due_times, offset):
