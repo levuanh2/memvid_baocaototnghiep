@@ -26,7 +26,6 @@ function MucLoc({ nhan, so, dangChon, mau, icon, onClick, onSua, collectionId })
         aria-pressed={dangChon}
         className="tap-target flex-1 min-w-0 flex items-center gap-2 rounded-control px-2 py-1.5 text-left
                    transition-theme hover:bg-surface-elevated"
-        style={dangChon ? { background: "var(--bg-elevated)" } : undefined}
       >
         {mau
           ? <span aria-hidden className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -155,7 +154,7 @@ export default function CollectionSidebar({
   };
 
   return (
-    <aside ref={rootRef} className="w-[210px] shrink-0 hidden lg:block" aria-label="Bộ lọc thư viện">
+    <aside ref={rootRef} className="library-collections w-[200px] shrink-0 hidden lg:block" aria-label="Bộ lọc thư viện">
       <div className="sticky top-4">
         <Nhom
           tieuDe="Bộ sưu tập"
@@ -166,6 +165,10 @@ export default function CollectionSidebar({
             </button>
           }
         >
+          {/* V7 (reference): a way back to every document, without a collection. */}
+          <MucLoc nhan="Tất cả tài liệu" icon="BookOpen"
+            dangChon={!dangChon.collectionId}
+            onClick={() => onChon({ ...dangChon, collectionId: null })} />
           {dangTao && (
             <FormBoSuuTap
               onLuu={(v) => { setDangTao(false); onTao(v); }}

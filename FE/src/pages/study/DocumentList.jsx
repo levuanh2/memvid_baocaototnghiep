@@ -564,9 +564,10 @@ export default function DocumentList() {
 
   return (
     <StudyShell
-      eyebrow="StudyMap"
-      title="Thư viện học tập"
-      subtitle="Mỗi tài liệu đã tải lên là một tài sản học tập — tóm tắt, sơ đồ, quiz và hướng dẫn ôn tập đều nằm ngay trên thẻ của nó."
+      eyebrow="Mọi nguồn học, một nơi"
+      title="Thư viện của bạn"
+      crumb="Thư viện tài liệu"
+      subtitle="Tài liệu, ý hiểu và những bước học tiếp theo."
       backTo="/app"
       backLabel="Phòng đọc"
       loading={loading}
@@ -583,15 +584,12 @@ export default function DocumentList() {
           {/* V6: one filled button above the list. When the learning home offers "Tiếp tục",
               that is the page's main action and uploading is secondary; otherwise uploading is. */}
           <button type="button" ref={nutTaiRef}
-            className={`${coTiepTuc ? "btn-secondary" : "btn-seal"} text-small inline-flex items-center gap-2`}
+            className={`${coTiepTuc ? "btn-secondary" : "btn-seal"} library-add inline-flex items-center gap-2`}
             data-emphasis={coTiepTuc ? "secondary" : "primary"}
             disabled={uploading} onClick={() => fileRef.current?.click()}>
-            {uploading ? <><Spinner size={13} /> Đang tải lên…</> : <><Icon name="Upload" size={14} /> Tải tài liệu lên</>}
+            {uploading ? <><Spinner size={13} /> Đang tải lên…</> : <><Icon name="Plus" size={16} aria-hidden="true" /> Thêm tài liệu</>}
           </button>
-          {/* V9.3 P3b: the dashboard's entry while the bottom navigation keeps four items. */}
-          <Link to="/app/study/dashboard" className="pill-action tap-target text-small inline-flex items-center gap-1.5">
-            <Icon name="LayoutDashboard" size={13} aria-hidden="true" /> Tổng quan
-          </Link>
+          {/* V7: "Tổng quan" moved to the sidebar (and the phone bottom nav). */}
           {/* Demo Mode — chỉ hiện khi có tài liệu THẬT đủ sẵn sàng; không có thì
               không vẽ nút, không hứa một bản xem thử không tồn tại. */}
           {taiLieuDemo && (
@@ -665,7 +663,7 @@ export default function DocumentList() {
       />
 
       {/* Thanh công cụ */}
-      <div className="mb-6 flex flex-wrap items-center gap-2">
+      <div className="library-toolbar mb-6 flex flex-wrap items-center gap-2">
         {/* Frontend V3 (Responsive, §7) — `!min-w-0` and `min-w-[200px]` were
             both on this element, fighting over the same property: Tailwind's
             `!` compiles to `!important`, so `!min-w-0` always won regardless
@@ -928,7 +926,7 @@ export default function DocumentList() {
             action={<button type="button" className="pill-action mt-1" onClick={() => setNhom("tat_ca")}>Xem tất cả</button>}
           />
         ) : (
-          <div className="flex flex-col gap-2.5" role="listbox"
+          <div className="library-grid" data-density={matDo} role="listbox"
                aria-label="Danh sách tài liệu" aria-multiselectable="true">
             {danhSachHien.map((d, i) => veThe(d, i))}
           </div>

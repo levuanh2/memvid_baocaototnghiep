@@ -72,6 +72,7 @@ export default function ReviewSchedule() {
     <StudyShell
       eyebrow="Gặp lại kiến thức đúng lúc"
       title="Ôn một chút, nhớ lâu hơn"
+      crumb="Ôn tập"
       subtitle="Không cần ôn tất cả. Bắt đầu từ phần đang cần củng cố."
       backTo="/app/study/dashboard"
       backLabel="Tổng quan"

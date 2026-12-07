@@ -179,3 +179,7 @@ html.dark .app-sidebar__link[aria-current="page"] { background: var(--accent-sub
   border: 4px solid var(--brand); border-right-color: transparent; border-bottom-color: transparent;
 }
 .doc-thumb__mark { position: absolute; left: 7px; bottom: 9px; font-size: 7px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text-secondary); }
+
+/* main takes programmatic focus after navigation (skip-link target); a ring around the whole
+   page there is noise, not a focus indicator. Interactive children keep theirs. */
+.app-main:focus, .app-main:focus-visible { outline: none; }

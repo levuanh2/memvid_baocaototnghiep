@@ -8,6 +8,8 @@ import { nhanOChon } from "../../utils/chonNhieu";
 import { getQuestions, moTaLoi } from "../../utils/studyApi";
 import KnowledgePanel from "./KnowledgePanel";
 import InlineDocumentNameEditor from "./InlineDocumentNameEditor";
+import DocThumb from "./DocThumb";
+import { hanhTrinhHoc } from "../../study/learningJourney";
 import "./studyCard.css";
 
 /**
@@ -166,6 +168,13 @@ export default function StudyCard({
       data-selected={daChon ? "true" : undefined}
       data-archived={doc.archived_at ? "true" : undefined}
     >
+      {/* V7 (owner, 2026-12-07): the reference card's cover. Decorative; the title names it. */}
+      {!gon && (
+        <div className="study-card__cover" aria-hidden="true">
+          <span className="study-card__cover-type">{loaiTep(doc) || "Tài liệu"}</span>
+          <DocThumb doc={doc} size="sm" />
+        </div>
+      )}
       <div className="study-card__head">
         {onChon ? (
           <label className="study-card__select">
@@ -186,6 +195,7 @@ export default function StudyCard({
         ) : (
           <div className="min-w-0">
             {loaiTep(doc) && <span className="study-card__type"><span className="sr-only">Tệp </span>{loaiTep(doc)}</span>}
+            <TrangThaiHoc doc={doc} hong={hong} daIndex={daIndex} />
             <h3 className="study-card__title" title={ten}>{ten}</h3>
             {(boSuuTap || doc.pinned || doc.favorite || doc.archived_at) && (
               <div className="study-card__badges">
@@ -298,6 +308,8 @@ export default function StudyCard({
         </div>
       )}
 
+      {!gon && <TienDoHoc doc={doc} />}
+
       <div className="study-card__foot">
         {/* One filled button at most: it exists only when there is somewhere to continue. */}
         {tiepTuc && coTheTiepTuc(doc) && (
@@ -379,6 +391,34 @@ export default function StudyCard({
           />
         </div>
       )}
+    </div>
+  );
+}
+
+/** V7 status pill (reference "Đang học" / "Sẵn sàng"), from the same facts the card already
+ * shows: failed processing, not indexed yet, opened before, or ready and never opened. */
+function TrangThaiHoc({ doc, hong, daIndex }) {
+  const [nhan, kieu] = hong ? ["Lỗi xử lý", "error"]
+    : !daIndex ? ["Đang xử lý", "waiting"]
+      : doc.last_opened_at ? ["Đang học", "studying"] : ["Sẵn sàng", "ready"];
+  return <span className="study-card__status" data-kind={kieu}>{nhan}</span>;
+}
+
+/** V7 progress bar: stages of the learning journey reached (learningJourney.js), not a made-up
+ * reading percentage. */
+function TienDoHoc({ doc }) {
+  const chang = hanhTrinhHoc(doc);
+  const daQua = chang.filter((c) => c.dat).length;
+  const pct = Math.round((daQua / chang.length) * 100);
+  return (
+    <div className="study-card__progress">
+      <div className="study-card__progress-label">
+        <span>Tiến độ học</span><span>{daQua}/{chang.length} chặng</span>
+      </div>
+      <div className="study-card__progress-bar" role="img"
+        aria-label={`Hành trình học: đã qua ${daQua} trên ${chang.length} chặng`}>
+        <span style={{ width: `${pct}%` }} />
+      </div>
     </div>
   );
 }
