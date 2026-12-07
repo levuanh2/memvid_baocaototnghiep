@@ -21,6 +21,12 @@ const apiMocks = vi.hoisted(() => ({
   taoGrantNks: vi.fn(),
 }));
 vi.mock("../../utils/api", () => apiMocks);
+// V7: the full-page profile sits in the app frame (sidebar and top bar use the router).
+vi.mock("react-router-dom", () => ({
+  useLocation: () => ({ pathname: "/app/profile" }),
+  useNavigate: () => vi.fn(),
+  Link: ({ children, to, ...rest }) => <a href={to} {...rest}>{children}</a>,
+}));
 
 import ProfileDrawer from "./ProfileDrawer";
 

@@ -227,3 +227,5 @@ html.dark .app-sidebar__link[aria-current="page"] { background: var(--accent-sub
   }
   html.dark .workspace-frame .workspace-panel-toggle[aria-expanded="true"] { background: var(--accent-subtle); }
 }
+/* A heading that receives focus on page load (tabindex=-1) is a reading position, not a control. */
+.app-page__title[tabindex="-1"]:focus, .app-page__title[tabindex="-1"]:focus-visible { outline: none; }

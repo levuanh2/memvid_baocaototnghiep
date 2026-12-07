@@ -11,7 +11,9 @@ const navigate = vi.fn();
 let locationKey = "abc123";
 vi.mock("react-router-dom", () => ({
   useNavigate: () => navigate,
-  useLocation: () => ({ key: locationKey }),
+  useLocation: () => ({ key: locationKey, pathname: "/app/profile" }),
+  // V7: the page sits in the app frame (sidebar and top bar links).
+  Link: ({ children, to, ...rest }) => <a href={to} {...rest}>{children}</a>,
 }));
 
 const updateUserFields = vi.fn();

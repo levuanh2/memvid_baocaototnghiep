@@ -2,6 +2,8 @@ import { useEffect, useRef } from "react";
 import Modal from "../ui/Modal";
 import Avatar from "../ui/Avatar";
 import { Icon } from "../ui/Icon";
+import AppFrame from "../study/AppFrame";
+import AppTopbar from "../study/AppTopbar";
 
 /**
  * Phần HIỂN THỊ của ngăn hồ sơ — không hook mạng, không state nghiệp vụ.
@@ -122,23 +124,27 @@ function ProfilePageShell({ onBack, children }) {
 
   useEffect(() => { tieuDeRef.current?.focus(); }, []);
 
+  // V7 (owner, 2026-12-07): the "Cài đặt" page sits in the app frame like every signed-in page.
   return (
-    <div className="min-h-screen overflow-y-auto" style={{ background: "var(--bg-base)" }}>
-      <header className="sticky top-0 z-20 border-b transition-theme"
-        style={{ background: "var(--bg-sidebar)", borderColor: "var(--border-color)" }}>
-        <div className="max-w-[720px] mx-auto px-5 py-3 flex items-center gap-4">
-          <button type="button" onClick={onBack} disabled={!onBack}
-            className="inline-flex min-h-[44px] items-center gap-1.5 text-small text-text-muted hover:text-accent transition-theme shrink-0 disabled:opacity-50 disabled:pointer-events-none">
-            <Icon name="ArrowLeft" size={14} /> Quay lại
-          </button>
-          <h1 ref={tieuDeRef} tabIndex={-1} className="font-display text-h3 font-semibold text-text-primary outline-none">
-            Hồ sơ tài khoản
-          </h1>
+    <AppFrame>
+      {({ openMenu, menuOpen, menuControls, unread }) => (
+        <div className="app-page">
+          <header className="app-page__topbar">
+            <AppTopbar crumb="Cài đặt" onMenu={openMenu} menuOpen={menuOpen} menuControls={menuControls} unread={unread} />
+          </header>
+          <main className="max-w-[760px] px-5 lg:px-9 py-7 lg:py-10">
+            <button type="button" onClick={onBack} disabled={!onBack}
+              className="inline-flex min-h-[44px] items-center gap-1.5 text-small text-text-muted hover:text-accent transition-theme disabled:opacity-50 disabled:pointer-events-none">
+              <Icon name="ArrowLeft" size={14} aria-hidden="true" /> Quay lại
+            </button>
+            <p className="app-page__eyebrow">Cá nhân</p>
+            <h1 ref={tieuDeRef} tabIndex={-1} className="app-page__title outline-none">
+              Hồ sơ tài khoản
+            </h1>
+            <div className="surface-card mt-6 px-5 py-6 sm:px-7 sm:py-8">{children}</div>
+          </main>
         </div>
-      </header>
-      <main className="max-w-[720px] mx-auto px-5 py-8">
-        <div className="surface-card px-5 py-6 sm:px-7 sm:py-8">{children}</div>
-      </main>
-    </div>
+      )}
+    </AppFrame>
   );
 }
