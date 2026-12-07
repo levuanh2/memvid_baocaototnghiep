@@ -44,8 +44,12 @@ export default function ResetPassword() {
 
   if (done) {
     return (
-      <AuthFrame title="Đã đặt mật khẩu mới"
-        lede="Mọi phiên đăng nhập cũ đã bị đăng xuất. Đăng nhập lại bằng mật khẩu mới.">
+      <AuthFrame
+        kicker="Hoàn tất khôi phục"
+        title="Đã đặt mật khẩu mới"
+        lede="Mọi phiên đăng nhập cũ đã bị đăng xuất. Đăng nhập lại bằng mật khẩu mới."
+        footer={<Link to="/" className="auth-back">← Về trang giới thiệu</Link>}
+      >
         <Link to="/login" className="btn-seal auth-submit inline-flex items-center justify-center">Đăng nhập</Link>
       </AuthFrame>
     );
@@ -53,9 +57,17 @@ export default function ResetPassword() {
 
   const invalid = error ? { "aria-invalid": "true", "aria-describedby": "auth-error" } : {};
   return (
-    <AuthFrame title="Đặt mật khẩu mới"
+    <AuthFrame
+      kicker="Khôi phục truy cập"
+      title="Đặt mật khẩu mới"
       lede="Liên kết này dùng được một lần và hết hạn sau 30 phút."
-      footer={<p className="auth-switch"><Link to="/login">Quay lại đăng nhập</Link></p>}>
+      footer={(
+        <>
+          <p className="auth-switch"><Link to="/login">Quay lại đăng nhập</Link></p>
+          <Link to="/" className="auth-back">← Về trang giới thiệu</Link>
+        </>
+      )}
+    >
       <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
         <div className="auth-field">
           <label htmlFor="reset-password" className="auth-label">Mật khẩu mới</label>

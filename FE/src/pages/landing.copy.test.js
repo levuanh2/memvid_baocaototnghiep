@@ -20,7 +20,8 @@ describe("Landing copy makes no absolute promise", () => {
   });
 
   it("the headline is one short sentence (at most 72 characters)", () => {
-    const h1 = source.match(/<h1[^>]*>([^<]+)<\/h1>/)?.[1]?.trim();
+    const rawH1 = source.match(/<h1[^>]*>([\s\S]*?)<\/h1>/)?.[1];
+    const h1 = rawH1?.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
     expect(h1).toBeTruthy();
     expect(h1.length).toBeLessThanOrEqual(72);
   });
