@@ -1,10 +1,12 @@
 import { test, expect } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { openMindAndZoom } from "./mindmapZoom.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ARTIFACT_DIR = path.join(__dirname, "..", "qa-artifacts", "exact-node-v2");
+const ARTIFACT_DIR = artifactDir("exact-node-v2");
 fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
 
 const MAP_ID = "fixture-map-a";
@@ -19,9 +21,7 @@ const marker = (id) => `me-export-check[data-node-id="${id}"]`;
 async function openSelectionAt69(page) {
   await page.goto("/fixture-harness.html");
   await expect(page.getByTestId("fixture-harness-root")).toBeVisible();
-  await expect.poll(() => page.evaluate(() => Boolean(window.__STUDYMAP_FIXTURE__?.mind))).toBe(true);
-  await page.evaluate(() => window.__STUDYMAP_FIXTURE__.mind.scale(0.69));
-  await expect.poll(() => page.evaluate(() => window.__STUDYMAP_FIXTURE__.mind.scaleVal)).toBeCloseTo(0.69, 5);
+  await openMindAndZoom(page, 0.69);
   await expect(page.locator(".mm-floating-toolbar button").nth(1)).toContainText("69%");
 
   await page.locator('[aria-label="Xuất sơ đồ"]').click();
@@ -150,16 +150,25 @@ test("Gate 1: Chromium 69% keeps exact A/B marker selection through overlapping 
 
 async function capturePdfRequest(page, mode, pageSize = "A4") {
   let requestBody;
+  let statusServed = false;
   await page.unrouteAll({ behavior: "wait" });
+  // Both flags are set only after `route.fulfill` resolves. If the test moves on while a
+  // fulfill is still in flight, the next call's `unrouteAll` races it ("Route is already
+  // handled!") and WebKit stopped intercepting: the next export POST reached the absent
+  // backend and failed with "Load failed" (CI run 47669046623).
   await page.route("**/mindmaps/*/exports", async (route) => {
-    requestBody = route.request().postDataJSON();
+    const body = route.request().postDataJSON();
     await route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify({ job_id: `gate-${mode}`, status: "queued" }) });
+    requestBody = body;
   });
-  await page.route(`**/mindmaps/exports/gate-${mode}`, (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify({ job_id: `gate-${mode}`, status: "done", progress: 100, result: { node_count: 4 } }),
-  }));
+  await page.route(`**/mindmaps/exports/gate-${mode}`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ job_id: `gate-${mode}`, status: "done", progress: 100, result: { node_count: 4 } }),
+    });
+    statusServed = true;
+  });
 
   await openSelectionAt69(page);
   // At 69% a deep-left marker can sit under the fixed map selector. Keyboard
@@ -185,7 +194,7 @@ async function capturePdfRequest(page, mode, pageSize = "A4") {
     await page.screenshot({ path: path.join(ARTIFACT_DIR, "h4-content-fit-option.png"), fullPage: true });
   }
   await page.getByRole("button", { name: "Xuất PDF" }).click();
-  await expect.poll(() => Boolean(requestBody), { timeout: 30_000 }).toBe(true);
+  await expect.poll(() => Boolean(requestBody) && statusServed, { timeout: 30_000 }).toBe(true);
 
   expect({ ...requestBody.scope, selected_branch_root_ids: [...requestBody.scope.selected_branch_root_ids].sort() }).toEqual({
     scope_type: "selected_branches",

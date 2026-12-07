@@ -49,11 +49,55 @@ run_mutation wrapper-lock 'flock -n 9 || {' 'true || {' deploy_remote.sh
 run_mutation wrapper-restore '  git -c advice.detachedHead=false checkout --detach "$prev"' '  : # guard removed' deploy_remote.sh
 run_mutation ci-query-head-sha 'head_sha=${DEPLOY_SHA}&' ''
 run_mutation ci-query-branch '&branch=main' ''
+run_mutation db-verify-removed 'if ! compose_migration backend python -m scripts.verify_db_schema --moi-truong production; then' 'if false; then'
+# Owner credential isolation (Codex task60).
+run_mutation owner-url-not-passed '    compose run --rm -e ALEMBIC_ALLOW_PRODUCTION=1 -e MIGRATION_DATABASE_URL "$@" )' '    compose run --rm -e ALEMBIC_ALLOW_PRODUCTION=1 "$@" )' _lib.sh
+run_mutation owner-url-in-runtime-env '[ -z "$(env_value MIGRATION_DATABASE_URL)" ]' 'true' _lib.sh
+run_mutation owner-file-mode '[ "$(stat -c %a "$MIGRATION_ENV_FILE")" = 600 ]' 'true' _lib.sh
+run_mutation db-verify-ignored '  die "database verification failed after migration' '  echo "database verification failed after migration'
+run_mutation backup-gate-ignored '  || die "pre-migration backup gate refused' '  || echo "pre-migration backup gate refused'
 run_mutation ci-query-event '&event=push' ''
 run_mutation ci-query-status '&status=success' ''
 run_mutation ci-query-workflow 'workflows/ci.yml/runs' 'runs'
 run_mutation break-glass-reason '[ -n "${MEMVID_BREAK_GLASS_REASON:-}" ]' 'true' _lib.sh
 run_mutation break-glass-attempt-record '  ledger_record "$LEDGER_FILE" "${DEPLOY_SHA:-unpinned}" break-glass-attempt' '  :'
 run_mutation break-glass-failure-record '    ledger_record "$LEDGER_FILE" "${APP_BUILD_SHA:-${DEPLOY_SHA:-unpinned}}" break-glass-failed || true' '    :'
+
+run_mutation rollback-archive-floor 'if [ "$SCHEMA" = 1 ] && ! target_supports_archive "$SHA"; then' 'if false; then' rollback.sh
+run_mutation rollback-archive-guard-required 'if [ "$SCHEMA" = 1 ] && [ "$GUARD" != 1 ]; then' 'if false; then' rollback.sh
+run_mutation rollback-archive-exact-line "FACTS_RE='^archive_schema=" "FACTS_RE='archive_schema=" rollback.sh
+run_mutation rollback-archive-unreadable '    || die "rollback refused: the archive preflight' '    || true; : "rollback refused: the archive preflight' rollback.sh
+run_mutation rollback-archive-contract "| grep -x 'ARCHIVE_CONTRACT_VERSION = 1' >/dev/null" "| cat >/dev/null" rollback.sh
+
+
+# Frontend ordering (V9.6, D17): each guard in deploy_frontend.sh must be able to fail its harness.
+run_fe_mutation() { # run_fe_mutation <name> <expression> <replacement>
+  local name="fe-$1" copy status
+  copy="$TMP/$name"
+  mkdir -p "$copy"
+  cp -R "$ROOT/scripts" "$copy/scripts"
+  python3 -c 'from pathlib import Path
+import sys
+p=Path(sys.argv[1]); s=p.read_text(); old=sys.argv[2]
+if old not in s:
+    raise SystemExit(f"mutation target absent: {old!r}")
+p.write_text(s.replace(old,sys.argv[3],1))' "$copy/scripts/deploy_frontend.sh" "$2" "$3"
+  set +e
+  MEMVID_TEST_ROOT="$copy" bash "$copy/scripts/tests/test_deploy_frontend.sh" >"$copy/result.log" 2>&1
+  status=$?
+  set -e
+  if [ "$status" -eq 0 ]; then
+    printf 'FAIL: mutation %s escaped the harness\n' "$name" >&2
+    exit 1
+  fi
+  printf 'PASS: mutation %-24s made harness fail (exit %s)\n' "$name" "$status"
+}
+run_fe_mutation revision-check '[ "$seen" = "$sha" ] && break' 'break'
+run_fe_mutation final-revision-check 'if [ "$seen" != "$sha" ]; then' 'if false; then'
+run_fe_mutation status-ok-check "grep -Eq '\"status\": *\"ok\"'" 'true'
+run_fe_mutation full-sha-check 'if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then' 'if false; then'
+run_fe_mutation hook-required 'if [ -z "${RENDER_WEB_DEPLOY_HOOK:-}" ]; then' 'if false; then'
+run_fe_mutation ref-pinned '${sep}ref=${sha}' ''
+run_fe_mutation hook-status 'if ! [[ "$code" =~ ^2[0-9][0-9]$ ]]; then' 'if false; then'
 
 printf 'All guard mutations were detected by the harness.\n'

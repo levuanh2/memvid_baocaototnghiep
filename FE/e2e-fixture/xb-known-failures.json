@@ -1,0 +1,4 @@
+[
+  { "browser": "firefox", "bug": "XB-4", "test": "e2e-fixture/mobile-touch-selection.spec.js › real touch selection on mobile 390px MindMap", "note": "Desktop Firefox in Playwright has no touch emulation. Environment, open until checked on a real touch device." },
+  { "browser": "webkit", "bug": "XB-4", "test": "e2e-fixture/mobile-touch-selection.spec.js › real touch selection on mobile 390px MindMap", "note": "Desktop WebKit device has maxTouchPoints 0. Environment, open." }
+]

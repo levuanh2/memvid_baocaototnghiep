@@ -1,17 +1,14 @@
 import { expect, test } from "@playwright/test";
+import { artifactDir } from "../playwright.output.js";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { resolveExportScopeFromRecord } from "../src/utils/mindmapExportScope";
 import { assertEveryNodeHasConnector } from "../src/utils/testHelpers/assertEveryNodeHasConnector";
 import { FIXTURE_EXACT_V3 } from "../src/dev/mindmapFixtures";
 
-const OUT = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "qa-artifacts",
-  "multi-branch-export-raster-connectors",
-);
+const OUT = artifactDir("multi-branch-export-raster-connectors");
+// 18 bitmap px at export scale 2 and DPR 1, the setting this tolerance was tuned on.
+const CONNECTOR_TOLERANCE_PX_AT_DPR1 = 18;
 
 function deepRecord() {
   const nodes = [{ id: "root", kind: "root", title: "Deep mixed-side export", parent: null, order: 0 }];
@@ -172,6 +169,10 @@ test("deep mixed-side selected branches keep every connector in DOM geometry and
   await page.goto("/fixture-harness.html");
   await expect.poll(() => page.evaluate(() => Boolean(window.__STUDYMAP_FIXTURE__?.mind))).toBe(true);
 
+  // XB-8: the manifest is in bitmap pixels = export scale x devicePixelRatio. "Desktop Safari"
+  // runs at DPR 2, so every distance doubles (b0-d2: 12 px on Chromium, 24 px on WebKit, both
+  // 6 CSS px). Scale the tolerance with DPR so it means the same distance on every device.
+  const dpr = await page.evaluate(() => window.devicePixelRatio);
   const record = deepRecord();
   const parentById = Object.fromEntries(record.nodes.map((node) => [node.id, node.parent]));
   const scenarios = [
@@ -201,7 +202,7 @@ test("deep mixed-side selected branches keep every connector in DOM geometry and
     const contract = assertEveryNodeHasConnector(manifest, {
       parentById,
       presentationRootIds: scope.presentationRootIds,
-      tolerancePx: 18,
+      tolerancePx: CONNECTOR_TOLERANCE_PX_AT_DPR1 * dpr,
     });
     expect(contract.matchedEdgeCount).toBe(manifest.nodes.length - scope.presentationRootIds.length);
 
@@ -248,7 +249,7 @@ test("deep mixed-side selected branches keep every connector in DOM geometry and
   const mixedContract = assertEveryNodeHasConnector(mixedManifest, {
     parentById: mixedParents,
     presentationRootIds: mixedScope.presentationRootIds,
-    tolerancePx: 18,
+    tolerancePx: CONNECTOR_TOLERANCE_PX_AT_DPR1 * dpr,
   });
   const mixedNodes = new Map(mixedManifest.nodes.map((node) => [node.id, node]));
   const mixedCenter = (id) => mixedNodes.get(id).x + mixedNodes.get(id).width / 2;

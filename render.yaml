@@ -33,7 +33,9 @@ services:
     runtime: static
     branch: main
     # Never publish a main commit until all linked GitHub CI checks pass.
-    autoDeployTrigger: checksPass
+    # V9.6 D17: never deploy itself. .github/workflows/deploy.yml calls the deploy hook with
+    # ref=<sha> only after the backend serves that exact commit (scripts/deploy_frontend.sh).
+    autoDeployTrigger: "off"
     rootDir: FE
     buildCommand: npm ci && npm run build
     staticPublishPath: ./dist

@@ -24,7 +24,7 @@ function MucLoc({ nhan, so, dangChon, mau, icon, onClick, onSua, collectionId })
         data-collection-id={collectionId}
         onClick={onClick}
         aria-pressed={dangChon}
-        className="flex-1 min-w-0 flex items-center gap-2 rounded-control px-2 py-1.5 text-left
+        className="tap-target flex-1 min-w-0 flex items-center gap-2 rounded-control px-2 py-1.5 text-left
                    transition-theme hover:bg-surface-elevated"
         style={dangChon ? { background: "var(--bg-elevated)" } : undefined}
       >
@@ -40,7 +40,7 @@ function MucLoc({ nhan, so, dangChon, mau, icon, onClick, onSua, collectionId })
       {onSua && (
         <button type="button" onClick={onSua}
                 aria-label={`Sửa ${nhan}`}
-                className="icon-btn w-6 h-6 opacity-0 group-hover:opacity-100
+                className="icon-btn tap-target w-6 h-6 opacity-0 group-hover:opacity-100
                            focus-visible:opacity-100 shrink-0">
           <Icon name="Pencil" size={12} />
         </button>
@@ -118,7 +118,6 @@ function FormBoSuuTap({ ban_dau, onLuu, onHuy, onXoa }) {
 
 export default function CollectionSidebar({
   boSuuTap, chuaPhanLoai, the, chon, onChon, onTao, onSua, onXoa,
-  hienLuuTru, onHienLuuTru,
 }) {
   const [dangTao, setDangTao] = useState(false);
   const [dangSua, setDangSua] = useState(null);
@@ -162,7 +161,7 @@ export default function CollectionSidebar({
           tieuDe="Bộ sưu tập"
           hanhDong={
             <button type="button" onClick={() => { setDangSua(null); setDangTao(true); }}
-                    className="icon-btn w-6 h-6" aria-label="Tạo bộ sưu tập">
+                    className="icon-btn tap-target w-6 h-6" aria-label="Tạo bộ sưu tập">
               <Icon name="Plus" size={13} />
             </button>
           }
@@ -223,20 +222,10 @@ export default function CollectionSidebar({
           </Nhom>
         )}
 
-        <Nhom tieuDe="Lối tắt">
-          <MucLoc nhan="Yêu thích" icon="Star"
-                  dangChon={(dangChon.khoa || []).includes("favorite")}
-                  onClick={() => onChon({ ...dangChon, khoa: ["favorite"] })} />
-          <MucLoc nhan="Đã ghim" icon="Pin"
-                  dangChon={(dangChon.khoa || []).includes("pinned")}
-                  onClick={() => onChon({ ...dangChon, khoa: ["pinned"] })} />
-          <label className="flex items-center gap-2 px-2 py-1.5 cursor-pointer">
-            <input type="checkbox" checked={hienLuuTru}
-                   onChange={(e) => onHienLuuTru(e.target.checked)}
-                   className="w-3.5 h-3.5 accent-accent rounded" />
-            <span className="text-small text-text-primary">Hiện đã lưu trữ</span>
-          </label>
-        </Nhom>
+        {/* V6 (owner decision): this sidebar is for WHERE a document lives (collection, tag).
+            The state filters "Yêu thích" / "Đã ghim" are in the toolbar's "Lọc" popover only,
+            and "Hiện đã lưu trữ" in the toolbar only: the sidebar is hidden below `lg`, so
+            those are the copies every width has. The old "Lối tắt" group duplicated all three. */}
       </div>
     </aside>
   );

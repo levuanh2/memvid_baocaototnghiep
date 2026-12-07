@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 
 const STORAGE_KEY = "memvid-theme";
+const THEME_EVENT = "studymap:theme";
 
 /**
  * useTheme — toggle dark/light mode.
@@ -28,11 +29,28 @@ export function useTheme() {
     } else {
       html.classList.remove("dark");
     }
-    // Persist preference
+    // Persist preference, then tell the other instances
     try {
-      localStorage.setItem(STORAGE_KEY, isDark ? "dark" : "light");
+      const value = isDark ? "dark" : "light";
+      if (localStorage.getItem(STORAGE_KEY) !== value) {
+        localStorage.setItem(STORAGE_KEY, value);
+        window.dispatchEvent(new Event(THEME_EVENT));
+      }
     } catch {}
   }, [isDark]);
+
+  // V93-F4: every useTheme() instance (header toggle, account page Appearance) shows the same
+  // theme: a change is announced and the others re-read the stored choice.
+  useEffect(() => {
+    const sync = () => {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved === "dark" || saved === "light") setIsDark(saved === "dark");
+      } catch { /* storage blocked: keep this instance as it is */ }
+    };
+    window.addEventListener(THEME_EVENT, sync);
+    return () => window.removeEventListener(THEME_EVENT, sync);
+  }, []);
 
   const toggleTheme = () => setIsDark((prev) => !prev);
   const setLight = () => setIsDark(false);

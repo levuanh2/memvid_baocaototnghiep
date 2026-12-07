@@ -1,7 +1,9 @@
-import { Link } from "react-router-dom";
+import { useEffect, useRef } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { Icon } from "../ui/Icon";
 import Spinner from "../ui/Spinner";
 import StudyBreadcrumb from "./StudyBreadcrumb";
+import AppNav from "./AppNav";
 
 /**
  * Khung chung cho các trang StudyMap.
@@ -12,14 +14,18 @@ import StudyBreadcrumb from "./StudyBreadcrumb";
  */
 export default function StudyShell({
   eyebrow = "StudyMap",
-  title,
-  subtitle,
   backTo = "/app/study",
   backLabel = "Tài liệu",
-  actions = null,
   loading = false,
   error = null,
   onRetry = null,
+  // V93-F5 (P2): 403/404 for the page's item. Shows the not-found / no-access state: no retry,
+  // a way back, nothing about the item itself.
+  notFound = false,
+  // V93-F7 (P11): put focus on the page title once the content is in (e.g. a quiz result after
+  // hand-in), so keyboard and screen-reader users start at the top of the new page. Pass the item's
+  // id: the router reuses this page when only the id changes, and a new id takes focus again.
+  focusTitle = null,
   children,
   width = "max-w-[980px]",
   skeleton = null,
@@ -28,17 +34,46 @@ export default function StudyShell({
   // (StudyMapView — Study Context only has the stem) can fix the breadcrumb's
   // first segment. Undefined for every other caller keeps StudyBreadcrumb's
   // existing stem-based default exactly as it was.
-  breadcrumbDocumentLabel,
+  breadcrumbDocumentLabel: breadcrumbLabelProp,
+  title: titleProp,
+  actions: actionsProp = null,
+  subtitle: subtitleProp,
 }) {
+  // #233 review (Codex P2): on the not-found / no-access state nothing of a previous item stays on
+  // screen after client-side navigation: no title, actions, subtitle or breadcrumb label.
+  const title = notFound ? "Không tìm thấy nội dung" : titleProp;
+  const actions = notFound ? null : actionsProp;
+  const subtitle = notFound ? null : subtitleProp;
+  const breadcrumbDocumentLabel = notFound ? undefined : breadcrumbLabelProp;
+  const titleRef = useRef(null);
+  const titleFocusedFor = useRef(null);
+  useEffect(() => {
+    if (!focusTitle || loading || error || notFound || titleFocusedFor.current === focusTitle) return;
+    titleFocusedFor.current = focusTitle;
+    titleRef.current?.focus({ preventScroll: true });
+  }, [focusTitle, loading, error, notFound]);
   const headerLayout = stackActionsOnMobile
     ? "flex flex-wrap items-center gap-x-4 gap-y-3 md:flex-nowrap md:gap-4"
-    : "flex items-center gap-4";
+    // Wraps instead of squeezing: with several actions at 390px the title used to shrink
+    // to one letter and an ellipsis ("K…"). The title keeps a readable minimum width and
+    // the actions move to a second row when both do not fit.
+    : "flex flex-wrap items-center gap-x-4 gap-y-2";
   const actionsLayout = stackActionsOnMobile
     ? "flex w-full flex-col items-stretch gap-2 md:w-auto md:flex-row md:items-center"
     : "flex items-center gap-2";
 
+  // V9.3 (docs 03): after a route change, focus goes to main, unless the page already
+  // placed it (a quiz focuses its question): only when it fell to body.
+  const mainRef = useRef(null);
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const active = document.activeElement;
+    if (!active || active === document.body) mainRef.current?.focus({ preventScroll: true });
+  }, [pathname]);
+
   return (
-    <div className="min-h-screen overflow-y-auto" style={{ background: "var(--bg-base)" }}>
+    <div className="study-shell min-h-screen overflow-y-auto" style={{ background: "var(--bg-base)" }}>
+      <a href="#main-content" className="skip-link">Bỏ qua đến nội dung chính</a>
       <header
         className="sticky top-0 z-20 border-b transition-theme"
         style={{ background: "var(--bg-sidebar)", borderColor: "var(--border-color)" }}
@@ -52,11 +87,11 @@ export default function StudyShell({
               <Icon name="ArrowLeft" size={14} /> {backLabel}
             </Link>
           )}
-          <div className="flex-1 min-w-0">
+          <div className="flex-1 min-w-[min(100%,13rem)]">
             <div className="font-mono text-metadata uppercase text-text-muted">
               {eyebrow}
             </div>
-            <h1 className="font-display text-h3 font-semibold text-text-primary truncate">
+            <h1 ref={titleRef} tabIndex={focusTitle ? -1 : undefined} className="font-display text-h3 font-semibold text-text-primary truncate">
               {title}
             </h1>
           </div>
@@ -64,10 +99,12 @@ export default function StudyShell({
         </div>
         {/* Phase 4B #8: chỉ hiện khi Study Context thật sự có lựa chọn — trang
             KHÔNG liên quan (chưa từng qua moBeMat) không tự vẽ ra một chặng giả. */}
-        <StudyBreadcrumb className={`${width} mx-auto px-5 pb-2.5`} documentLabel={breadcrumbDocumentLabel} />
+        {/* No breadcrumb on the no-access state: it falls back to the study context's selected document. */}
+        {!notFound && <StudyBreadcrumb className={`${width} mx-auto px-5 pb-2.5`} documentLabel={breadcrumbDocumentLabel} />}
       </header>
 
-      <main className={`${width} mx-auto px-5 py-7`}>
+      <main id="main-content" ref={mainRef} tabIndex={-1} aria-busy={loading || undefined}
+        className={`app-main ${width} mx-auto px-5 py-7`}>
         {subtitle && <p className="text-body text-text-secondary mb-6">{subtitle}</p>}
 
         {loading ? (
@@ -79,9 +116,15 @@ export default function StudyShell({
               <Spinner size={15} /> Đang tải…
             </div>
           )
+        ) : notFound ? (
+          <div className="surface-card flex flex-col items-start gap-3" role="alert">
+            <h2 className="font-display text-title font-semibold text-text-primary">Không mở được nội dung này</h2>
+            <p className="text-body text-text-secondary">Nội dung không tồn tại, đã bị xoá, hoặc thuộc tài khoản khác.</p>
+            <Link to={backTo} className="btn-secondary text-small">{backLabel}</Link>
+          </div>
         ) : error ? (
           <div className="surface-card flex flex-col items-start gap-3">
-            <div className="flex items-center gap-2 text-body" style={{ color: "var(--err)" }}>
+            <div role="alert" className="flex items-center gap-2 text-body" style={{ color: "var(--err)" }}>
               <Icon name="AlertCircle" size={15} /> {error}
             </div>
             {onRetry && (
@@ -94,6 +137,7 @@ export default function StudyShell({
           children
         )}
       </main>
+      <AppNav />
     </div>
   );
 }

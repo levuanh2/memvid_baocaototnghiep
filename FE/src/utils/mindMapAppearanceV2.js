@@ -41,6 +41,9 @@ export const PRESET_NAMES = ["default", "minimal", "study", "pastel", "highContr
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 const isHexColor = (v) => typeof v === "string" && HEX_RE.test(v);
+// XB-6: one canonical form (upper case, what ColorField already stores) for every saved colour.
+// Browsers disagree on the case `<input type="color">` reports (WebKit upper, Chromium lower).
+export const normalizeHexColor = (v) => (isHexColor(v) ? v.toUpperCase() : null);
 const clampInt = (v, min, max) => Math.max(min, Math.min(max, Math.round(v)));
 
 // Role style: fill/textColor/border are the only geometry-neutral "box"
@@ -145,9 +148,9 @@ function sanitizeNodeRoleOverride(raw) {
   if (!raw || typeof raw !== "object") return {};
   const out = {};
   if (SHAPES.includes(raw.shape)) out.shape = raw.shape;
-  if (isHexColor(raw.fill)) out.fill = raw.fill;
-  if (isHexColor(raw.textColor)) out.textColor = raw.textColor;
-  if (isHexColor(raw.borderColor)) out.borderColor = raw.borderColor;
+  if (isHexColor(raw.fill)) out.fill = normalizeHexColor(raw.fill);
+  if (isHexColor(raw.textColor)) out.textColor = normalizeHexColor(raw.textColor);
+  if (isHexColor(raw.borderColor)) out.borderColor = normalizeHexColor(raw.borderColor);
   if (typeof raw.borderWidth === "number") out.borderWidth = clampInt(raw.borderWidth, 0, 3);
   if (typeof raw.radius === "number") out.radius = clampInt(raw.radius, 0, 999);
   if (typeof raw.shadow === "boolean") out.shadow = raw.shadow;
@@ -158,7 +161,7 @@ function sanitizeCanvasOverride(raw) {
   if (!raw || typeof raw !== "object") return {};
   const out = {};
   if (isHexColor(raw.background) || raw.background === "light" || raw.background === "dark") {
-    out.background = raw.background;
+    out.background = normalizeHexColor(raw.background) || raw.background;
   }
   if (GRIDS.includes(raw.grid)) out.grid = raw.grid;
   return out;
@@ -168,7 +171,7 @@ function sanitizeConnectorOverride(raw) {
   if (!raw || typeof raw !== "object") return {};
   const out = {};
   if (CONNECTOR_COLOR_MODES.includes(raw.colorMode)) out.colorMode = raw.colorMode;
-  if (isHexColor(raw.fixedColor)) out.fixedColor = raw.fixedColor;
+  if (isHexColor(raw.fixedColor)) out.fixedColor = normalizeHexColor(raw.fixedColor);
   if (CONNECTOR_THICKNESS.includes(raw.thickness)) out.thickness = raw.thickness;
   if (CONNECTOR_STYLES.includes(raw.style)) out.style = raw.style;
   return out;
