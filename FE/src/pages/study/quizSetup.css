@@ -21,8 +21,8 @@ html.dark .qz-intro__tag { background: var(--accent-subtle); }
 .qz-source { margin-top: 22px; display: grid; gap: 6px; padding: 14px 18px; border-radius: 0 8px 8px 0; background: var(--brand-soft); box-shadow: inset 3px 0 0 var(--brand); color: var(--text-primary); }
 html.dark .qz-source { background: var(--accent-subtle); }
 .qz-setup__title { margin-bottom: 20px; font-family: var(--font-display); font-size: 20px; font-weight: 700; color: var(--text-primary); }
-.qz-docs { display: grid; gap: 8px; }
-.qz-doc { min-height: 52px; padding: 10px 14px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-card); }
+.qz-docs { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+.qz-doc { min-width: 0; min-height: 52px; padding: 10px 14px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-card); }
 .qz-doc:not(:disabled):hover { border-color: var(--border-strong); background: var(--bg-hover); }
 .qz-doc:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .qz-doc .text-body-lg { font-size: 15px; }
@@ -35,3 +35,5 @@ html.dark .qz-source { background: var(--accent-subtle); }
 .qz-chosen__change { min-height: 40px; padding: 0 12px; border: 1px solid var(--border-color); border-radius: 8px; font-size: 14px; font-weight: 600; color: var(--text-primary); }
 .qz-chosen__change:hover { background: var(--bg-hover); }
 .qz-chosen__change:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+/* Last so it wins over `.qz-facts { display: grid }` above (agy QA: equal specificity). */
+@media (max-width: 1023px) { .qz-facts { display: none; } }

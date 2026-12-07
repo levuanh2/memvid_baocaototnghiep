@@ -68,4 +68,6 @@ a.rv-queue__topic:hover { text-decoration: underline; text-underline-offset: 3px
   .rv-hero__badge { display: none; }
   .rv-queue > li { flex-wrap: wrap; padding: 14px 16px; }
   .rv-queue__meta { flex-direction: row; }
+  /* Text takes its own row beside the icon; meta and the button wrap under it (agy QA, 390px). */
+  .rv-queue__text { flex: 1 1 calc(100% - 54px); }
 }

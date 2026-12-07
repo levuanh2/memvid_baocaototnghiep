@@ -94,6 +94,7 @@
   }
 
   html.dark {
+    color-scheme: dark; /* native checkboxes, scrollbars and selects follow the theme (agy QA) */
     --bg-base:     #151810;
     --bg-sidebar:  #21261A;
     --bg-card:     #21261A;

@@ -573,7 +573,7 @@ export default function DocumentList() {
     <StudyShell
       eyebrow="Mọi nguồn học, một nơi"
       title="Thư viện của bạn"
-      crumb="Thư viện tài liệu"
+      crumb="Thư viện"
       subtitle="Tài liệu, ý hiểu và những bước học tiếp theo."
       backTo="/app"
       backLabel="Phòng đọc"

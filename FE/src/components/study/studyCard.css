@@ -143,7 +143,7 @@
 }
 
 /* ── V7 library card (owner, 2026-12-07), after the reference design ────────────────── */
-.library-grid { display: grid; gap: 20px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); align-items: start; }
+.library-grid { display: grid; gap: 20px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); align-items: start; }
 .library-grid[data-density="compact"] { grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .library-grid .study-card { border-radius: 14px; padding: 0 0 18px; gap: 14px; overflow: hidden; }
 .library-grid .study-card[data-density="compact"] { padding: 10px 12px; border-radius: 10px; }
@@ -192,3 +192,5 @@ html.dark .library-collections button[aria-pressed="true"] { background: var(--a
 .library-views__item { min-height: 42px; padding: 0 16px; border-radius: 999px; font-size: 14px; }
 .library-views__item[aria-pressed="true"] { border-color: var(--text-primary); background: var(--text-primary); color: var(--bg-card); }
 .library-views__item[aria-pressed="true"] .library-views__count { color: inherit; opacity: .75; }
+/* An odd last tool spans the row instead of leaving a half-empty slot (agy QA). */
+.library-grid .study-card:not([data-density="compact"]) .study-card__tool:last-child:nth-child(odd) { grid-column: 1 / -1; }

@@ -865,7 +865,8 @@ export default function MainLayout({
   // Out of the way while anything else is open over the workspace (menus, drawers, the tablet
   // shelf), in Focus Mode, and in Mind Map mode (its contextual toolbar row sits right under the
   // header; independent review of #213); from 1600px CSS hides it with the select.
-  const showModeHint = modeHintOpen && !modeHintAway && !focusMode && !headerSurface && !tabletShelfOpen
+  // V7: from 1024px the frame shows the tabs row's select in place; no note over the title block.
+  const showModeHint = viewportWidth < 1024 && modeHintOpen && !modeHintAway && !focusMode && !headerSurface && !tabletShelfOpen
     && !(panelDrawer && (leftOpen || rightOpen)) && workspaceMode !== "mindmap";
   // Count a visit once per page load, and only when the note is really on screen (below 1600px).
   const modeHintCounted = useRef(false);
