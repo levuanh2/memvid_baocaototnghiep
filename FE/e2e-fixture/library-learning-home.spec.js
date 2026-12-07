@@ -59,23 +59,23 @@ async function openLibrary(page, { width = 1440, dark = false, path: route = "/a
     return route.fulfill(json({}));
   });
   await page.goto(route);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(route === "/app/study" ? "Thư viện học tập" : "Tổng quan");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(route === "/app/study" ? "Thư viện của bạn" : /^Chào /);
 }
 const openDashboard = (page, opts = {}) => openLibrary(page, { ...opts, path: "/app/study/dashboard" });
-const home = (page) => page.locator("section.learning-home");
+// V7 (owner reference, 2026-12-07): the dashboard's learning home is the `.dash-hero`.
+const home = (page) => page.locator("section.dash-hero");
 const cardOf = (page, title) => page.locator(".study-card", { has: page.getByRole("heading", { name: title, exact: true }) }).first();
 
 test("the dashboard's learning home names the document to pick up and holds the page's only filled 'Tiếp tục'", async ({ page }) => {
   await openDashboard(page);
-  await expect(home(page).getByRole("heading", { name: "Học tiếp" })).toBeVisible();
-  await expect(home(page).locator(".learning-home__title")).toHaveText(RESUME.display_name);
+  await expect(home(page).locator(".dash-hero__title")).toHaveText(RESUME.display_name);
   await expect(home(page).getByText(/Mở lần cuối 2 giờ trước, ở Quiz\./)).toBeVisible();
-  // One filled continue on the page: in the home. Every card's "Tiếp tục" is outlined.
-  await expect(page.locator(".btn-seal:visible")).toHaveCount(1);
+  // One filled continue on the page: in the hero. Each document row's "Học tiếp" is outlined.
+  await expect(page.locator(".btn-seal:visible", { hasText: "Tiếp tục" })).toHaveCount(1);
   await expect(home(page).locator(".btn-seal")).toHaveCount(1);
-  // The other recently opened document is offered once, in "Mở gần đây", not as a second resume.
-  await expect(home(page).locator(".learning-home__recent button")).toHaveCount(1);
-  await expect(home(page).locator(".learning-home__recent-name")).toHaveText(RECENT.title);
+  await expect(page.locator(".dash-doc__go.btn-seal")).toHaveCount(0);
+  // The other recently opened document is offered once in the continue list.
+  await expect(page.locator(".dash-doc__title", { hasText: RECENT.title })).toHaveCount(1);
 });
 
 test("the Library keeps one compact 'Học tiếp' as its only filled action; cards stay outlined", async ({ page }) => {
@@ -103,7 +103,7 @@ test("while the library is loading there is no learning home and no empty-librar
   const gate = new Promise((r) => { release = r; });
   await openDashboard(page, { library: async () => { await gate; return json({ documents: ALL, collections: COLLECTIONS }); } });
   await expect(home(page)).toHaveCount(0);
-  await expect(page.getByText("Chưa có tài liệu nào đang học dở")).toHaveCount(0);
+  await expect(page.getByText("Chưa có tài liệu nào", { exact: true })).toHaveCount(0);
   release();
   await expect(home(page)).toBeVisible();
 });
@@ -125,11 +125,11 @@ test("a failed library load shows the error and a retry, not a learning home", a
   await expect(home(page)).toBeVisible();
 });
 
-test("with nothing to continue the home says so and has no filled button", async ({ page }) => {
+test("with nothing to continue the home says so and offers the library instead of a resume", async ({ page }) => {
   await openDashboard(page, { library: () => json({ documents: [NEVER_OPENED, PROCESSING], collections: [] }) });
-  await expect(home(page).getByText("Chưa có tài liệu nào đang học dở")).toBeVisible();
-  await expect(home(page).locator(".btn-seal")).toHaveCount(0);
-  await expect(home(page).locator(".learning-home__recent")).toHaveCount(0);
+  await expect(home(page).locator(".dash-hero__title")).toHaveText("Chọn một tài liệu để bắt đầu");
+  await expect(home(page).getByRole("button", { name: /Tiếp tục/ })).toHaveCount(0);
+  await expect(home(page).getByRole("link", { name: "Mở thư viện" })).toHaveAttribute("href", "/app/study");
 });
 
 test("a processing document and a failed one say so in words and offer no study tools", async ({ page }) => {
@@ -193,7 +193,7 @@ for (const width of [320, 390, 768, 1024, 1440]) {
       expect(overflow.doc, "horizontal page overflow").toBeLessThanOrEqual(0);
       expect(overflow.wide, "elements past the viewport edge").toEqual([]);
       if (width < 768) {
-        const targets = page.locator(".learning-home__cta, .learning-home__recent button, .dash-link");
+        const targets = page.locator(".dash-hero__cta, .dash-doc__go, .dash-link");
         const count = await targets.count();
         expect(count).toBeGreaterThan(1);
         for (let i = 0; i < count; i += 1) {
