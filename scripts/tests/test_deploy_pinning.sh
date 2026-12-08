@@ -264,7 +264,9 @@ mig_line="$(grep -n 'scripts.run_migrations' "$DOCKER_LOG" | head -1 | cut -d: -
   || { cat "$DOCKER_LOG" >&2; fail "backup gate did not run before the migration"; }
 grep -q "backup_gate.py check .*--release-sha $A_SHA" "$DOCKER_LOG" \
   || { cat "$DOCKER_LOG" >&2; fail "backup gate was not given the release SHA"; }
-pass "the backup gate runs before the migration, for the release SHA"
+grep -q "backup-gate -B .*backup_gate.py check" "$DOCKER_LOG" \
+  || { cat "$DOCKER_LOG" >&2; fail "backup gate runs without -B and leaves __pycache__ in the checkout"; }
+pass "the backup gate runs before the migration, for the release SHA, without writing bytecode"
 
 # A refused backup gate stops the deploy before any migration or activation.
 reset_controls

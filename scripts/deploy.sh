@@ -156,7 +156,9 @@ fi
 # rerun. docs/release/v9.5/BACKUP_RUNBOOK.md, "Pre-migration backup gate".
 BACKUP_MANIFEST="${MEMVID_BACKUP_MANIFEST:-$BACKUP_DIR/release-backup.json}"
 log "step 5a/7: checking the pre-migration backup ($BACKUP_MANIFEST)"
-python3 "$SCRIPT_DIR/backup_gate.py" check --manifest "$BACKUP_MANIFEST" --env-file "$ENV_FILE" \
+# -B: the gate imports BE/scripts/storage_backup from this checkout. Without it python writes
+# BE/scripts/__pycache__ here, and the next deploy's clean-tree check (step 3) refuses.
+python3 -B "$SCRIPT_DIR/backup_gate.py" check --manifest "$BACKUP_MANIFEST" --env-file "$ENV_FILE" \
   --release-sha "$APP_BUILD_SHA" \
   || die "pre-migration backup gate refused — migration NOT run; the running backend was left as is"
 log "step 5/7: running database migration (scripts.run_migrations — the sanctioned production entry point)"
