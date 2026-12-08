@@ -74,7 +74,7 @@ const WORKSPACE = {
 for (const [width, floor, lib, ws] of [[1440, 40, "wide", "wide"], [1024, 40, "wide", "narrow"], [390, 44, "narrow", "narrow"], [320, 44, "narrow", "narrow"]]) {
   test(`${width}px Library controls are at least ${floor}px`, async ({ page }) => {
     await open(page, "/app/study", width);
-    await expect(page.getByRole("heading", { name: "Thư viện học tập" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Thư viện của bạn" })).toBeVisible();
     for (const c of LIBRARY[lib](page)) await expectFloor(c, floor);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   });
@@ -93,7 +93,7 @@ test.describe("coarse pointer", () => {
     test(`${width}px touch: Library and Workspace controls are at least 44px`, async ({ page }) => {
       await open(page, "/app/study", width);
       expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
-      await expect(page.getByRole("heading", { name: "Thư viện học tập" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: "Thư viện của bạn" })).toBeVisible();
       for (const c of LIBRARY[lib](page)) await expectFloor(c, 44);
       await open(page, "/app", width);
       for (const c of WORKSPACE[ws](page)) await expectFloor(c, 44);

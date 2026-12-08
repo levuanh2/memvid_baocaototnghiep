@@ -110,6 +110,11 @@ APP_TABLE_PRIVILEGES: Dict[str, Tuple[str, ...]] = {
         "INSERT",
         "UPDATE(title, summary, node_type, level, order_index, metadata_json)",
     ),
+    "notifications": (
+        "SELECT",
+        "INSERT",
+        "UPDATE(read_at)",
+    ),
     # history (R1): saved, graded, regraded; identity read-only
     "quiz_answers": (
         "SELECT",
@@ -141,10 +146,14 @@ APP_TABLE_PRIVILEGES: Dict[str, Tuple[str, ...]] = {
         "SELECT",
         "INSERT",
     ),
+    "review_actions": (
+        "SELECT",
+        "INSERT",
+    ),
     "review_plan_items": (
         "SELECT",
         "INSERT",
-        "UPDATE(topic, priority, reason, status, mastery_score, review_tasks_json, archived_at)",
+        "UPDATE(topic, priority, reason, status, mastery_score, review_tasks_json, archived_at, due_at, last_reviewed_at, spacing_step)",
     ),
     # regeneration moves created_at (issue #18 option B)
     "review_plans": (
@@ -179,6 +188,11 @@ APP_TABLE_PRIVILEGES: Dict[str, Tuple[str, ...]] = {
         "INSERT",
         "UPDATE(full_name, email, password_hash, role, token_version, updated_at, avatar_url)",
     ),
+    "user_preferences": (
+        "SELECT",
+        "INSERT",
+        "UPDATE(major, goal, notify_review_due, notify_ingest, notify_jobs, updated_at)",
+    ),
 }
 
 # Columns that are NOT identity (not `id`, not a foreign key, not `created_at`) and that
@@ -186,6 +200,8 @@ APP_TABLE_PRIVILEGES: Dict[str, Tuple[str, ...]] = {
 # table's UPDATE list: a new column fails `tests/test_db_roles.py` (CI role step) until
 # someone decides, in the migration's pull request.
 READ_ONLY_BY_DESIGN: Dict[str, Tuple[str, ...]] = {
+    "notifications": ("kind", "title", "body", "link", "event_key"),
+    "review_actions": ("idempotency_key", "last_reviewed_at", "due_at", "spacing_step"),
     "quiz_questions": ("question_text", "question_type", "options_json", "correct_answer",
                        "explanation", "difficulty", "concept_tags_json", "order_index"),
     "concept_masteries": ("concept_name", "correct_count", "earned_score", "total_count",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { baiLam, locKhaiNiem, moTaKhaiNiem, nhomTheoTaiLieu, tomTatTienDo } from "./tienDoHoc";
+import { baiLam, diemDoVung, locKhaiNiem, moTaKhaiNiem, nhomTheoTaiLieu, tinhSoLieu, tomTatTienDo } from "./tienDoHoc";
 
 const c = (name, status, first, now, extra = {}) => ({
   concept_name: name, status, first_mastery_score: first, mastery_score: now,
@@ -71,5 +71,37 @@ describe("baiLam", () => {
     expect(baiLam(a({ status: "in_progress", score: null }))).toMatchObject({ ketQua: "Đang làm dở", den: "/app/study/quiz/q1", nhanDen: "Làm tiếp" });
     expect(baiLam(a({ quiz_type: "practice" }))).toMatchObject({ loai: "Luyện tập", den: "/app/study/practice/q1" });
     expect(baiLam(a({ status: "submitted" })).ketQua).toBe("Đang chấm");
+  });
+});
+
+describe("diemDoVung", () => {
+  it("keeps only fully graded attempts, oldest first", () => {
+    const pts = diemDoVung([
+      { attempt_id: "b", status: "graded", percentage: 80, submitted_at: "2026-12-05T10:00:00Z" },
+      { attempt_id: "a", status: "graded", percentage: 40, submitted_at: "2026-12-01T10:00:00Z" },
+      { attempt_id: "p", status: "graded", grading_complete: false, percentage: 50, submitted_at: "2026-12-02T10:00:00Z" },
+      { attempt_id: "o", status: "in_progress", percentage: null, submitted_at: null },
+    ]);
+    expect(pts.map((a) => a.attempt_id)).toEqual(["a", "b"]);
+  });
+});
+
+describe("tinhSoLieu", () => {
+  it("sums week minutes and counts due items from real responses", () => {
+    expect(tinhSoLieu({
+      overview: { document_count: 3, average_percentage: 72.5 },
+      weekly: { days: [{ minutes: 10 }, { minutes: 0 }, { minutes: 5 }] },
+      queue: [{}, {}],
+    })).toEqual({ documents: 3, weekMinutes: 15, dueToday: 2, averagePercentage: 72.5, noGradedYet: false });
+  });
+
+  it("gives null, not zero, when a response is missing", () => {
+    expect(tinhSoLieu({})).toEqual({
+      documents: null, weekMinutes: null, dueToday: null, averagePercentage: null, noGradedYet: false,
+    });
+  });
+
+  it("marks no graded attempt separately from a failed load", () => {
+    expect(tinhSoLieu({ overview: { document_count: 1, average_percentage: null } }).noGradedYet).toBe(true);
   });
 });

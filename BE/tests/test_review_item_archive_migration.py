@@ -24,7 +24,7 @@ from tests.test_attempt_submit_key_migration import _migrate, _run, _stamp, _ver
 
 BE_ROOT = Path(__file__).resolve().parents[1]
 
-HEAD = "20261119_review_item_guard"
+HEAD = "20261208_v7_preferences"
 PREVIOUS = "20261115_attempt_submit_key"
 INDEX = "uq_review_plan_items_priority_active"
 OLD = "uq_review_plan_items_priority"
@@ -174,6 +174,33 @@ def test_the_downgrade_restores_the_old_schema_when_nothing_is_archived(db):
         assert r.returncode == 0, r.stdout + r.stderr
         state, version = _state_of(url)
         assert version == HEAD and state["index"][1] is True and not state["old_constraint"]
+        r = _run_on(url, "scripts.verify_db_schema", "--moi-truong", "test")
+        assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_v7_downgrade_and_upgrade_preserve_the_guard(db):
+    """Downgrading through V7 must undo its tables and columns."""
+    with _fresh_database(db) as url:
+        r = _run_on(url, "scripts.run_migrations", "--moi-truong", "test")
+        assert r.returncode == 0, r.stdout + r.stderr
+        r = _run_on(url, "alembic", "downgrade", "20261119_review_item_guard")
+        assert r.returncode == 0, r.stdout + r.stderr
+        eng = sa.create_engine(url.replace("postgresql://", "postgresql+psycopg://", 1)
+                               if url.startswith("postgresql://") else url,
+                               poolclass=sa.pool.NullPool)
+        try:
+            with eng.connect() as conn:
+                assert _version(conn) == "20261119_review_item_guard"
+                assert not sa.inspect(conn).has_table("notifications")
+                assert not sa.inspect(conn).has_table("review_actions")
+                assert not sa.inspect(conn).has_table("user_preferences")
+                columns = {col["name"] for col in sa.inspect(conn).get_columns("review_plan_items")}
+                assert not {"due_at", "last_reviewed_at", "spacing_step"} & columns
+        finally:
+            eng.dispose()
+        r = _run_on(url, "scripts.run_migrations", "--moi-truong", "test")
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert _state_of(url)[1] == HEAD
         r = _run_on(url, "scripts.verify_db_schema", "--moi-truong", "test")
         assert r.returncode == 0, r.stdout + r.stderr
 

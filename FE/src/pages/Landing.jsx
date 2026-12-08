@@ -1,326 +1,732 @@
-import { Link, useNavigate } from "react-router-dom";
-import { Icon } from "../components/ui/Icon";
-import { useTheme } from "../hooks/useTheme";
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  ArrowDown,
+  ArrowRight,
+  BookOpen,
+  CheckCircle2,
+  CheckSquare,
+  FileText,
+  GitBranch,
+  Layers,
+  MessageSquareQuote,
+  Moon,
+  Network,
+  NotebookPen,
+  Quote,
+  ShieldCheck,
+  Sparkles,
+  Sun,
+  Target,
+  Upload,
+} from "lucide-react";
 import { useAuth } from "../auth/useAuth";
 import BrandMark from "../components/ui/BrandMark";
+import { useTheme } from "../hooks/useTheme";
 import "./landing.css";
 
-// Landing — public page (route "/"). V9.3 (docs/StudyMap-V9.3/04): a dark-ink hero in both
-// themes (`.lp-ink` scopes the dark token set), then the order the spec asks for: what the
-// tool does, what it looks like, why an answer can be checked, where to start.
-// Kept from V6: the page shows the product instead of describing it (answer + cited passage
-// specimen, route drawn as the brand mark's path), copy uses the app's own names, and it
-// makes no claim the app does not back: no user counts, ratings or results, and no notes
-// feature (the app has none yet, owner decision D3).
-// Its own scroll container because the app sets `body { overflow: hidden }`.
-
-// A real sequence: each step needs the one before it, so it is drawn as a route with stops.
-const ROUTE = [
-  { title: "Tải tài liệu lên", desc: "PDF, Word, PowerPoint (.pptx), ảnh chụp bài giảng và nhiều định dạng khác." },
-  { title: "Hỏi và đối chiếu nguồn", desc: "Khi tìm được đoạn liên quan, câu trả lời gắn số trích dẫn. Bấm vào số để đọc đúng đoạn trong tài liệu." },
-  { title: "Xem sơ đồ", desc: "Sơ đồ tư duy và bản đồ kiến thức cho thấy các ý nối với nhau thế nào." },
-  { title: "Luyện tập", desc: "Làm quiz, xem lại câu chưa đúng và luyện thêm đúng phần còn yếu." },
+const HERO_MODES = [
+  { id: "map", label: "Sơ đồ tư duy", Icon: Network },
+  { id: "chat", label: "Hỏi có dẫn chứng", Icon: MessageSquareQuote },
+  { id: "quiz", label: "Luyện tập", Icon: CheckSquare },
 ];
 
-const ALSO = [
-  { title: "Thư viện học tập", desc: "Xếp tài liệu vào bộ sưu tập, ghim, lưu trữ và xem tiến độ từng tài liệu." },
-  { title: "Kế hoạch ôn tập", desc: "Sau mỗi bài quiz, các câu chưa đúng được gom thành phần cần ôn và bài luyện thêm." },
-  { title: "Gia sư AI", desc: "Hỏi và luyện tập theo từng tài liệu khi bạn cần được giảng lại." },
-  { title: "Xuất sơ đồ", desc: "Lưu sơ đồ tư duy thành PDF hoặc ảnh để in và ôn ngoài màn hình." },
+const HERO_STRIP = [
+  { Icon: FileText, label: "PDF, DOCX và văn bản" },
+  { Icon: Quote, label: "Câu trả lời gắn nguồn" },
+  { Icon: Network, label: "Sơ đồ tư duy có cấu trúc" },
+  { Icon: CheckSquare, label: "Tự kiểm tra & ôn tập" },
 ];
 
-const MAP_BRANCHES = [
-  { label: "Quy luật cầu", sub: "Giá tăng, lượng cầu giảm", color: "var(--accent)" },
-  { label: "Quy luật cung", sub: "Giá tăng, lượng cung tăng", color: "var(--bronze)" },
-  { label: "Cân bằng thị trường", sub: "Giá và lượng cân bằng", color: "var(--slate)" },
-  { label: "Độ co giãn", sub: "Mức phản ứng với giá", color: "var(--text-secondary)" },
+const STUDY_STEPS = [
+  {
+    num: "01",
+    Icon: Upload,
+    title: "Mang tài liệu vào",
+    body: "Tải tài liệu lên Thư viện học tập (PDF, DOCX, TXT) hoặc dán nội dung bài giảng để sắp xếp theo môn học.",
+  },
+  {
+    num: "02",
+    Icon: MessageSquareQuote,
+    title: "Hỏi để hiểu sâu",
+    body: "Trao đổi với Gia sư AI bằng tiếng Việt; khi tìm được đoạn liên quan, câu trả lời gắn thẻ trích dẫn để bạn đối chiếu.",
+  },
+  {
+    num: "03",
+    Icon: GitBranch,
+    title: "Kết nối điều đã học",
+    body: "Dựng Sơ đồ tư duy (bản đồ kiến thức) và bản Tóm tắt theo chương để nhìn rõ mối liên hệ thay vì đọc rời rạc.",
+  },
+  {
+    num: "04",
+    Icon: Target,
+    title: "Nhớ bằng thực hành",
+    body: "Luyện tập bằng Quiz sinh từ tài liệu, xem lại các câu chưa đúng và giữ mạch ôn cho lần học kế tiếp.",
+  },
 ];
 
-// Each answer is what the app does today; none promises more than the product enforces.
-const FAQ = [
-  { q: "StudyMap đọc được những loại tài liệu nào?",
-    a: "PDF, Word, PowerPoint (.pptx), ảnh chụp bài giảng và nhiều định dạng khác. Tài liệu cần được xử lý xong trước khi bạn hỏi, tóm tắt hay tạo quiz." },
-  { q: "Câu trả lời lấy thông tin từ đâu?",
-    a: "Từ những đoạn liên quan trong các tài liệu bạn chọn làm nguồn. Khi tìm được đoạn liên quan, câu trả lời đánh số trích dẫn; bấm vào số để đọc đoạn đó và tự đối chiếu." },
-  { q: "Có hỏi trên nhiều tài liệu cùng lúc được không?",
-    a: "Được. Chọn nhiều tài liệu làm nguồn trong không gian học. Phần dẫn chứng ghi rõ mỗi đoạn đến từ tài liệu nào." },
-  { q: "Làm sao biết mình cần ôn phần nào?",
-    a: "Sau khi làm quiz, trang kết quả chỉ ra câu chưa đúng và phần cần ôn. Bạn có thể tạo bài luyện thêm từ đó và xem lại các bài đã làm ở trang Tiến độ." },
-  { q: "Tôi đăng nhập bằng tài khoản NKS được không?",
-    a: "Được. Ở trang đăng nhập, chọn NKS và dùng tên đăng nhập NKS của bạn. Bạn cũng có thể tạo tài khoản StudyMap bằng email." },
+const STORY_TABS = [
+  {
+    id: "quiz",
+    label: "Tự kiểm tra",
+    Icon: CheckSquare,
+    heading: "Kiểm tra ngay điều bạn vừa đọc.",
+    body: "Chọn tài liệu hoặc nhánh kiến thức muốn ôn, làm Quiz trắc nghiệm hay tự luận ngắn, rồi tập trung vào các câu chưa đúng.",
+    meta: "Chấm điểm theo tiêu chí và gợi ý phần cần đọc lại trong nguồn gốc.",
+  },
+  {
+    id: "summary",
+    label: "Tóm tắt ý chính",
+    Icon: Layers,
+    heading: "Cô đọng tài liệu dài thành khung ý rõ ràng.",
+    body: "Tạo bản Tóm tắt theo chương, làm nổi bật khái niệm cốt lõi và điểm dễ nhầm lẫn trước khi bước vào luyện tập.",
+    meta: "Dùng như tấm bản đồ nhanh trước giờ ôn thi hoặc khi mở lại tài liệu cũ.",
+  },
+  {
+    id: "map",
+    label: "Sơ đồ tư duy",
+    Icon: Network,
+    heading: "Thấy toàn cảnh nhánh kiến thức trên một khung hình.",
+    body: "Biến mục lục và khái niệm trọng tâm trong tài liệu thành Sơ đồ tư duy phân nhánh rõ ràng để dễ nhớ cấu trúc bài.",
+    meta: "Bấm vào từng nút để mở nhanh phần giải thích hoặc tạo bài tự kiểm tra theo nhánh.",
+  },
 ];
 
-const SAMPLE = "Ví dụ minh họa";
+const SAMPLE_QUIZ_OPTIONS = [
+  {
+    id: "a",
+    key: "A",
+    text: "Chỉ lưu tên tệp thực thi đang cài trên ổ đĩa",
+    correct: false,
+    why: "Tên tệp trên đĩa là thông tin tĩnh; khi chuyển ngữ cảnh CPU, hệ điều hành cần trạng thái động của tiến trình đang chạy.",
+  },
+  {
+    id: "b",
+    key: "B",
+    text: "Lưu bộ đếm chương trình, thanh ghi và trạng thái để tiếp tục đúng chỗ",
+    correct: true,
+    why: "Chính xác — Process Control Block (PCB) giữ ngữ cảnh CPU và trạng thái thực thi để hệ điều hành khôi phục tiến trình sau khi nhường CPU.",
+  },
+  {
+    id: "c",
+    key: "C",
+    text: "Chỉ ghi nhận thời điểm người dùng mở ứng dụng",
+    correct: false,
+    why: "Thông tin định thời chỉ là một phần nhỏ; yếu tố quyết định việc chạy tiếp trơn tru là bộ đếm chương trình và tập thanh ghi.",
+  },
+];
 
-// Illustration: one answer and the passage it cites. Static sample content, labelled as such.
-function AnswerSpecimen() {
+const PRINCIPLES = [
+  {
+    Icon: BookOpen,
+    title: "Thứ tự đọc rõ ràng",
+    body: "Tài liệu nguồn, sơ đồ tư duy và khung hỏi đáp chia vùng mạch lạc; có Chế độ Tập trung khi cần ẩn thanh bên.",
+  },
+  {
+    Icon: ShieldCheck,
+    title: "Trung thực với tài liệu",
+    body: "Câu trả lời gắn trích dẫn khi tìm thấy đoạn phù hợp. Nếu tài liệu không nhắc tới, Gia sư AI báo rõ thay vì suy đoán.",
+  },
+  {
+    Icon: Layers,
+    title: "Không gian riêng theo tài khoản",
+    body: "Tài liệu tải lên, sơ đồ kiến thức và kết quả luyện tập gắn với tài khoản StudyMap hoặc NKS của bạn.",
+  },
+];
+
+const FAQ_ITEMS = [
+  {
+    q: "StudyMap hỗ trợ những định dạng tài liệu nào?",
+    a: "Bạn có thể đưa PDF, DOCX, văn bản thuần hoặc dán nội dung bài giảng trực tiếp vào Thư viện học tập.",
+  },
+  {
+    q: "Câu trả lời của Gia sư AI hoạt động ra sao với tài liệu của tôi?",
+    a: "Hệ thống tìm kiếm trong phạm vi tài liệu bạn chọn. Khi tìm được đoạn liên quan, câu trả lời gắn thẻ trích dẫn để bạn bấm xem lại đoạn gốc; khi tài liệu chưa có thông tin đó, hệ thống sẽ báo rõ.",
+  },
+  {
+    q: "Tôi dùng tài khoản nào để đăng nhập?",
+    a: "Bạn có thể đăng ký mới bằng email ngay trên StudyMap hoặc đăng nhập qua tài khoản nhà trường (NKS).",
+  },
+  {
+    q: "Ngoài hỏi đáp, tôi có thể ôn tập trên cùng tài liệu bằng cách nào?",
+    a: "Từ cùng một bộ tài liệu, bạn có thể dựng Sơ đồ tư duy, tạo Tóm tắt và làm bài tự kiểm tra (Quiz) để rà lại những câu chưa đúng.",
+  },
+];
+
+function HeroPreview({ mode, onModeChange }) {
   return (
-    <figure className="lp-specimen" data-landing-specimen>
-      <div className="lp-sheet">
-        <div className="lp-doc">
-          <Icon name="FileText" size={15} />
-          <span><strong>Kinh tế vi mô</strong>, chương 2</span>
+    <figure className="lp-preview-stage" aria-labelledby="hero-preview-caption">
+      <div className="lp-preview">
+        <div className="lp-preview__bar">
+          <div className="lp-preview__dots" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </div>
+          <span className="lp-preview__title">StudyMap / Không gian học</span>
+          <span className="lp-preview__badge">Minh họa</span>
         </div>
-        <p className="lp-ask">Vì sao giá tăng thì lượng cầu giảm?</p>
-        <p className="lp-answer">
-          Khi giá một hàng hoá tăng và các yếu tố khác không đổi, người mua chuyển sang hàng thay thế
-          và mua được ít hơn với cùng thu nhập, nên lượng cầu giảm.<span className="cite-chip">1</span>
-        </p>
+
+        <div className="lp-preview__body">
+          <aside className="lp-preview__side" aria-label="Tài liệu mẫu">
+            <div>
+              <p className="lp-preview__side-kicker">Tài liệu</p>
+              <div className="lp-preview__doc lp-preview__doc--active">
+                <FileText size={14} aria-hidden="true" />
+                <span>Giáo trình HĐH</span>
+              </div>
+              <div className="lp-preview__doc">
+                <FileText size={14} aria-hidden="true" />
+                <span>Slide bài 5</span>
+              </div>
+              <div className="lp-preview__doc">
+                <BookOpen size={14} aria-hidden="true" />
+                <span>Mạng máy tính</span>
+              </div>
+            </div>
+            <div className="lp-preview__source-chip">
+              <CheckCircle2 size={13} aria-hidden="true" />
+              <span>Đối chiếu nguồn</span>
+            </div>
+          </aside>
+
+          <div className="lp-preview__main">
+            {mode === "map" && (
+              <>
+                <div>
+                  <p className="lp-preview__eyebrow">Chương 3 · Sơ đồ tư duy</p>
+                  <p className="lp-preview__heading">Nhìn thấy cách kiến thức kết nối.</p>
+                </div>
+                <div className="lp-map-canvas">
+                  <svg
+                    viewBox="0 0 380 172"
+                    className="lp-map-svg"
+                    role="img"
+                    aria-label="Sơ đồ minh họa nút trung tâm Quản lý tiến trình nối tới PCB, Lập lịch CPU, Trạng thái và Đồng bộ"
+                  >
+                    <g fill="none" stroke="rgba(244,209,120,0.52)" strokeWidth="2">
+                      <path d="M 190 86 C 148 86, 148 30, 132 30" />
+                      <path d="M 190 86 C 232 86, 232 30, 248 30" />
+                      <path d="M 190 86 C 148 86, 148 142, 132 142" />
+                      <path d="M 190 86 C 232 86, 232 142, 248 142" />
+                    </g>
+                    <g>
+                      <rect x="10" y="14" width="122" height="32" rx="9" fill="#21261A" stroke="#4D5542" />
+                      <text x="71" y="34" textAnchor="middle" fill="#F2F4EA" fontSize="11.5" fontWeight="600">PCB &amp; Ngữ cảnh</text>
+
+                      <rect x="248" y="14" width="122" height="32" rx="9" fill="#21261A" stroke="#4D5542" />
+                      <text x="309" y="34" textAnchor="middle" fill="#F2F4EA" fontSize="11.5" fontWeight="600">Lập lịch CPU</text>
+
+                      <rect x="10" y="126" width="122" height="32" rx="9" fill="#21261A" stroke="#4D5542" />
+                      <text x="71" y="146" textAnchor="middle" fill="#F2F4EA" fontSize="11.5" fontWeight="600">Trạng thái chạy</text>
+
+                      <rect x="248" y="126" width="122" height="32" rx="9" fill="#21261A" stroke="#4D5542" />
+                      <text x="309" y="146" textAnchor="middle" fill="#F2F4EA" fontSize="11.5" fontWeight="600">Đa luồng &amp; Khóa</text>
+
+                      <rect x="114" y="65" width="152" height="42" rx="12" fill="#F4C44E" />
+                      <text x="190" y="90" textAnchor="middle" fill="#1A180D" fontSize="12.5" fontWeight="700">Quản lý tiến trình</text>
+                    </g>
+                  </svg>
+                </div>
+              </>
+            )}
+
+            {mode === "chat" && (
+              <>
+                <div>
+                  <p className="lp-preview__eyebrow">Gia sư AI · Dẫn chứng</p>
+                  <p className="lp-preview__heading">Đối chiếu trực tiếp đoạn nguồn.</p>
+                </div>
+                <div className="lp-mini-chat">
+                  <div className="lp-mini-q">PCB lưu những thông tin cốt lõi nào khi chuyển ngữ cảnh?</div>
+                  <div className="lp-mini-a">
+                    Khối kiểm soát tiến trình lưu trạng thái hiện tại, bộ đếm chương trình (PC) và các thanh ghi CPU để hệ điều hành khôi phục tiến trình đúng vị trí đã tạm dừng.
+                    <span className="lp-mini-a__cite">[1] Tr. 86</span>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {mode === "quiz" && (
+              <>
+                <div>
+                  <p className="lp-preview__eyebrow">Luyện tập · Tự kiểm tra</p>
+                  <p className="lp-preview__heading">Rà lại ý vừa học bằng câu hỏi.</p>
+                </div>
+                <div className="lp-mini-quiz">
+                  <p className="lp-mini-quiz__q">Vì sao chuyển ngữ cảnh tốn thời gian xử lý?</p>
+                  <div className="lp-mini-quiz__opt">A. CPU phải xóa toàn bộ tệp tạm của tiến trình</div>
+                  <div className="lp-mini-quiz__opt lp-mini-quiz__opt--right">
+                    B. Hệ điều hành phải lưu và nạp lại trạng thái trong PCB
+                  </div>
+                </div>
+              </>
+            )}
+
+            <div className="lp-preview__float">
+              <Quote size={15} aria-hidden="true" />
+              <span>
+                <strong>Một ý tưởng, có căn cứ.</strong> Đối chiếu nhanh với đoạn văn trong tài liệu gốc.
+              </span>
+            </div>
+          </div>
+        </div>
       </div>
-      <div className="lp-slip">
-        <div className="lp-slip__head"><span className="cite-chip">1</span> Trang 31, mục 2.1</div>
-        <p className="lp-slip__text">
-          “…<mark>khi giá của một hàng hoá tăng, lượng cầu về hàng hoá đó giảm</mark>, với điều kiện
-          các yếu tố khác không đổi.”
-        </p>
+
+      <div className="lp-preview__modes" role="group" aria-label="Xem trước công cụ StudyMap">
+        {HERO_MODES.map((item) => {
+          const ModeIcon = item.Icon;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className="lp-mode-btn"
+              aria-pressed={mode === item.id}
+              onClick={() => onModeChange(item.id)}
+            >
+              <ModeIcon size={15} aria-hidden="true" />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
       </div>
-      <figcaption className="lp-note mt-3">{SAMPLE}. Câu trả lời thật lấy từ tài liệu bạn tải lên.</figcaption>
+
+      <figcaption id="hero-preview-caption" className="lp-preview__figcaption">
+        Ví dụ minh họa — dữ liệu mẫu về Hệ điều hành; nội dung thật được tạo từ chính tài liệu bạn tải lên.
+      </figcaption>
     </figure>
   );
 }
 
-function ChatBubble({ role, children }) {
-  if (role === "user") {
-    return (
-      <div className="self-end max-w-[78%] px-3.5 py-2 text-body rounded-[10px] rounded-br-[3px] border"
-        style={{ background: "var(--bg-elevated)", borderColor: "var(--border-color)", color: "var(--text-primary)" }}>
-        {children}
-      </div>
-    );
-  }
-  return (
-    <div className="self-start max-w-[86%] font-display text-body-lg text-text-primary">{children}</div>
-  );
-}
-
 export default function Landing() {
+  const { user, loading } = useAuth();
   const { isDark, toggleTheme } = useTheme();
-  const { user, logout } = useAuth();
-  const navigate = useNavigate();
-  // Section links are real anchors (`href="#id"`); this only adds the scroll inside the page's own
-  // scroll container, without animation for people who asked for reduced motion.
-  const scrollTo = (id, event) => {
-    event?.preventDefault();
-    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    document.getElementById(id)?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
-  };
-  const onLogout = async () => { await logout(); navigate("/"); };
-  const start = user
-    ? { to: "/app", label: "Vào không gian học" }
-    : { to: "/register", label: "Bắt đầu học" };
+  const [heroMode, setHeroMode] = useState("map");
+  const [citeExpanded, setCiteExpanded] = useState(false);
+  const [storyTab, setStoryTab] = useState("quiz");
+  const [selectedChoice, setSelectedChoice] = useState("b");
+
+  const signedIn = !loading && Boolean(user);
+  const activeTab = STORY_TABS.find((t) => t.id === storyTab) || STORY_TABS[0];
+  const activeOption = SAMPLE_QUIZ_OPTIONS.find((o) => o.id === selectedChoice) || SAMPLE_QUIZ_OPTIONS[1];
 
   return (
-    // tabIndex -1: Firefox puts a scroll container in the Tab order; this one holds the whole page, so
-    // its links already give keyboard scrolling. Without it the first Tab landed on the page itself.
-    <div className="h-screen overflow-y-auto" tabIndex={-1} style={{ background: "var(--bg-base)" }}>
+    <div className="lp h-screen overflow-y-auto overflow-x-hidden" tabIndex={-1}>
+      <a href="#lp-main" className="skip-link">
+        Bỏ qua điều hướng
+      </a>
 
-      {/* ── NAV (ink in both themes, like the hero it sits on) ── */}
-      <header className="lp-ink lp-header sticky top-0 z-20 border-b border-border">
-        <nav className="lp-wrap lp-nav h-[60px] flex items-center gap-3 sm:gap-4" aria-label="Điều hướng trang">
-          <Link to="/" className="lp-brand flex items-center gap-2.5 select-none" aria-label="StudyMap — trang giới thiệu">
+      <header className="lp-head lp-ink">
+        <div className="lp-wrap lp-head__inner">
+          <Link to="/" className="lp-brand">
             <BrandMark size={30} />
-            <span className="lp-wordmark font-display font-semibold text-title tracking-tight text-text-primary">Study<span className="text-seal">Map</span></span>
+            <span className="lp-wordmark font-display">
+              Study<span className="text-seal">Map</span>
+            </span>
           </Link>
-          <div className="flex-1" />
-          <a href="#quytrinh" onClick={(e) => scrollTo("quytrinh", e)} className="lp-navlink hidden md:inline">Cách học</a>
-          <a href="#tinhnang" onClick={(e) => scrollTo("tinhnang", e)} className="lp-navlink hidden md:inline">Công cụ</a>
-          <a href="#hoidap" onClick={(e) => scrollTo("hoidap", e)} className="lp-navlink hidden md:inline">Hỏi đáp</a>
-          <button onClick={toggleTheme} className="icon-btn w-11 h-11" aria-label="Đổi giao diện sáng/tối" title="Sáng/tối">
-            <Icon name={isDark ? "Sun" : "Moon"} size={15} />
-          </button>
-          {user ? (
-            <>
-              <button onClick={onLogout} className="btn-secondary !py-1.5 !text-small hidden sm:inline-flex">Đăng xuất</button>
-              <Link to="/app" className="btn-seal !py-1.5 !text-small">Vào không gian học</Link>
-            </>
-          ) : (
-            <>
-              <Link to="/login" className="btn-secondary !py-1.5 !text-small hidden sm:inline-flex">Đăng nhập</Link>
-              <Link to="/register" className="btn-seal !py-1.5 !text-small">Bắt đầu</Link>
-            </>
-          )}
-        </nav>
+
+          <nav className="lp-nav" aria-label="Điều hướng giới thiệu">
+            <a href="#quytrinh">Cách học mới</a>
+            <a href="#tinhnang">Khám phá sản phẩm</a>
+            <a href="#hoidap">Hỏi đáp</a>
+          </nav>
+
+          <div className="lp-head__actions">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="lp-theme-btn"
+              aria-label="Đổi giao diện sáng/tối"
+            >
+              {isDark ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
+            </button>
+
+            {signedIn ? (
+              <Link to="/app/study/dashboard" className="btn-seal lp-head__cta">
+                Vào không gian học
+              </Link>
+            ) : (
+              <>
+                <Link to="/login" className="lp-head__login">
+                  Đăng nhập
+                </Link>
+                <Link to="/register" className="btn-seal lp-head__cta">
+                  Bắt đầu
+                </Link>
+              </>
+            )}
+          </div>
+        </div>
       </header>
 
-      <main>
-      {/* ── HERO ── */}
-      <section className="lp-ink lp-hero">
-        <div className="lp-wrap lp-hero__grid">
-          <div>
-            <h1 className="lp-h1">Đọc có nguồn. Hiểu đến gốc.</h1>
-            <p className="lp-lede mt-6">
-              Tải bài giảng, giáo trình hay đề cương lên rồi hỏi về chính tài liệu đó. Khi tìm được
-              đoạn liên quan, câu trả lời gắn số trích dẫn; bấm vào là thấy đúng đoạn nguồn để tự đối chiếu.
-            </p>
-            <div className="flex flex-wrap gap-3 mt-8">
-              <Link to={start.to} className="btn-seal lp-cta inline-flex items-center gap-2">{start.label}</Link>
-              <a href="#quytrinh" onClick={(e) => scrollTo("quytrinh", e)} className="btn-secondary">Xem cách học</a>
-            </div>
-          </div>
-          <AnswerSpecimen />
-        </div>
-      </section>
+      <main id="lp-main" tabIndex={-1}>
+        <section className="lp-hero lp-ink">
+          <div className="lp-wrap">
+            <div className="lp-hero__grid">
+              <div>
+                <span className="lp-hero__pill">
+                  <Sparkles size={14} aria-hidden="true" />
+                  <span>Không gian học từ chính tài liệu của bạn</span>
+                </span>
 
-      {/* ── ROUTE: what the tool does, in the order you use it ── */}
-      <section id="quytrinh" className="lp-band">
-        <div className="lp-wrap py-14 sm:py-20">
-          <h2 className="lp-h2 mb-10 sm:mb-12">Từ một tệp tài liệu đến lúc bạn tự kiểm tra được</h2>
-          <ol className="lp-route">
-            {ROUTE.map((r) => (
-              <li key={r.title}>
-                <h3>{r.title}</h3>
-                <p>{r.desc}</p>
-              </li>
-            ))}
-          </ol>
-          <p className="lp-preview-link">
-            <Link to="/onboarding">Xem trước phần hướng dẫn bắt đầu</Link>
-            <span className="lp-note"> Bản xem trước, không lưu lựa chọn.</span>
-          </p>
-        </div>
-      </section>
+                <h1 className="lp-hero__title">
+                  Đọc có nguồn.{" "}
+                  <span className="lp-hero__title-accent">Hiểu đến gốc.</span>
+                </h1>
 
-      {/* ── WHY AN ANSWER CAN BE CHECKED ── */}
-      <section id="doichieu" className="lp-wrap py-14 sm:py-20 grid lg:grid-cols-2 gap-10 lg:gap-16 items-start">
-        <div>
-          <h2 className="lp-h2 mb-4">Đối chiếu câu trả lời với đoạn nguồn</h2>
-          <p className="lp-lede">
-            Khi tìm được đoạn liên quan trong tài liệu, câu trả lời gắn số trích dẫn tới đoạn đó.
-            Bấm số để mở đúng đoạn, đọc ngữ cảnh xung quanh, rồi tự quyết định có tin hay không. Câu sau không cần nhắc lại tên
-            tài liệu: StudyMap hiểu “nó” là gì nhờ mạch trò chuyện trước đó.
-          </p>
-          <ul className="lp-facts">
-            <li><Icon name="Check" size={15} strokeWidth={2.5} />StudyMap tìm đoạn liên quan trong chính những tài liệu bạn chọn làm nguồn.</li>
-            <li><Icon name="Check" size={15} strokeWidth={2.5} />Xoá ngữ cảnh bất cứ lúc nào để bắt đầu chủ đề mới.</li>
-            <li><Icon name="Check" size={15} strokeWidth={2.5} />Tóm tắt và sơ đồ được tạo ở nền, bạn vẫn hỏi tiếp được.</li>
-          </ul>
-        </div>
-        <figure className="lp-panel lp-talk">
-          <ChatBubble role="user">quy luật cầu là gì?</ChatBubble>
-          <ChatBubble role="ai">
-            Quy luật cầu nói rằng lượng cầu về một hàng hoá <strong>giảm khi giá của nó tăng</strong>, nếu các yếu tố khác không đổi.<span className="cite-chip">1</span>
-          </ChatBubble>
-          <ChatBubble role="user">nó có ngoại lệ không?</ChatBubble>
-          <ChatBubble role="ai">
-            Có. Tài liệu nêu hàng hoá Giffen là trường hợp <strong>giá tăng mà lượng cầu vẫn tăng</strong>.<span className="cite-chip">2</span>
-          </ChatBubble>
-          <figcaption className="lp-note">{SAMPLE} một cuộc hỏi đáp có trích dẫn.</figcaption>
-        </figure>
-      </section>
+                <p className="lp-hero__lede">
+                  Biến những trang giáo trình rời rạc thành kiến thức có cấu trúc. Hỏi đáp gắn trích dẫn khi tìm được đoạn liên quan, nhìn qua sơ đồ tư duy và ghi nhớ bằng tự kiểm tra.
+                </p>
 
-      {/* ── TOOLS ── */}
-      <section id="tinhnang" className="lp-band">
-        <div className="lp-wrap pt-14 sm:pt-20">
-          <h2 className="lp-h2">Mỗi công cụ trả lời một câu hỏi lúc học</h2>
+                <div className="lp-hero__actions">
+                  {signedIn ? (
+                    <Link to="/app/study/dashboard" className="btn-seal lp-cta">
+                      <span>Vào không gian học</span>
+                      <ArrowRight size={17} aria-hidden="true" />
+                    </Link>
+                  ) : (
+                    <Link to="/register" className="btn-seal lp-cta">
+                      <span>Bắt đầu học</span>
+                      <ArrowRight size={17} aria-hidden="true" />
+                    </Link>
+                  )}
 
-          <div className="lp-row">
-            <div className="lp-copy">
-              <h3>Bài này nói những ý chính nào?</h3>
-              <p>
-                Tóm tắt đi theo các mục của tài liệu gốc và giữ trích dẫn đã có, để bạn quay
-                lại đoạn gốc khi cần.
-              </p>
-            </div>
-            <figure className="lp-panel">
-              <ol className="lp-summary">
-                <li><strong>2.1 Quy luật cầu.</strong> Giá tăng thì lượng cầu giảm, khi các yếu tố khác không đổi.<span className="cite-chip">1</span></li>
-                <li><strong>2.2 Quy luật cung.</strong> Giá tăng thì người bán muốn bán nhiều hơn.<span className="cite-chip">2</span></li>
-                <li><strong>2.3 Cân bằng.</strong> Giá dừng ở mức lượng cung bằng lượng cầu.<span className="cite-chip">3</span></li>
-              </ol>
-              <figcaption className="lp-note mt-4">{SAMPLE} một bản tóm tắt theo mục.</figcaption>
-            </figure>
-          </div>
-
-          <div className="lp-row lp-row--flip">
-            <div className="lp-copy">
-              <h3>Chương này gồm những gì?</h3>
-              <p>
-                Sơ đồ tư duy dựng từ nội dung tài liệu. Mở, thu gọn từng nhánh, và từ mỗi nhánh quay
-                lại đúng đoạn nguồn của nó.
-              </p>
-            </div>
-            <figure className="lp-panel">
-              <div className="lp-map">
-                <div className="lp-map__root">Cung và cầu</div>
-                <div className="lp-map__stem" />
-                <ul>
-                  {MAP_BRANCHES.map((b) => (
-                    <li key={b.label} style={{ "--branch": b.color }}>
-                      <span>{b.label}</span>
-                      <small>{b.sub}</small>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <figcaption className="lp-note mt-4">{SAMPLE} một sơ đồ tư duy.</figcaption>
-            </figure>
-          </div>
-
-          <div className="lp-row">
-            <div className="lp-copy">
-              <h3>Mình đã hiểu thật chưa?</h3>
-              <p>
-                Quiz tạo từ tài liệu của bạn. Chấm xong, StudyMap chỉ ra câu chưa đúng và dẫn lại phần
-                cần ôn, để bạn không phải đọc lại từ đầu.
-              </p>
-            </div>
-            <figure className="lp-panel">
-              <p className="lp-quiz__q">Giá cà phê tăng, các yếu tố khác không đổi. Điều gì xảy ra?</p>
-              <div className="lp-quiz__opt"><span className="lp-quiz__dot" aria-hidden="true" />Đường cầu dịch sang phải</div>
-              <div className="lp-quiz__opt lp-quiz__opt--right">
-                <span className="lp-quiz__dot" aria-hidden="true"><Icon name="Check" size={11} strokeWidth={3} /></span>
-                <span><span className="sr-only">Đáp án đúng: </span>Lượng cầu giảm, trượt dọc theo đường cầu</span>
-              </div>
-              <div className="lp-quiz__opt"><span className="lp-quiz__dot" aria-hidden="true" />Lượng cung giảm</div>
-              <p className="lp-quiz__why">Đúng. Giá thay đổi làm lượng cầu di chuyển trên đường cầu, không làm đường cầu dịch chuyển.</p>
-              <figcaption className="lp-note mt-3">{SAMPLE} một câu quiz đã chấm.</figcaption>
-            </figure>
-          </div>
-
-          <div className="pb-14 sm:pb-20">
-            <h3 className="lp-h3 mb-2">Cũng có trong StudyMap</h3>
-            <dl className="lp-also">
-              {ALSO.map((a) => (
-                <div key={a.title}>
-                  <dt>{a.title}</dt>
-                  <dd>{a.desc}</dd>
+                  <a href="#quytrinh" className="lp-btn-ghost">
+                    <span>Xem cách học</span>
+                    <ArrowDown size={16} aria-hidden="true" />
+                  </a>
                 </div>
+
+                <p className="lp-hero__note">
+                  {signedIn
+                    ? "Bạn đã đăng nhập — mở trực tiếp Thư viện học tập và không gian làm việc."
+                    : "Tạo tài khoản StudyMap miễn phí hoặc đăng nhập bằng tài khoản nhà trường (NKS)."}
+                </p>
+              </div>
+
+              <HeroPreview mode={heroMode} onModeChange={setHeroMode} />
+            </div>
+
+            <div className="lp-strip" role="list" aria-label="Điểm chính của StudyMap">
+              {HERO_STRIP.map((item) => {
+                const StripIcon = item.Icon;
+                return (
+                  <div key={item.label} className="lp-strip__item" role="listitem">
+                    <span className="lp-strip__icon" aria-hidden="true">
+                      <StripIcon size={17} />
+                    </span>
+                    <span>{item.label}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        <section id="quytrinh" className="lp-band">
+          <div className="lp-wrap">
+            <div className="lp-band__head">
+              <p className="lp-kicker">Một mạch học liền mạch</p>
+              <h2 className="lp-h2">Từ “đã đọc” đến “thật sự hiểu”.</h2>
+              <p className="lp-sub">
+                Bốn bước giúp bạn đi từ tệp bài giảng thô tới khung kiến thức mạch lạc và thói quen tự kiểm tra định kỳ.
+              </p>
+            </div>
+
+            <ol className="lp-steps">
+              {STUDY_STEPS.map((step) => {
+                const StepIcon = step.Icon;
+                return (
+                  <li key={step.num} className="lp-step-card">
+                    <div className="lp-step-card__top">
+                      <span className="lp-step-card__icon" aria-hidden="true">
+                        <StepIcon size={20} />
+                      </span>
+                      <span className="lp-step-card__num">{step.num}</span>
+                    </div>
+                    <h3>{step.title}</h3>
+                    <p>{step.body}</p>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+        </section>
+
+        <section id="tinhnang" className="lp-band lp-band--alt">
+          <div className="lp-wrap lp-evidence-grid">
+            <div>
+              <p className="lp-kicker">Học với dẫn chứng</p>
+              <h2 className="lp-h2">Một câu trả lời tốt cần một nơi để kiểm chứng.</h2>
+              <p className="lp-sub">
+                Khi tìm thấy đoạn phù hợp trong tài liệu bạn chọn, StudyMap gắn thẻ trích dẫn ngay bên câu trả lời để bạn đối chiếu nguyên văn — và nói rõ khi tài liệu không đề cập.
+              </p>
+
+              <ul className="lp-check-list">
+                <li>
+                  <CheckCircle2 size={18} aria-hidden="true" />
+                  <span>Bấm vào thẻ trích dẫn để mở đoạn tương ứng trong trình đọc</span>
+                </li>
+                <li>
+                  <CheckCircle2 size={18} aria-hidden="true" />
+                  <span>Chọn chính xác một hoặc nhiều tài liệu làm phạm vi hỏi đáp</span>
+                </li>
+                <li>
+                  <CheckCircle2 size={18} aria-hidden="true" />
+                  <span>Trả lời trung thực khi không đủ dữ liệu thay vì tự suy diễn</span>
+                </li>
+              </ul>
+            </div>
+
+            <figure className="lp-specimen" data-landing-specimen="">
+              <div className="lp-specimen__head">
+                <span>Gia sư AI · Phạm vi: Giáo trình HĐH</span>
+                <span>Trích dẫn tương tác</span>
+              </div>
+
+              <div className="lp-specimen__q">
+                Khi chuyển ngữ cảnh CPU, hệ điều hành lưu thông tin gì vào PCB?
+              </div>
+
+              <p className="lp-specimen__a">
+                Hệ điều hành lưu bộ đếm chương trình (PC), tập thanh ghi CPU và trạng thái thực thi vào khối PCB để khôi phục đúng điểm dừng ở lần cấp CPU tiếp theo
+                <button
+                  type="button"
+                  className="lp-cite-btn"
+                  aria-expanded={citeExpanded}
+                  aria-controls="lp-evidence-quote"
+                  onClick={() => setCiteExpanded((v) => !v)}
+                >
+                  [1] Mục 3.2
+                </button>
+                .
+              </p>
+
+              <div
+                id="lp-evidence-quote"
+                className={`lp-specimen__passage ${citeExpanded ? "lp-specimen__passage--active" : ""}`}
+              >
+                <p className="lp-specimen__passage-title">
+                  {citeExpanded ? "Đang đối chiếu trích đoạn [1]" : "Trích đoạn từ tài liệu mẫu"}
+                </p>
+                <p>
+                  “Mỗi tiến trình được biểu diễn bởi một Process Control Block (PCB) chứa trạng thái tiến trình, bộ đếm chương trình, các thanh ghi CPU và thông tin lập lịch.”
+                </p>
+              </div>
+
+              <figcaption className="lp-specimen__caption">
+                Ví dụ minh họa — giao diện thật gắn thẻ trích dẫn khi tìm được đoạn liên quan trong tài liệu bạn chọn.
+              </figcaption>
+            </figure>
+          </div>
+        </section>
+
+        <section className="lp-story-band lp-ink" aria-labelledby="story-heading">
+          <div className="lp-wrap">
+            <div className="lp-band__head">
+              <p className="lp-kicker">Hơn một cửa sổ trò chuyện</p>
+              <h2 id="story-heading" className="lp-h2">
+                Một chương học. Nhiều cách để hiểu.
+              </h2>
+            </div>
+
+            <div className="lp-tablist" role="tablist" aria-label="Các chế độ học tập">
+              {STORY_TABS.map((tab) => {
+                const TabIcon = tab.Icon;
+                return (
+                  <button
+                    key={tab.id}
+                    id={`story-tab-${tab.id}`}
+                    type="button"
+                    role="tab"
+                    className="lp-tab"
+                    aria-selected={storyTab === tab.id}
+                    aria-controls={`story-panel-${tab.id}`}
+                    onClick={() => setStoryTab(tab.id)}
+                  >
+                    <TabIcon size={16} aria-hidden="true" />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              id={`story-panel-${activeTab.id}`}
+              role="tabpanel"
+              aria-labelledby={`story-tab-${activeTab.id}`}
+              className="lp-story-panel"
+            >
+              <div className="lp-story-panel__copy">
+                <h3>{activeTab.heading}</h3>
+                <p>{activeTab.body}</p>
+                <p className="lp-story-panel__meta">{activeTab.meta}</p>
+              </div>
+
+              <div>
+                {storyTab === "quiz" && (
+                  <figure className="lp-quiz-box">
+                    <p className="lp-quiz__q">
+                      Câu hỏi mẫu: Process Control Block (PCB) giữ vai trò gì khi chuyển ngữ cảnh?
+                    </p>
+                    <div className="lp-quiz__opts" role="group" aria-label="Chọn đáp án mẫu">
+                      {SAMPLE_QUIZ_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`lp-quiz__opt ${opt.correct ? "lp-quiz__opt--correct" : ""}`}
+                          aria-pressed={selectedChoice === opt.id}
+                          onClick={() => setSelectedChoice(opt.id)}
+                        >
+                          <span className="lp-quiz__opt-key">{opt.key}</span>
+                          <span>{opt.text}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <p className="lp-quiz__why">{activeOption.why}</p>
+                    <figcaption className="lp-specimen__caption">
+                      Ví dụ minh họa — bấm chọn A, B hoặc C để xem phản hồi giải thích.
+                    </figcaption>
+                  </figure>
+                )}
+
+                {storyTab === "summary" && (
+                  <figure className="lp-summary-sample">
+                    <div className="lp-sample-block">
+                      <strong>Ý chính · Chương 3: Tiến trình</strong>
+                      <p>Phân biệt chương trình thụ động trên đĩa với tiến trình đang thực thi và chu kỳ 5 trạng thái.</p>
+                    </div>
+                    <div className="lp-sample-block">
+                      <strong>Khái niệm trọng tâm</strong>
+                      <p>PCB lưu bộ đếm chương trình, thanh ghi CPU và dữ liệu phục vụ lập lịch khi chuyển ngữ cảnh.</p>
+                    </div>
+                    <figcaption className="lp-specimen__caption">
+                      Ví dụ minh họa — tóm tắt chia theo mục ý chính từ tài liệu đã chọn.
+                    </figcaption>
+                  </figure>
+                )}
+
+                {storyTab === "map" && (
+                  <figure className="lp-notes-sample">
+                    <div className="lp-sample-block">
+                      <strong>Nhánh 1 · Process Control Block (PCB)</strong>
+                      <p>Lưu bộ đếm chương trình, tập thanh ghi CPU và trạng thái thực thi của từng tiến trình.</p>
+                    </div>
+                    <div className="lp-sample-block">
+                      <strong>Nhánh 2 · Lập lịch &amp; Hàng đợi</strong>
+                      <p>Phân biệt hàng đợi sẵn sàng (Ready queue) với hàng đợi thiết bị vào/ra (I/O queue).</p>
+                    </div>
+                    <figcaption className="lp-specimen__caption">
+                      Ví dụ minh họa — cấu trúc nhánh trong Sơ đồ tư duy gắn theo từng chương học.
+                    </figcaption>
+                  </figure>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="lp-band">
+          <div className="lp-wrap">
+            <div className="lp-band__head">
+              <p className="lp-kicker">Ít xao nhãng, nhiều tập trung</p>
+              <h2 className="lp-h2">Không gian được thiết kế quanh việc học.</h2>
+            </div>
+
+            <div className="lp-principles">
+              {PRINCIPLES.map((item) => {
+                const PrincipleIcon = item.Icon;
+                return (
+                  <article key={item.title} className="lp-principle">
+                    <span className="lp-step-card__icon" aria-hidden="true">
+                      <PrincipleIcon size={20} />
+                    </span>
+                    <h3>{item.title}</h3>
+                    <p>{item.body}</p>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        <section id="hoidap" className="lp-band lp-band--alt">
+          <div className="lp-wrap">
+            <div className="lp-band__head">
+              <p className="lp-kicker">Giải đáp thắc mắc</p>
+              <h2 className="lp-h2">Vài câu hỏi trước khi bắt đầu.</h2>
+            </div>
+
+            <div className="lp-faq">
+              {FAQ_ITEMS.map(({ q, a }) => (
+                <details key={q}>
+                  <summary>{q}</summary>
+                  <p>{a}</p>
+                </details>
               ))}
-            </dl>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* ── FAQ: independent details, any number open at once ── */}
-      <section id="hoidap" className="lp-wrap py-14 sm:py-20">
-        <h2 className="lp-h2 mb-6">Câu hỏi thường gặp</h2>
-        <div className="lp-faq">
-          {FAQ.map((f) => (
-            <details key={f.q}>
-              <summary>{f.q}</summary>
-              <p>{f.a}</p>
-            </details>
-          ))}
-        </div>
-      </section>
+        <section className="lp-band lp-closing">
+          <div className="lp-wrap">
+            <div className="lp-closing__card">
+              <div className="lp-closing__copy">
+                <p className="lp-kicker">Bắt đầu từ một điều muốn hiểu</p>
+                <h2 className="lp-h2">Chương học tiếp theo, rõ ràng hơn một chút.</h2>
+                <p className="lp-sub">
+                  Đưa giáo trình đầu tiên vào Thư viện học tập và thử đặt câu hỏi cùng sơ đồ tư duy ngay hôm nay.
+                </p>
+              </div>
 
-      {/* ── FINAL CTA ── */}
-      <section className="lp-ink lp-final">
-        <div className="lp-wrap py-16 sm:py-24">
-          <h2 className="lp-h2 mb-6" style={{ maxWidth: "22ch" }}>Bắt đầu bằng tài liệu bạn đang học tuần này.</h2>
-          <div className="flex flex-wrap gap-3">
-            <Link to={start.to} className="btn-seal inline-flex items-center gap-2">{start.label}</Link>
-            {!user && <Link to="/login" className="btn-secondary">Đăng nhập</Link>}
+              <div className="lp-closing__actions">
+                {signedIn ? (
+                  <Link to="/app/study/dashboard" className="btn-seal lp-cta">
+                    <span>Mở không gian học</span>
+                    <ArrowRight size={17} aria-hidden="true" />
+                  </Link>
+                ) : (
+                  <>
+                    <Link to="/register" className="btn-seal lp-cta">
+                      <span>Tạo tài khoản miễn phí</span>
+                      <ArrowRight size={17} aria-hidden="true" />
+                    </Link>
+                    <Link to="/login" className="btn-secondary lp-cta">
+                      Đăng nhập
+                    </Link>
+                  </>
+                )}
+              </div>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
       </main>
 
-      {/* ── FOOTER ── */}
-      <footer className="border-t border-border" style={{ background: "var(--bg-sidebar)" }}>
-        <div className="lp-wrap py-8 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="lp-footer-wordmark font-display font-semibold text-body-lg text-text-primary">Study<span className="text-seal">Map</span></div>
-          <div className="text-small text-text-muted">Đọc có nguồn. Hiểu đến gốc.</div>
+      <footer className="lp-foot lp-ink">
+        <div className="lp-wrap lp-foot__inner">
+          <div className="lp-foot__brand">
+            <div className="lp-foot__row">
+              <BrandMark size={26} />
+              <span className="lp-footer-wordmark font-display">
+                Study<span className="text-seal">Map</span>
+              </span>
+            </div>
+            <p className="lp-foot__tagline">Không gian học từ chính tài liệu của bạn.</p>
+          </div>
+
+          <nav className="lp-foot__links" aria-label="Liên kết chân trang">
+            <a href="#quytrinh">Cách học</a>
+            <a href="#tinhnang">Khám phá</a>
+            <a href="#hoidap">Hỏi đáp</a>
+            {signedIn ? (
+              <Link to="/app/study/dashboard">Không gian học</Link>
+            ) : (
+              <>
+                <Link to="/login">Đăng nhập</Link>
+                <Link to="/register">Đăng ký</Link>
+              </>
+            )}
+          </nav>
         </div>
       </footer>
     </div>

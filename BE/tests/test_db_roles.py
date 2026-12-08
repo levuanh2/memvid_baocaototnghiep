@@ -27,6 +27,15 @@ from shared.db_roles import (
 HISTORY = ("quiz_questions", "quiz_answers", "review_item_chunks", "concept_masteries")
 
 
+def test_user_preferences_role_contract_keeps_owner_identity_immutable():
+    grants = APP_TABLE_PRIVILEGES["user_preferences"]
+    assert "INSERT" in grants
+    assert "DELETE" not in grants
+    assert all("user_id" not in grant for grant in grants if grant.startswith("UPDATE"))
+    assert "due_at" in next(p for p in APP_TABLE_PRIVILEGES["review_plan_items"]
+                            if p.startswith("UPDATE"))
+
+
 # ── contract (no database) ──────────────────────────────────────────────────────
 
 def test_every_model_table_has_a_contract_row():
@@ -243,6 +252,8 @@ def test_the_app_role_cannot_truncate(app_conn, table):
     "DELETE FROM quiz_attempts WHERE false",
     "DELETE FROM review_plans WHERE false",
     "DELETE FROM review_plan_items WHERE false",
+    "DELETE FROM user_preferences WHERE false",
+    "UPDATE user_preferences SET user_id = user_id WHERE false",
     "DELETE FROM usage_events WHERE false",
     "UPDATE usage_events SET total_tokens = total_tokens WHERE false",
 ])
@@ -256,6 +267,8 @@ def test_the_app_role_may_do_what_current_code_does(app_conn):
                 "DELETE FROM concept_masteries WHERE false",
                 "DELETE FROM documents WHERE false",
                 "UPDATE review_plan_items SET archived_at = archived_at WHERE false",
+                "UPDATE review_plan_items SET due_at = due_at WHERE false",
+                "UPDATE user_preferences SET major = major, notify_ingest = notify_ingest WHERE false",
                 "UPDATE review_plans SET created_at = created_at WHERE false",
                 "UPDATE documents SET collection_id = collection_id WHERE false",
                 "UPDATE quiz_attempts SET status = status, score = score WHERE false",
@@ -269,7 +282,7 @@ def test_rls_shows_the_app_and_readonly_roles_every_row(app_conn, owner_conn):
     tables = [r[0] for r in owner_conn.execute(sa.text(
         "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
         "WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity ORDER BY 1"))]
-    assert len(tables) == 26, tables
+    assert len(tables) == 29, tables
     ro_url = (os.getenv("TEST_READONLY_DATABASE_URL") or "").strip()
     ro_engine = None
     if ro_url:
@@ -351,6 +364,11 @@ _SEED = [
     ("review_plan_items", "INSERT INTO review_plan_items (id, review_plan_id, topic, priority, reason, status, "
                           "mastery_score, review_tasks_json) VALUES (:item, :plan, 'T', 1, 'r', 'critical_gap', 0, '[]')"),
     ("review_item_chunks", "INSERT INTO review_item_chunks (id, review_item_id, chunk_id) VALUES (:ichunk, :item, :chunk)"),
+    ("review_actions", "INSERT INTO review_actions (id, user_id, review_item_id, idempotency_key, last_reviewed_at, due_at, spacing_step) "
+                       "VALUES (:action, :user, :item, :tag, now(), now() + interval '1 day', 1)"),
+    ("notifications", "INSERT INTO notifications (id, user_id, kind, title, body, link, event_key) "
+                      "VALUES (:notification, :user, 'review_due', 'Due', 'Seed', '/app/study/review', :tag)"),
+    ("user_preferences", "INSERT INTO user_preferences (user_id) VALUES (:user)"),
     ("quizzes (practice)", "INSERT INTO quizzes (id, user_id, document_id, title, quiz_type, question_count, difficulty, "
                            "status, source_review_item_id, source_attempt_id) "
                            "VALUES (:pquiz, :user, :doc, 'Practice', 'practice', 1, 'easy', 'ready', :item, :att)"),
@@ -375,14 +393,14 @@ _SEED = [
 
 def test_every_table_with_a_row_seeded_as_the_app_role_is_seen_by_every_role(app_conn,
                                                                             owner_conn):
-    """Real data on all 26 RLS tables (and alembic_version), inserted by the app role
+    """Real data on all 29 RLS tables (and alembic_version), inserted by the app role
     (each policy's WITH CHECK runs), then counted by owner, app and read-only."""
     import uuid
 
     ids = {k: str(uuid.uuid4()) for k in (
         "user", "doc", "section", "chunk", "coll", "ident", "job", "map", "node1", "node2",
         "edge", "nchunk", "quiz", "q", "qchunk", "att", "ans", "cm", "plan", "item",
-        "ichunk", "pquiz", "aval")}
+        "ichunk", "pquiz", "aval", "action", "notification")}
     tag = "rls_seed_" + ids["user"][:8]
     params = {**ids, "email": f"{tag}@example.com", "tag": tag}
     ro_url = (os.getenv("TEST_READONLY_DATABASE_URL") or "").strip()
@@ -390,11 +408,22 @@ def test_every_table_with_a_row_seeded_as_the_app_role_is_seen_by_every_role(app
         with app_conn.begin():
             for _label, sql in _SEED:
                 app_conn.execute(sa.text(sql), params)
+            app_conn.execute(sa.text(
+                "UPDATE user_preferences SET major = 'Physics', notify_ingest = false "
+                "WHERE user_id = :user"), params)
+            app_conn.execute(sa.text(
+                "UPDATE review_plan_items SET due_at = now() WHERE id = :item"), params)
+            assert app_conn.execute(sa.text(
+                "SELECT major, notify_ingest FROM user_preferences WHERE user_id = :user"),
+                params).one() == ("Physics", False)
+            assert app_conn.execute(sa.text(
+                "SELECT due_at IS NOT NULL FROM review_plan_items WHERE id = :item"),
+                params).scalar_one() is True
         owner_conn.rollback()
         tables = [t for (t,) in owner_conn.execute(sa.text(
             "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
             "WHERE n.nspname = 'public' AND c.relkind = 'r' ORDER BY 1"))]
-        assert len(tables) == 27, tables
+        assert len(tables) == 30, tables
         ro = None
         if ro_url:
             from shared.migration_guard import chuan_hoa_driver

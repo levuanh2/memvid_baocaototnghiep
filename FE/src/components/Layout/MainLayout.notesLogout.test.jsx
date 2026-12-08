@@ -18,6 +18,7 @@ beforeAll(() => {
 const spies = vi.hoisted(() => ({ logout: vi.fn(() => Promise.resolve()), toast: vi.fn(), onLogout: null }));
 
 vi.mock("react-router-dom", () => ({
+  useLocation: () => ({ pathname: "/app" }),
   Link: ({ children, to, ...rest }) => <a href={to} {...rest}>{children}</a>,
   useNavigate: () => vi.fn(),
 }));

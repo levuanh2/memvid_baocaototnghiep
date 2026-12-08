@@ -220,3 +220,18 @@ describe("trợ năng", () => {
     expect(thongBaoDaChon(3)).toBe("Đã chọn 3 tài liệu");
   });
 });
+
+describe("phimDanhSach in a grid (V7 library)", () => {
+  const k = (key) => ({ key });
+  it("moves a row with up/down and one card with left/right", () => {
+    expect(phimDanhSach(k("ArrowDown"), { chiSo: 1, tong: 7, cot: 3 }).chiSo).toBe(4);
+    expect(phimDanhSach(k("ArrowDown"), { chiSo: 5, tong: 7, cot: 3 }).chiSo).toBe(6);
+    expect(phimDanhSach(k("ArrowUp"), { chiSo: 4, tong: 7, cot: 3 }).chiSo).toBe(1);
+    expect(phimDanhSach(k("ArrowUp"), { chiSo: 1, tong: 7, cot: 3 }).chiSo).toBe(0);
+    expect(phimDanhSach(k("ArrowRight"), { chiSo: 1, tong: 7, cot: 3 }).chiSo).toBe(2);
+    expect(phimDanhSach(k("ArrowLeft"), { chiSo: 1, tong: 7, cot: 3 }).chiSo).toBe(0);
+  });
+  it("leaves left/right to the browser in a one-column list", () => {
+    expect(phimDanhSach(k("ArrowRight"), { chiSo: 1, tong: 7 })).toBeNull();
+  });
+});

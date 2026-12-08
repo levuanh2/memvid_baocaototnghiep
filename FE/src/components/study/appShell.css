@@ -1,0 +1,258 @@
+/* V7 app frame (owner, 2026-12-07): sidebar + top bar + page heading, after the reference design
+   studymap-v7-deep-flows. Colours are the existing V9.3 tokens only. */
+
+.app-frame {
+  display: grid;
+  grid-template-columns: 234px minmax(0, 1fr);
+  /* body is overflow:hidden (index.css); the frame is the page's scroller. */
+  height: 100%;
+  overflow-y: auto;
+  background: var(--bg-base);
+}
+/* The workspace keeps its own fixed-height panes. */
+.app-frame--fixed { overflow: hidden; }
+.app-frame--fixed .app-frame__page { height: 100%; min-height: 0; }
+.app-frame__page { min-width: 0; display: flex; flex-direction: column; }
+
+/* ── Sidebar ─────────────────────────────────────────── */
+.app-sidebar {
+  position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 18px;
+  padding: 22px 18px 20px;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border-color);
+}
+.app-sidebar__brand {
+  display: inline-flex; align-items: center; gap: 10px; padding: 2px 8px;
+  border-radius: 10px; color: var(--text-primary);
+}
+.app-sidebar__wordmark {
+  font-family: var(--font-display); font-weight: 800; font-size: 24px; letter-spacing: -0.03em;
+}
+.app-sidebar__space {
+  display: flex; align-items: center; gap: 10px; padding: 12px;
+  border: 1px solid var(--border-color); border-radius: 10px;
+  color: var(--text-primary);
+}
+.app-sidebar__space:hover { background: var(--bg-hover); }
+.app-sidebar__space-title {
+  display: block; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.app-sidebar__space-sub { display: block; font-size: 13px; color: var(--text-secondary); }
+
+.app-sidebar__nav { display: flex; flex-direction: column; gap: 20px; }
+.app-sidebar__group ul { display: flex; flex-direction: column; gap: 2px; }
+.app-sidebar__group-label {
+  margin: 0 0 8px 12px; font-size: 12px; font-weight: 700; letter-spacing: 0.12em;
+  text-transform: uppercase; color: var(--text-secondary);
+}
+.app-sidebar__link {
+  position: relative; display: flex; align-items: center; gap: 12px;
+  min-height: 46px; padding: 0 14px; border-radius: 8px;
+  font-size: 15px; font-weight: 500; color: var(--text-secondary);
+  transition: background-color .15s ease, color .15s ease;
+}
+.app-sidebar__link:hover { background: var(--bg-hover); color: var(--text-primary); }
+.app-sidebar__link[aria-current="page"] {
+  background: var(--brand-soft); color: var(--text-primary); font-weight: 700;
+  box-shadow: inset 3px 0 0 var(--brand);
+}
+html.dark .app-sidebar__link[aria-current="page"] { background: var(--accent-subtle); }
+.app-sidebar__link:focus-visible,
+.app-sidebar__brand:focus-visible,
+.app-sidebar__space:focus-visible,
+.app-sidebar__account:focus-visible,
+.app-sidebar__tip-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.app-sidebar__count {
+  min-width: 22px; height: 22px; padding: 0 6px; border-radius: 6px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 700; color: var(--text-primary); background: var(--bg-elevated);
+}
+.app-sidebar__link[aria-current="page"] .app-sidebar__count { background: var(--bg-card); }
+
+.app-sidebar__bottom {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.app-sidebar__tip {
+  padding: 16px 14px;
+  border: 1px solid var(--border-color); border-radius: 12px; background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+.app-sidebar__tip-title { margin-top: 10px; font-size: 13px; font-weight: 700; }
+.app-sidebar__tip-body { margin-top: 4px; font-size: 13px; line-height: 1.55; color: var(--text-secondary); }
+.app-sidebar__tip-link {
+  display: inline-flex; align-items: center; min-height: 44px; margin-top: 4px;
+  font-size: 13px; font-weight: 700; color: var(--text-primary);
+  text-decoration: underline; text-underline-offset: 3px;
+}
+.app-sidebar__account {
+  display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 10px 12px;
+  border: 1px solid var(--border-color); border-radius: 12px;
+  background: var(--bg-card); color: var(--text-primary);
+  transition: background-color 0.15s ease;
+}
+.app-sidebar__account:hover { background: var(--bg-hover); }
+.app-sidebar__account-sub {
+  display: block; font-size: 12px; color: var(--text-secondary);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* ── Top bar ─────────────────────────────────────────── */
+.app-page__topbar {
+  position: sticky; top: 0; z-index: 20;
+  background: var(--bg-sidebar); border-bottom: 1px solid var(--border-color);
+}
+.app-topbar {
+  display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 12px 36px;
+}
+.app-topbar__menu { display: none; }
+.app-topbar__crumbs {
+  display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1;
+  font-size: 14px; color: var(--text-secondary);
+}
+.app-topbar__crumbs a:hover { color: var(--text-primary); }
+.app-topbar__crumb-current {
+  color: var(--text-primary); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.app-topbar__actions { display: flex; align-items: center; gap: 8px; }
+.app-topbar__search {
+  display: inline-flex; align-items: center; gap: 10px; width: 275px; height: 44px; padding: 0 12px 0 14px;
+  border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-base);
+  font-size: 14px; color: var(--text-secondary); text-align: left;
+}
+.app-topbar__search:hover { border-color: var(--border-strong); }
+.app-topbar__search-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-topbar__search kbd {
+  font-family: var(--font-mono); font-size: 11px; padding: 1px 6px; border-radius: 4px;
+  border: 1px solid var(--border-color); background: var(--bg-card);
+}
+.app-topbar__icon { width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; }
+.app-topbar__bell { position: relative; }
+.app-topbar__dot {
+  position: absolute; top: 8px; right: 9px; width: 7px; height: 7px; border-radius: 999px;
+  background: var(--accent); box-shadow: 0 0 0 2px var(--bg-sidebar);
+}
+.app-topbar__search:focus-visible,
+.app-topbar__crumbs a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* ── Page heading ────────────────────────────────────── */
+.app-page__head { margin-bottom: 32px; }
+.app-page__back {
+  display: none; align-items: center; gap: 6px; margin-bottom: 10px;
+  font-size: 13px; color: var(--text-secondary);
+}
+.app-page__back:hover { color: var(--accent); }
+.app-page__eyebrow {
+  font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.app-page__title {
+  margin-top: 6px; font-family: var(--font-display); font-weight: 800;
+  font-size: clamp(26px, 2.4vw, 32px); line-height: 1.2; letter-spacing: -0.025em;
+  color: var(--text-primary); overflow-wrap: anywhere;
+}
+.app-page__title:focus { outline: none; }
+.app-page__title:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+.app-page__subtitle { margin-top: 8px; font-size: 15px; color: var(--text-secondary); max-width: 68ch; }
+
+/* ── Below 1024px: sidebar becomes a drawer ──────────── */
+@media (max-width: 1023px) {
+  .app-frame { grid-template-columns: minmax(0, 1fr); }
+  .app-sidebar {
+    position: fixed; inset: 0 auto 0 0; z-index: 60; width: min(300px, 86vw);
+    transform: translateX(-100%); visibility: hidden;
+    /* No transition when closed: crossing 1024px must not slide the sidebar across the page (CI: mindmap-toolbar-occlusion). */
+  }
+  .app-frame[data-menu-open="true"] .app-sidebar {
+    transform: none; visibility: visible; transition: transform .2s ease;
+    box-shadow: 0 20px 60px rgb(27 31 20 / .2);
+  }
+  .app-frame__scrim { position: fixed; inset: 0; z-index: 55; background: rgb(0 0 0 / .4); }
+  .app-topbar { padding: 10px 16px; min-height: 60px; }
+  .app-topbar__menu { display: inline-flex; width: 40px; height: 40px; align-items: center; justify-content: center; }
+  .app-page__back { display: inline-flex; }
+}
+@media (max-width: 767px) {
+  .app-topbar__search { width: 40px; padding: 0; justify-content: center; }
+  .app-topbar__search-label, .app-topbar__search kbd { display: none; }
+  .app-topbar__crumbs > a, .app-topbar__crumbs > span[aria-hidden] { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-sidebar, .app-frame[data-menu-open="true"] .app-sidebar { transition: none; }
+}
+
+/* ── Document thumbnail (dashboard, library) ─────────── */
+.doc-thumb {
+  position: relative; flex-shrink: 0; overflow: hidden; display: block;
+  width: 64px; height: 84px; border-radius: 8px;
+  background: var(--bg-card); border: 1px solid var(--border-strong);
+  box-shadow: 3px 3px 0 var(--bg-elevated);
+}
+.doc-thumb--sm { width: 54px; height: 70px; }
+.doc-thumb__code { position: absolute; top: 12px; left: 9px; font-size: 13px; font-weight: 800; color: var(--text-primary); letter-spacing: -0.01em; }
+.doc-thumb__arc {
+  position: absolute; left: 18px; bottom: -22px; width: 56px; height: 56px; border-radius: 999px;
+  border: 4px solid var(--brand); border-right-color: transparent; border-bottom-color: transparent;
+}
+.doc-thumb__mark { position: absolute; left: 7px; bottom: 9px; font-size: 7px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text-secondary); }
+
+/* main takes programmatic focus after navigation (skip-link target); a ring around the whole
+   page there is noise, not a focus indicator. Interactive children keep theirs. */
+.app-main:focus, .app-main:focus-visible { outline: none; }
+
+/* ── V7 workspace inside the frame (>=1024px) ───────────────────────────────────────── */
+/* Phones/tablets keep `.app-shell-height` (visible viewport, on-screen keyboard: mobile-viewport spec). */
+@media (min-width: 1024px) { .workspace-frame .workspace-shell { height: 100%; } }
+/* Above the workspace header (z 45): the top bar's account/notification menus open over it. */
+.workspace-v7-head { flex: none; background: var(--bg-card); position: relative; z-index: 50; }
+.workspace-title {
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 16px;
+  padding: 18px 28px 10px;
+}
+.workspace-title .app-page__eyebrow { margin-bottom: 4px; }
+.workspace-title__name {
+  font-family: var(--font-display); font-size: 24px; font-weight: 800; line-height: 1.2;
+  color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.workspace-title__meta { margin-top: 4px; font-size: 13px; color: var(--text-secondary); }
+.workspace-title__practice { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 8px; font-weight: 600; }
+@media (min-width: 1024px) {
+  /* The sidebar carries the brand and the library; the top bar carries theme and account. */
+  .workspace-frame .workspace-home-link,
+  .workspace-frame .study-library-link { display: none !important; }
+  .workspace-frame .workspace-global-header {
+    padding-inline: 20px !important; gap: 8px !important;
+    background: var(--bg-card) !important;
+  }
+  /* Underline tabs (reference), same tablist and buttons. */
+  .workspace-frame .workspace-mode-switch {
+    margin-inline: 0 auto !important; padding: 0 !important; gap: 4px !important; height: 100%;
+    border: 0 !important; border-radius: 0 !important; background: transparent !important;
+  }
+  .workspace-frame .workspace-mode-switch [role="tab"] {
+    height: 100% !important; padding-inline: 12px !important; border-radius: 0 !important;
+    background: transparent !important; color: var(--text-secondary) !important;
+    box-shadow: inset 0 -2px 0 transparent; font-size: 15px !important;
+  }
+  .workspace-frame .workspace-mode-switch [role="tab"]:hover { color: var(--text-primary) !important; }
+  .workspace-frame .workspace-mode-switch [role="tab"][aria-selected="true"] {
+    color: var(--text-primary) !important; font-weight: 700 !important; box-shadow: inset 0 -2px 0 var(--text-primary);
+  }
+  .workspace-frame .workspace-mode-select { margin-inline: 0 auto !important; }
+  .workspace-frame .workspace-mode-hint { position: absolute; top: calc(100% + 10px); left: 0; transform: none; }
+  .workspace-frame .workspace-panel-toggle[aria-expanded="true"] {
+    background: var(--brand-soft); border-color: var(--brand); color: var(--text-primary);
+  }
+  html.dark .workspace-frame .workspace-panel-toggle[aria-expanded="true"] { background: var(--accent-subtle); }
+}
+/* A heading that receives focus on page load (tabindex=-1) is a reading position, not a control. */
+.app-page__title[tabindex="-1"]:focus, .app-page__title[tabindex="-1"]:focus-visible { outline: none; }
+/* Focus Mode in the workspace hides the app sidebar too (Codex review, V7). */
+.app-frame:has(.workspace-shell[data-focus="true"]) { grid-template-columns: minmax(0, 1fr); }
+.app-frame:has(.workspace-shell[data-focus="true"]) .app-sidebar { display: none; }
+/* Workspace 701-1023px: the header's way into the sidebar drawer (phones use the bottom nav). */
+.workspace-menu-button { display: none; }
+@media (min-width: 701px) and (max-width: 1023px) { .workspace-menu-button { display: inline-flex; } }

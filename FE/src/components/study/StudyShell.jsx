@@ -4,6 +4,8 @@ import { Icon } from "../ui/Icon";
 import Spinner from "../ui/Spinner";
 import StudyBreadcrumb from "./StudyBreadcrumb";
 import AppNav from "./AppNav";
+import AppFrame from "./AppFrame";
+import AppTopbar from "./AppTopbar";
 
 /**
  * Khung chung cho các trang StudyMap.
@@ -27,7 +29,7 @@ export default function StudyShell({
   // id: the router reuses this page when only the id changes, and a new id takes focus again.
   focusTitle = null,
   children,
-  width = "max-w-[980px]",
+  width = "max-w-[1180px]",
   skeleton = null,
   stackActionsOnMobile = false,
   // W5-2: thin pass-through so a page that knows the document's real title
@@ -38,6 +40,8 @@ export default function StudyShell({
   title: titleProp,
   actions: actionsProp = null,
   subtitle: subtitleProp,
+  // V7: the top bar names the page; defaults to the title (Tổng quan passes a short name).
+  crumb,
 }) {
   // #233 review (Codex P2): on the not-found / no-access state nothing of a previous item stays on
   // screen after client-side navigation: no title, actions, subtitle or breadcrumb label.
@@ -71,41 +75,40 @@ export default function StudyShell({
     if (!active || active === document.body) mainRef.current?.focus({ preventScroll: true });
   }, [pathname]);
 
+  // V7 (owner, 2026-12-07): the reference design's frame. Sidebar left, top bar with
+  // breadcrumb/search/notifications/account, then the page heading (eyebrow, big title,
+  // subtitle, actions on the right) and the content.
   return (
-    <div className="study-shell min-h-screen overflow-y-auto" style={{ background: "var(--bg-base)" }}>
+    <AppFrame className="study-shell">
+      {({ openMenu, menuOpen, menuControls, unread }) => (
+    <div className="app-page min-h-screen" style={{ background: "var(--bg-base)" }}>
       <a href="#main-content" className="skip-link">Bỏ qua đến nội dung chính</a>
-      <header
-        className="sticky top-0 z-20 border-b transition-theme"
-        style={{ background: "var(--bg-sidebar)", borderColor: "var(--border-color)" }}
-      >
-        <div className={`${width} mx-auto px-5 py-3 ${headerLayout}`}>
-          {backTo && (
-            <Link
-              to={backTo}
-              className="inline-flex items-center gap-1.5 text-small text-text-muted hover:text-accent transition-theme shrink-0"
-            >
-              <Icon name="ArrowLeft" size={14} /> {backLabel}
-            </Link>
-          )}
-          <div className="flex-1 min-w-[min(100%,13rem)]">
-            <div className="font-mono text-metadata uppercase text-text-muted">
-              {eyebrow}
-            </div>
-            <h1 ref={titleRef} tabIndex={focusTitle ? -1 : undefined} className="font-display text-h3 font-semibold text-text-primary truncate">
-              {title}
-            </h1>
-          </div>
-          <div className={`${actionsLayout} shrink-0`}>{actions}</div>
-        </div>
-        {/* Phase 4B #8: chỉ hiện khi Study Context thật sự có lựa chọn — trang
-            KHÔNG liên quan (chưa từng qua moBeMat) không tự vẽ ra một chặng giả. */}
-        {/* No breadcrumb on the no-access state: it falls back to the study context's selected document. */}
-        {!notFound && <StudyBreadcrumb className={`${width} mx-auto px-5 pb-2.5`} documentLabel={breadcrumbDocumentLabel} />}
+      <header className="app-page__topbar">
+        <AppTopbar crumb={notFound ? null : (crumb ?? title)} onMenu={openMenu} menuOpen={menuOpen}
+          menuControls={menuControls} unread={unread} />
       </header>
 
       <main id="main-content" ref={mainRef} tabIndex={-1} aria-busy={loading || undefined}
-        className={`app-main ${width} mx-auto px-5 py-7`}>
-        {subtitle && <p className="text-body text-text-secondary mb-6">{subtitle}</p>}
+        className={`app-main ${width} mx-auto px-5 lg:px-9 py-7 lg:py-10`}>
+        <div className={`app-page__head ${headerLayout}`}>
+          <div className="flex-1 min-w-[min(100%,13rem)]">
+            {/* Below 1024px only (the sidebar is a drawer there). Not on not-found: its card
+                carries the way back. */}
+            {backTo && !notFound && (
+              <Link to={backTo} className="app-page__back">
+                <Icon name="ArrowLeft" size={14} aria-hidden="true" />{backLabel}
+              </Link>
+            )}
+            <div className="app-page__eyebrow">{eyebrow}</div>
+            <h1 ref={titleRef} tabIndex={focusTitle ? -1 : undefined} className="app-page__title">
+              {title}
+            </h1>
+            {subtitle && <p className="app-page__subtitle">{subtitle}</p>}
+            {/* Phase 4B #8: only when the Study Context really has a selection. */}
+            {!notFound && <StudyBreadcrumb className="mt-2" documentLabel={breadcrumbDocumentLabel} />}
+          </div>
+          <div className={`${actionsLayout} shrink-0`}>{actions}</div>
+        </div>
 
         {loading ? (
           // Có khung xương thì dùng khung xương: nó giữ NGUYÊN chỗ mà nội dung sắp
@@ -139,6 +142,8 @@ export default function StudyShell({
       </main>
       <AppNav />
     </div>
+      )}
+    </AppFrame>
   );
 }
 

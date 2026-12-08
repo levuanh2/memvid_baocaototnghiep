@@ -1,7 +1,7 @@
-// V9.3 laptop header (owner option 2, tab threshold moved to 1600px by the owner on 2026-11-25):
-// below 1600px the five mode tabs are the labelled "Chế độ học" select; from 1600px five labelled
-// tabs. The width the select saves gives the
-// laptop header its text labels (Nguồn, Dẫn chứng, Tập trung, Thư viện học tập).
+// V9.3 laptop header, V7 frame (owner reference, 2026-12-07): below 1366px the five mode tabs
+// are the labelled "Chế độ học" select; from 1366px five underline tabs. From 1024px the app
+// sidebar and top bar hold the brand, library, theme and account, so the header row holds only
+// the mode control and the panel toggles (labelled from 1600px).
 // Fixture only: the API is mocked at the network layer; no backend, no provider.
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
@@ -55,7 +55,7 @@ const LABELS = {
 
 // The header's natural width: what its visible children need, against what it has.
 const headerFit = (page) => page.evaluate(() => {
-  const header = document.querySelector("header");
+  const header = document.querySelector(".workspace-global-header");
   const style = getComputedStyle(header);
   const visible = [...header.children].filter((n) => getComputedStyle(n).display !== "none");
   const widths = visible.reduce((sum, n) => sum + n.getBoundingClientRect().width, 0);
@@ -84,8 +84,8 @@ const selectFits = (page) => page.evaluate((sel) => {
   return { longest: Math.ceil(longest), room };
 }, MODE_SELECT);
 
-const SELECT_WIDTHS = [320, 375, 390, 700, 701, 1024, 1280, 1366, 1440, 1536, 1599];
-const TAB_WIDTHS = [1600, 1800, 1920];
+const SELECT_WIDTHS = [320, 375, 390, 700, 701, 1024, 1280, 1365];
+const TAB_WIDTHS = [1366, 1440, 1536, 1599, 1600, 1800, 1920];
 
 for (const wideFont of [false, true]) {
   for (const dark of [false, true]) {
@@ -103,7 +103,7 @@ for (const wideFont of [false, true]) {
         expect(fit.small, "controls under 40px").toEqual([]);
         expect(fit.unnamed).toBe(0);
         const select = page.locator(MODE_SELECT);
-        if (width < 1600) {
+        if (width < 1366) {
           await expect(select).toBeVisible();
           await expect(page.getByRole("tablist", { name: "Chế độ Workspace" })).toBeHidden();
           await expect(select.locator("option:checked")).toHaveText("Trò chuyện");
@@ -124,19 +124,18 @@ for (const wideFont of [false, true]) {
   }
 }
 
-// Labels by width, from the measured budget (header-measure-*.json in the QA evidence):
-// select band (< 1600px): panel labels from 1280px, library label from 1366px, so the whole
-// 1366-1599px laptop range has every label; tab band: library label, panel labels from 1800px
-// (five labelled tabs need the room below that).
+// V7 (owner reference, 2026-12-07): from 1024px the app sidebar carries the library link, so the
+// header has none; five underline tabs from 1366px (was 1600px); panel labels from 1600px.
+const NONE = { library: "", sources: "", evidence: "", focus: "" };
+const PANELS = { library: "", sources: "Nguồn", evidence: "Dẫn chứng", focus: "Tập trung" };
 const EXPECT_LABELS = {
-  1024: { library: "", sources: "", evidence: "", focus: "" },
-  1280: { library: "", sources: "Nguồn", evidence: "Dẫn chứng", focus: "Tập trung" },
-  1366: { library: "Thư viện học tập", sources: "Nguồn", evidence: "Dẫn chứng", focus: "Tập trung" },
-  1440: { library: "Thư viện học tập", sources: "Nguồn", evidence: "Dẫn chứng", focus: "Tập trung" },
-  1536: { library: "Thư viện học tập", sources: "Nguồn", evidence: "Dẫn chứng", focus: "Tập trung" },
-  1599: { library: "Thư viện học tập", sources: "Nguồn", evidence: "Dẫn chứng", focus: "Tập trung" },
-  1600: { library: "Thư viện học tập", sources: "", evidence: "", focus: "" },
-  1800: { library: "Thư viện học tập", sources: "Nguồn", evidence: "Dẫn chứng", focus: "Tập trung" },
+  1024: NONE,
+  1280: NONE,
+  1366: NONE,
+  1440: NONE,
+  1536: NONE,
+  1600: PANELS,
+  1800: PANELS,
 };
 for (const [width, want] of Object.entries(EXPECT_LABELS)) {
   test(`${width}px: text labels where they fit`, async ({ page }) => {
@@ -160,7 +159,7 @@ test("resizing between the select and the tabs keeps the mode, Focus Mode, draft
   for (const width of [1366, 1600, 1024, 1536, 1280, 1920, 1600]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(page.locator(`nav[role="tablist"] [role="tab"][title="Tóm tắt"]`)).toHaveAttribute("aria-selected", "true");
-    if (width < 1600) await expect(page.locator(MODE_SELECT)).toHaveValue("summary");
+    if (width < 1366) await expect(page.locator(MODE_SELECT)).toHaveValue("summary");
   }
   await page.getByRole("button", { name: "Tập trung" }).click();
   await page.setViewportSize({ width: 1366, height: 900 });
@@ -179,8 +178,8 @@ test("resizing between the select and the tabs keeps the mode, Focus Mode, draft
   await expect(chat).toHaveValue("Nháp câu hỏi chưa gửi");
 });
 
-test("1366px keyboard: Tab reaches the mode select and the arrow keys change the mode", async ({ page }) => {
-  await openApp(page, { width: 1366 });
+test("1024px keyboard: Tab reaches the mode select and the arrow keys change the mode", async ({ page }) => {
+  await openApp(page, { width: 1024 });
   const select = page.locator(MODE_SELECT);
   await select.focus();
   await expect(select).toBeFocused();

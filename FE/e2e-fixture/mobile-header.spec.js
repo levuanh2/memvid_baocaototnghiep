@@ -79,9 +79,14 @@ const hitOwnership = (page, selector) => page.evaluate((sel) => {
 
 // V9.3 P4b/P5a: at <=700px the workspace tabs become one labelled "Chế độ học" select.
 // V9.3 laptop header: the labelled select below 1600px, five labelled tabs from 1600px.
-const SELECT_MAX = 1599;
+// V7 (owner reference, 2026-12-07): tabs from 1366px; from 1024px the app sidebar holds the home
+// link and the app top bar holds theme and account (MainLayout `desktopFrame`).
+const SELECT_MAX = 1365;
+const FRAME_MIN = 1024;
+const homeSel = (width) => (width >= FRAME_MIN ? "aside.app-sidebar a.app-sidebar__brand" : 'header a[aria-label^="StudyMap"]');
+const accountSel = (width) => `${width >= FRAME_MIN ? ".app-topbar" : "header"} button[aria-haspopup="menu"][aria-label^="Tài khoản"]`;
 const controlsFor = (width) => [
-  'header a[aria-label^="StudyMap"]',
+  homeSel(width),
   ...(width <= SELECT_MAX ? [`header ${MODE_SELECT}`] : [
     'nav[role="tablist"] [role="tab"][title="Trò chuyện"]',
     'nav[role="tablist"] [role="tab"][title="Đọc nguồn"]',
@@ -91,7 +96,7 @@ const controlsFor = (width) => [
   ]),
   'header button[aria-label="Mở công cụ học"]',
   'header button[aria-label^="Mức sử dụng AI"]',
-  'header button[aria-haspopup="menu"][aria-label^="Tài khoản"]',
+  accountSel(width),
 ];
 
 // Round 8.1 release-gate widths: every constrained boundary uses the compact
@@ -115,7 +120,7 @@ for (const vp of COMPACT) {
         await openApp(page, { ...vp, dark });
         const h = await page.evaluate(() => {
           const nav = document.querySelector('nav[role="tablist"]');
-          const header = document.querySelector("header");
+          const header = document.querySelector(".workspace-global-header");
           return {
             height: Math.round(header.getBoundingClientRect().height),
             headerScroll: header.scrollWidth, headerClient: header.clientWidth,
@@ -203,7 +208,7 @@ test.describe("full desktop header above the compact danger zone", () => {
     test(`${vp.width}x${vp.height}: one 56px row, >=40px five-mode budget, no overflow`, async ({ page }) => {
       await openApp(page, vp);
       const h = await page.evaluate(() => {
-        const header = document.querySelector("header");
+        const header = document.querySelector(".workspace-global-header");
         const naturalSlack = () => {
           const style = getComputedStyle(header);
           const visible = [...header.children].filter((node) => getComputedStyle(node).display !== "none");
@@ -233,7 +238,7 @@ test.describe("full desktop header above the compact danger zone", () => {
       expect(h.fiveModeSlack).toBeGreaterThanOrEqual(40);
       const modeLabel = page.locator('nav[role="tablist"] [role="tab"][title="Sơ đồ tư duy"] span').first();
       // V9.3 laptop header: five labelled tabs from 1600px; below that the labelled select.
-      if (vp.width >= 1600) {
+      if (vp.width > SELECT_MAX) {
         await expect(page.getByRole("tab", { name: "Sơ đồ tư duy" })).toBeVisible();
         await expect(modeLabel).toBeVisible();
       } else {
@@ -242,22 +247,22 @@ test.describe("full desktop header above the compact danger zone", () => {
       }
       // V6 header: shortcut help lives in the account menu, not in its own header button.
       await expect(page.locator('header button[aria-label="Xem phím tắt"]')).toHaveCount(0);
-      const home = await hitOwnership(page, 'header a[aria-label^="StudyMap"]');
+      const home = await hitOwnership(page, homeSel(vp.width));
       expect(home.h, "home link height at full header").toBeGreaterThanOrEqual(MIN);
       expect(home.ok, `home centre hit at ${home.at}`).toBe(true);
       // V6 header: one theme control instead of the two-button group.
-      await expect(page.locator("header .workspace-theme-toggle")).toBeVisible();
+      await expect(page.locator(".app-topbar button[aria-label^=\"Chuyển sang nền\"]")).toBeVisible();
       await expect(page.getByRole("group", { name: "Chế độ sáng/tối" })).toHaveCount(0);
       await expect(page.locator('header button[aria-label^="Mức sử dụng AI"] span').last()).toBeVisible();
 
       // The shortcut help is still one menu away, and the theme button names its next action.
       // (Reachability at 768 / 1024 / 1100 is checked in its own test below.)
-      await page.locator('header button[aria-haspopup="menu"][aria-label^="Tài khoản"]').click();
+      await page.locator(accountSel(vp.width)).click();
       await page.getByRole("menuitem", { name: /Phím tắt/ }).click();
       await expect(page.getByRole("dialog", { name: "Phím tắt" })).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(page.getByRole("dialog", { name: "Phím tắt" })).toHaveCount(0);
-      const theme = page.locator("header .workspace-theme-toggle");
+      const theme = page.locator(".app-topbar button[aria-label^=\"Chuyển sang nền\"]");
       const before = await theme.getAttribute("aria-label");
       await theme.click();
       await expect(theme).not.toHaveAttribute("aria-label", before);
@@ -273,7 +278,7 @@ test.describe("contextual Mind Map row does not overlap the global header", () =
       const library = page.locator('button[aria-label="Mở thư viện sơ đồ"]');
       await expect(library).toBeVisible();
       const rows = await page.evaluate(() => {
-        const header = document.querySelector("header").getBoundingClientRect();
+        const header = document.querySelector(".workspace-global-header").getBoundingClientRect();
         const lib = document.querySelector('button[aria-label="Mở thư viện sơ đồ"]').getBoundingClientRect();
         const tabs = [...document.querySelectorAll('nav[role="tablist"] [role="tab"], #workspace-mode-select')].map((t) => t.getBoundingClientRect().bottom);
         return { headerBottom: header.bottom, contextualTop: lib.top, tabBottom: Math.max(...tabs) };
@@ -390,7 +395,7 @@ test.describe("menu dismissal", () => {
     await page.keyboard.press("Escape");
     await page.locator('header button[aria-label="Mở công cụ học"]').click();
     await expect(menu).toBeVisible();
-    await page.locator('header button[aria-haspopup="menu"][aria-label^="Tài khoản"]').click();
+    await page.locator(accountSel(390)).click();
     await expect(menu).toHaveCount(0);
   });
 
@@ -420,7 +425,7 @@ test.describe("menu dismissal", () => {
 
   test("account menu shows the password item for an NKS account", async ({ page }) => {
     await openApp(page, { width: 390, height: 844, provider: "NKS" });
-    await page.locator('header button[aria-haspopup="menu"][aria-label^="Tài khoản"]').click();
+    await page.locator(accountSel(390)).click();
     await expect(page.getByRole("menuitem", { name: /Đổi mật khẩu/ })).toBeVisible();
   });
 });
@@ -485,7 +490,7 @@ test.describe("mode-switch lifecycle invariants", () => {
 for (const vp of [{ width: 768, height: 1024 }, { width: 1024, height: 768 }, { width: 1100, height: 800 }]) {
   test(`${vp.width}px: shortcut help is reachable from the account menu`, async ({ page }) => {
     await openApp(page, vp);
-    await page.locator('header button[aria-haspopup="menu"][aria-label^="Tài khoản"]').click();
+    await page.locator(accountSel(vp.width)).click();
     const item = page.getByRole("menuitem", { name: /Phím tắt/ });
     await expect(item).toBeVisible();
     await item.click();

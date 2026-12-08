@@ -11,7 +11,11 @@ import {
   masteryPercent,
   moTaLoi,
 } from "../../utils/studyApi";
-import { baiLam, locKhaiNiem, moTaKhaiNiem, ngayLam, nhomTheoTaiLieu, tomTatTienDo } from "../../utils/tienDoHoc";
+import {
+  baiLam, diemDoVung, locKhaiNiem, moTaKhaiNiem, ngayLam, nhomTheoTaiLieu, tinhSoLieu, tomTatTienDo,
+} from "../../utils/tienDoHoc";
+import StatRow from "../../components/study/StatRow";
+import { getReviewQueue, getWeeklyActivity } from "../../utils/v7Api";
 import "./learningProgress.css";
 
 const LOC = [
@@ -38,6 +42,49 @@ function MasteryTrack({ first, current }) {
   );
 }
 
+// One series (score per graded attempt), so one ink and no legend. Each dot carries its value
+// in <title>; the same numbers are in a visually hidden table for screen readers.
+function MasteryTrend({ attempts }) {
+  const pts = diemDoVung(attempts);
+  if (pts.length < 2) {
+    return <p className="text-body text-text-secondary">Cần ít nhất 2 bài chấm xong để vẽ điểm qua các bài.</p>;
+  }
+  const W = 600, H = 160, L = 34, R = 12, T = 10, B = 22;
+  const x = (i) => L + (i * (W - L - R)) / (pts.length - 1);
+  const y = (p) => T + ((100 - Math.max(0, Math.min(100, p))) * (H - T - B)) / 100;
+  const ngay = (a) => new Date(a.submitted_at).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" });
+  return (
+    <>
+      <svg className="lp-trend" viewBox={`0 0 ${W} ${H}`} role="img"
+        aria-label={`Điểm qua ${pts.length} bài đã chấm: từ ${Math.round(pts[0].percentage)}% đến ${Math.round(pts.at(-1).percentage)}%`}>
+        {[0, 50, 100].map((v) => (
+          <g key={v} className="lp-trend__grid">
+            <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} />
+            <text x={L - 6} y={y(v) + 4} textAnchor="end">{v}</text>
+          </g>
+        ))}
+        <polyline className="lp-trend__line" points={pts.map((a, i) => `${x(i)},${y(a.percentage)}`).join(" ")} />
+        {pts.map((a, i) => (
+          <circle key={a.attempt_id} className="lp-trend__dot" cx={x(i)} cy={y(a.percentage)} r="5">
+            <title>{`${ngay(a)}: ${Math.round(a.percentage)}% (${a.quiz_title || "bài không tên"})`}</title>
+          </circle>
+        ))}
+        <text className="lp-trend__axis" x={L} y={H - 4}>{ngay(pts[0])}</text>
+        <text className="lp-trend__axis" x={W - R} y={H - 4} textAnchor="end">{ngay(pts.at(-1))}</text>
+      </svg>
+      <table className="sr-only">
+        <caption>Điểm từng bài đã chấm</caption>
+        <thead><tr><th>Ngày</th><th>Bài</th><th>Điểm</th></tr></thead>
+        <tbody>
+          {pts.map((a) => (
+            <tr key={a.attempt_id}><td>{ngay(a)}</td><td>{a.quiz_title || "Bài không tên"}</td><td>{Math.round(a.percentage)}%</td></tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
 export default function LearningProgress() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -51,11 +98,18 @@ export default function LearningProgress() {
       const [overview, concepts, attempts, documents] = await Promise.all([
         getProgressOverview(),
         getProgressConcepts(),
-        getProgressAttempts({ limit: 20 }),
+        // 200 (the API cap) for the chart, so open or ungraded attempts cannot hide older scores;
+        // the "Bài đã làm" list still shows the newest 20.
+        getProgressAttempts({ limit: 200 }),
         // Titles only; a library failure must not hide the learner's own results.
         getLibrary().catch(() => []),
       ]);
-      setData({ overview, concepts, attempts, documents });
+      // Stat row extras: a failure shows "Chưa tải được" on that stat only.
+      const [weekly, queue] = await Promise.all([
+        getWeeklyActivity().catch(() => null),
+        getReviewQueue().catch(() => null),
+      ]);
+      setData({ overview, concepts, attempts, documents, weekly, queue });
     } catch (e) {
       setError(moTaLoi(e, "Không tải được tiến độ học."));
     } finally {
@@ -73,7 +127,8 @@ export default function LearningProgress() {
     [concepts, locDangChon, data],
   );
   const dem = { "can-on": soCanOn, "da-nam": concepts.length - soCanOn, "tat-ca": concepts.length };
-  const attempts = data?.attempts || [];
+  const allAttempts = data?.attempts || [];
+  const attempts = allAttempts.slice(0, 20);
   const thesis = data ? tomTatTienDo(data.overview, concepts) : null;
 
   return (
@@ -89,6 +144,7 @@ export default function LearningProgress() {
     >
       {data && (
         <div className="lp-page">
+          <StatRow stats={tinhSoLieu(data)} />
           {thesis ? (
             <p className="lp-thesis font-display">{thesis}</p>
           ) : (
@@ -99,6 +155,13 @@ export default function LearningProgress() {
               </p>
               <Link to="/app/study" className="btn-seal mt-4 inline-flex">Chọn tài liệu để kiểm tra</Link>
             </div>
+          )}
+
+          {attempts.length > 0 && (
+            <section className="lp-section" aria-labelledby="lp-trend">
+              <h2 id="lp-trend" className="lp-h2 font-display">Điểm qua các bài đã chấm</h2>
+              <MasteryTrend attempts={allAttempts} />
+            </section>
           )}
 
           {concepts.length > 0 && (

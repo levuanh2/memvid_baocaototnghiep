@@ -3624,7 +3624,9 @@ def api_collections_list():
     if err:
         return err
     scope = uid if _auth_protect_enabled() else None
-    return jsonify({"collections": _bo_suu_tap.liet_ke(scope)})
+    archived_count = getattr(_bo_suu_tap, "dem_luu_tru", lambda _scope: 0)(scope)
+    return jsonify({"collections": _bo_suu_tap.liet_ke(scope),
+                    "archived_document_count": archived_count})
 
 
 @app.post('/api/collections')
@@ -3995,7 +3997,8 @@ def api_study_maps_generate():
     job_id = str(uuid.uuid4())
     from app.domains.jobs.jobs_store import create_job
     create_job(job_id, job_type="study_map_generation", status="pending", progress=0,
-               current_node="Queued", user_id=uid)
+               current_node="Queued", user_id=uid,
+               source_ids_json=json.dumps([document_id]))
     from app.jobs.queue import enqueue_job
     res = enqueue_job(run_study_map_job, args=(job_id, document_id, uid),
                       queue="mindmap", job_id=job_id)
@@ -4637,6 +4640,224 @@ def api_practice_comparison(practice_quiz_id: str):
             practice_quiz_id, uid, bat_buoc_chu_so_huu=_auth_protect_enabled()))
     except attempts_uc.AttemptError as exc:
         return _attempt_err(exc)
+
+
+def _v7_tz():
+    try:
+        offset = int(request.args.get("tz", "0"))
+        if not -840 <= offset <= 840:
+            raise ValueError
+        return offset, None
+    except ValueError:
+        return None, (jsonify({"error": "tz must be an integer minute offset from -840 to 840"}), 400)
+
+
+@app.get('/api/review/queue')
+def api_review_queue():
+    uid, err = _require_usage_user()
+    if err:
+        return err
+    from app.domains.review import schedule
+    return jsonify(schedule.queue(uid))
+
+
+@app.get('/api/review/calendar')
+def api_review_calendar():
+    uid, err = _require_usage_user()
+    if err:
+        return err
+    offset, err = _v7_tz()
+    if err:
+        return err
+    from datetime import datetime, timedelta, timezone
+    from app.domains.review import schedule
+    value = request.args.get("month")
+    if value is None:
+        value = (datetime.now(timezone.utc) + timedelta(minutes=offset)).strftime("%Y-%m")
+    try:
+        month = datetime.strptime(value, "%Y-%m")
+        if month.strftime("%Y-%m") != value:
+            raise ValueError
+    except ValueError:
+        return jsonify({"error": "month must be YYYY-MM"}), 400
+    try:
+        return jsonify(schedule.calendar(uid, month, offset))
+    except (ValueError, OverflowError):
+        return jsonify({"error": "month is outside the supported date range"}), 400
+
+
+@app.post('/api/review/items/<item_id>/reviewed')
+def api_review_item_reviewed(item_id):
+    uid, err = _require_usage_user()
+    if err:
+        return err
+    from uuid import UUID
+    from app.domains.review import schedule
+    try:
+        item_id = str(UUID(item_id))
+    except ValueError:
+        return jsonify({"error": "Review item not found"}), 404
+    key = request.headers.get("Idempotency-Key")
+    if key is not None and (not 16 <= len(key) <= 128 or
+                            not all(c.isascii() and (c.isalnum() or c in "_-") for c in key)):
+        return jsonify({"error": "Invalid Idempotency-Key"}), 400
+    try:
+        result = schedule.reviewed(uid, item_id, key)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 409
+    return jsonify(result) if result else (jsonify({"error": "Review item not found"}), 404)
+
+
+@app.post('/api/review/items/<item_id>/reschedule')
+def api_review_item_reschedule(item_id):
+    uid, err = _require_usage_user()
+    if err:
+        return err
+    offset, err = _v7_tz()
+    if err:
+        return err
+    from datetime import date, datetime, timedelta, timezone
+    from uuid import UUID
+    from app.domains.review import schedule
+    try:
+        item_id = str(UUID(item_id))
+    except ValueError:
+        return jsonify({"error": "Không tìm thấy mục ôn tập."}), 404
+    body = request.get_json(silent=True)
+    value = body.get("due_date") if isinstance(body, dict) else None
+    try:
+        if not isinstance(value, str):
+            raise ValueError
+        day = date.fromisoformat(value)
+        if day.isoformat() != value:
+            raise ValueError
+        today = (datetime.now(timezone.utc) + timedelta(minutes=offset)).date()
+        if not 0 <= (day - today).days <= 365:
+            raise ValueError
+    except (ValueError, OverflowError):
+        return jsonify({"error": "due_date phải từ hôm nay đến 365 ngày tới (YYYY-MM-DD)."}), 400
+    result = schedule.reschedule(uid, item_id, day, offset)
+    return jsonify(result) if result else (jsonify({"error": "Không tìm thấy mục ôn tập."}), 404)
+
+
+@app.get('/api/progress/weekly')
+def api_progress_weekly():
+    uid, err = _require_usage_user()
+    if err:
+        return err
+    offset, err = _v7_tz()
+    if err:
+        return err
+    from datetime import date, datetime, timedelta, timezone
+    from app.domains.activity import service
+    value = request.args.get("week_start")
+    if value is not None:
+        try:
+            start = date.fromisoformat(value)
+            if start.isoformat() != value:
+                raise ValueError
+        except ValueError:
+            return jsonify({"error": "week_start must be YYYY-MM-DD"}), 400
+    else:
+        today = (datetime.now(timezone.utc) + timedelta(minutes=offset)).date()
+        start = today - timedelta(days=today.weekday())
+    try:
+        return jsonify(service.weekly(uid, start, offset))
+    except (ValueError, OverflowError):
+        return jsonify({"error": "week_start is outside the supported date range"}), 400
+
+
+@app.get('/api/activity/recent')
+def api_activity_recent():
+    uid, err = _require_usage_user()
+    if err:
+        return err
+    from app.domains.activity import service
+    try:
+        limit = int(request.args.get("limit", "10"))
+        if not 1 <= limit <= 50:
+            raise ValueError
+    except ValueError:
+        return jsonify({"error": "limit must be an integer from 1 to 50"}), 400
+    return jsonify(service.recent(uid, limit))
+
+
+@app.get('/api/me/preferences')
+def api_me_preferences():
+    uid, err = _require_usage_user()
+    if err:
+        return err
+    from app.domains.activity import preferences
+    return jsonify(preferences.get(uid))
+
+
+@app.put('/api/me/preferences')
+def api_me_preferences_update():
+    uid, err = _require_usage_user()
+    if err:
+        return err
+    from app.domains.activity import preferences
+    from sqlalchemy.exc import IntegrityError
+    try:
+        result = preferences.put(uid, request.get_json(silent=True))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except IntegrityError as exc:
+        # A deleted account can outlive its access token. Only the owner FK means 401;
+        # other integrity failures still need to surface as server errors.
+        cause = exc.orig
+        sqlstate = getattr(cause, "sqlstate", None)
+        constraint = getattr(getattr(cause, "diag", None), "constraint_name", None)
+        sqlite_fk = "FOREIGN KEY constraint failed" in str(cause)
+        if (sqlstate == "23503" and constraint == "user_preferences_user_id_fkey") or sqlite_fk:
+            return jsonify({"error": "Tài khoản không còn tồn tại."}), 401
+        raise
+    return jsonify(result)
+
+
+@app.get('/api/notifications')
+def api_notifications():
+    uid, err = _require_usage_user()
+    if err:
+        return err
+    from app.domains.activity import notifications
+    flag = request.args.get("unread_only", "false").lower()
+    if flag not in ("true", "false", "1", "0"):
+        return jsonify({"error": "unread_only must be a boolean"}), 400
+    return jsonify(notifications.list_items(uid, flag in ("true", "1")))
+
+
+@app.get('/api/notifications/unread-count')
+def api_notifications_unread_count():
+    uid, err = _require_usage_user()
+    if err:
+        return err
+    from app.domains.activity import notifications
+    return jsonify(notifications.unread_count(uid))
+
+
+@app.post('/api/notifications/<notification_id>/read')
+def api_notification_read(notification_id):
+    uid, err = _require_usage_user()
+    if err:
+        return err
+    from uuid import UUID
+    from app.domains.activity import notifications
+    try:
+        UUID(notification_id)
+    except ValueError:
+        return jsonify({"error": "Notification not found"}), 404
+    result = notifications.mark_read(uid, notification_id)
+    return jsonify(result) if result else (jsonify({"error": "Notification not found"}), 404)
+
+
+@app.post('/api/notifications/read-all')
+def api_notifications_read_all():
+    uid, err = _require_usage_user()
+    if err:
+        return err
+    from app.domains.activity import notifications
+    return jsonify(notifications.mark_all_read(uid))
 
 
 @app.get('/api/progress/overview')

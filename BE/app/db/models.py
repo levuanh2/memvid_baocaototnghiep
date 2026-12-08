@@ -611,6 +611,9 @@ class ReviewPlanItem(Base):
     # Set when "Tạo lại kế hoạch" replaces the topic (issue #18, migration 20261118): the
     # topic stays, read-only, with every practice quiz made from it.
     archived_at = Column(DateTime(timezone=True), nullable=True)
+    due_at = Column(DateTime(timezone=True), nullable=True)
+    last_reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    spacing_step = Column(Integer, nullable=False, server_default="0")
 
     __table_args__ = (
         # Priorities are unique among the CURRENT topics of a plan only: archived and
@@ -624,6 +627,8 @@ class ReviewPlanItem(Base):
         ),
         Index("ix_review_plan_items_review_plan_id", "review_plan_id"),
         Index("ix_review_plan_items_priority", "priority"),
+        Index("ix_review_items_due_active", "due_at",
+              postgresql_where=text("archived_at IS NULL")),
     )
 
 
@@ -640,6 +645,56 @@ class ReviewItemChunk(Base):
         Index("ix_review_item_chunks_review_item_id", "review_item_id"),
         Index("ix_review_item_chunks_chunk_id", "chunk_id"),
     )
+
+
+class ReviewAction(Base):
+    __tablename__ = "review_actions"
+
+    id = pk()
+    user_id = fk("users.id")
+    review_item_id = fk("review_plan_items.id")
+    idempotency_key = Column(String(128), nullable=False)
+    last_reviewed_at = Column(DateTime(timezone=True), nullable=False)
+    due_at = Column(DateTime(timezone=True), nullable=False)
+    spacing_step = Column(Integer, nullable=False)
+    created_at = created_at()
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "idempotency_key", name="uq_review_actions_user_key"),
+        Index("ix_review_actions_item", "review_item_id"),
+    )
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+
+    id = pk()
+    user_id = fk("users.id")
+    kind = Column(String(50), nullable=False)
+    title = Column(String(255), nullable=False)
+    body = Column(Text, nullable=False)
+    link = Column(Text, nullable=False)
+    event_key = Column(String(255), nullable=False)
+    created_at = created_at()
+    read_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "event_key", name="uq_notifications_user_event"),
+        Index("ix_notifications_user_read", "user_id", "read_at"),
+    )
+
+
+class UserPreference(Base):
+    __tablename__ = "user_preferences"
+
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"),
+                     primary_key=True)
+    major = Column(String(120), nullable=True)
+    goal = Column(String(120), nullable=True)
+    notify_review_due = Column(Boolean, nullable=False, server_default=text("true"))
+    notify_ingest = Column(Boolean, nullable=False, server_default=text("true"))
+    notify_jobs = Column(Boolean, nullable=False, server_default=text("true"))
+    updated_at = updated_at()
 
 
 # ───────────────────────────────────────────────────────────── 8. Vận hành ────

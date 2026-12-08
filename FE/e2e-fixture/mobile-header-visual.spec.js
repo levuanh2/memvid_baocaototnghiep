@@ -120,7 +120,8 @@ for (const vp of MATRIX) {
     await page.screenshot({ path: path.join(OUT, `${tag}-usage-popover.png`) });
     await page.keyboard.press("Escape");
 
-    await page.locator('header button[aria-haspopup="menu"][aria-label^="Tài khoản"]').click();
+    // V7: from 1024px the account menu is in the app top bar.
+    await page.locator(`${vp.w >= 1024 ? ".app-topbar" : "header"} button[aria-haspopup="menu"][aria-label^="Tài khoản"]`).click();
     const acct = page.getByRole("menu").filter({ hasText: "qa@example.test" });
     await expect(acct).toBeVisible();
     RESULTS[tag].accountMenu = await acct.boundingBox();

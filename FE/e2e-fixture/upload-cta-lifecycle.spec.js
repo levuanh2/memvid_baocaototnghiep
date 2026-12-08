@@ -109,6 +109,12 @@ test("tablet: chooser works across rail, shelf, and collapsed-rail transitions",
   await (await expectOneChooser(page, () => upload.click())).setFiles([]);
   await page.getByRole("button", { name: "Mở rộng thư mục nguồn" }).click();
   await expect(page.locator('[data-source-layout="shelf"]')).toBeVisible();
+  // V7: the expanded shelf opens beside the app sidebar, not over it.
+  const shelfBox = await page.locator('[data-source-layout="shelf"]').boundingBox();
+  const shell = await page.locator(".workspace-shell").boundingBox();
+  expect(shell.x).toBeGreaterThan(0);
+  expect(Math.abs(shelfBox.x - shell.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(shelfBox.y + shelfBox.height - 900)).toBeLessThanOrEqual(1);
   await (await expectOneChooser(page, () => page.locator(PANEL_UPLOAD).click())).setFiles([]);
   await page.getByRole("button", { name: "Thu gọn cột" }).first().click();
   await expect(page.locator('[data-source-layout="rail"]')).toBeVisible();

@@ -23,8 +23,9 @@ async function openLibrary(page, width) {
     return route.fulfill(json({}));
   });
   await page.goto("/app/study");
-  const header = page.locator("header").first();
-  await expect(header.getByRole("heading", { name: "Thư viện học tập" })).toBeVisible();
+  // V7: the page heading block (title + actions) is `.app-page__head`; the <header> is the app top bar.
+  const header = page.locator(".app-page__head");
+  await expect(header.getByRole("heading", { level: 1, name: "Thư viện của bạn" })).toBeVisible();
   await expect(header.locator("button")).toHaveCount(2);
   return header;
 }
@@ -40,7 +41,7 @@ async function assertInsideViewport(locator, viewportWidth) {
 for (const width of [320, 390, 768, 1440]) {
   test(`Library header stays contained at ${width}px`, async ({ page }) => {
     const header = await openLibrary(page, width);
-    const title = header.getByRole("heading", { name: "Thư viện học tập" });
+    const title = header.getByRole("heading", { level: 1, name: "Thư viện của bạn" });
     const buttons = header.locator("button");
 
     await assertInsideViewport(title, width);

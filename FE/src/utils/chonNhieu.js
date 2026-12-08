@@ -121,14 +121,17 @@ export function thayDoiLacQuan(hanhDong, { collectionId } = {}) {
  * giữ nguyên hành vi mặc định (Tab, gõ chữ trong ô tìm kiếm…).
  *
  * `chiSo` là vị trí thẻ đang focus. Điều hướng bằng phím phải bám đúng danh sách
- * ĐANG HIỂN THỊ, nên `tong` là số thẻ sau khi lọc.
+ * ĐANG HIỂN THỊ, nên `tong` là số thẻ sau khi lọc. `cot` = số cột của lưới (V7): lên/xuống
+ * nhảy một hàng, trái/phải đi từng thẻ; danh sách một cột thì trái/phải không làm gì.
  */
-export function phimDanhSach(e, { chiSo, tong }) {
+export function phimDanhSach(e, { chiSo, tong, cot = 1 }) {
   if (!e || e.altKey || e.ctrlKey || e.metaKey) return null;
   const cuoi = Math.max(0, (tong || 0) - 1);
   switch (e.key) {
-    case "ArrowDown": return { loai: "focus", chiSo: Math.min(cuoi, (chiSo ?? -1) + 1) };
-    case "ArrowUp": return { loai: "focus", chiSo: Math.max(0, (chiSo ?? 1) - 1) };
+    case "ArrowDown": return { loai: "focus", chiSo: chiSo == null || chiSo < 0 ? 0 : Math.min(cuoi, chiSo + cot) };
+    case "ArrowUp": return { loai: "focus", chiSo: Math.max(0, (chiSo ?? cot) - cot) };
+    case "ArrowRight": return cot > 1 ? { loai: "focus", chiSo: Math.min(cuoi, (chiSo ?? -1) + 1) } : null;
+    case "ArrowLeft": return cot > 1 ? { loai: "focus", chiSo: Math.max(0, (chiSo ?? 1) - 1) } : null;
     case "Home": return { loai: "focus", chiSo: 0 };
     case "End": return { loai: "focus", chiSo: cuoi };
     // Space chọn, Enter mở — cùng quy ước với mọi danh sách chọn được của hệ điều

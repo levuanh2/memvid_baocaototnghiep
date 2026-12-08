@@ -7,6 +7,13 @@
     "rule": "/"
   },
   {
+    "endpoint": "api_activity_recent",
+    "methods": [
+      "GET"
+    ],
+    "rule": "/api/activity/recent"
+  },
+  {
     "endpoint": "api_attempt_get",
     "methods": [
       "GET"
@@ -203,6 +210,48 @@
     "rule": "/api/library"
   },
   {
+    "endpoint": "api_me_preferences",
+    "methods": [
+      "GET"
+    ],
+    "rule": "/api/me/preferences"
+  },
+  {
+    "endpoint": "api_me_preferences_update",
+    "methods": [
+      "PUT"
+    ],
+    "rule": "/api/me/preferences"
+  },
+  {
+    "endpoint": "api_notifications",
+    "methods": [
+      "GET"
+    ],
+    "rule": "/api/notifications"
+  },
+  {
+    "endpoint": "api_notification_read",
+    "methods": [
+      "POST"
+    ],
+    "rule": "/api/notifications/<notification_id>/read"
+  },
+  {
+    "endpoint": "api_notifications_read_all",
+    "methods": [
+      "POST"
+    ],
+    "rule": "/api/notifications/read-all"
+  },
+  {
+    "endpoint": "api_notifications_unread_count",
+    "methods": [
+      "GET"
+    ],
+    "rule": "/api/notifications/unread-count"
+  },
+  {
     "endpoint": "api_practice_get",
     "methods": [
       "GET"
@@ -257,6 +306,13 @@
       "GET"
     ],
     "rule": "/api/progress/overview"
+  },
+  {
+    "endpoint": "api_progress_weekly",
+    "methods": [
+      "GET"
+    ],
+    "rule": "/api/progress/weekly"
   },
   {
     "endpoint": "api_quizzes_get",
@@ -334,6 +390,34 @@
       "POST"
     ],
     "rule": "/api/review-plans/generate"
+  },
+  {
+    "endpoint": "api_review_calendar",
+    "methods": [
+      "GET"
+    ],
+    "rule": "/api/review/calendar"
+  },
+  {
+    "endpoint": "api_review_item_reschedule",
+    "methods": [
+      "POST"
+    ],
+    "rule": "/api/review/items/<item_id>/reschedule"
+  },
+  {
+    "endpoint": "api_review_item_reviewed",
+    "methods": [
+      "POST"
+    ],
+    "rule": "/api/review/items/<item_id>/reviewed"
+  },
+  {
+    "endpoint": "api_review_queue",
+    "methods": [
+      "GET"
+    ],
+    "rule": "/api/review/queue"
   },
   {
     "endpoint": "api_search",

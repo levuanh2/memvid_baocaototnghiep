@@ -22,6 +22,7 @@ async function openProfile(page, { width = 1440, theme = "light", reducedMotion 
     return route.fulfill(json({}));
   });
   await page.goto("/app/profile");
+  await page.getByRole("tab", { name: "Giao diện" }).click();
   await expect(page.getByRole("heading", { name: "Giao diện" })).toBeVisible();
   return writes;
 }

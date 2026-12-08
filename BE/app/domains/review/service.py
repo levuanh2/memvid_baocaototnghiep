@@ -245,6 +245,7 @@ def _persist(attempt_id: str, quiz_id: str, weak: List[Dict[str, Any]],
         if not summary:
             summary = (f"Có {len(weak)} chủ đề cần ôn lại sau bài làm này."
                        if weak else "Bài làm không còn chủ đề nào cần ôn thêm.")
+        now = datetime.now(timezone.utc)
         if old is None:
             s.add(ReviewPlan(id=plan_id, attempt_id=str(attempt_id), user_id=attempt.user_id,
                              document_id=document_id, summary=summary))
@@ -255,7 +256,6 @@ def _persist(attempt_id: str, quiz_id: str, weak: List[Dict[str, Any]],
             # them still visible) and the new ones join the same plan. `created_at` is
             # the plan's generation time: it moves, or #190 would mark the new topics
             # outdated against a result graded before the regeneration.
-            now = datetime.now(timezone.utc)
             s.execute(update(ReviewPlanItem)
                       .where(ReviewPlanItem.review_plan_id == old.id,
                              ReviewPlanItem.archived_at.is_(None))
@@ -275,6 +275,7 @@ def _persist(attempt_id: str, quiz_id: str, weak: List[Dict[str, Any]],
             reason = written.get("reason") or reason
             tasks = (written.get("review_tasks") or tasks)[:MAX_TASKS]
             item_id = str(uuid.uuid4())
+            from app.domains.review.schedule import initial_due
             s.add(ReviewPlanItem(
                 id=item_id, review_plan_id=plan_id,
                 concept_mastery_id=concept.get("concept_mastery_id"),
@@ -283,6 +284,7 @@ def _persist(attempt_id: str, quiz_id: str, weak: List[Dict[str, Any]],
                 topic=concept["concept_name"][:255], priority=concept["priority"],
                 reason=reason, status=concept["status"],
                 mastery_score=concept["mastery_score"], review_tasks_json=tasks,
+                due_at=initial_due(concept["status"], now),
             ))
             s.flush()
             for chunk_id in concept.get("chunk_ids") or []:

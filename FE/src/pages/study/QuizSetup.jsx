@@ -18,6 +18,15 @@ import {
   moTaLoi,
 } from "../../utils/studyApi";
 import { laKhongTimThay } from "../../utils/khongTimThay";
+import "./quizSetup.css";
+
+// V7 (owner, 2026-12-07): one heading for the whole practice setup, as in the reference.
+const V7_HEADING = {
+  eyebrow: "Tự kiểm tra để hiểu sâu hơn",
+  title: "Một vòng luyện tập vừa sức",
+  crumb: "Luyện tập",
+  subtitle: "Chọn tài liệu, tự trả lời rồi đọc giải thích cho từng câu.",
+};
 
 export default function QuizSetup() {
   const navigate = useNavigate();
@@ -129,8 +138,9 @@ export default function QuizSetup() {
   // Chưa chọn tài liệu → cho chọn ngay tại đây thay vì đá về trang trước.
   if (!documentId) {
     return (
-      <StudyShell title="Tạo quiz chẩn đoán" subtitle="Chọn tài liệu để ra đề."
+      <StudyShell {...V7_HEADING}
         loading={loading} error={error} onRetry={load}>
+        <QuizLayout doc={null}>
         {documents.length === 0 ? (
           // An empty list used to render nothing at all under the subtitle.
           <div className="surface-card max-w-[560px]" role="status">
@@ -142,14 +152,14 @@ export default function QuizSetup() {
             </button>
           </div>
         ) : (
-          <div className="flex flex-col gap-2.5">
+          <div className="qz-docs" role="group" aria-label="Chọn tài liệu để ra đề">
             {documents.map((d) => {
               // A document still being processed, or whose processing failed, has no passages to
               // write questions from; it used to be offered like any other and failed later.
               const ly_do = trangThaiChonDe(d);
               return (
                 <button key={d.document_id} type="button"
-                  className="surface-card !p-4 text-left flex items-center gap-3 disabled:cursor-not-allowed"
+                  className="qz-doc text-left flex items-center gap-3 disabled:cursor-not-allowed"
                   disabled={Boolean(ly_do)}
                   aria-describedby={ly_do ? `quiz-doc-${d.document_id}` : undefined}
                   onClick={() => navigate(`/app/study/quiz/new?document=${encodeURIComponent(d.document_id)}`)}>
@@ -166,20 +176,20 @@ export default function QuizSetup() {
             })}
           </div>
         )}
+        </QuizLayout>
       </StudyShell>
     );
   }
 
   return (
     <StudyShell
-      title={doc?.title || "Tạo quiz chẩn đoán"}
-      subtitle="Đề được ra từ chính tài liệu này. Mỗi câu hỏi giữ liên kết tới đoạn văn nguồn."
+      {...V7_HEADING}
       loading={loading}
       error={error}
       notFound={khongTimThay && Boolean(error)}
       onRetry={load}
-      width="max-w-[760px]"
     >
+      <QuizLayout doc={doc} onDoiTaiLieu={() => navigate("/app/study/quiz/new")}>
       {job.jobId ? (
         <JobProgress job={job} />
       ) : (
@@ -228,12 +238,13 @@ export default function QuizSetup() {
           )}
 
           <button type="submit" disabled={submitting}
-            className="btn-seal inline-flex items-center justify-center gap-2 self-start disabled:opacity-60 disabled:cursor-not-allowed">
+            className="btn-seal qz-submit inline-flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed">
             {submitting ? <Spinner size={15} /> : <Icon name="Zap" size={15} />}
             {submitting ? "Đang gửi yêu cầu…" : "Tạo quiz"}
           </button>
         </form>
       )}
+      </QuizLayout>
     </StudyShell>
   );
 }
@@ -316,6 +327,48 @@ function JobProgress({ job }) {
           </button>
         )}
       </div>
+    </div>
+  );
+}
+
+/** V7 practice layout: what a session is (left), the setup itself (right). Facts only: every
+ * line below describes what the quiz flow really does. */
+function QuizLayout({ doc, onDoiTaiLieu, children }) {
+  const ten = doc?.title;
+  return (
+    <div className="qz-layout">
+      <section className="qz-intro" aria-labelledby="qz-intro-title">
+        <span className="qz-intro__badge" aria-hidden="true"><Icon name="ClipboardCheck" size={22} /></span>
+        <p className="qz-intro__tag">{ten || "Chưa chọn tài liệu"}</p>
+        <h2 id="qz-intro-title" className="qz-intro__title">Hiểu khái niệm,<br />không chỉ nhớ đáp án.</h2>
+        <p className="qz-intro__body">
+          Đề được ra từ chính tài liệu của bạn. Mỗi câu giữ liên kết tới đoạn văn nguồn, để bạn quay
+          lại đúng phần còn vướng.
+        </p>
+        <ul className="qz-facts">
+          <li><strong>Đề từ tài liệu của bạn</strong><span>Không dùng bộ câu hỏi soạn sẵn</span></li>
+          <li><strong>Không giới hạn thời gian</strong><span>Bạn tự quyết nhịp làm</span></li>
+          <li><strong>Giải thích từng câu</strong><span>Kèm đoạn nguồn để đối chiếu</span></li>
+          <li><strong>Ôn đúng chỗ</strong><span>Khái niệm chưa vững vào lịch Ôn tập</span></li>
+        </ul>
+        {ten && (
+          <div className="qz-source">
+            <strong>Nguồn học</strong>
+            <span>{ten}</span>
+          </div>
+        )}
+      </section>
+      <section className="qz-setup" aria-labelledby="qz-setup-title">
+        <h2 id="qz-setup-title" className="qz-setup__title">Thiết lập phiên luyện</h2>
+        {ten && onDoiTaiLieu && (
+          <div className="qz-chosen">
+            <span className="qz-chosen__label">Tài liệu</span>
+            <span className="qz-chosen__name">{ten}</span>
+            <button type="button" className="qz-chosen__change" onClick={onDoiTaiLieu}>Đổi tài liệu</button>
+          </div>
+        )}
+        {children}
+      </section>
     </div>
   );
 }

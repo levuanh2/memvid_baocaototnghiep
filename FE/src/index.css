@@ -94,6 +94,7 @@
   }
 
   html.dark {
+    color-scheme: dark; /* native checkboxes, scrollbars and selects follow the theme (agy QA) */
     --bg-base:     #151810;
     --bg-sidebar:  #21261A;
     --bg-card:     #21261A;
@@ -589,7 +590,118 @@
   @media (min-width: 768px) {
     .profile-section { grid-template-columns: 168px minmax(0, 1fr); gap: 28px; }
   }
+  .profile-section--standalone { border-top: none; padding-top: 0; }
   .profile-sections .pill-action { min-height: 44px; }
+
+  /* V7 gap F1: 5-tab settings layout + switches */
+  .settings-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .settings-nav {
+    display: flex;
+    flex-direction: row;
+    gap: 6px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    max-width: 100%;
+  }
+  .settings-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    flex-shrink: 0;
+    text-align: left;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .settings-tab:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+  .settings-tab[aria-selected="true"] {
+    background: var(--brand-soft);
+    color: var(--text-primary);
+    font-weight: 700;
+  }
+  html.dark .settings-tab[aria-selected="true"] {
+    background: var(--accent-subtle);
+  }
+  .settings-tab:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  @media (min-width: 768px) {
+    .settings-layout {
+      grid-template-columns: 224px minmax(0, 1fr);
+      gap: 28px;
+      align-items: start;
+    }
+    .settings-nav {
+      flex-direction: column;
+      gap: 4px;
+      overflow-x: visible;
+      padding-bottom: 0;
+    }
+    .settings-tab {
+      width: 100%;
+    }
+  }
+
+  .settings-switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    width: 48px;
+    min-width: 48px;
+    height: 44px;
+    padding: 0;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+  }
+  .settings-switch::before {
+    content: "";
+    display: block;
+    width: 48px;
+    height: 28px;
+    border-radius: 999px;
+    background: var(--border-strong);
+    transition: background-color 0.15s ease;
+  }
+  .settings-switch[aria-checked="true"]::before {
+    background: var(--accent-cta);
+  }
+  .settings-switch__thumb {
+    position: absolute;
+    left: 3px;
+    top: 11px;
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    background: var(--bg-card);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+    transition: transform 0.15s ease;
+  }
+  .settings-switch[aria-checked="true"] .settings-switch__thumb {
+    transform: translateX(20px);
+    background: var(--on-primary);
+  }
+  html.dark .settings-switch[aria-checked="true"] .settings-switch__thumb {
+    background: var(--text-inverse);
+  }
+  .settings-switch:focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: 10px;
+  }
 
   /* Wave 8 cleanup: `.sidebar-tab`/`.sidebar-tab-active` removed — grep-
      confirmed zero JSX consumers (superseded by WorkspaceTabs.jsx). */
@@ -1331,7 +1443,7 @@
 .workspace-mode-hint__ok:hover { background: var(--bg-sidebar); }
 .workspace-mode-hint__ok:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .workspace-mode-select select:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-@media (max-width: 1599px) {
+@media (max-width: 1365px) { /* V7: was 1599px (tabs from 1366px inside the app frame) */
   .workspace-global-header .workspace-mode-switch { display: none; }
   .workspace-mode-select { display: flex; margin-inline: auto; }
 }

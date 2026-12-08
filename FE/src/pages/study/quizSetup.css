@@ -1,0 +1,39 @@
+/* V7 practice setup (owner, 2026-12-07), after the reference design. */
+.qz-layout { display: grid; gap: 24px; grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr); align-items: start; }
+@media (max-width: 1023px) {
+  .qz-layout { grid-template-columns: minmax(0, 1fr); }
+  /* One column: the intro stays first (DOM and reading order agree) but drops the fact list, so
+     the setup comes into view sooner. */
+  .qz-facts { display: none; }
+}
+.qz-intro, .qz-setup { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 14px; padding: 28px; }
+@media (max-width: 640px) { .qz-intro, .qz-setup { padding: 20px; } }
+.qz-intro__badge { display: inline-grid; place-items: center; width: 50px; height: 50px; border-radius: 12px; background: var(--bg-elevated); color: var(--text-primary); }
+.qz-intro__tag { display: inline-block; margin-top: 20px; padding: 4px 9px; border-radius: 6px; background: var(--brand-soft); color: var(--text-primary); font-size: 13px; font-weight: 600; max-width: 100%; overflow-wrap: anywhere; }
+html.dark .qz-intro__tag { background: var(--accent-subtle); }
+.qz-intro__title { margin-top: 18px; font-family: var(--font-display); font-size: 24px; font-weight: 800; line-height: 1.3; color: var(--text-primary); }
+.qz-intro__body { margin-top: 14px; max-width: 62ch; color: var(--text-secondary); line-height: 1.7; }
+.qz-facts { margin-top: 22px; display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 640px) { .qz-facts { grid-template-columns: minmax(0, 1fr); } }
+.qz-facts li { display: grid; gap: 6px; padding: 14px; border-radius: 8px; background: var(--bg-sidebar); }
+.qz-facts strong { font-size: 15px; color: var(--text-primary); }
+.qz-facts span { font-size: 14px; color: var(--text-secondary); }
+.qz-source { margin-top: 22px; display: grid; gap: 6px; padding: 14px 18px; border-radius: 0 8px 8px 0; background: var(--brand-soft); box-shadow: inset 3px 0 0 var(--brand); color: var(--text-primary); }
+html.dark .qz-source { background: var(--accent-subtle); }
+.qz-setup__title { margin-bottom: 20px; font-family: var(--font-display); font-size: 20px; font-weight: 700; color: var(--text-primary); }
+.qz-docs { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+.qz-doc { min-width: 0; min-height: 52px; padding: 10px 14px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-card); }
+.qz-doc:not(:disabled):hover { border-color: var(--border-strong); background: var(--bg-hover); }
+.qz-doc:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.qz-doc .text-body-lg { font-size: 15px; }
+.qz-submit { width: 100%; min-height: 48px; border-radius: 8px; }
+.qz-intro__tag { display: block; width: fit-content; }
+.qz-facts li { background: var(--bg-base); }
+.qz-chosen { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; margin-bottom: 22px; padding-bottom: 18px; border-bottom: 1px solid var(--border-color); }
+.qz-chosen__label { grid-column: 1 / -1; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
+.qz-chosen__name { font-weight: 700; color: var(--text-primary); overflow-wrap: anywhere; }
+.qz-chosen__change { min-height: 40px; padding: 0 12px; border: 1px solid var(--border-color); border-radius: 8px; font-size: 14px; font-weight: 600; color: var(--text-primary); }
+.qz-chosen__change:hover { background: var(--bg-hover); }
+.qz-chosen__change:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+/* Last so it wins over `.qz-facts { display: grid }` above (agy QA: equal specificity). */
+@media (max-width: 1023px) { .qz-facts { display: none; } }

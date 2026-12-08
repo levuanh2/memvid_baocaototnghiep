@@ -24,6 +24,7 @@ const CommandPalette = lazy(() => import("./components/palette/CommandPalette"))
 const Login = lazy(() => import("./pages/Login"));
 const Register = lazy(() => import("./pages/Register"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword"));
+const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
 // V9.3 P2c: labelled preview, public, never part of sign-in (owner D3).
 const Onboarding = lazy(() => import("./pages/Onboarding"));
 const Workspace = lazy(() => import("./pages/Workspace"));
@@ -37,6 +38,10 @@ const ReviewGuide = lazy(() => import("./pages/study/ReviewGuide"));
 const Practice = lazy(() => import("./pages/study/Practice"));
 const LearningProgress = lazy(() => import("./pages/study/LearningProgress"));
 const ProfilePage = lazy(() => import("./pages/ProfilePage"));
+// V7 (owner, 2026-12-07): review schedule and notifications.
+const ReviewSchedule = lazy(() => import("./pages/study/ReviewSchedule"));
+const Notifications = lazy(() => import("./pages/study/Notifications"));
+const Guide = lazy(() => import("./pages/study/Guide"));
 
 /** Cùng một khung tải cho mọi lần đổi route lazy — một dòng, không layout
  * shift lớn vì các trang này đều tự vẽ khung xương/tiêu đề riêng ngay khi mount;
@@ -72,6 +77,7 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/reset-password" element={<ResetPassword />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/onboarding" element={<Onboarding />} />
         <Route
           path="/app"
@@ -89,6 +95,9 @@ export default function App() {
         <Route path="/app/study/quiz/new" element={<ProtectedRoute><QuizSetup /></ProtectedRoute>} />
         <Route path="/app/study/quiz/:quizId" element={<ProtectedRoute><QuizTaking /></ProtectedRoute>} />
         <Route path="/app/study/result/:attemptId" element={<ProtectedRoute><QuizResult /></ProtectedRoute>} />
+        <Route path="/app/study/review" element={<ProtectedRoute><ReviewSchedule /></ProtectedRoute>} />
+        <Route path="/app/notifications" element={<ProtectedRoute><Notifications /></ProtectedRoute>} />
+        <Route path="/app/guide" element={<ProtectedRoute><Guide /></ProtectedRoute>} />
         <Route path="/app/study/review/:attemptId" element={<ProtectedRoute><ReviewGuide /></ProtectedRoute>} />
         <Route path="/app/study/practice/:quizId" element={<ProtectedRoute><Practice /></ProtectedRoute>} />
         <Route path="/app/study/progress" element={<ProtectedRoute><LearningProgress /></ProtectedRoute>} />

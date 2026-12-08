@@ -9,21 +9,20 @@ import { registerAndEnterApp } from "./fixtures.js";
 import { chooseMode } from "../e2e-fixture/workspaceMode.js";
 
 const STORAGE_KEY = "memvid-theme";
+// V7 (owner reference, 2026-12-07): from 1024px the one theme button is in the app top bar;
+// below 1024px it is the "Công cụ học" menu item. Exactly one at every width, as before.
+const DESKTOP_TOGGLE = ".app-topbar button[aria-label^=\"Chuyển sang nền\"]";
 const LIGHT_LABEL = "Chuyển sang nền tối";
 const DARK_LABEL = "Chuyển sang nền sáng";
 const MIN_TARGET = 40;
 
-// Round 8.1 (R8-001): the header stays compact through 1100px (index.css
-// `@media (max-width: 1100px)`), so 1024 and 1100 are compact widths and the
-// desktop toggle first appears at 1101.
 const MOBILE_TABLET = [
   { name: "390x844", width: 390, height: 844 },
   { name: "768x1024", width: 768, height: 1024 },
-  { name: "1024x768", width: 1024, height: 768 },
-  { name: "1100x768", width: 1100, height: 768 },
+  { name: "1023x768", width: 1023, height: 768 },
 ];
 const DESKTOP = [
-  { name: "1101x768", width: 1101, height: 768 },
+  { name: "1024x768", width: 1024, height: 768 },
   { name: "1440x1024", width: 1440, height: 1024 },
 ];
 
@@ -42,9 +41,9 @@ test.describe("mobile/tablet: exactly one reachable theme action", () => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       await registerAndEnterApp(page);
 
-      // The desktop theme button carries `hidden lg:inline-flex`, and the compact header rule
-      // hides it through 1100px -- real CSS cascade, not a JS branch.
-      const desktopToggle = page.locator("header .workspace-theme-toggle");
+      // Below 1024px the workspace renders no app top bar (MainLayout `desktopFrame`):
+      // the menu item is the only theme action.
+      const desktopToggle = page.locator(DESKTOP_TOGGLE);
       await expect(desktopToggle).toBeHidden();
 
       await openOverflow(page);
@@ -58,7 +57,7 @@ test.describe("mobile/tablet: exactly one reachable theme action", () => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       await registerAndEnterApp(page);
 
-      const desktopToggle = page.locator("header .workspace-theme-toggle");
+      const desktopToggle = page.locator(DESKTOP_TOGGLE);
       await expect(desktopToggle).toBeVisible();
 
       // The overflow trigger itself is phone/tablet-only chrome; at these
@@ -150,7 +149,7 @@ test.describe("mobile: real Light<->Dark via the real control", () => {
     expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth + 1);
   });
 
-  test("resizing across the 1100<->1101 breakpoint keeps theme state and exactly one trigger at each step", async ({ page }) => {
+  test("resizing across the 1023<->1024 breakpoint keeps theme state and exactly one trigger at each step", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await registerAndEnterApp(page);
 
@@ -159,13 +158,13 @@ test.describe("mobile: real Light<->Dark via the real control", () => {
     const html = page.locator("html");
     await expect(html).toHaveClass(/dark/);
 
-    await page.setViewportSize({ width: 1101, height: 768 });
+    await page.setViewportSize({ width: 1024, height: 768 });
     await expect(html).toHaveClass(/dark/);
-    await expect(page.locator("header .workspace-theme-toggle")).toBeVisible();
+    await expect(page.locator(DESKTOP_TOGGLE)).toBeVisible();
 
-    await page.setViewportSize({ width: 1100, height: 768 });
+    await page.setViewportSize({ width: 1023, height: 768 });
     await expect(html).toHaveClass(/dark/);
-    await expect(page.locator("header .workspace-theme-toggle")).toBeHidden();
+    await expect(page.locator(DESKTOP_TOGGLE)).toBeHidden();
   });
 
   test("does not remount the workspace shell (tab state survives the click)", async ({ page }) => {
@@ -189,7 +188,7 @@ test.describe("desktop: toggle unaffected", () => {
     await registerAndEnterApp(page);
 
     await expect(page.locator('[role="group"][aria-label="Chế độ sáng/tối"]')).toHaveCount(0);
-    const toggle = page.locator("header .workspace-theme-toggle");
+    const toggle = page.locator(DESKTOP_TOGGLE);
     await expect(toggle).toHaveCount(1);
     await expect(toggle).toBeVisible();
     await expect(toggle).toHaveAttribute("aria-label", LIGHT_LABEL);
@@ -200,6 +199,6 @@ test.describe("desktop: toggle unaffected", () => {
 
     await page.reload();
     await expect(page.locator("html")).toHaveClass(/dark/);
-    await expect(page.locator("header .workspace-theme-toggle")).toHaveAttribute("aria-label", DARK_LABEL);
+    await expect(page.locator(DESKTOP_TOGGLE)).toHaveAttribute("aria-label", DARK_LABEL);
   });
 });

@@ -39,6 +39,7 @@ beforeAll(() => {
 });
 
 vi.mock("react-router-dom", () => ({
+  useLocation: () => ({ pathname: "/app" }),
   Link: ({ children, to, ...rest }) => <a href={to} {...rest}>{children}</a>,
   useNavigate: () => vi.fn(),
 }));
@@ -114,33 +115,27 @@ describe("MainLayout — mobile/tablet theme control reachability", () => {
     expect(matches).toHaveLength(1);
   });
 
-  it("at 1440 the compact theme action remains in the CSS-hidden extra-actions group", async () => {
+  it("at 1440 the menu has no theme action: the app top bar has the only one (V7)", async () => {
     await render({ width: 1440 });
     await openOverflowMenu();
-    const item = themeMenuItem();
-    expect(item).toBeTruthy();
-    // The Round 8.1 header extends compact mode beyond Tailwind's lg
-    // boundary. The extra group is hidden by default and enabled only by
-    // the measured <=1100px media contract in index.css.
-    expect(item.closest(".study-tools-menu__extra")).toBeTruthy();
+    expect(themeMenuItem()).toBeFalsy();
   });
 
   // V6 header (owner decision): the desktop header has ONE theme control, named like the
   // phone menu item (the next action), in place of the two-button "Nền sáng / Nền tối" group.
+  // V7: from 1024px that one control lives in the shared top bar (AppTopbar) above the header.
   it("the desktop header has one theme button, named by its next action, and it switches the theme", async () => {
     await render({ width: 1440 });
     expect(container.querySelector('[role="group"][aria-label="Chế độ sáng/tối"]')).toBeNull();
-    const buttons = container.querySelectorAll("header .workspace-theme-toggle");
+    const buttons = container.querySelectorAll(".app-topbar button[aria-label^=\"Chuyển sang nền\"]");
     expect(buttons).toHaveLength(1);
     const button = buttons[0];
-    expect(button.className).toMatch(/hidden/);
-    expect(button.className).toMatch(/lg:inline-flex/);
     expect(button.getAttribute("aria-label")).toBe(LIGHT_LABEL);
 
     await act(async () => { button.click(); });
     expect(document.documentElement.classList.contains("dark")).toBe(true);
     expect(localStorage.getItem(STORAGE_KEY)).toBe("dark");
-    expect(container.querySelector("header .workspace-theme-toggle").getAttribute("aria-label")).toBe(DARK_LABEL);
+    expect(container.querySelector(".app-topbar button[aria-label^=\"Chuyển sang nền\"]").getAttribute("aria-label")).toBe(DARK_LABEL);
   });
 
   it("the header no longer has its own keyboard-shortcut button", async () => {

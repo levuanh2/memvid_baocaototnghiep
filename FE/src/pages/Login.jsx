@@ -56,12 +56,17 @@ export default function Login() {
 
   return (
     <AuthFrame
+      kicker="Chào mừng bạn quay lại"
       title="Đăng nhập"
-      lede="Tiếp tục làm việc với tài liệu của bạn."
+      lede="Tiếp tục làm việc với tài liệu và sơ đồ kiến thức của bạn."
       footer={(
-        <p className="auth-switch">
-          Chưa có tài khoản? <Link to={`/register${nextQuery}`}>Tạo tài khoản</Link>
-        </p>
+        <>
+          <p className="auth-switch">
+            <span>Chưa có tài khoản?</span>
+            <Link to={`/register${nextQuery}`}>Tạo tài khoản</Link>
+          </p>
+          <Link to="/" className="auth-back">← Về trang giới thiệu</Link>
+        </>
       )}
     >
       <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
@@ -102,6 +107,9 @@ export default function Login() {
             onChange={(e) => setPassword(e.target.value)}
             className="input-surface" />
         </label>
+        <div className="auth-forgot-row">
+          <Link to="/forgot-password" className="auth-forgot">Quên mật khẩu?</Link>
+        </div>
 
         {ghiChuMat && (
           <p role="alert" className="auth-status">

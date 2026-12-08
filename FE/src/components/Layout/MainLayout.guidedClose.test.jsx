@@ -17,6 +17,7 @@ beforeAll(() => {
 });
 
 vi.mock("react-router-dom", () => ({
+  useLocation: () => ({ pathname: "/app" }),
   Link: ({ children, to, ...rest }) => <a href={to} {...rest}>{children}</a>,
   useNavigate: () => vi.fn(),
 }));
