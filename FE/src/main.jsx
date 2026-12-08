@@ -7,6 +7,9 @@ import App from "./App";
 import ErrorBoundary from "./components/ui/ErrorBoundary";
 import "./index.css";
 import { applyMotionPreference, readMotionPreference } from "./utils/motionPreference";
+import { installStaleChunkReload } from "./utils/staleChunkReload";
+
+installStaleChunkReload();
 
 // V93-F4 (#232 review P2): mark <html data-motion> before the first render, so a saved
 // "Giảm chuyển động" holds from the first paint, not only after App mounts.
