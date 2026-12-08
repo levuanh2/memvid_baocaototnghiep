@@ -193,6 +193,7 @@ Khung, thanh bên, thanh trên và cả 13 route đã theo bản mẫu trong PR 
 | 1366–1599px: nút Nguồn / Dẫn chứng / Tập trung chỉ có biểu tượng | cùng lý do | đã chốt 08/12 |
 | Nút ghi "Tải tài liệu lên", "Sơ đồ tư duy" thay vì "Thêm tài liệu", "Sơ đồ" | quy tắc chữ V4.1 | chờ chủ dự án |
 | Không gian học dưới 1024px dùng thanh đầu cũ | giữ các test điện thoại đã đạt | chờ chủ dự án |
+| Ô "độ vững" và biểu đồ "Độ vững qua các phiên học" đổi thành "Điểm trung bình bài đã chấm" và "Điểm qua các bài đã chấm" | số liệu là điểm bài kiểm tra (`average_percentage`, `percentage`), không phải mức nắm khái niệm; gọi "độ vững" sẽ gây hiểu nhầm | đổi 08/12, chủ dự án có thể chọn lại |
 | Có chế độ tối | StudyMap đã có từ trước | giữ |
 
 Danh sách đầy đủ các quy tắc test bị giữ, sửa hay nới nằm trong `studymap-qa-execution/v7-redesign/e2e-rule-ledger.md`.

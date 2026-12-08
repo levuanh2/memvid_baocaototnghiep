@@ -12,7 +12,7 @@ export default function StatRow({ stats, loading = false }) {
     { id: "week", nhan: "Thời gian làm bài tuần này", gia: stats.weekMinutes, donVi: " phút" },
     { id: "due", nhan: "Mục cần ôn hôm nay", gia: stats.dueToday, donVi: "" },
     {
-      id: "mastery", nhan: "Độ vững trung bình",
+      id: "mastery", nhan: "Điểm trung bình bài đã chấm",
       gia: stats.averagePercentage == null ? null : Math.round(stats.averagePercentage), donVi: "%",
       trong: stats.noGradedYet ? "Chưa có bài chấm xong" : null,
     },

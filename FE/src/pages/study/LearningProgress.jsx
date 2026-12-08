@@ -47,7 +47,7 @@ function MasteryTrack({ first, current }) {
 function MasteryTrend({ attempts }) {
   const pts = diemDoVung(attempts);
   if (pts.length < 2) {
-    return <p className="text-body text-text-secondary">Cần ít nhất 2 bài chấm xong để vẽ độ vững qua các phiên.</p>;
+    return <p className="text-body text-text-secondary">Cần ít nhất 2 bài chấm xong để vẽ điểm qua các bài.</p>;
   }
   const W = 600, H = 160, L = 34, R = 12, T = 10, B = 22;
   const x = (i) => L + (i * (W - L - R)) / (pts.length - 1);
@@ -56,7 +56,7 @@ function MasteryTrend({ attempts }) {
   return (
     <>
       <svg className="lp-trend" viewBox={`0 0 ${W} ${H}`} role="img"
-        aria-label={`Độ vững qua ${pts.length} bài: từ ${Math.round(pts[0].percentage)}% đến ${Math.round(pts.at(-1).percentage)}%`}>
+        aria-label={`Điểm qua ${pts.length} bài đã chấm: từ ${Math.round(pts[0].percentage)}% đến ${Math.round(pts.at(-1).percentage)}%`}>
         {[0, 50, 100].map((v) => (
           <g key={v} className="lp-trend__grid">
             <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} />
@@ -159,7 +159,7 @@ export default function LearningProgress() {
 
           {attempts.length > 0 && (
             <section className="lp-section" aria-labelledby="lp-trend">
-              <h2 id="lp-trend" className="lp-h2 font-display">Độ vững qua các phiên học</h2>
+              <h2 id="lp-trend" className="lp-h2 font-display">Điểm qua các bài đã chấm</h2>
               <MasteryTrend attempts={allAttempts} />
             </section>
           )}

@@ -49,7 +49,7 @@ for (const width of [390, 1440]) {
     await expect(row.locator('[data-stat="week"] dd')).toHaveText("20 phút");
     await expect(row.locator('[data-stat="due"] dd')).toHaveText("2");
     await expect(row.locator('[data-stat="mastery"] dd')).toHaveText("63%");
-    const chart = page.getByRole("img", { name: "Độ vững qua 3 bài: từ 45% đến 80%" });
+    const chart = page.getByRole("img", { name: "Điểm qua 3 bài đã chấm: từ 45% đến 80%" });
     await expect(chart).toBeVisible();
     await expect(chart.locator("circle")).toHaveCount(3);
     expect(await noOverflow(page)).toBe(true);
