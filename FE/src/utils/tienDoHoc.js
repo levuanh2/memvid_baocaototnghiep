@@ -86,3 +86,24 @@ export function ngayLam(a) {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" });
 }
+
+/** Graded, fully scored attempts, oldest first: the points of the mastery-over-time chart. */
+export function diemDoVung(attempts) {
+  return (attempts || [])
+    .filter((a) => a.status === "graded" && a.grading_complete !== false && a.percentage != null && a.submitted_at)
+    .sort((a, b) => Date.parse(a.submitted_at) - Date.parse(b.submitted_at));
+}
+
+/**
+ * The V7 four-stat row from real responses. A missing response gives null (shown as
+ * "Chưa tải được"), never 0. weekly.days[].minutes counts submitted quiz time only.
+ */
+export function tinhSoLieu({ overview, weekly, queue } = {}) {
+  return {
+    documents: overview ? overview.document_count : null,
+    weekMinutes: weekly?.days ? weekly.days.reduce((s, d) => s + (Number(d.minutes) || 0), 0) : null,
+    dueToday: Array.isArray(queue) ? queue.length : null,
+    averagePercentage: overview ? overview.average_percentage : null,
+    noGradedYet: Boolean(overview) && overview.average_percentage == null,
+  };
+}

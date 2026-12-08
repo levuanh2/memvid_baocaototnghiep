@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import StudyShell from "../../components/study/StudyShell";
 import { Icon } from "../../components/ui/Icon";
 import { toast } from "../../components/ui/Toaster";
-import { getReviewCalendar, getReviewQueue, localDate, markReviewed } from "../../utils/v7Api";
+import { getReviewCalendar, getReviewQueue, localDate, markReviewed, rescheduleReview } from "../../utils/v7Api";
 import { moTaLoi } from "../../utils/studyApi";
 import { REVIEW_CHANGED } from "../../study/useReviewQueueCount";
 import "./dashboard.css";
@@ -25,6 +25,10 @@ export default function ReviewSchedule() {
   const [thang, setThang] = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; });
   const [lich, setLich] = useState({ dangTai: true, loi: null, days: [] });
   const [dangLuu, setDangLuu] = useState(null);
+  // Flip-card session: index into the queue, null when closed. "Đã ôn" removes the item, so
+  // the same index then points at the next one; "Để sau" moves the index on.
+  const [phien, setPhien] = useState(null);
+  const [doiLich, setDoiLich] = useState(null); // { id, ngay } while the date picker is open
   const luot = useRef(0);
   // One Idempotency-Key per item until the server confirms it: a retry after a lost response
   // (even past midnight) reuses it, so one review never advances the spacing twice.
@@ -70,8 +74,29 @@ export default function ReviewSchedule() {
     }
   };
 
+  const luuLich = async () => {
+    const { id, ngay } = doiLich;
+    const item = hangDoi.items.find((i) => i.id === id);
+    setDangLuu(id);
+    try {
+      await rescheduleReview(id, ngay);
+      setDoiLich(null);
+      setHangDoi((h) => ({ ...h, items: h.items.filter((i) => i.id !== id) }));
+      window.dispatchEvent(new Event(REVIEW_CHANGED));
+      taiLich(thang.y, thang.m);
+      const [y, m, d] = ngay.split("-");
+      toast(`Đã dời “${item?.topic || "mục ôn"}” sang ${d}/${m}/${y}.`, { type: "success" });
+    } catch (e) {
+      toast(moTaLoi(e, "Chưa đổi được lịch ôn. Thử lại."), { type: "error" });
+    } finally {
+      setDangLuu(null);
+    }
+  };
+
   const items = hangDoi.items;
   const phut = items.reduce((s, i) => s + (Number(i.est_minutes) || 0), 0);
+  const ngayMai = (() => { const d = new Date(); d.setDate(d.getDate() + 1); return localDate(d); })();
+  const ngayToiDa = (() => { const d = new Date(); d.setDate(d.getDate() + 365); return localDate(d); })();
 
   return (
     <StudyShell
@@ -101,9 +126,10 @@ export default function ReviewSchedule() {
                   : "Làm một bài quiz để StudyMap biết khái niệm nào cần ôn và xếp lịch cho bạn."}
               </p>
               {items.length > 0 ? (
-                <a href="#rv-queue" className="btn-seal rv-hero__cta">
+                <button type="button" className="btn-seal rv-hero__cta" onClick={() => setPhien(0)}
+                  aria-controls="rv-session" aria-expanded={phien != null}>
                   <Icon name="Play" size={16} aria-hidden="true" /> Bắt đầu phiên ôn
-                </a>
+                </button>
               ) : (
                 <Link to="/app/study/quiz/new" className="btn-seal rv-hero__cta">
                   <Icon name="ClipboardCheck" size={16} aria-hidden="true" /> Làm một bài quiz
@@ -112,6 +138,11 @@ export default function ReviewSchedule() {
             </div>
             <span className="rv-hero__badge" aria-hidden="true"><Icon name="Repeat" size={30} /></span>
           </section>
+
+          {phien != null && (
+            <PhienLatThe items={items} viTri={phien} dangLuu={dangLuu}
+              onDaOn={daOn} onDeSau={() => setPhien((p) => p + 1)} onDong={() => setPhien(null)} />
+          )}
 
           <section id="rv-queue" className="rv-card" aria-labelledby="rv-queue-title">
             <div className="rv-card__head">
@@ -136,12 +167,32 @@ export default function ReviewSchedule() {
                       {it.est_minutes ? <span>{it.est_minutes} phút</span> : null}
                       <span className="rv-tag" data-status={it.status}>{NHAN_TRANG_THAI[it.status] || "Đến hạn"}</span>
                     </span>
-                    <button type="button" className="btn-secondary rv-queue__done" disabled={dangLuu === it.id}
-                      onClick={() => daOn(it)}>
-                      <Icon name="Check" size={14} aria-hidden="true" />
-                      {dangLuu === it.id ? "Đang lưu…" : "Đã ôn"}
-                      <span className="sr-only"> {it.topic}</span>
-                    </button>
+                    <span className="rv-queue__actions">
+                      <button type="button" className="btn-secondary rv-queue__done" disabled={dangLuu === it.id}
+                        onClick={() => daOn(it)}>
+                        <Icon name="Check" size={14} aria-hidden="true" />
+                        {dangLuu === it.id ? "Đang lưu…" : "Đã ôn"}
+                        <span className="sr-only"> {it.topic}</span>
+                      </button>
+                      <button type="button" className="btn-secondary rv-queue__move"
+                        aria-expanded={doiLich?.id === it.id} aria-controls={`rv-move-${it.id}`}
+                        onClick={() => setDoiLich(doiLich?.id === it.id ? null : { id: it.id, ngay: ngayMai })}>
+                        <Icon name="Calendar" size={14} aria-hidden="true" /> Điều chỉnh lịch
+                        <span className="sr-only"> {it.topic}</span>
+                      </button>
+                    </span>
+                    {doiLich?.id === it.id && (
+                      <form id={`rv-move-${it.id}`} className="rv-move"
+                        onSubmit={(e) => { e.preventDefault(); luuLich(); }}>
+                        <label htmlFor={`rv-move-date-${it.id}`}>Ôn lại vào ngày</label>
+                        <input id={`rv-move-date-${it.id}`} type="date" required min={ngayMai} max={ngayToiDa}
+                          value={doiLich.ngay} onChange={(e) => setDoiLich({ id: it.id, ngay: e.target.value })} />
+                        <button type="submit" className="btn-seal" disabled={dangLuu === it.id}>
+                          {dangLuu === it.id ? "Đang lưu…" : "Lưu lịch"}
+                        </button>
+                        <button type="button" className="btn-secondary" onClick={() => setDoiLich(null)}>Hủy</button>
+                      </form>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -222,6 +273,71 @@ function LichThang({ thang, setThang, lich, onThuLai }) {
       <div className="rv-cal__foot">
         <span>{new Date().toLocaleDateString("vi-VN")}</span>
         <span>{lich.dangTai ? "Đang tải…" : `${tong} lượt ôn trong tháng`}</span>
+      </div>
+    </section>
+  );
+}
+
+// One due item at a time: recall first (front), then flip to the reason and the review tasks
+// the plan stored (back). Older queue responses without reason/review_tasks still flip, to a
+// link to the full review guide.
+function PhienLatThe({ items, viTri, dangLuu, onDaOn, onDeSau, onDong }) {
+  const [lat, setLat] = useState(false);
+  const it = items[viTri];
+  const tieuDe = useRef(null);
+  useEffect(() => { setLat(false); tieuDe.current?.focus(); }, [it?.id]);
+
+  if (!it) {
+    return (
+      <section id="rv-session" className="rv-card rv-session" aria-labelledby="rv-session-title">
+        <h2 id="rv-session-title" ref={tieuDe} tabIndex={-1} className="rv-card__title">
+          {items.length ? "Đã xem hết thẻ trong phiên này." : "Xong phiên ôn hôm nay."}
+        </h2>
+        <p className="rv-session__hint">
+          {items.length ? `Còn ${items.length} mục để sau trong hàng đợi bên dưới.` : "Lần ôn tiếp theo đã được xếp lịch."}
+        </p>
+        <button type="button" className="btn-secondary" onClick={onDong}>Đóng phiên ôn</button>
+      </section>
+    );
+  }
+  const tasks = Array.isArray(it.review_tasks) ? it.review_tasks : [];
+  return (
+    <section id="rv-session" className="rv-card rv-session" aria-labelledby="rv-session-title">
+      <div className="rv-card__head">
+        <p className="rv-eyebrow">Thẻ {viTri + 1}/{items.length}</p>
+        <button type="button" className="icon-btn" onClick={onDong} aria-label="Đóng phiên ôn">
+          <Icon name="X" size={16} aria-hidden="true" />
+        </button>
+      </div>
+      <div className="rv-flip" data-flipped={lat ? "true" : undefined}>
+        <div className="rv-flip__face rv-flip__front" aria-hidden={lat || undefined}>
+          <h2 id="rv-session-title" ref={tieuDe} tabIndex={-1} className="rv-flip__topic">{it.topic}</h2>
+          <p className="rv-session__doc">{it.document_title}</p>
+          <p className="rv-session__hint">Tự nhớ lại trước: khái niệm này nói gì, dùng khi nào? Rồi lật thẻ để kiểm tra.</p>
+        </div>
+        <div className="rv-flip__face rv-flip__back" aria-hidden={!lat || undefined}>
+          {it.reason && <p className="rv-session__reason">{it.reason}</p>}
+          {tasks.length > 0 && (
+            <ul className="rv-session__tasks">{tasks.map((t, i) => <li key={i}>{t}</li>)}</ul>
+          )}
+          {it.attempt_id && (
+            <Link to={`/app/study/review/${encodeURIComponent(it.attempt_id)}`} className="dash-link" tabIndex={lat ? 0 : -1}>
+              Mở hướng dẫn ôn đầy đủ
+            </Link>
+          )}
+        </div>
+      </div>
+      <div className="rv-session__actions">
+        {!lat ? (
+          <button type="button" className="btn-seal" onClick={() => setLat(true)}>
+            <Icon name="RotateCcw" size={16} aria-hidden="true" /> Lật thẻ
+          </button>
+        ) : (
+          <button type="button" className="btn-seal" disabled={dangLuu === it.id} onClick={() => onDaOn(it)}>
+            <Icon name="Check" size={16} aria-hidden="true" /> {dangLuu === it.id ? "Đang lưu…" : "Đã ôn"}
+          </button>
+        )}
+        <button type="button" className="btn-secondary" onClick={onDeSau}>Để sau</button>
       </div>
     </section>
   );

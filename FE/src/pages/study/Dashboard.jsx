@@ -12,7 +12,8 @@ import {
 import { getRecentActivity, getReviewQueue, getWeeklyActivity, localDate, weekStart } from "../../utils/v7Api";
 import { chiaMuc, coTheTiepTuc, loc, sapXep, tenHienThi } from "../../utils/thuVienTaiLieu";
 import { tiepTucHoc } from "../../utils/tiepTucHoc";
-import { baiLam } from "../../utils/tienDoHoc";
+import { baiLam, tinhSoLieu } from "../../utils/tienDoHoc";
+import StatRow from "../../components/study/StatRow";
 import "./dashboard.css";
 
 // V7 Tổng quan (owner, 2026-12-07): the reference design's dashboard, from real data only.
@@ -115,6 +116,8 @@ function TongQuan({ user }) {
             <ResumeHero dangHoc={mucHienThi.tiepTucHoc} onMo={moBeMat} />
             <NhipHomNay dangHoc={mucHienThi.tiepTucHoc} nhip={nhip} onMo={moBeMat} />
           </div>
+          <StatRow loading={tienDo.dangTai || nhip.dangTai}
+            stats={tinhSoLieu({ overview: tienDo.overview, weekly: nhip.weekly, queue: nhip.queue })} />
           <TiepTucTaiLieu docs={[mucHienThi.tiepTucHoc, ...mucHienThi.hocGanDay].filter(Boolean).slice(0, SO_TIEP_TUC)}
             onMo={moBeMat} />
         </>

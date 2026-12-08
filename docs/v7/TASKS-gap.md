@@ -57,6 +57,11 @@ Trả về (mặc định khi người dùng chưa lưu gì):
 Mỗi mục trong `GET /api/notifications` có thêm `"category"`:
 `"study"` cho `review_due`, `mindmap_*`, `summary_*`; `"system"` cho `ingest_*`.
 
+### `GET /api/review/queue` thêm 2 trường (bổ sung 2026-12-08)
+
+Mỗi item thêm `"reason"` (chuỗi, từ `item.reason`) và `"review_tasks"` (danh sách chuỗi, tối đa 5,
+từ `review_tasks_json`). Các trường cũ giữ nguyên. Đây là mặt sau của thẻ lật ở trang Ôn tập.
+
 ### `POST /api/review/items/<item_id>/reschedule`
 
 - Thân: `{"due_date": "YYYY-MM-DD"}`. Múi giờ lấy từ query `?tz=` qua `_v7_tz()` trong `BE/app/main.py`,

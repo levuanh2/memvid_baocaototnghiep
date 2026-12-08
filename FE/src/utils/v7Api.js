@@ -26,6 +26,12 @@ export const getReviewCalendar = (year, monthIndex) =>
 export const markReviewed = (id, key) =>
   post(`/api/review/items/${encodeURIComponent(id)}/reviewed`, key ? { "Idempotency-Key": key } : {});
 
+/** Move one item's next review to a local calendar day (YYYY-MM-DD). */
+export const rescheduleReview = (id, dueDate) =>
+  apiFetch(`/api/review/items/${encodeURIComponent(id)}/reschedule?tz=${tzMinutes()}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ due_date: dueDate }),
+  }).then(json);
+
 // ── Activity ───────────────────────────────────────────
 /** Monday of the local week containing `d`. */
 export function weekStart(d = new Date()) {
