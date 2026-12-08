@@ -269,7 +269,7 @@ def test_rls_shows_the_app_and_readonly_roles_every_row(app_conn, owner_conn):
     tables = [r[0] for r in owner_conn.execute(sa.text(
         "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
         "WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity ORDER BY 1"))]
-    assert len(tables) == 28, tables
+    assert len(tables) == 29, tables
     ro_url = (os.getenv("TEST_READONLY_DATABASE_URL") or "").strip()
     ro_engine = None
     if ro_url:
@@ -355,6 +355,7 @@ _SEED = [
                        "VALUES (:action, :user, :item, :tag, now(), now() + interval '1 day', 1)"),
     ("notifications", "INSERT INTO notifications (id, user_id, kind, title, body, link, event_key) "
                       "VALUES (:notification, :user, 'review_due', 'Due', 'Seed', '/app/study/review', :tag)"),
+    ("user_preferences", "INSERT INTO user_preferences (user_id) VALUES (:user)"),
     ("quizzes (practice)", "INSERT INTO quizzes (id, user_id, document_id, title, quiz_type, question_count, difficulty, "
                            "status, source_review_item_id, source_attempt_id) "
                            "VALUES (:pquiz, :user, :doc, 'Practice', 'practice', 1, 'easy', 'ready', :item, :att)"),
@@ -379,7 +380,7 @@ _SEED = [
 
 def test_every_table_with_a_row_seeded_as_the_app_role_is_seen_by_every_role(app_conn,
                                                                             owner_conn):
-    """Real data on all 28 RLS tables (and alembic_version), inserted by the app role
+    """Real data on all 29 RLS tables (and alembic_version), inserted by the app role
     (each policy's WITH CHECK runs), then counted by owner, app and read-only."""
     import uuid
 
@@ -398,7 +399,7 @@ def test_every_table_with_a_row_seeded_as_the_app_role_is_seen_by_every_role(app
         tables = [t for (t,) in owner_conn.execute(sa.text(
             "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
             "WHERE n.nspname = 'public' AND c.relkind = 'r' ORDER BY 1"))]
-        assert len(tables) == 29, tables
+        assert len(tables) == 30, tables
         ro = None
         if ro_url:
             from shared.migration_guard import chuan_hoa_driver

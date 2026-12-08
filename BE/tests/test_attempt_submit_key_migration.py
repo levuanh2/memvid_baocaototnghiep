@@ -29,7 +29,7 @@ from tests.test_practice_idempotency import _submit, practice  # noqa: F401  (fi
 BE_ROOT = Path(__file__).resolve().parents[1]
 INDEX = "uq_quiz_attempts_user_submit_key"
 # The chain head: later revisions rerun safely on top of the submit-key index.
-HEAD = "20261207_v7_notify"
+HEAD = "20261208_v7_preferences"
 PREVIOUS = "20261001_job_usage_ctx"
 CREATE = (f"CREATE UNIQUE INDEX CONCURRENTLY {INDEX} "
           "ON quiz_attempts (user_id, submit_key) WHERE submit_key IS NOT NULL")

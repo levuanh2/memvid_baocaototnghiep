@@ -4708,6 +4708,38 @@ def api_review_item_reviewed(item_id):
     return jsonify(result) if result else (jsonify({"error": "Review item not found"}), 404)
 
 
+@app.post('/api/review/items/<item_id>/reschedule')
+def api_review_item_reschedule(item_id):
+    uid, err = _require_usage_user()
+    if err:
+        return err
+    offset, err = _v7_tz()
+    if err:
+        return err
+    from datetime import date, datetime, timedelta, timezone
+    from uuid import UUID
+    from app.domains.review import schedule
+    try:
+        item_id = str(UUID(item_id))
+    except ValueError:
+        return jsonify({"error": "Không tìm thấy mục ôn tập."}), 404
+    body = request.get_json(silent=True)
+    value = body.get("due_date") if isinstance(body, dict) else None
+    try:
+        if not isinstance(value, str):
+            raise ValueError
+        day = date.fromisoformat(value)
+        if day.isoformat() != value:
+            raise ValueError
+        today = (datetime.now(timezone.utc) + timedelta(minutes=offset)).date()
+        if not 0 <= (day - today).days <= 365:
+            raise ValueError
+    except (ValueError, OverflowError):
+        return jsonify({"error": "due_date phải từ hôm nay đến 365 ngày tới (YYYY-MM-DD)."}), 400
+    result = schedule.reschedule(uid, item_id, day, offset)
+    return jsonify(result) if result else (jsonify({"error": "Không tìm thấy mục ôn tập."}), 404)
+
+
 @app.get('/api/progress/weekly')
 def api_progress_weekly():
     uid, err = _require_usage_user()
@@ -4748,6 +4780,28 @@ def api_activity_recent():
     except ValueError:
         return jsonify({"error": "limit must be an integer from 1 to 50"}), 400
     return jsonify(service.recent(uid, limit))
+
+
+@app.get('/api/me/preferences')
+def api_me_preferences():
+    uid, err = _require_usage_user()
+    if err:
+        return err
+    from app.domains.activity import preferences
+    return jsonify(preferences.get(uid))
+
+
+@app.put('/api/me/preferences')
+def api_me_preferences_update():
+    uid, err = _require_usage_user()
+    if err:
+        return err
+    from app.domains.activity import preferences
+    try:
+        result = preferences.put(uid, request.get_json(silent=True))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify(result)
 
 
 @app.get('/api/notifications')

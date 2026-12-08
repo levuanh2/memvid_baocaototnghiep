@@ -6,7 +6,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.db import session_scope
-from app.db.models import Document, Notification, ReviewPlan, ReviewPlanItem
+from app.db.models import Document, Notification, ReviewPlan, ReviewPlanItem, UserPreference
 from app.domains.activity.job_events import terminal_jobs, utc
 
 # Document and job events older than this never become notifications: without it the
@@ -30,6 +30,11 @@ def _insert(s, user_id, key, kind, title, body, link, at=None):
 
 
 def materialize(s, user_id):
+    prefs = next(iter(s.execute(select(UserPreference).where(
+        UserPreference.user_id == user_id)).scalars()), None)
+    review_enabled = prefs is None or prefs.notify_review_due
+    ingest_enabled = prefs is None or prefs.notify_ingest
+    jobs_enabled = prefs is None or prefs.notify_jobs
     now = datetime.now(timezone.utc)
     today = now.date().isoformat()
     review_rows = s.execute(select(ReviewPlanItem).join(ReviewPlan,
@@ -37,7 +42,7 @@ def materialize(s, user_id):
         Document.id == ReviewPlan.document_id).where(
         ReviewPlan.user_id == user_id, ReviewPlanItem.archived_at.is_(None),
         Document.status != "deleted", ReviewPlanItem.due_at.is_not(None),
-        ReviewPlanItem.due_at <= now)).scalars()
+        ReviewPlanItem.due_at <= now)).scalars() if review_enabled else ()
     for item in review_rows:
         _insert(s, user_id, f"review:{item.id}:{today}", "review_due", "Đến hạn ôn",
                 item.topic, "/app/study/review")
@@ -45,12 +50,12 @@ def materialize(s, user_id):
     for doc in s.execute(select(Document).where(Document.user_id == user_id,
                   Document.status.in_(("completed", "failed")),
                   # created_at, not updated_at: opening a document bumps updated_at.
-                  Document.created_at >= since)).scalars():
+                  Document.created_at >= since)).scalars() if ingest_enabled else ():
         kind = "ingest_completed" if doc.status == "completed" else "ingest_failed"
         _insert(s, user_id, f"{kind}:{doc.id}", kind,
                 "Đã xử lý xong tài liệu" if doc.status == "completed" else "Xử lý tài liệu thất bại",
                 doc.title, "/app/study", at=utc(doc.created_at))
-    for job_id, job_type, outcome, at, document_id in terminal_jobs(s, user_id):
+    for job_id, job_type, outcome, at, document_id in (terminal_jobs(s, user_id) if jobs_enabled else ()):
         if job_type not in ("mindmap", "summary"):
             continue
         at = utc(at)
@@ -68,6 +73,7 @@ def materialize(s, user_id):
 
 def as_dict(row):
     return {"id": row.id, "kind": row.kind, "title": row.title, "body": row.body,
+            "category": "system" if row.kind.startswith("ingest_") else "study",
             "link": row.link, "created_at": row.created_at.isoformat(),
             "read_at": row.read_at.isoformat() if row.read_at else None}
 

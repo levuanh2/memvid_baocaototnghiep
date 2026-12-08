@@ -210,6 +210,20 @@
     "rule": "/api/library"
   },
   {
+    "endpoint": "api_me_preferences",
+    "methods": [
+      "GET"
+    ],
+    "rule": "/api/me/preferences"
+  },
+  {
+    "endpoint": "api_me_preferences_update",
+    "methods": [
+      "PUT"
+    ],
+    "rule": "/api/me/preferences"
+  },
+  {
     "endpoint": "api_notifications",
     "methods": [
       "GET"
@@ -383,6 +397,13 @@
       "GET"
     ],
     "rule": "/api/review/calendar"
+  },
+  {
+    "endpoint": "api_review_item_reschedule",
+    "methods": [
+      "POST"
+    ],
+    "rule": "/api/review/items/<item_id>/reschedule"
   },
   {
     "endpoint": "api_review_item_reviewed",

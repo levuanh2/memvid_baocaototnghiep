@@ -291,7 +291,7 @@ def test_the_guard_downgrade_refuses_while_archived_topics_exist(client, planned
     r = _run("alembic", "downgrade", "20261118_review_item_archive")
     assert r.returncode != 0 and "refusing downgrade" in (r.stdout + r.stderr)
     with _owner() as c:
-        assert _version(c) == "20261207_v7_notify"
+        assert _version(c) == "20261208_v7_preferences"
 
 
 def test_the_verifier_fails_closed_on_a_same_name_body_or_a_wrong_event():
