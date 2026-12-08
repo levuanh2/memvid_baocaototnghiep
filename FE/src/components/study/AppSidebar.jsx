@@ -54,10 +54,10 @@ export default function AppSidebarView({ pathname, user, counts = {}, id }) {
       </Link>
 
       {hoSo && (
-        <Link to="/app/profile" className="app-sidebar__space">
+        <Link to="/app/study/dashboard" className="app-sidebar__space">
           <Avatar src={hoSo.avatar} chuCai={hoSo.chuCai} size={32} />
           <span className="min-w-0">
-            <span className="app-sidebar__space-title">{hoSo.ten || "Góc học của bạn"}</span>
+            <span className="app-sidebar__space-title">Góc học của bạn</span>
             <span className="app-sidebar__space-sub">Không gian cá nhân</span>
           </span>
         </Link>
@@ -94,13 +94,28 @@ export default function AppSidebarView({ pathname, user, counts = {}, id }) {
         ))}
       </nav>
 
-      <div className="app-sidebar__tip">
-        <Icon name="Lightbulb" size={18} aria-hidden="true" />
-        <p className="app-sidebar__tip-title">Học có dẫn chứng</p>
-        <p className="app-sidebar__tip-body">
-          Mở một tài liệu ở Không gian học để hỏi, đọc nguồn, tóm tắt và xem sơ đồ cùng một chỗ.
-        </p>
-        <Link to="/app" className="app-sidebar__tip-link">Mở không gian học</Link>
+      <div className="app-sidebar__bottom">
+        <div className="app-sidebar__tip">
+          <Icon name="Lightbulb" size={18} aria-hidden="true" />
+          <p className="app-sidebar__tip-title">Làm quen với StudyMap</p>
+          <p className="app-sidebar__tip-body">
+            Khám phá từng bước của một phiên học có dẫn chứng.
+          </p>
+          <Link to="/app/guide" className="app-sidebar__tip-link">Xem hướng dẫn</Link>
+        </div>
+
+        {hoSo && (
+          <Link to="/app/profile" className="app-sidebar__account">
+            <Avatar src={hoSo.avatar} chuCai={hoSo.chuCai} size={32} />
+            <span className="min-w-0 flex-1">
+              <span className="app-sidebar__space-title">{hoSo.ten}</span>
+              <span className="app-sidebar__account-sub">
+                {hoSo.nhaCungCap ? `Tài khoản ${hoSo.nhaCungCap}` : (hoSo.email || "Tài khoản StudyMap")}
+              </span>
+            </span>
+            <Icon name="Settings" size={16} aria-hidden="true" className="shrink-0 text-text-secondary" />
+          </Link>
+        )}
       </div>
     </aside>
   );

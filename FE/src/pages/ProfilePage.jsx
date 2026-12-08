@@ -1,37 +1,106 @@
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import ProfileDrawer from "../components/Layout/ProfileDrawer";
 import ProfileSections from "../components/Layout/ProfileSections";
+import { SETTINGS_TABS, resolveSettingsTab } from "../components/Layout/settingsTabs";
 import { useAuth } from "../auth/useAuth";
 import { dungHoSo } from "../auth/hoSoNguoiDung";
+import { DEFAULT_PREFERENCES, getPreferences, updatePreferences } from "../utils/preferencesApi";
+import { moTaLoi } from "../utils/studyApi";
 
 /**
- * Round 7 — Hồ sơ tài khoản dạng TRANG riêng (approved design), thay cho ngăn
- * kéo trong AccountMenu. Dùng LẠI nguyên `ProfileDrawer` làm bộ điều khiển —
- * mọi logic NKS (chứng từ, sửa, đổi ảnh) đứng y nguyên một chỗ, trang này chỉ
- * đổi CÁCH VẼ (`variant="page"`) và cách đồng bộ dữ liệu mới về header.
+ * Round 7 + V7 gap F1 — Cài đặt tài khoản dạng 5 tab (`/app/profile?tab=...`).
  *
- * `location.key === "default"` ⇒ trang được mở thẳng bằng URL (tải lại, link
- * dán vào thanh địa chỉ, tab mới) — không có lịch sử của ứng dụng để lùi về,
- * nên nút quay lại trỏ thẳng `/app` thay vì gọi `navigate(-1)` (sẽ rời khỏi
- * StudyMap luôn, ra ngoài ứng dụng).
+ * `location.key === "default"` ⇒ trang được mở thẳng bằng URL — nút quay lại trỏ thẳng `/app`
+ * thay vì gọi `navigate(-1)`.
  */
 export default function ProfilePage() {
   const { user, updateUserFields, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
+  const activeTab = resolveSettingsTab(new URLSearchParams(location?.search || "").get("tab"));
+
+  const [prefs, setPrefs] = useState(DEFAULT_PREFERENCES);
+  const [prefsVersion, setPrefsVersion] = useState(0);
+  const [prefsLoading, setPrefsLoading] = useState(true);
+  const [prefsError, setPrefsError] = useState(null);
+  const reqIdRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  const loadPreferences = useCallback(() => {
+    const reqId = ++reqIdRef.current;
+    setPrefsLoading(true);
+    setPrefsError(null);
+    getPreferences()
+      .then((data) => {
+        if (!mountedRef.current || reqId !== reqIdRef.current) return;
+        setPrefs(data);
+        setPrefsVersion((v) => v + 1);
+      })
+      .catch((err) => {
+        if (!mountedRef.current || reqId !== reqIdRef.current) return;
+        setPrefsError(moTaLoi(err, "Chưa tải được tùy chọn cá nhân."));
+      })
+      .finally(() => {
+        if (mountedRef.current && reqId === reqIdRef.current) setPrefsLoading(false);
+      });
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    loadPreferences();
+    return () => {
+      mountedRef.current = false;
+    };
+  }, [loadPreferences, user?.id]);
+
+  const saveProfilePreferences = useCallback(async ({ major, goal }) => {
+    try {
+      const updated = await updatePreferences({ major, goal });
+      if (!mountedRef.current) return { ok: false, error: "" };
+      let nextVersion = 0;
+      setPrefs(updated);
+      setPrefsVersion((v) => {
+        nextVersion = v + 1;
+        return nextVersion;
+      });
+      return { ok: true, data: updated, version: nextVersion };
+    } catch (err) {
+      const reason = err?.status === 400 && err?.body?.error
+        ? err.body.error
+        : moTaLoi(err, "Chưa lưu được thay đổi.");
+      return { ok: false, error: reason };
+    }
+  }, []);
+
+  const toggleNotifyPreference = useCallback(async (key, nextValue) => {
+    try {
+      const updated = await updatePreferences({ notify: { [key]: nextValue } });
+      if (!mountedRef.current) return { ok: false, error: "" };
+      setPrefs(updated);
+      setPrefsVersion((v) => v + 1);
+      return { ok: true, data: updated };
+    } catch (err) {
+      const reason = err?.status === 400 && err?.body?.error
+        ? err.body.error
+        : moTaLoi(err, "Chưa lưu được tùy chọn thông báo.");
+      return { ok: false, error: reason };
+    }
+  }, []);
+
+  const onTabChange = useCallback((nextKey) => {
+    const key = resolveSettingsTab(nextKey);
+    const params = new URLSearchParams(location?.search || "");
+    params.set("tab", key);
+    navigate({ pathname: location.pathname || "/app/profile", search: `?${params.toString()}` }, { replace: true });
+  }, [location.pathname, location.search, navigate]);
+
   const quayLai = useCallback(() => {
     if (location.key && location.key !== "default") navigate(-1);
     else navigate("/app");
   }, [navigate, location.key]);
 
-  // Hồ sơ NKS trả về sau khi lưu/đổi ảnh KHÔNG đi qua `/auth/me` (endpoint đó
-  // không mang phone/avatar — xem AuthContext), nên đẩy thẳng các trường này
-  // vào `user` dùng chung để AccountMenu và mọi nơi khác đọc `user` thấy ngay.
-  // Truyền kèm id của người đang đăng nhập LÚC NÀY (lúc tạo callback này, tức
-  // lúc lưu bắt đầu) — nếu lượt lưu về chậm sau khi người khác đã đăng nhập
-  // trên cùng tab, `updateUserFields` tự bỏ qua thay vì ghi đè nhầm người.
   const onHoSoMoi = useCallback((moi) => {
     updateUserFields({
       display_name: moi.display_name ?? user?.display_name,
@@ -41,8 +110,6 @@ export default function ProfilePage() {
     }, user?.id);
   }, [updateUserFields, user]);
 
-  // Same exits as the header's account menu: plain sign-out goes to the landing page, a
-  // sign-out forced by a password change goes to the login page with its notice.
   const dangXuat = useCallback(async (tuyChon) => {
     await logout();
     const ma = tuyChon?.lyDo;
@@ -60,7 +127,26 @@ export default function ProfilePage() {
       hoSo={hoSo}
       onClose={quayLai}
       onHoSoMoi={onHoSoMoi}
-      phanThem={<ProfileSections laNks={hoSo.nhaCungCap === "NKS"} email={hoSo.email} onLogout={dangXuat} />}
+      settingsTabs={SETTINGS_TABS}
+      activeTab={activeTab}
+      onTabChange={onTabChange}
+      phanThem={(
+        <ProfileSections
+          laNks={hoSo.nhaCungCap === "NKS"}
+          email={hoSo.email}
+          onLogout={dangXuat}
+          activeTab={activeTab}
+          preferencesProps={{
+            prefs,
+            prefsVersion,
+            loading: prefsLoading,
+            loadError: prefsError,
+            onRetryLoad: loadPreferences,
+            onSaveProfile: saveProfilePreferences,
+            onToggleNotify: toggleNotifyPreference,
+          }}
+        />
+      )}
     />
   );
 }

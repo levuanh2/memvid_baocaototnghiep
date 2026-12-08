@@ -61,6 +61,7 @@ html.dark .app-sidebar__link[aria-current="page"] { background: var(--accent-sub
 .app-sidebar__link:focus-visible,
 .app-sidebar__brand:focus-visible,
 .app-sidebar__space:focus-visible,
+.app-sidebar__account:focus-visible,
 .app-sidebar__tip-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .app-sidebar__count {
   min-width: 22px; height: 22px; padding: 0 6px; border-radius: 6px;
@@ -69,16 +70,34 @@ html.dark .app-sidebar__link[aria-current="page"] { background: var(--accent-sub
 }
 .app-sidebar__link[aria-current="page"] .app-sidebar__count { background: var(--bg-card); }
 
+.app-sidebar__bottom {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
 .app-sidebar__tip {
-  margin-top: auto; padding: 16px 14px;
+  padding: 16px 14px;
   border: 1px solid var(--border-color); border-radius: 12px; background: var(--bg-elevated);
   color: var(--text-primary);
 }
 .app-sidebar__tip-title { margin-top: 10px; font-size: 13px; font-weight: 700; }
 .app-sidebar__tip-body { margin-top: 4px; font-size: 13px; line-height: 1.55; color: var(--text-secondary); }
 .app-sidebar__tip-link {
-  display: inline-block; margin-top: 10px; font-size: 13px; font-weight: 700; color: var(--text-primary);
+  display: inline-flex; align-items: center; min-height: 44px; margin-top: 4px;
+  font-size: 13px; font-weight: 700; color: var(--text-primary);
   text-decoration: underline; text-underline-offset: 3px;
+}
+.app-sidebar__account {
+  display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 10px 12px;
+  border: 1px solid var(--border-color); border-radius: 12px;
+  background: var(--bg-card); color: var(--text-primary);
+  transition: background-color 0.15s ease;
+}
+.app-sidebar__account:hover { background: var(--bg-hover); }
+.app-sidebar__account-sub {
+  display: block; font-size: 12px; color: var(--text-secondary);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
 /* ── Top bar ─────────────────────────────────────────── */
