@@ -98,7 +98,9 @@ export default function LearningProgress() {
       const [overview, concepts, attempts, documents] = await Promise.all([
         getProgressOverview(),
         getProgressConcepts(),
-        getProgressAttempts({ limit: 20 }),
+        // 200 (the API cap) for the chart, so open or ungraded attempts cannot hide older scores;
+        // the "Bài đã làm" list still shows the newest 20.
+        getProgressAttempts({ limit: 200 }),
         // Titles only; a library failure must not hide the learner's own results.
         getLibrary().catch(() => []),
       ]);
@@ -125,7 +127,8 @@ export default function LearningProgress() {
     [concepts, locDangChon, data],
   );
   const dem = { "can-on": soCanOn, "da-nam": concepts.length - soCanOn, "tat-ca": concepts.length };
-  const attempts = data?.attempts || [];
+  const allAttempts = data?.attempts || [];
+  const attempts = allAttempts.slice(0, 20);
   const thesis = data ? tomTatTienDo(data.overview, concepts) : null;
 
   return (
@@ -157,7 +160,7 @@ export default function LearningProgress() {
           {attempts.length > 0 && (
             <section className="lp-section" aria-labelledby="lp-trend">
               <h2 id="lp-trend" className="lp-h2 font-display">Độ vững qua các phiên học</h2>
-              <MasteryTrend attempts={attempts} />
+              <MasteryTrend attempts={allAttempts} />
             </section>
           )}
 

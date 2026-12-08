@@ -285,7 +285,11 @@ function PhienLatThe({ items, viTri, dangLuu, onDaOn, onDeSau, onDong }) {
   const [lat, setLat] = useState(false);
   const it = items[viTri];
   const tieuDe = useRef(null);
+  const matSau = useRef(null);
   useEffect(() => { setLat(false); tieuDe.current?.focus(); }, [it?.id]);
+  // "Lật thẻ" disappears when pressed; move focus to the back so keyboard and screen-reader
+  // users land on what was revealed (Codex review P2).
+  const latThe = () => { setLat(true); requestAnimationFrame(() => matSau.current?.focus()); };
 
   if (!it) {
     return (
@@ -315,7 +319,8 @@ function PhienLatThe({ items, viTri, dangLuu, onDaOn, onDeSau, onDong }) {
           <p className="rv-session__doc">{it.document_title}</p>
           <p className="rv-session__hint">Tự nhớ lại trước: khái niệm này nói gì, dùng khi nào? Rồi lật thẻ để kiểm tra.</p>
         </div>
-        <div className="rv-flip__face rv-flip__back" aria-hidden={!lat || undefined}>
+        <div ref={matSau} tabIndex={-1} role="group" aria-label={`Mặt sau: ${it.topic}`}
+          className="rv-flip__face rv-flip__back" aria-hidden={!lat || undefined}>
           {it.reason && <p className="rv-session__reason">{it.reason}</p>}
           {tasks.length > 0 && (
             <ul className="rv-session__tasks">{tasks.map((t, i) => <li key={i}>{t}</li>)}</ul>
@@ -329,7 +334,7 @@ function PhienLatThe({ items, viTri, dangLuu, onDaOn, onDeSau, onDong }) {
       </div>
       <div className="rv-session__actions">
         {!lat ? (
-          <button type="button" className="btn-seal" onClick={() => setLat(true)}>
+          <button type="button" className="btn-seal" onClick={latThe}>
             <Icon name="RotateCcw" size={16} aria-hidden="true" /> Lật thẻ
           </button>
         ) : (

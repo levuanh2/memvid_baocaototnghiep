@@ -62,6 +62,7 @@ for (const width of [390, 1440]) {
     const session = page.locator("#rv-session");
     await expect(session.getByRole("heading", { name: "Lập lịch CPU" })).toBeFocused();
     await session.getByRole("button", { name: "Lật thẻ" }).click();
+    await expect(session.getByRole("group", { name: "Mặt sau: Lập lịch CPU" })).toBeFocused();
     await expect(session.getByText("Sai 3/4 câu về Round Robin.")).toBeVisible();
     expect(await noOverflow(page)).toBe(true);
     if (SHOTS) {

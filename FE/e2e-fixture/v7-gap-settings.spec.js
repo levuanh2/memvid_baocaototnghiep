@@ -240,3 +240,30 @@ for (const width of [390, 1440]) {
     await noHorizontalOverflow(page, width);
   });
 }
+
+// Codex cross-review P2s: unsaved Hồ sơ edits survive a tab switch, and the notification
+// switches stay disabled until the saved preferences have loaded.
+test("an unsaved goal survives switching tabs and back", async ({ page }) => {
+  await setupAuthAndCommonRoutes(page);
+  await page.goto("/app/profile");
+  await page.getByLabel("Mục tiêu hiện tại").fill("Bản nháp chưa lưu");
+  await page.getByRole("tab", { name: "Giao diện" }).click();
+  await page.getByRole("tab", { name: "Hồ sơ cá nhân" }).click();
+  await expect(page.getByLabel("Mục tiêu hiện tại")).toHaveValue("Bản nháp chưa lưu");
+});
+
+test("notification switches wait for the saved preferences", async ({ page }) => {
+  await setupAuthAndCommonRoutes(page, { prefs: { major: null, goal: null, notify: { review_due: false, ingest: true, jobs: true } } });
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  await page.route("**/api/me/preferences", async (route) => {
+    if (route.request().method() === "GET") await gate;
+    return route.fallback();
+  });
+  await page.goto("/app/profile?tab=thong-bao");
+  await expect(page.getByRole("switch")).toHaveCount(0);
+  release();
+  const review = page.getByRole("switch", { name: "Nhắc lịch ôn" });
+  await expect(review).toHaveAttribute("aria-checked", "false");
+  await expect(review).toBeEnabled();
+});

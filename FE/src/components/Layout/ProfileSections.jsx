@@ -88,10 +88,16 @@ function PreferencesProfileBlock({
   loadError = null,
   onRetryLoad,
   onSaveProfile,
+  draftRef = null,
 }) {
-  const [major, setMajor] = useState(prefs?.major ?? "");
-  const [goal, setGoal] = useState(prefs?.goal ?? "");
-  const [dirty, setDirty] = useState(false);
+  const nhap = draftRef?.current;
+  const [major, setMajor] = useState(nhap ? nhap.major : (prefs?.major ?? ""));
+  const [goal, setGoal] = useState(nhap ? nhap.goal : (prefs?.goal ?? ""));
+  const [dirty, setDirty] = useState(Boolean(nhap));
+  // Keep unsaved edits outside this component, which unmounts on a tab switch.
+  useEffect(() => {
+    if (draftRef) draftRef.current = dirty ? { major, goal } : null;
+  }, [draftRef, dirty, major, goal]);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState("");
   const [saveError, setSaveError] = useState("");
@@ -220,6 +226,7 @@ function PreferencesProfileBlock({
 
 function NotificationsPreferencesSection({
   prefs,
+  prefsVersion = 0,
   loading = false,
   loadError = null,
   onRetryLoad,
@@ -256,7 +263,7 @@ function NotificationsPreferencesSection({
         </p>
       </div>
 
-      {loading && !prefs ? (
+      {loading && !prefsVersion ? (
         <p role="status" className="flex items-center gap-2 text-small text-text-muted">
           <Spinner size={14} /> Đang tải tùy chọn thông báo…
         </p>
@@ -296,7 +303,7 @@ function NotificationsPreferencesSection({
                   aria-checked={checked}
                   aria-labelledby={labelId}
                   aria-describedby={hintId}
-                  disabled={Boolean(busyKey)}
+                  disabled={Boolean(busyKey) || loading}
                   onClick={() => handleToggle(item.key)}
                   className="settings-switch shrink-0"
                 >

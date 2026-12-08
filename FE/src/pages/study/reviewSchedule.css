@@ -125,3 +125,4 @@ html.dark .nt-unread-toggle[aria-pressed="true"] { background: var(--accent-subt
   .rv-move { padding-left: 0; }
   .rv-session { padding: 16px; }
 }
+.rv-flip__back:focus { outline: 2px solid var(--focus); outline-offset: 2px; }

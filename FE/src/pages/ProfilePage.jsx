@@ -55,31 +55,38 @@ export default function ProfilePage() {
     };
   }, [loadPreferences, user?.id]);
 
+  // A saved PUT response is newer than any GET still in flight: bump the request id so that
+  // GET cannot overwrite it when it lands (Codex review P2).
+  const apply = useCallback((updated) => {
+    reqIdRef.current += 1;
+    setPrefs(updated);
+    setPrefsVersion((v) => v + 1);
+    setPrefsLoading(false);
+    setPrefsError(null);
+  }, []);
+
+  // Unsaved major/goal survive a tab switch: the Hồ sơ form unmounts, this ref does not.
+  const profileDraftRef = useRef(null);
+
   const saveProfilePreferences = useCallback(async ({ major, goal }) => {
     try {
       const updated = await updatePreferences({ major, goal });
       if (!mountedRef.current) return { ok: false, error: "" };
-      let nextVersion = 0;
-      setPrefs(updated);
-      setPrefsVersion((v) => {
-        nextVersion = v + 1;
-        return nextVersion;
-      });
-      return { ok: true, data: updated, version: nextVersion };
+      apply(updated);
+      return { ok: true, data: updated };
     } catch (err) {
       const reason = err?.status === 400 && err?.body?.error
         ? err.body.error
         : moTaLoi(err, "Chưa lưu được thay đổi.");
       return { ok: false, error: reason };
     }
-  }, []);
+  }, [apply]);
 
   const toggleNotifyPreference = useCallback(async (key, nextValue) => {
     try {
       const updated = await updatePreferences({ notify: { [key]: nextValue } });
       if (!mountedRef.current) return { ok: false, error: "" };
-      setPrefs(updated);
-      setPrefsVersion((v) => v + 1);
+      apply(updated);
       return { ok: true, data: updated };
     } catch (err) {
       const reason = err?.status === 400 && err?.body?.error
@@ -87,7 +94,7 @@ export default function ProfilePage() {
         : moTaLoi(err, "Chưa lưu được tùy chọn thông báo.");
       return { ok: false, error: reason };
     }
-  }, []);
+  }, [apply]);
 
   const onTabChange = useCallback((nextKey) => {
     const key = resolveSettingsTab(nextKey);
@@ -144,6 +151,7 @@ export default function ProfilePage() {
             onRetryLoad: loadPreferences,
             onSaveProfile: saveProfilePreferences,
             onToggleNotify: toggleNotifyPreference,
+            draftRef: profileDraftRef,
           }}
         />
       )}
