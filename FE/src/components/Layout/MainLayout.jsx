@@ -895,9 +895,15 @@ export default function MainLayout({
     if (!header || !shell) return undefined;
     if (!desktopFrame || typeof ResizeObserver === "undefined") {
       shell.style.removeProperty("--ws-top");
+      shell.style.removeProperty("--ws-left");
       return undefined;
     }
-    const set = () => shell.style.setProperty("--ws-top", `${Math.round(header.getBoundingClientRect().bottom)}px`);
+    // --ws-left: the V7 sidebar sits left of the shell, so a fixed overlay starts at the shell's edge.
+    const set = () => {
+      const r = header.getBoundingClientRect();
+      shell.style.setProperty("--ws-top", `${Math.round(r.bottom)}px`);
+      shell.style.setProperty("--ws-left", `${Math.round(r.left)}px`);
+    };
     set();
     // The title block above can change height (wrapping, Focus Mode hides it) and move the header.
     const ro = new ResizeObserver(set);
@@ -1174,7 +1180,7 @@ export default function MainLayout({
                 // this aside's right edge (same negative-margin technique
                 // PanelDivider already uses on desktop) and would otherwise
                 // be clipped.
-                : `workspace-source-rail-overlay fixed top-[var(--ws-top,56px)] left-0 h-[calc(var(--app-height,100dvh)-var(--ws-top,56px))] z-40
+                : `workspace-source-rail-overlay fixed top-[var(--ws-top,56px)] left-[var(--ws-left,0px)] h-[calc(var(--app-height,100dvh)-var(--ws-top,56px))] z-40
                    bg-surface-sidebar border-r border-border shadow-card-hover`
             }
             style={{ width: !tabletShelfOpen ? 56 : panel.width.left }}
