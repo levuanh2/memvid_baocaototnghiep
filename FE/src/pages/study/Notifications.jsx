@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import StudyShell, { EmptyState } from "../../components/study/StudyShell";
 import { Icon } from "../../components/ui/Icon";
@@ -9,8 +9,7 @@ import { NOTIFICATIONS_CHANGED } from "../../study/useUnreadNotifications";
 import "./dashboard.css";
 import "./reviewSchedule.css";
 
-// V7 Thông báo (owner, 2026-12-07): real events only (document processed or failed, summary /
-// mind map finished or failed, review due), from /api/notifications.
+// V7 Thông báo (owner, 2026-12-07) + V7 gap F2: lọc category Học tập / Hệ thống và nút Tùy chọn thông báo.
 
 const ICON = {
   review_due: "Repeat",
@@ -24,9 +23,11 @@ const nhanLuc = (iso) => {
   return Number.isNaN(t.getTime()) ? "" : t.toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "numeric", month: "numeric" });
 };
 const baoDoi = () => window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED));
+const phanLoai = (item) => item?.category || (String(item?.kind || "").startsWith("ingest_") ? "system" : "study");
 
 export default function Notifications() {
   const [chiChuaDoc, setChiChuaDoc] = useState(false);
+  const [danhMuc, setDanhMuc] = useState("all");
   const [ds, setDs] = useState({ dangTai: true, loi: null, items: [] });
   // Only the latest request may write: switching filters quickly must not show an older list.
   const luot = useRef(0);
@@ -65,7 +66,16 @@ export default function Notifications() {
     }
   };
 
+  const hienThi = useMemo(() => {
+    if (danhMuc === "all") return ds.items;
+    return ds.items.filter((item) => phanLoai(item) === danhMuc);
+  }, [ds.items, danhMuc]);
+
   const conChuaDoc = ds.items.some((i) => !i.read_at);
+
+  const emptyTitle = ds.items.length > 0 && danhMuc !== "all"
+    ? (danhMuc === "study" ? "Không có thông báo học tập" : "Không có thông báo hệ thống")
+    : (chiChuaDoc ? "Không còn thông báo chưa đọc" : "Chưa có thông báo nào");
 
   return (
     <StudyShell
@@ -77,23 +87,52 @@ export default function Notifications() {
       loading={ds.dangTai}
       error={ds.loi}
       onRetry={() => tai(chiChuaDoc)}
-      actions={conChuaDoc && (
-        <button type="button" className="btn-secondary" onClick={docHet}>
-          <Icon name="CheckCheck" size={16} aria-hidden="true" /> Đánh dấu tất cả đã đọc
-        </button>
+      stackActionsOnMobile
+      actions={(
+        <>
+          <Link to="/app/profile?tab=thong-bao" className="btn-secondary min-h-[44px] inline-flex items-center gap-2">
+            <Icon name="Settings" size={16} aria-hidden="true" /> Tùy chọn thông báo
+          </Link>
+          {conChuaDoc && (
+            <button type="button" className="btn-secondary" onClick={docHet}>
+              <Icon name="CheckCheck" size={16} aria-hidden="true" /> Đánh dấu tất cả đã đọc
+            </button>
+          )}
+        </>
       )}
     >
-      <div className="nt-filter mb-5" role="group" aria-label="Lọc thông báo">
-        <button type="button" aria-pressed={!chiChuaDoc} onClick={() => setChiChuaDoc(false)}>Tất cả</button>
-        <button type="button" aria-pressed={chiChuaDoc} onClick={() => setChiChuaDoc(true)}>Chưa đọc</button>
+      <div className="nt-toolbar mb-5">
+        <div className="nt-filter" role="group" aria-label="Phân loại thông báo">
+          <button type="button" aria-pressed={danhMuc === "all"} onClick={() => setDanhMuc("all")}>Tất cả</button>
+          <button type="button" aria-pressed={danhMuc === "study"} onClick={() => setDanhMuc("study")}>Học tập</button>
+          <button type="button" aria-pressed={danhMuc === "system"} onClick={() => setDanhMuc("system")}>Hệ thống</button>
+        </div>
+        <button
+          type="button"
+          className="nt-unread-toggle"
+          aria-pressed={chiChuaDoc}
+          onClick={() => setChiChuaDoc((v) => !v)}
+        >
+          Chưa đọc
+        </button>
       </div>
-      {!ds.items.length ? (
-        <EmptyState icon="Bell" title={chiChuaDoc ? "Không còn thông báo chưa đọc" : "Chưa có thông báo nào"}
+
+      {!hienThi.length ? (
+        <EmptyState
+          icon="Bell"
+          title={emptyTitle}
           hint="Thông báo xuất hiện khi tài liệu xử lý xong, khi sơ đồ hoặc tóm tắt đã sẵn sàng, và khi có mục đến hạn ôn."
-          action={<Link to="/app/study" className="btn-secondary text-small mt-1">Mở thư viện</Link>} />
+          action={ds.items.length > 0 && danhMuc !== "all" ? (
+            <button type="button" className="btn-secondary text-small mt-1" onClick={() => setDanhMuc("all")}>
+              Xem tất cả thông báo
+            </button>
+          ) : (
+            <Link to="/app/study" className="btn-secondary text-small mt-1">Mở thư viện</Link>
+          )}
+        />
       ) : (
         <ul className="rv-card nt-list">
-          {ds.items.map((n) => (
+          {hienThi.map((n) => (
             <li key={n.id} className="nt-item" data-unread={!n.read_at ? "true" : undefined}>
               <span className="nt-item__icon"><Icon name={ICON[n.kind] || "Bell"} size={16} aria-hidden="true" /></span>
               <div className="nt-item__body">

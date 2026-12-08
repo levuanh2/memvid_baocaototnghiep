@@ -48,9 +48,9 @@ import "../../components/study/libraryActionMatrix.css";
 
 const CHE_DO_SAP = [
   ["newest", "Mới nhất"], ["oldest", "Cũ nhất"],
-  ["az", "A-Z"], ["za", "Z-A"],
+  ["az", "Tên A–Z"], ["za", "Tên Z–A"],
   ["reading_time", "Thời gian đọc"],
-  ["recently_opened", "Mở gần đây"], ["recently_uploaded", "Tải lên gần đây"],
+  ["recently_opened", "Gần đây nhất"], ["recently_uploaded", "Tải lên gần đây"],
 ];
 
 const NHOM_LOC = [

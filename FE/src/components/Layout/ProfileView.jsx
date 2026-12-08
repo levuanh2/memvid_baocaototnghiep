@@ -28,11 +28,28 @@ export default function ProfileView({
   // V6: sections under the personal details on the PAGE (usage, appearance, security).
   // An element built by the caller, so this function stays hook-free.
   phanThem = null,
+  // V7 gap F1: 5 settings tabs when rendered as page.
+  settingsTabs = null,
+  activeTab = "ho-so",
+  onTabChange = null,
 }) {
   if (!hoSo) return null;
 
-  const body = (
+  const hienChiTietHoSo = variant !== "page" || !settingsTabs || activeTab === "ho-so";
+
+  const body = hienChiTietHoSo ? (
     <>
+      {variant === "page" && settingsTabs && (
+        <div className="mb-6">
+          <h2 id="settings-personal-heading" className="text-h3 font-semibold text-text-primary">
+            Hồ sơ cá nhân
+          </h2>
+          <p className="mt-1 text-small text-text-secondary">
+            Giới thiệu một chút để không gian học gần với bạn hơn.
+          </p>
+        </div>
+      )}
+
       {/* Danh tính: ảnh lớn, tên, nơi đăng nhập.
           `khoiAnh` thay chỗ tấm ảnh khi tài khoản đổi được ảnh — nó tự mang ảnh,
           nút bấm và trạng thái xem trước của riêng nó. */}
@@ -64,11 +81,7 @@ export default function ProfileView({
         )}
       </div>
 
-      {/* Trường chỉ đọc — trường vắng thì KHÔNG có dòng, không hiện ô trống có nhãn.
-          Sprint J: 2 cột ở ngưỡng sm bổ đôi hộp thoại hẹp (460px) thành ~200px/cột —
-          một email dài (vd "sprinti-qa-1789286238622@example.com") vỡ ba dòng dù đã
-          `break-words`. Một cột duy nhất tránh vỡ dòng cho MỌI độ dài giá trị, không
-          cần biết trước trường nào sẽ dài. */}
+      {/* Trường chỉ đọc — trường vắng thì KHÔNG có dòng, không hiện ô trống có nhãn. */}
       <dl className={`mt-6 grid grid-cols-1 gap-x-8 gap-y-4${variant === "page" ? " sm:grid-cols-2" : ""}`}>
         {hoSo.dong.map((d) => (
           <div key={d.khoa} className="min-w-0">
@@ -83,8 +96,6 @@ export default function ProfileView({
       {hoSo.nhaCungCap === "NKS" && !dangSua && (
         <p className="mt-6 pt-4 border-t text-small text-text-muted"
           style={{ borderColor: "var(--border-color)" }}>
-          {/* The avatar CAN be changed here (the picker above writes to NKS); only the
-              display name cannot. The old sentence said both had to be changed at NKS. */}
           Hồ sơ này do NKS quản lý. Thông tin và ảnh đại diện sửa ở đây được ghi thẳng sang
           NKS; riêng tên hiển thị phải sửa tại tài khoản NKS.
         </p>
@@ -97,10 +108,21 @@ export default function ProfileView({
       )}
       {variant === "page" && phanThem}
     </>
+  ) : (
+    phanThem
   );
 
   if (variant === "page") {
-    return <ProfilePageShell onBack={onClose}>{body}</ProfilePageShell>;
+    return (
+      <ProfilePageShell
+        onBack={onClose}
+        settingsTabs={settingsTabs}
+        activeTab={activeTab}
+        onTabChange={onTabChange}
+      >
+        {body}
+      </ProfilePageShell>
+    );
   }
 
   return (
@@ -114,15 +136,31 @@ export default function ProfileView({
  * Khung trang — không phải hộp thoại: nút quay lại, tiêu đề tự nhận focus khi mở.
  *
  * `onBack` undefined (đang lưu dở) ⇒ nút bị VÔ HIỆU HOÁ, không phải rơi về một
- * điều hướng mặc định — y hệt lý do Modal's `onClose` cũng thành undefined lúc
- * `dangLuu`: không cho rời trang giữa lúc lưu. `ProfilePage` (nơi mount) là chỗ
- * quyết định quay lại đi đâu khi được mở trực tiếp bằng URL (không có lịch sử),
- * không phải chỗ này.
+ * điều hướng mặc định.
  */
-function ProfilePageShell({ onBack, children }) {
+function ProfilePageShell({ onBack, settingsTabs, activeTab, onTabChange, children }) {
   const tieuDeRef = useRef(null);
+  const tabRefs = useRef([]);
 
   useEffect(() => { tieuDeRef.current?.focus(); }, []);
+
+  const handleTabKeyDown = (e, index) => {
+    if (!settingsTabs?.length || !onTabChange) return;
+    let next = null;
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+      next = (index + 1) % settingsTabs.length;
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+      next = (index - 1 + settingsTabs.length) % settingsTabs.length;
+    } else if (e.key === "Home") {
+      next = 0;
+    } else if (e.key === "End") {
+      next = settingsTabs.length - 1;
+    }
+    if (next === null) return;
+    e.preventDefault();
+    onTabChange(settingsTabs[next].key);
+    tabRefs.current[next]?.focus();
+  };
 
   // V7 (owner, 2026-12-07): the "Cài đặt" page sits in the app frame like every signed-in page.
   return (
@@ -133,7 +171,7 @@ function ProfilePageShell({ onBack, children }) {
           <header className="app-page__topbar" inert={!onBack ? "" : undefined}>
             <AppTopbar crumb="Cài đặt" onMenu={openMenu} menuOpen={menuOpen} menuControls={menuControls} unread={unread} />
           </header>
-          <main id="main-content" tabIndex={-1} className="app-main max-w-[760px] px-5 lg:px-9 py-7 lg:py-10">
+          <main id="main-content" tabIndex={-1} className="app-main max-w-[1040px] px-5 lg:px-9 py-7 lg:py-10">
             <p className="app-page__eyebrow">Cá nhân</p>
             {/* Back sits on the title's row (round7-1 QA: it must not push the title down). */}
             <div className="flex items-center gap-2">
@@ -145,7 +183,49 @@ function ProfilePageShell({ onBack, children }) {
                 Hồ sơ tài khoản
               </h1>
             </div>
-            <div className="surface-card mt-6 px-5 py-6 sm:px-7 sm:py-8">{children}</div>
+            <p className="app-page__subtitle">Mọi tùy chọn được giải thích bằng tác động thực tế.</p>
+
+            {settingsTabs?.length ? (
+              <div className="mt-6 settings-layout">
+                <div
+                  role="tablist"
+                  aria-label="Mục cài đặt"
+                  className="settings-nav"
+                >
+                  {settingsTabs.map((tab, i) => {
+                    const selected = tab.key === activeTab;
+                    return (
+                      <button
+                        key={tab.key}
+                        ref={(el) => { tabRefs.current[i] = el; }}
+                        id={`settings-tab-${tab.key}`}
+                        type="button"
+                        role="tab"
+                        aria-selected={selected}
+                        aria-controls="settings-tabpanel"
+                        tabIndex={selected ? 0 : -1}
+                        onClick={() => onTabChange?.(tab.key)}
+                        onKeyDown={(e) => handleTabKeyDown(e, i)}
+                        className="settings-tab"
+                      >
+                        <Icon name={tab.icon} size={17} aria-hidden="true" />
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div
+                  id="settings-tabpanel"
+                  role="tabpanel"
+                  aria-labelledby={`settings-tab-${activeTab}`}
+                  className="surface-card settings-panel px-5 py-6 sm:px-7 sm:py-8 min-w-0"
+                >
+                  {children}
+                </div>
+              </div>
+            ) : (
+              <div className="surface-card mt-6 px-5 py-6 sm:px-7 sm:py-8">{children}</div>
+            )}
           </main>
         </div>
       )}

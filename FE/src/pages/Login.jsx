@@ -107,6 +107,9 @@ export default function Login() {
             onChange={(e) => setPassword(e.target.value)}
             className="input-surface" />
         </label>
+        <div className="auth-forgot-row">
+          <Link to="/forgot-password" className="auth-forgot">Quên mật khẩu?</Link>
+        </div>
 
         {ghiChuMat && (
           <p role="alert" className="auth-status">
