@@ -39,6 +39,14 @@ services:
     rootDir: FE
     buildCommand: npm ci && npm run build
     staticPublishPath: ./dist
+    headers:
+      # Vite names every file in /assets/ by content hash, so a URL there never changes content:
+      # cache it for a year (Render's default was max-age=14400, so a returning visitor
+      # revalidated every chunk after 4 h). Do NOT widen this path: index.html and the files in
+      # FE/public (favicon, studymap-mark.svg) have no hash and keep Render's revalidating default.
+      - path: /assets/*
+        name: Cache-Control
+        value: "public, max-age=31536000, immutable"
     routes:
       # SPA fallback: without this, refreshing /app/study/quiz/<id> returns 404.
       - type: rewrite

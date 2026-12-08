@@ -30,3 +30,10 @@ def test_stats(client):
     data = r.get_json()
     assert isinstance(data, dict)
 
+
+
+def test_responses_are_never_cacheable_by_default(client):
+    # Private data must never be stored by Cloudflare, a proxy or the browser (cache audit 2026-12).
+    for path in ("/health", "/stats", "/api/me/preferences"):
+        r = client.get(path)
+        assert r.headers.get("Cache-Control") == "no-store", (path, r.status_code, r.headers.get("Cache-Control"))

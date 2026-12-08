@@ -1870,6 +1870,18 @@ def _hold_stem_lock_for_request(stem: str) -> bool:
     return True
 
 
+@app.after_request
+def _private_by_default(response):
+    """Every API response is per-user or live state: no shared or browser cache may keep it.
+
+    Cloudflare already passes JSON through (cf-cache-status DYNAMIC), but nothing said so, and a
+    future "cache everything" rule or a proxy would have been free to store user A's data for
+    user B. A handler that sets its own Cache-Control (the SSE stream) keeps it.
+    """
+    response.headers.setdefault("Cache-Control", "no-store")
+    return response
+
+
 @app.teardown_request
 def _release_stem_locks(_exc=None):
     from flask import g
