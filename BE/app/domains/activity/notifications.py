@@ -1,5 +1,5 @@
 """Notifications materialized idempotently from stored user events."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -7,13 +7,19 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.db import session_scope
 from app.db.models import Document, Notification, ReviewPlan, ReviewPlanItem
-from app.domains.activity.job_events import terminal_jobs
+from app.domains.activity.job_events import terminal_jobs, utc
+
+# Document and job events older than this never become notifications: without it the
+# first poll after release turned every user's whole upload history into unread items.
+RECENT_EVENTS = timedelta(days=7)
 
 
-def _insert(s, user_id, key, kind, title, body, link):
+def _insert(s, user_id, key, kind, title, body, link, at=None):
     dialect = s.get_bind().dialect.name
     values = dict(user_id=user_id, event_key=key, kind=kind,
                   title=title, body=body, link=link)
+    if at is not None:
+        values["created_at"] = at  # the event's own time, so the list shows its real age
     if dialect == "sqlite":
         statement = sqlite_insert(Notification).values(**values).on_conflict_do_nothing(
             index_elements=(Notification.user_id, Notification.event_key))
@@ -35,14 +41,20 @@ def materialize(s, user_id):
     for item in review_rows:
         _insert(s, user_id, f"review:{item.id}:{today}", "review_due", "Đến hạn ôn",
                 item.topic, "/app/study/review")
+    since = now - RECENT_EVENTS
     for doc in s.execute(select(Document).where(Document.user_id == user_id,
-                  Document.status.in_(("completed", "failed")))).scalars():
+                  Document.status.in_(("completed", "failed")),
+                  # created_at, not updated_at: opening a document bumps updated_at.
+                  Document.created_at >= since)).scalars():
         kind = "ingest_completed" if doc.status == "completed" else "ingest_failed"
         _insert(s, user_id, f"{kind}:{doc.id}", kind,
                 "Đã xử lý xong tài liệu" if doc.status == "completed" else "Xử lý tài liệu thất bại",
-                doc.title, "/app/study")
-    for job_id, job_type, outcome, _, document_id in terminal_jobs(s, user_id):
+                doc.title, "/app/study", at=utc(doc.created_at))
+    for job_id, job_type, outcome, at, document_id in terminal_jobs(s, user_id):
         if job_type not in ("mindmap", "summary"):
+            continue
+        at = utc(at)
+        if at is None or at < since:
             continue
         kind = f"{job_type}_{outcome}"
         title = {("mindmap", "completed"): "Đã tạo sơ đồ tư duy",
@@ -51,7 +63,7 @@ def materialize(s, user_id):
                  ("summary", "failed"): "Tạo tóm tắt thất bại"}[(job_type, outcome)]
         _insert(s, user_id, f"job:{job_id}:{outcome}", kind,
                 title, "Đã hoàn thành" if outcome == "completed" else "Vui lòng thử lại",
-                f"/app/study/map/{document_id}" if document_id else "/app/study")
+                f"/app/study/map/{document_id}" if document_id else "/app/study", at=at)
 
 
 def as_dict(row):

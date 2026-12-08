@@ -216,6 +216,41 @@ def test_v7_notification_insert_executes_on_sqlite():
         assert conn.execute(select(func.count()).select_from(Notification)).scalar_one() == 1
 
 
+def test_v7_notifications_skip_old_history_and_keep_event_time(monkeypatch):
+    """Restored-prod smoke 2026-12-08: the first poll turned every old upload into an unread
+    notification stamped 'now'. Only recent events count, at their own time."""
+    from types import SimpleNamespace
+    from app.domains.activity import notifications
+
+    now = datetime.now(timezone.utc)
+    fresh, stale = now - timedelta(days=1), now - timedelta(days=30)
+    docs = [SimpleNamespace(id="d-new", status="completed", title="Mới", created_at=fresh),
+            SimpleNamespace(id="d-old", status="failed", title="Cũ", created_at=stale)]
+    seen_where = []
+
+    class Session:
+        def execute(self, statement):
+            entity = statement.column_descriptions[0]["entity"].__name__
+            if entity == "Document":
+                seen_where.append(str(statement.whereclause))
+                since = statement.whereclause.clauses[-1].right.value
+                rows = [d for d in docs if d.created_at >= since]
+            else:
+                rows = []
+            return SimpleNamespace(scalars=lambda: rows)
+
+    monkeypatch.setattr(notifications, "terminal_jobs", lambda s, uid: [
+        ("j-new", "summary", "completed", fresh, "d-new"),
+        ("j-old", "mindmap", "failed", stale, "d-old"),
+        ("j-none", "summary", "failed", None, None)])
+    inserted = []
+    monkeypatch.setattr(notifications, "_insert",
+                        lambda s, uid, key, kind, title, body, link, at=None: inserted.append((key, at)))
+    notifications.materialize(Session(), "user-a")
+    assert "documents.created_at >=" in seen_where[0]
+    assert inserted == [("ingest_completed:d-new", fresh), ("job:j-new:completed", fresh)]
+
+
 def test_v7_reviewed_canonicalizes_uuid(client, monkeypatch):
     import app.main as main
     from app.domains.review import schedule
