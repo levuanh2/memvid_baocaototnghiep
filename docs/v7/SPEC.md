@@ -168,6 +168,14 @@ Mọi số liệu trên giao diện lấy từ API thật của người dùng �
 
 Các quy tắc trên đã chạy thử trên bản sao cơ sở dữ liệu production ngày 07/12/2026 (159 người dùng, 156 tài liệu): migration, hạ cấp rồi nâng cấp lại, và cả 9 API đều đạt.
 
+Chạy lại ngày 08/12/2026 trên cùng bản sao, đến migration `20261208_v7_preferences`: nâng từ
+`20261001_job_usage_ctx` lên mới nhất, hạ một bước rồi nâng lại, `verify_db_schema` đạt, dữ liệu
+còn nguyên (159 người dùng, 156 tài liệu). API đạt cả 9 API cũ lẫn phần mới: hàng đợi có
+`reason`/`review_tasks`; dời lịch (200 trong khoảng, 400 ngoài khoảng, 404 mục lạ, đúng nửa đêm
+giờ địa phương); tùy chọn lưu và đọc lại, 400 khi quá 120 ký tự hoặc có NUL; thông báo có
+`category`; người dùng khác không thấy dữ liệu; tài khoản không còn trong `users` ghi tùy chọn
+thì nhận 401 (khóa ngoại Postgres thật).
+
 ## Trạng thái và chỗ lệch bản mẫu
 
 Khung, thanh bên, thanh trên và cả 13 route đã theo bản mẫu trong PR nháp #270 (CI xanh, chưa merge, chưa deploy). Còn 8 phần nội dung của bản mẫu chưa có trong StudyMap.
