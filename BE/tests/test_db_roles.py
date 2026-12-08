@@ -27,6 +27,15 @@ from shared.db_roles import (
 HISTORY = ("quiz_questions", "quiz_answers", "review_item_chunks", "concept_masteries")
 
 
+def test_user_preferences_role_contract_keeps_owner_identity_immutable():
+    grants = APP_TABLE_PRIVILEGES["user_preferences"]
+    assert "INSERT" in grants
+    assert "DELETE" not in grants
+    assert all("user_id" not in grant for grant in grants if grant.startswith("UPDATE"))
+    assert "due_at" in next(p for p in APP_TABLE_PRIVILEGES["review_plan_items"]
+                            if p.startswith("UPDATE"))
+
+
 # ── contract (no database) ──────────────────────────────────────────────────────
 
 def test_every_model_table_has_a_contract_row():
@@ -243,6 +252,8 @@ def test_the_app_role_cannot_truncate(app_conn, table):
     "DELETE FROM quiz_attempts WHERE false",
     "DELETE FROM review_plans WHERE false",
     "DELETE FROM review_plan_items WHERE false",
+    "DELETE FROM user_preferences WHERE false",
+    "UPDATE user_preferences SET user_id = user_id WHERE false",
     "DELETE FROM usage_events WHERE false",
     "UPDATE usage_events SET total_tokens = total_tokens WHERE false",
 ])
@@ -256,6 +267,8 @@ def test_the_app_role_may_do_what_current_code_does(app_conn):
                 "DELETE FROM concept_masteries WHERE false",
                 "DELETE FROM documents WHERE false",
                 "UPDATE review_plan_items SET archived_at = archived_at WHERE false",
+                "UPDATE review_plan_items SET due_at = due_at WHERE false",
+                "UPDATE user_preferences SET major = major, notify_ingest = notify_ingest WHERE false",
                 "UPDATE review_plans SET created_at = created_at WHERE false",
                 "UPDATE documents SET collection_id = collection_id WHERE false",
                 "UPDATE quiz_attempts SET status = status, score = score WHERE false",
@@ -395,6 +408,17 @@ def test_every_table_with_a_row_seeded_as_the_app_role_is_seen_by_every_role(app
         with app_conn.begin():
             for _label, sql in _SEED:
                 app_conn.execute(sa.text(sql), params)
+            app_conn.execute(sa.text(
+                "UPDATE user_preferences SET major = 'Physics', notify_ingest = false "
+                "WHERE user_id = :user"), params)
+            app_conn.execute(sa.text(
+                "UPDATE review_plan_items SET due_at = now() WHERE id = :item"), params)
+            assert app_conn.execute(sa.text(
+                "SELECT major, notify_ingest FROM user_preferences WHERE user_id = :user"),
+                params).one() == ("Physics", False)
+            assert app_conn.execute(sa.text(
+                "SELECT due_at IS NOT NULL FROM review_plan_items WHERE id = :item"),
+                params).scalar_one() is True
         owner_conn.rollback()
         tables = [t for (t,) in owner_conn.execute(sa.text(
             "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "

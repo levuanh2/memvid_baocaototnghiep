@@ -4797,10 +4797,21 @@ def api_me_preferences_update():
     if err:
         return err
     from app.domains.activity import preferences
+    from sqlalchemy.exc import IntegrityError
     try:
         result = preferences.put(uid, request.get_json(silent=True))
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
+    except IntegrityError as exc:
+        # A deleted account can outlive its access token. Only the owner FK means 401;
+        # other integrity failures still need to surface as server errors.
+        cause = exc.orig
+        sqlstate = getattr(cause, "sqlstate", None)
+        constraint = getattr(getattr(cause, "diag", None), "constraint_name", None)
+        sqlite_fk = "FOREIGN KEY constraint failed" in str(cause)
+        if (sqlstate == "23503" and constraint == "user_preferences_user_id_fkey") or sqlite_fk:
+            return jsonify({"error": "Tài khoản không còn tồn tại."}), 401
+        raise
     return jsonify(result)
 
 

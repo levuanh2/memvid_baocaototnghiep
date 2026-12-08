@@ -1,8 +1,10 @@
 """User-scoped settings shared by the profile and notification service."""
-from sqlalchemy import select
+from sqlalchemy import func
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.db import session_scope
-from app.db.models import User, UserPreference
+from app.db.models import UserPreference
 
 NOTIFY_COLUMNS = {"review_due": "notify_review_due", "ingest": "notify_ingest",
                   "jobs": "notify_jobs"}
@@ -29,6 +31,8 @@ def validate(body):
         value = body[key]
         if value is not None and not isinstance(value, str):
             raise ValueError(f"{key} phải là chuỗi hoặc null.")
+        if value is not None and "\x00" in value:
+            raise ValueError(f"{key} không được chứa ký tự NUL.")
         value = value.strip() if value is not None else None
         if value and len(value) > 120:
             raise ValueError(f"{key} không được quá 120 ký tự.")
@@ -54,14 +58,14 @@ def get(user_id):
 
 def put(user_id, body):
     changes = validate(body)
+    if not changes:
+        return get(user_id)
     with session_scope() as s:
-        # Serialize two first writes on the existing owner row.
-        s.execute(select(User.id).where(User.id == user_id).with_for_update()).scalar_one()
-        row = s.get(UserPreference, user_id)
-        if row is None:
-            row = UserPreference(user_id=user_id)
-            s.add(row)
-        for key, value in changes.items():
-            setattr(row, key, value)
-        s.flush()
-        return as_dict(row)
+        insert = sqlite_insert if s.get_bind().dialect.name == "sqlite" else pg_insert
+        statement = insert(UserPreference).values(user_id=user_id, **changes)
+        statement = statement.on_conflict_do_update(
+            index_elements=(UserPreference.user_id,),
+            set_={**changes, "updated_at": func.now()},
+        )
+        s.execute(statement)
+        return as_dict(s.get(UserPreference, user_id))
