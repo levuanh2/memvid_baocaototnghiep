@@ -188,6 +188,11 @@ APP_TABLE_PRIVILEGES: Dict[str, Tuple[str, ...]] = {
         "INSERT",
         "UPDATE(full_name, email, password_hash, role, token_version, updated_at, avatar_url)",
     ),
+    "user_preferences": (
+        "SELECT",
+        "INSERT",
+        "UPDATE(major, goal, notify_review_due, notify_ingest, notify_jobs, updated_at)",
+    ),
 }
 
 # Columns that are NOT identity (not `id`, not a foreign key, not `created_at`) and that

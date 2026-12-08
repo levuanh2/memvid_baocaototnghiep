@@ -684,6 +684,19 @@ class Notification(Base):
     )
 
 
+class UserPreference(Base):
+    __tablename__ = "user_preferences"
+
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"),
+                     primary_key=True)
+    major = Column(String(120), nullable=True)
+    goal = Column(String(120), nullable=True)
+    notify_review_due = Column(Boolean, nullable=False, server_default=text("true"))
+    notify_ingest = Column(Boolean, nullable=False, server_default=text("true"))
+    notify_jobs = Column(Boolean, nullable=False, server_default=text("true"))
+    updated_at = updated_at()
+
+
 # ───────────────────────────────────────────────────────────── 8. Vận hành ────
 
 class Job(Base):

@@ -33,7 +33,8 @@ def queue(user_id):
             .order_by(ReviewPlanItem.due_at, ReviewPlanItem.priority)).all()
         return {"items": [{"id": item.id, "topic": item.topic,
             "document_title": doc.title, "status": item.status,
-            "priority": item.priority,
+            "priority": item.priority, "reason": item.reason,
+            "review_tasks": list(item.review_tasks_json or [])[:5],
             "est_minutes": min(30, max(5, len(item.review_tasks_json or []) * 5)),
             "due_at": item.due_at.isoformat(), "review_plan_id": plan.id,
             "attempt_id": plan.attempt_id}
@@ -123,6 +124,25 @@ def reviewed(user_id, item_id, key=None):
                         raise ValueError("Idempotency-Key already used for another review item")
                     return _receipt_dict(receipt)
         raise
+
+
+def reschedule(user_id, item_id, day, offset):
+    """Move an active user's item to midnight on their local calendar day."""
+    due = datetime(day.year, day.month, day.day,
+                   tzinfo=timezone(timedelta(minutes=offset))).astimezone(timezone.utc)
+    with session_scope() as s:
+        row = s.execute(select(ReviewPlanItem)
+            .join(ReviewPlan, ReviewPlan.id == ReviewPlanItem.review_plan_id)
+            .join(Document, Document.id == ReviewPlan.document_id)
+            .where(ReviewPlanItem.id == item_id, ReviewPlan.user_id == user_id,
+                   ReviewPlanItem.archived_at.is_(None), Document.status != "deleted")
+            .with_for_update(of=ReviewPlanItem)).scalar_one_or_none()
+        if row is None:
+            return None
+        row.due_at = due
+        return {"id": row.id, "last_reviewed_at": row.last_reviewed_at.isoformat()
+                if row.last_reviewed_at else None,
+                "due_at": due.isoformat(), "spacing_step": row.spacing_step}
 
 
 def _receipt_dict(receipt):

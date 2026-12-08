@@ -124,9 +124,11 @@ def test_tong_so_route_khop(client, cu):
       `GET /api/progress/weekly`, `GET /api/activity/recent`, `GET /api/notifications`,
       `GET /api/notifications/unread-count`, `POST /api/notifications/<notification_id>/read`,
       `POST /api/notifications/read-all`.
+    +3 ngày 2026-12-08 (V7 preferences/review): `GET /api/me/preferences`,
+      `PUT /api/me/preferences`, `POST /api/review/items/<item_id>/reschedule`.
     Con số ở đây CỐ Ý viết cứng — sửa nó là một dòng diff mà người review phải nhìn
     thấy, đúng mục đích của cả file này."""
-    assert len(_hien_tai()) == len(cu) == 123
+    assert len(_hien_tai()) == len(cu) == 126
 
 
 def test_khong_co_cap_duong_dan_method_trung(client):

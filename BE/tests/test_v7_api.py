@@ -134,7 +134,7 @@ def test_v7_queue_includes_attempt_id(monkeypatch):
     from types import SimpleNamespace
     from app.domains.review import schedule
     due = datetime(2026, 12, 7, tzinfo=timezone.utc)
-    item = SimpleNamespace(id="item", topic="Chủ đề", status="critical_gap",
+    item = SimpleNamespace(id="item", topic="Chủ đề", reason="Cần ôn", status="critical_gap",
                            priority=1, due_at=due, review_tasks_json=["Đọc", "Làm bài"])
     plan = SimpleNamespace(id="plan", attempt_id="attempt")
     doc = SimpleNamespace(title="Tài liệu")
@@ -155,6 +155,43 @@ def test_v7_queue_includes_attempt_id(monkeypatch):
     queued = schedule.queue("user-a")["items"][0]
     assert queued["attempt_id"] == "attempt"
     assert queued["est_minutes"] == 10
+
+
+@pytest.mark.parametrize("tasks,expected", [
+    (["Việc 1", "Việc 2", "Việc 3", "Việc 4", "Việc 5", "Việc 6"],
+     ["Việc 1", "Việc 2", "Việc 3", "Việc 4", "Việc 5"]),
+    (None, []),
+])
+def test_v7_queue_includes_reason_and_at_most_five_review_tasks(monkeypatch, tasks, expected):
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+    from app.domains.review import schedule
+
+    item = SimpleNamespace(id="item", topic="Chủ đề", reason="Cần ôn khái niệm",
+                           status="review_needed", priority=1,
+                           due_at=datetime(2026, 12, 7, tzinfo=timezone.utc),
+                           review_tasks_json=tasks)
+    plan = SimpleNamespace(id="plan", attempt_id="attempt")
+    doc = SimpleNamespace(title="Tài liệu")
+
+    class Result:
+        def all(self):
+            return [(item, plan, doc)]
+
+    class Session:
+        def execute(self, _query):
+            return Result()
+
+    @contextmanager
+    def fake_scope():
+        yield Session()
+
+    monkeypatch.setattr(schedule, "session_scope", fake_scope)
+    queued = schedule.queue("user-a")["items"][0]
+    assert queued["reason"] == "Cần ôn khái niệm"
+    assert queued["review_tasks"] == expected
+    assert queued["attempt_id"] == "attempt"
+    assert queued["document_title"] == "Tài liệu"
 
 
 def test_v7_notification_insert_is_idempotent_per_user_and_event():
