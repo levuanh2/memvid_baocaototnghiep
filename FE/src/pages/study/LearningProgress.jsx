@@ -275,11 +275,13 @@ function LearningProgressSkeleton() {
         {[0, 1, 2, 3].map((i) => (
           <div key={i} className="lp-concept">
             <div className="lp-concept__text gap-2">
-              <SkeletonBar width={`${52 + i * 9}%`} height={15} />
-              <SkeletonBar width="42%" height={13} />
+              <SkeletonBar width={`${52 + i * 9}%`} height={18} />
+              <SkeletonBar width="42%" height={15} />
             </div>
-            <SkeletonBar width="100%" height={12} radius={999} />
-            <SkeletonBar width={68} height={44} radius={8} />
+            <div className="lp-track flex items-center">
+              <SkeletonBar width="100%" height={8} radius={999} />
+            </div>
+            <SkeletonBar width={68} height={44} radius={8} className="lp-concept__action !border-0 !p-0" />
           </div>
         ))}
       </div>
@@ -287,10 +289,10 @@ function LearningProgressSkeleton() {
         <SkeletonBar width={130} height={20} />
         {[0, 1, 2].map((i) => (
           <div key={i} className="lp-attempt">
-            <SkeletonBar width={72} height={13} />
-            <SkeletonBar width={`${58 + i * 10}%`} height={15} />
-            <SkeletonBar width={64} height={15} />
-            <SkeletonBar width={82} height={44} radius={8} />
+            <SkeletonBar width={72} height={15} className="lp-attempt__date" />
+            <SkeletonBar width={`${58 + i * 10}%`} height={18} className="lp-attempt__title" />
+            <SkeletonBar width={64} height={18} className="lp-attempt__result" />
+            <SkeletonBar width={82} height={44} radius={8} className="lp-attempt__action !border-0 !p-0" />
           </div>
         ))}
       </div>

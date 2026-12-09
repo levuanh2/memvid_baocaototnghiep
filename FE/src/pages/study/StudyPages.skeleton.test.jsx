@@ -2,6 +2,8 @@
 // Verifies every dynamic StudyShell page renders its layout-matched skeleton
 // inside an accessible loading region (aria-busy + role="status" + sr-only "Đang tải…")
 // with no centered spinner fallback and no fabricated numbers.
+import fs from "node:fs";
+import path from "node:path";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -126,11 +128,27 @@ describe("StudyShell pages render layout-matched accessible skeletons", () => {
     expect(main.querySelector('[role="status"] .dash-rhythm')).not.toBeNull();
   });
 
-  it("LearningProgress renders stat row, chart, concepts, and attempts skeletons", async () => {
+  it("LearningProgress renders stat row, chart, concepts, and attempts skeletons matching responsive grid slots", async () => {
     const main = await renderRoute("/app/study/progress", <LearningProgress />);
     assertSkeletonContract(main, ".lp-page");
     expect(main.querySelector('[role="status"] .stat-row')).not.toBeNull();
-    expect(main.querySelectorAll('[role="status"] .lp-concept').length).toBe(4);
+    const conceptRows = main.querySelectorAll('[role="status"] .lp-concept');
+    expect(conceptRows.length).toBe(4);
+    for (const row of conceptRows) {
+      expect(row.children[0].classList.contains("lp-concept__text")).toBe(true);
+      expect(row.children[1].classList.contains("lp-track")).toBe(true);
+      expect(row.children[2].classList.contains("lp-concept__action")).toBe(true);
+    }
+    const attemptRows = main.querySelectorAll('[role="status"] .lp-attempt');
+    expect(attemptRows.length).toBe(3);
+    for (const row of attemptRows) {
+      expect(row.children[0].classList.contains("lp-attempt__date")).toBe(true);
+      expect(row.children[1].classList.contains("lp-attempt__title")).toBe(true);
+      expect(row.children[2].classList.contains("lp-attempt__result")).toBe(true);
+      expect(row.children[3].classList.contains("lp-attempt__action")).toBe(true);
+    }
+    const lpCss = fs.readFileSync(path.resolve("src/pages/study/learningProgress.css"), "utf8");
+    expect(lpCss).toMatch(/@media\s*\(max-width:\s*640px\)[\s\S]*\.lp-track\s*\{[^}]*grid-row:\s*2/);
   });
 
   it("ReviewSchedule renders main hero/queue and sidebar calendar/why skeletons", async () => {
@@ -157,11 +175,21 @@ describe("StudyShell pages render layout-matched accessible skeletons", () => {
     expect(main.querySelector('[role="status"] .qz-setup')).not.toBeNull();
   });
 
-  it("QuizTaking renders question rail and stage skeletons", async () => {
+  it("QuizTaking renders question rail, stage, and visible mobile nav skeletons", async () => {
     const main = await renderRoute("/app/study/quiz/q1", <QuizTaking />, "/app/study/quiz/:quizId");
     assertSkeletonContract(main, ".quiz-taking-layout");
     expect(main.querySelector('[role="status"] .quiz-question-grid')).not.toBeNull();
     expect(main.querySelector('[role="status"] .quiz-question-card')).not.toBeNull();
+    const nav = main.querySelector('[role="status"] .quiz-question-nav');
+    expect(nav).not.toBeNull();
+    const buttonPlaceholders = [...nav.querySelectorAll(".quiz-question-nav__sk")];
+    expect(buttonPlaceholders).toHaveLength(3);
+    // `.quiz-question-nav > .flex-1 { display: none; }` on mobile must only match the spacer,
+    // never the nav button placeholders.
+    for (const el of buttonPlaceholders) expect(el.classList.contains("flex-1")).toBe(false);
+    expect([...nav.querySelectorAll(":scope > .flex-1")]).toHaveLength(1);
+    const quizCss = fs.readFileSync(path.resolve("src/pages/study/quizJourney.css"), "utf8");
+    expect(quizCss).toContain(".quiz-question-nav > .quiz-question-nav__sk");
   });
 
   it("QuizResult renders score hero, concept grid, and reviewed cards skeletons", async () => {

@@ -499,10 +499,10 @@ function QuizTakingSkeleton() {
           </div>
         </div>
         <div className="quiz-question-nav">
-          <SkeletonBar width={undefined} height={44} radius={8} className="flex-1 sm:flex-none sm:w-[96px]" />
-          <SkeletonBar width={undefined} height={44} radius={8} className="flex-1 sm:flex-none sm:w-[116px]" />
+          <SkeletonBar width={undefined} height={44} radius={8} className="quiz-question-nav__sk md:flex-none md:w-[96px]" />
+          <SkeletonBar width={undefined} height={44} radius={8} className="quiz-question-nav__sk md:flex-none md:w-[116px]" />
           <div className="flex-1" />
-          <SkeletonBar width={undefined} height={44} radius={8} className="flex-1 sm:flex-none sm:w-[116px]" />
+          <SkeletonBar width={undefined} height={44} radius={8} className="quiz-question-nav__sk md:flex-none md:w-[116px]" />
         </div>
       </div>
     </div>
