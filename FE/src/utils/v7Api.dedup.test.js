@@ -54,3 +54,12 @@ it("a read that starts after a mutation finished does not join a read from befor
   await settle();
   await Promise.all([before, after]);
 });
+
+it("a read issued while a mutation is running does not join a read from before it", async () => {
+  const before = getReviewQueue();
+  const done = markReviewed("r1"); // still in flight
+  const during = getReviewQueue();
+  expect(fetch).toHaveBeenCalledTimes(3);
+  await settle();
+  await Promise.all([before, done, during]);
+});

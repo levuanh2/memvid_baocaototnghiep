@@ -11,8 +11,8 @@ async function json(res) {
 // In-flight dedup (perf, 2026-12-09): the sidebar badge and the page both ask for the review
 // queue on load, so every signed-in page sent it twice. Identical GETs that overlap share one
 // request. Not a cache: the entry leaves when the request settles. The key holds the token, so a
-// request made for one account is never handed to another, and a finished mutation drops every
-// entry, so a read that starts after it never joins a read that started before it.
+// request made for one account is never handed to another, and a mutation drops every entry when
+// it starts and again when it ends, so no read issued during or after it joins an older read.
 const inflight = new Map();
 const get = (path) => {
   const key = `${getToken() || ""}\n${path}`;
@@ -22,7 +22,7 @@ const get = (path) => {
   }
   return inflight.get(key);
 };
-const mutate = (promise) => promise.finally(() => inflight.clear());
+const mutate = (promise) => { inflight.clear(); return promise.finally(() => inflight.clear()); };
 const post = (path, headers = {}) =>
   mutate(apiFetch(path, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: "{}" }).then(json));
 
