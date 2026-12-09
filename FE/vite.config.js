@@ -22,8 +22,22 @@ const buildRevisionMeta = () => ({
   transformIndexHtml: () => [{ tag: 'meta', attrs: { name: 'studymap-build', content: buildRevision() }, injectTo: 'head' }],
 })
 
+// <link rel="preconnect"> to the API origin (build-time VITE_API_BASE), so DNS + TCP + TLS to
+// EC2 overlap the JS download instead of starting after the bundle runs (AgriCarbon measured
+// ~0.66 s of handshake from Vietnam to the same region). `crossorigin`: API calls are CORS.
+const apiPreconnect = () => ({
+  name: 'studymap-api-preconnect',
+  transformIndexHtml: () => {
+    let origin = ''
+    try { origin = new URL(process.env.VITE_API_BASE || '').origin } catch { origin = '' }
+    return origin && origin !== 'null'
+      ? [{ tag: 'link', attrs: { rel: 'preconnect', href: origin, crossorigin: '' }, injectTo: 'head-prepend' }]
+      : []
+  },
+})
+
 export default defineConfig({
-  plugins: [react(), buildRevisionMeta()],
+  plugins: [react(), buildRevisionMeta(), apiPreconnect()],
   test: {
     testTimeout: 15000,
     // FE/e2e/**/*.spec.js and FE/e2e-fixture/**/*.spec.js are Playwright
@@ -48,10 +62,14 @@ export default defineConfig({
         // cache trúng lâu dài; mind-elixir/snapdom đi cùng lazy chunk mindmap
         // (chỉ tải khi user mở modal). Không tách nhỏ hơn — chunk tí hon chỉ
         // thêm request.
-        manualChunks: {
-          react: ['react', 'react-dom', 'react-router-dom'],
-          markdown: ['react-markdown', 'remark-gfm', 'remark-breaks'],
-          mindmap: ['mind-elixir', '@zumer/snapdom'],
+        // Function form, by package path. The object form put react/jsx-runtime (imported by
+        // every component AND by react-markdown) into `markdown`, so the entry modulepreloaded
+        // all of markdown (47.7 kB gzip) on every page, Landing and Login included. Listing
+        // 'react/jsx-runtime' in the object form did not move it.
+        manualChunks(id) {
+          if (/[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/.test(id)) return 'react'
+          if (/[\\/]node_modules[\\/](react-markdown|remark-gfm|remark-breaks)[\\/]/.test(id)) return 'markdown'
+          if (/[\\/]node_modules[\\/](mind-elixir|@zumer[\\/]snapdom)[\\/]/.test(id)) return 'mindmap'
         },
       },
     },

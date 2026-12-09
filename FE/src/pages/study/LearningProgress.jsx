@@ -95,7 +95,8 @@ export default function LearningProgress() {
     setLoading(true);
     setError(null);
     try {
-      const [overview, concepts, attempts, documents] = await Promise.all([
+      // One batch: the stat-row extras used to start only after the four main requests.
+      const [overview, concepts, attempts, documents, weekly, queue] = await Promise.all([
         getProgressOverview(),
         getProgressConcepts(),
         // 200 (the API cap) for the chart, so open or ungraded attempts cannot hide older scores;
@@ -103,9 +104,7 @@ export default function LearningProgress() {
         getProgressAttempts({ limit: 200 }),
         // Titles only; a library failure must not hide the learner's own results.
         getLibrary().catch(() => []),
-      ]);
-      // Stat row extras: a failure shows "Chưa tải được" on that stat only.
-      const [weekly, queue] = await Promise.all([
+        // Stat row extras: a failure shows "Chưa tải được" on that stat only.
         getWeeklyActivity().catch(() => null),
         getReviewQueue().catch(() => null),
       ]);

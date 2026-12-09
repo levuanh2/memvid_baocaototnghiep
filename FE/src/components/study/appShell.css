@@ -256,3 +256,40 @@ html.dark .app-sidebar__link[aria-current="page"] { background: var(--accent-sub
 /* Workspace 701-1023px: the header's way into the sidebar drawer (phones use the bottom nav). */
 .workspace-menu-button { display: none; }
 @media (min-width: 701px) and (max-width: 1023px) { .workspace-menu-button { display: inline-flex; } }
+
+/* ── Workspace: roomy chat (owner, 2026-12-09) ──────────────────────────────────────── */
+/* The 234px sidebar plus the source panel squeezed the chat into the middle of the screen.
+   In the workspace the sidebar becomes a rail (icon over a short label, as in the reference
+   design) and the heading stack loses its repeated eyebrow. Same links, same order; text that
+   is hidden here stays in the accessibility tree (clipped, not display:none). */
+@media (min-width: 1024px) {
+  .app-frame.workspace-frame { grid-template-columns: 96px minmax(0, 1fr); }
+  .workspace-frame .app-sidebar { gap: 14px; padding: 16px 8px 14px; align-items: stretch; }
+  .workspace-frame .app-sidebar__brand { flex-direction: column; justify-content: center; gap: 4px; padding: 4px 0; }
+  .workspace-frame .app-sidebar__wordmark { font-size: 14px; letter-spacing: -0.02em; }
+  .workspace-frame .app-sidebar__group-label,
+  .workspace-frame .app-sidebar__account > .min-w-0 {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  .workspace-frame .app-sidebar__space,
+  .workspace-frame .app-sidebar__tip,
+  .workspace-frame .app-sidebar__account > svg { display: none; }
+  .workspace-frame .app-sidebar__nav { gap: 10px; }
+  .workspace-frame .app-sidebar__group + .app-sidebar__group { padding-top: 10px; border-top: 1px solid var(--border-color); }
+  .workspace-frame .app-sidebar__link {
+    flex-direction: column; justify-content: center; gap: 4px; min-height: 58px; padding: 8px 4px;
+    font-size: 12px; line-height: 1.25; text-align: center;
+  }
+  .workspace-frame .app-sidebar__link[aria-current="page"] { box-shadow: none; }
+  .workspace-frame .app-sidebar__count {
+    position: absolute; top: 4px; right: 10px; min-width: 18px; height: 18px; padding: 0 4px; font-size: 11px;
+  }
+  .workspace-frame .app-sidebar__account { justify-content: center; min-height: 52px; padding: 8px; border: 0; background: transparent; }
+
+  .workspace-frame .app-topbar { min-height: 56px; padding: 8px 28px; }
+  .workspace-frame .workspace-title { align-items: center; padding: 12px 28px 6px; }
+  .workspace-frame .workspace-title .app-page__eyebrow { display: none; }
+  .workspace-frame .workspace-title__practice { min-height: 40px; }
+  /* Composer as wide as the answer column (760px turns + their 17px inset), not 720px. */
+  .workspace-frame .chat-composer-card { max-width: 800px; }
+}
