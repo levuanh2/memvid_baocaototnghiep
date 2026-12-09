@@ -1876,9 +1876,10 @@ def _private_by_default(response):
 
     Cloudflare already passes JSON through (cf-cache-status DYNAMIC), but nothing said so, and a
     future "cache everything" rule or a proxy would have been free to store user A's data for
-    user B. A handler that sets its own Cache-Control (the SSE stream) keeps it.
+    user B. Overwritten, not defaulted: the SSE stream and send_file (exports) set "no-cache",
+    which still lets a cache store the body (Codex review of #272). No response here is public.
     """
-    response.headers.setdefault("Cache-Control", "no-store")
+    response.headers["Cache-Control"] = "no-store"
     return response
 
 
