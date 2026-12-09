@@ -1249,7 +1249,7 @@ export default function ChatArea({
           handlers) is unchanged — only the outer wrapper's chrome moved. */}
       <div onMouseUp={handlePanelMouseUp} className="flex-shrink-0 px-3 sm:px-6 pb-3 sm:pb-4 pt-2">
       <div
-        className="mx-auto w-full max-w-[720px] rounded-[14px] border transition-theme"
+        className="chat-composer-card mx-auto w-full max-w-[720px] rounded-[14px] border transition-theme"
         style={{ borderColor: "var(--border-color)", background: "var(--bg-sidebar)", boxShadow: "var(--shadow-card)" }}>
         {/* Follow-up suggestions */}
         {messages.length > 0 && !loading && !pendingReview && (

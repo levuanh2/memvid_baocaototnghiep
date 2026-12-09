@@ -119,3 +119,6 @@ docs/NKS API.docx
 FE/test-results-*/
 FE/playwright-*-report.json
 FE/playwright-*-full.json
+
+# Perf audit browser sessions hold bearer tokens
+scripts/perf/session-*.json
