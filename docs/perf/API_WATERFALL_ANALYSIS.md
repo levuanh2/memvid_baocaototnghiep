@@ -57,3 +57,44 @@ Measured after (same harness, dev): every duplicate of `/api/review/queue`,
 - AbortController on unmount: pages do not cancel their requests. Not audited page by page.
   React 18 drops a `setState` after unmount silently, so the cost is bandwidth and server work for
   a page the user left, not wrong data. Candidate for a later PR.
+
+## Logged-in production baseline (2026-12-09, release 842da51)
+
+Synthetic account A (empty: no documents, no attempts), fresh browser context per run, 1440x900,
+median of 3. "Ready" = time until no "Đang tải" text remains.
+
+| Page | DCL ms | LCP ms | Ready ms | API GETs | Duplicate GETs |
+|---|---|---|---|---|---|
+| /app | 860 | 4728 | 8075 | 9 | 0 |
+| /app/study | 639 | 12552 | 3458 | 4 | 0 |
+| /app/study/dashboard | 598 | 3892 | 20497 | 10 | 1 |
+| /app/study/review | 760 | 9740 | 9732 | 5 | 1 |
+| /app/study/progress | 897 | 20144 | 20137 | 9 | 1 |
+| /app/notifications | 939 | 6908 | 6902 | 4 | 0 |
+| /app/profile | 601 | 3864 | 3854 | 4 | 0 |
+
+(`/app/chat` redirects to `/app` for this account and is not listed.)
+
+### The dominant cost is the backend, not the waterfall
+
+Per-request timing on the dashboard (Playwright `request.timing()`): ten GETs leave the browser
+within 60 ms of each other, then finish at 1.6, 2.5, 3.6, 5.2, 6.3, 10.6, 12.3, 13.4, 15.8 and
+16.9 s. The responses come back **one after another**. Each costs 1–2.5 s even for an empty
+account.
+
+Two causes, both verified on the EC2 host:
+
+1. **One sync gunicorn worker, no threads** (`gunicorn -w 1`, sync worker class). The server
+   handles one request at a time, so parallel requests from the browser queue. Making the
+   frontend parallel (this branch) cannot shorten a page below the sum of its requests.
+   `WEB_CONCURRENCY` is pinned to 1 on purpose (`docs/ARCHITECTURE.md`: HITL resume state and the
+   quiz-job dedupe dict live in process memory), so more *processes* is not an option. More
+   *threads* in the same process (`--threads N`) keeps that memory shared but needs a
+   thread-safety audit of every in-process store first.
+2. **Database round trip.** The database pooler is in ap-northeast-2 (Seoul); the API runs in
+   Sydney. A TCP connect from the container takes 166–176 ms. Every query, plus the
+   `pool_pre_ping` check on each connection checkout, pays that round trip.
+
+Moving either service is out of scope (brief: no infrastructure change). The two remaining
+levers are concurrency inside the one process and fewer round trips per request. Both are
+proposed as separate PRs; neither is in this branch.
