@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { Link, useParams } from "react-router-dom";
 import StudyShell from "../../components/study/StudyShell";
+import { SkeletonBar, SkeletonCircle } from "../../components/study/StudySkeleton";
 import SealMeter from "../../components/study/SealMeter";
 import { Icon } from "../../components/ui/Icon";
 import Spinner from "../../components/ui/Spinner";
@@ -256,6 +257,7 @@ export default function Practice() {
       subtitle={done ? null : "Năm câu bám đúng đoạn tài liệu bạn cần ôn."}
       backTo="/app/study"
       loading={loading}
+      skeleton={<PracticeSkeleton />}
       error={error && !quiz ? error : null}
       notFound={khongTimThay && Boolean(error)}
       onRetry={load}
@@ -468,6 +470,36 @@ function Slot({ label, value }) {
         // Không có số liệu thì nói thế, đừng vẽ con dấu 0% — 0 điểm khác chưa đo.
         <span className="text-small text-text-muted h-[40px] flex items-center">chưa đo</span>
       )}
+    </div>
+  );
+}
+
+function PracticeSkeleton() {
+  return (
+    <div className="flex flex-col gap-3" aria-hidden="true">
+      <div className="surface-card mb-3 flex items-center gap-4">
+        <SkeletonCircle size={58} />
+        <div className="flex-1 flex flex-col gap-2">
+          <SkeletonBar width={180} height={20} />
+          <SkeletonBar width={130} height={13} />
+        </div>
+      </div>
+      {[0, 1, 2].map((i) => (
+        <div key={i} className="surface-card flex flex-col gap-3">
+          <div className="flex items-center gap-2">
+            <SkeletonBar width={28} height={14} />
+            <SkeletonBar width={86} height={20} radius={999} />
+          </div>
+          <SkeletonBar width={`${84 - i * 6}%`} height={18} />
+          <SkeletonBar width="58%" height={18} className="mb-1" />
+          <div className="flex flex-col gap-2">
+            {[0, 1, 2, 3].map((j) => (
+              <SkeletonBar key={j} width="100%" height={48} radius={10} />
+            ))}
+          </div>
+        </div>
+      ))}
+      <SkeletonBar width={188} height={44} radius={8} className="mt-2" />
     </div>
   );
 }

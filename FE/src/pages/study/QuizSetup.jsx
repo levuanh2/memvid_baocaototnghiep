@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import StudyShell from "../../components/study/StudyShell";
+import { SkeletonBar } from "../../components/study/StudySkeleton";
 import {
   DifficultyControl,
   QuestionBuilderSummary,
@@ -139,7 +140,7 @@ export default function QuizSetup() {
   if (!documentId) {
     return (
       <StudyShell {...V7_HEADING}
-        loading={loading} error={error} onRetry={load}>
+        loading={loading} skeleton={<QuizSetupSkeleton pickingDocument />} error={error} onRetry={load}>
         <QuizLayout doc={null}>
         {documents.length === 0 ? (
           // An empty list used to render nothing at all under the subtitle.
@@ -185,6 +186,7 @@ export default function QuizSetup() {
     <StudyShell
       {...V7_HEADING}
       loading={loading}
+      skeleton={<QuizSetupSkeleton />}
       error={error}
       notFound={khongTimThay && Boolean(error)}
       onRetry={load}
@@ -369,6 +371,50 @@ function QuizLayout({ doc, onDoiTaiLieu, children }) {
         )}
         {children}
       </section>
+    </div>
+  );
+}
+
+function QuizSetupSkeleton({ pickingDocument = false }) {
+  return (
+    <div className="qz-layout" aria-hidden="true">
+      <div className="qz-intro">
+        <SkeletonBar width={50} height={50} radius={12} />
+        <SkeletonBar width={150} height={26} radius={6} className="mt-5" />
+        <SkeletonBar width="84%" height={26} className="mt-4" />
+        <SkeletonBar width="60%" height={26} className="mt-2" />
+        <SkeletonBar width="92%" height={15} className="mt-4" />
+        <SkeletonBar width="78%" height={15} className="mt-2" />
+        <ul className="qz-facts">
+          {[0, 1, 2, 3].map((i) => (
+            <li key={i}>
+              <SkeletonBar width="74%" height={15} />
+              <SkeletonBar width="90%" height={13} />
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="qz-setup flex flex-col gap-5">
+        <SkeletonBar width={200} height={22} />
+        {pickingDocument ? (
+          <div className="qz-docs">
+            {[0, 1, 2, 3].map((i) => (
+              <SkeletonBar key={i} width="100%" height={52} radius={8} />
+            ))}
+          </div>
+        ) : (
+          <>
+            <div className="pb-4 border-b flex items-center justify-between gap-3" style={{ borderColor: "var(--border-color)" }}>
+              <SkeletonBar width="62%" height={18} />
+              <SkeletonBar width={96} height={40} radius={8} />
+            </div>
+            <SkeletonBar width="78%" height={40} radius={8} />
+            <SkeletonBar width="86%" height={40} radius={8} />
+            <SkeletonBar width="100%" height={76} radius={8} />
+            <SkeletonBar width="100%" height={48} radius={8} />
+          </>
+        )}
+      </div>
     </div>
   );
 }

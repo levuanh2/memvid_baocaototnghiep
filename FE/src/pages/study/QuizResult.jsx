@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import StudyShell from "../../components/study/StudyShell";
+import { SkeletonBar, SkeletonCardList, SkeletonCircle } from "../../components/study/StudySkeleton";
 import SealMeter from "../../components/study/SealMeter";
 import { Icon } from "../../components/ui/Icon";
 import Spinner from "../../components/ui/Spinner";
@@ -204,6 +205,7 @@ export default function QuizResult() {
       title={result?.quiz_title || "Kết quả bài làm"}
       backTo="/app/study"
       loading={loading}
+      skeleton={<QuizResultSkeleton />}
       error={error && !result ? error : null}
       notFound={khongTimThay && Boolean(error)}
       onRetry={load}
@@ -655,6 +657,55 @@ function Labeled({ label, children }) {
         {label}
       </div>
       <div className="text-body text-text-primary">{children}</div>
+    </div>
+  );
+}
+
+function QuizResultSkeleton() {
+  return (
+    <div aria-hidden="true">
+      <div className="quiz-score-hero mb-7">
+        <div className="quiz-score-hero__head">
+          <SkeletonCircle size={64} />
+          <div className="flex flex-col gap-2">
+            <SkeletonBar width={110} height={26} />
+            <SkeletonBar width={90} height={12} />
+          </div>
+        </div>
+        <div className="quiz-score-hero__body w-full">
+          <div className="quiz-verdict-strip">
+            {Array.from({ length: 8 }, (_, i) => (
+              <SkeletonBar key={i} width={30} height={34} radius={5} />
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-6">
+            {[72, 64, 70, 88].map((w, i) => (
+              <SkeletonBar key={i} width={w} height={16} />
+            ))}
+          </div>
+          <SkeletonBar width={196} height={44} radius={8} />
+        </div>
+      </div>
+
+      <div className="mb-7">
+        <SkeletonBar width={170} height={13} className="mb-3" />
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="surface-card !p-3.5 flex items-center gap-3">
+              <SkeletonCircle size={40} />
+              <div className="flex-1 min-w-0 flex flex-col gap-2">
+                <SkeletonBar width="64%" height={15} />
+                <SkeletonBar width="42%" height={12} />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <SkeletonBar width={100} height={13} className="mb-3" />
+        <SkeletonCardList count={3} lines={[84, 58, 42]} stepFirstLine={0} gap="gap-3" />
+      </div>
     </div>
   );
 }

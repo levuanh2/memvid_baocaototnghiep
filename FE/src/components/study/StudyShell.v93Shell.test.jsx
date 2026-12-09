@@ -112,7 +112,42 @@ describe("StudyShell V9.3 shell", () => {
 
   it("marks main busy while loading", async () => {
     await render(<StudyShell title="T" loading />);
-    expect(container.querySelector("main").getAttribute("aria-busy")).toBe("true");
+    const main = container.querySelector("main");
+    expect(main.getAttribute("aria-busy")).toBe("true");
+    expect(main.querySelector('[role="status"]')?.textContent).toContain("Đang tải");
+  });
+
+  it("wraps a page skeleton in an accessible status region with hidden Đang tải text", async () => {
+    await render(
+      <StudyShell title="T" loading skeleton={<div data-testid="page-sk" aria-hidden="true" className="bg-surface-elevated" />}>
+        <p>Nội dung thật</p>
+      </StudyShell>,
+    );
+    const main = container.querySelector("main");
+    expect(main.getAttribute("aria-busy")).toBe("true");
+    const status = main.querySelector('[role="status"]');
+    expect(status).not.toBeNull();
+    expect(status.querySelector(".sr-only")?.textContent).toContain("Đang tải");
+    expect(status.querySelector('[data-testid="page-sk"]')).not.toBeNull();
+    expect(status.querySelector("svg")).toBeNull();
+
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={["/app/study"]}>
+          <StudyShell title="T" loading={false} skeleton={<div data-testid="page-sk" aria-hidden="true" />}>
+            <p>Nội dung thật</p>
+          </StudyShell>
+        </MemoryRouter>,
+      );
+    });
+    expect(container.querySelector("main").hasAttribute("aria-busy")).toBe(false);
+    expect(container.querySelector("main")?.textContent).toContain("Nội dung thật");
+    expect(container.querySelector('[data-testid="page-sk"]')).toBeNull();
+  });
+
+  it("disables animate-pulse under prefers-reduced-motion: reduce", () => {
+    const css = fs.readFileSync(path.resolve("src/index.css"), "utf8");
+    expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*\.animate-pulse[^}]*animation:\s*none\s*!important/s);
   });
 
   it("moves focus to main after a route change when focus fell to body", async () => {

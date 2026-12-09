@@ -205,7 +205,7 @@
   .transition-theme { transition: background-color 0.25s ease, border-color 0.25s ease, color 0.2s ease; }
 
   @media (prefers-reduced-motion: reduce) {
-    .animate-fadeUp, .animate-fadeIn, .apparatus-dot--active::after { animation: none !important; }
+    .animate-fadeUp, .animate-fadeIn, .animate-pulse, .apparatus-dot--active::after { animation: none !important; }
   }
 
   /* Frontend V3 — every other animation in this file is covered by its own

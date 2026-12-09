@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import StudyShell from "../../components/study/StudyShell";
+import { SkeletonBar, SkeletonCircle } from "../../components/study/StudySkeleton";
 import { Icon } from "../../components/ui/Icon";
 import { toast } from "../../components/ui/Toaster";
 import { getReviewCalendar, getReviewQueue, localDate, markReviewed, rescheduleReview } from "../../utils/v7Api";
@@ -107,6 +108,7 @@ export default function ReviewSchedule() {
       backTo="/app/study/dashboard"
       backLabel="Tổng quan"
       loading={hangDoi.dangTai}
+      skeleton={<ReviewScheduleSkeleton />}
       error={hangDoi.loi}
       onRetry={taiHangDoi}
     >
@@ -214,6 +216,58 @@ export default function ReviewSchedule() {
         </aside>
       </div>
     </StudyShell>
+  );
+}
+
+function ReviewScheduleSkeleton() {
+  return (
+    <div className="rv-layout" aria-hidden="true">
+      <div className="rv-main">
+        <div className="rv-card p-6 sm:p-8 flex items-center gap-6">
+          <div className="flex-1 min-w-0 flex flex-col gap-3">
+            <SkeletonBar width={130} height={12} />
+            <SkeletonBar width="78%" height={26} />
+            <SkeletonBar width="86%" height={15} />
+            <SkeletonBar width={176} height={44} radius={8} className="mt-2" />
+          </div>
+          <SkeletonCircle size={84} className="hidden sm:block" />
+        </div>
+        <div className="rv-card">
+          <div className="rv-card__head">
+            <SkeletonBar width={160} height={18} />
+            <SkeletonBar width={52} height={24} radius={6} />
+          </div>
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="flex flex-wrap items-center gap-3.5 px-4 sm:px-6 py-4 border-t first:border-t-0"
+              style={{ borderColor: "var(--border-color)" }}>
+              <SkeletonBar width={40} height={40} radius={8} className="shrink-0" />
+              <div className="flex-1 min-w-[160px] flex flex-col gap-2">
+                <SkeletonBar width={`${54 + i * 11}%`} height={15} />
+                <SkeletonBar width="40%" height={13} />
+              </div>
+              <div className="flex gap-2">
+                <SkeletonBar width={82} height={40} radius={8} />
+                <SkeletonBar width={118} height={40} radius={8} />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="rv-side">
+        <div className="rv-card rv-cal pb-4 flex flex-col gap-3">
+          <SkeletonBar width={120} height={17} />
+          <SkeletonBar width="100%" height={32} />
+          <SkeletonBar width="100%" height={220} radius={8} />
+          <SkeletonBar width="85%" height={14} className="mt-2" />
+        </div>
+        <div className="rv-card rv-why flex flex-col gap-3">
+          <SkeletonBar width={180} height={16} />
+          <SkeletonBar width="100%" height={14} />
+          <SkeletonBar width="90%" height={14} />
+          <SkeletonBar width="65%" height={14} />
+        </div>
+      </div>
+    </div>
   );
 }
 

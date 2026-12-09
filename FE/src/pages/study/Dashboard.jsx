@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import StudyShell, { EmptyState } from "../../components/study/StudyShell";
+import { SkeletonBar, SkeletonCircle, SkeletonStatRow } from "../../components/study/StudySkeleton";
 import DocThumb from "../../components/study/DocThumb";
 import { Icon } from "../../components/ui/Icon";
 import { useAuth } from "../../auth/useAuth";
@@ -95,6 +96,7 @@ function TongQuan({ user }) {
       backTo="/app/study"
       backLabel="Thư viện"
       loading={thuVien.dangTai}
+      skeleton={<DashboardSkeleton />}
       error={thuVien.loi}
       onRetry={() => taiThuVien()}
       actions={
@@ -529,5 +531,94 @@ function BaiGanNhat({ khungRef, attempts, onThuLai }) {
         </>
       )}
     </section>
+  );
+}
+
+function DashboardSkeleton() {
+  return (
+    <div aria-hidden="true">
+      <div className="dash-top mb-6">
+        <div className="dash-card p-6 sm:p-8 sm:min-h-[300px] flex items-center gap-6">
+          <div className="flex-1 min-w-0 flex flex-col gap-3">
+            <SkeletonBar width={160} height={13} />
+            <SkeletonBar width="74%" height={28} />
+            <SkeletonBar width="90%" height={15} className="mt-1" />
+            <SkeletonBar width="64%" height={15} />
+            <SkeletonBar width={180} height={44} radius={8} className="mt-3" />
+          </div>
+          <SkeletonCircle size={170} className="hidden sm:block" />
+        </div>
+
+        <div className="dash-card">
+          <div className="dash-card__head">
+            <div className="flex-1 flex flex-col gap-2">
+              <SkeletonBar width={150} height={18} />
+              <SkeletonBar width={190} height={14} />
+            </div>
+            <SkeletonBar width={44} height={24} radius={6} />
+          </div>
+          <div className="dash-today__list flex flex-col gap-1">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="dash-today__row">
+                <SkeletonBar width={36} height={36} radius={8} className="shrink-0" />
+                <div className="flex-1 min-w-0 flex flex-col gap-2">
+                  <SkeletonBar width={`${60 + i * 10}%`} height={15} />
+                  <SkeletonBar width="48%" height={13} />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <SkeletonStatRow count={4} />
+
+      <div className="dash-block">
+        <div className="dash-block__head">
+          <SkeletonBar width={160} height={22} />
+          <SkeletonBar width={90} height={18} />
+        </div>
+        <div className="dash-docs">
+          {[0, 1].map((i) => (
+            <div key={i} className="dash-card dash-doc">
+              <SkeletonBar width={52} height={68} radius={8} className="shrink-0" />
+              <div className="dash-doc__body flex flex-col gap-2.5">
+                <SkeletonBar width="72%" height={16} />
+                <SkeletonBar width="48%" height={13} />
+                <SkeletonBar width="100%" height={4} radius={999} className="mt-2" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="dash-block">
+        <div className="dash-block__head">
+          <SkeletonBar width={175} height={22} />
+          <SkeletonBar width={96} height={18} />
+        </div>
+        <div className="dash-rhythm">
+          <div className="dash-card dash-card--flush">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="dash-activity__row border-t first:border-t-0" style={{ borderColor: "var(--border-color)" }}>
+                <SkeletonBar width={36} height={36} radius={8} className="shrink-0" />
+                <div className="flex-1 flex flex-col gap-2">
+                  <SkeletonBar width={`${56 + i * 12}%`} height={14} />
+                  <SkeletonBar width="42%" height={13} />
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="dash-card p-6 flex flex-col justify-between min-h-[220px]">
+            <SkeletonBar width={130} height={17} />
+            <div className="grid grid-cols-7 gap-2.5 items-end h-[140px] pt-6">
+              {[42, 68, 54, 88, 60, 76, 48].map((h, i) => (
+                <SkeletonBar key={i} width={24} height={h} radius="4px 4px 2px 2px" className="mx-auto" />
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }

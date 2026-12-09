@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import StudyShell from "../../components/study/StudyShell";
+import { SkeletonBar } from "../../components/study/StudySkeleton";
 import Modal from "../../components/ui/Modal";
 import { Icon } from "../../components/ui/Icon";
 import Spinner from "../../components/ui/Spinner";
@@ -241,6 +242,7 @@ export default function QuizTaking() {
       title={quiz?.title || "Làm quiz"}
       backTo="/app/study"
       loading={loading}
+      skeleton={<QuizTakingSkeleton />}
       error={error && !quiz ? error : null}
       notFound={khongTimThay && Boolean(error)}
       onRetry={load}
@@ -459,5 +461,50 @@ function ConfirmSubmit({ unanswered, total, onCancel, onConfirm, submitting }) {
           : `Đã trả lời đủ ${total} câu. Sau khi nộp không sửa được đáp án nữa.`}
       </p>
     </Modal>
+  );
+}
+
+function QuizTakingSkeleton() {
+  return (
+    <div className="quiz-taking-layout" aria-hidden="true">
+      <div className="quiz-question-rail">
+        <div className="flex items-center justify-between gap-2">
+          <SkeletonBar width={76} height={14} />
+          <SkeletonBar width={68} height={12} />
+        </div>
+        <div className="quiz-question-grid">
+          {Array.from({ length: 9 }, (_, i) => (
+            <SkeletonBar key={i} width="100%" height="auto" radius={7} className="min-h-[44px] aspect-square" />
+          ))}
+        </div>
+        <div className="quiz-question-rail__legend">
+          <SkeletonBar width={96} height={11} />
+          <SkeletonBar width={84} height={11} />
+        </div>
+      </div>
+      <div className="quiz-question-stage">
+        <div className="quiz-mobile-progress">
+          <SkeletonBar width={88} height={12} />
+          <SkeletonBar width={82} height={12} />
+          <SkeletonBar width="100%" height={4} radius={3} className="col-span-2" />
+        </div>
+        <div className="surface-card quiz-question-card">
+          <SkeletonBar width={96} height={22} radius={999} className="mb-3" />
+          <SkeletonBar width="88%" height={24} className="mb-2" />
+          <SkeletonBar width="54%" height={24} className="mb-5" />
+          <div className="quiz-answer-list">
+            {[0, 1, 2, 3].map((i) => (
+              <SkeletonBar key={i} width="100%" height={58} radius={10} />
+            ))}
+          </div>
+        </div>
+        <div className="quiz-question-nav">
+          <SkeletonBar width={undefined} height={44} radius={8} className="flex-1 sm:flex-none sm:w-[96px]" />
+          <SkeletonBar width={undefined} height={44} radius={8} className="flex-1 sm:flex-none sm:w-[116px]" />
+          <div className="flex-1" />
+          <SkeletonBar width={undefined} height={44} radius={8} className="flex-1 sm:flex-none sm:w-[116px]" />
+        </div>
+      </div>
+    </div>
   );
 }
