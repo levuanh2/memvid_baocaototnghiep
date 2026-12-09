@@ -1,14 +1,30 @@
 // V7 features (owner, 2026-12-07): review schedule, weekly activity, notifications.
 // Contract: studymap-qa-execution/v7-redesign/api-contract.md (Codex, branch feat/v7-redesign-api).
 import { apiFetch, _appError } from "./api";
+import { getToken } from "../auth/tokenStore";
 
 async function json(res) {
   if (!res.ok) throw await _appError(res);
   return res.json();
 }
-const get = (path) => apiFetch(path).then(json);
+
+// In-flight dedup (perf, 2026-12-09): the sidebar badge and the page both ask for the review
+// queue on load, so every signed-in page sent it twice. Identical GETs that overlap share one
+// request. Not a cache: the entry leaves when the request settles. The key holds the token, so a
+// request made for one account is never handed to another, and a finished mutation drops every
+// entry, so a read that starts after it never joins a read that started before it.
+const inflight = new Map();
+const get = (path) => {
+  const key = `${getToken() || ""}\n${path}`;
+  if (!inflight.has(key)) {
+    const p = apiFetch(path).then(json).finally(() => { if (inflight.get(key) === p) inflight.delete(key); });
+    inflight.set(key, p);
+  }
+  return inflight.get(key);
+};
+const mutate = (promise) => promise.finally(() => inflight.clear());
 const post = (path, headers = {}) =>
-  apiFetch(path, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: "{}" }).then(json);
+  mutate(apiFetch(path, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: "{}" }).then(json));
 
 /** Minutes east of UTC, the backend's `tz` (getTimezoneOffset is minutes WEST). */
 export const tzMinutes = (d = new Date()) => -d.getTimezoneOffset();
@@ -28,9 +44,9 @@ export const markReviewed = (id, key) =>
 
 /** Move one item's next review to a local calendar day (YYYY-MM-DD). */
 export const rescheduleReview = (id, dueDate) =>
-  apiFetch(`/api/review/items/${encodeURIComponent(id)}/reschedule?tz=${tzMinutes()}`, {
+  mutate(apiFetch(`/api/review/items/${encodeURIComponent(id)}/reschedule?tz=${tzMinutes()}`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ due_date: dueDate }),
-  }).then(json);
+  }).then(json));
 
 // ── Activity ───────────────────────────────────────────
 /** Monday of the local week containing `d`. */
