@@ -185,6 +185,16 @@ jobs:
       - name: Build frontend production bundle
         run: npm run build
 
+      # The first paint loads the entry plus the react vendor chunk only. A modulepreload of any
+      # other chunk means a vendor split regressed (2026-12: react/jsx-runtime landed in the
+      # markdown chunk and every page preloaded 47.7 kB gzip of markdown).
+      - name: Entry preloads only the react vendor chunk
+        run: |
+          grep -o 'rel="modulepreload"[^>]*' dist/index.html
+          if grep -o 'rel="modulepreload"[^>]*' dist/index.html | grep -v '/assets/react-'; then
+            echo "::error::index.html preloads a chunk other than react-*.js"; exit 1
+          fi
+
       - name: Upload frontend build artifact
         uses: actions/upload-artifact@v4
         with:
