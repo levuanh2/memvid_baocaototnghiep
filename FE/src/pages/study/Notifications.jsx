@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import StudyShell, { EmptyState } from "../../components/study/StudyShell";
+import { SkeletonBar } from "../../components/study/StudySkeleton";
 import { Icon } from "../../components/ui/Icon";
 import { toast } from "../../components/ui/Toaster";
 import { getNotifications, markAllNotificationsRead, markNotificationRead } from "../../utils/v7Api";
@@ -85,6 +86,7 @@ export default function Notifications() {
       backTo="/app/study/dashboard"
       backLabel="Tổng quan"
       loading={ds.dangTai}
+      skeleton={<NotificationsSkeleton />}
       error={ds.loi}
       onRetry={() => tai(chiChuaDoc)}
       stackActionsOnMobile
@@ -157,5 +159,28 @@ export default function Notifications() {
         </ul>
       )}
     </StudyShell>
+  );
+}
+
+function NotificationsSkeleton() {
+  return (
+    <div aria-hidden="true">
+      <div className="nt-toolbar mb-5">
+        <SkeletonBar width={224} height={48} radius={10} />
+        <SkeletonBar width={92} height={40} radius={10} />
+      </div>
+      <div className="rv-card nt-list">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="nt-item border-t first:border-t-0" style={{ borderColor: "var(--border-color)" }}>
+            <SkeletonBar width={38} height={38} radius={8} className="shrink-0" />
+            <div className="nt-item__body flex flex-col gap-2">
+              <SkeletonBar width={`${46 + i * 9}%`} height={15} />
+              <SkeletonBar width="78%" height={14} />
+              <SkeletonBar width={96} height={12} />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

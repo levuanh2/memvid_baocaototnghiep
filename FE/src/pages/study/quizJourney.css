@@ -124,7 +124,8 @@
   .quiz-mobile-progress > i b { display: block; height: 100%; background: var(--accent); }
   .quiz-question-card { padding: 17px 14px; }
   .quiz-question-nav { position: sticky; z-index: 12; bottom: 0; margin: 0 -20px -28px; padding: 10px 20px max(10px, env(safe-area-inset-bottom)); min-height: calc(68px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border-color); background: var(--bg-card); }
-  .quiz-question-nav > button { flex: 1; justify-content: center; min-width: 0; }
+  .quiz-question-nav > button,
+  .quiz-question-nav > .quiz-question-nav__sk { flex: 1; justify-content: center; min-width: 0; }
   .quiz-question-nav > .flex-1 { display: none; }
   .quiz-score-hero { min-height: 0; padding: 18px 4px; gap: 16px; text-align: center; }
   .quiz-score-hero > div { justify-content: center; }

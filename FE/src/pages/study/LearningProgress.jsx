@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import StudyShell from "../../components/study/StudyShell";
+import { SkeletonBar, SkeletonStatRow } from "../../components/study/StudySkeleton";
 import {
   MASTERY_LABEL,
   formatDuration,
@@ -137,6 +138,7 @@ export default function LearningProgress() {
       subtitle={null}
       backTo="/app/study"
       loading={loading}
+      skeleton={<LearningProgressSkeleton />}
       error={error && !data ? error : null}
       onRetry={load}
       width="max-w-[880px]"
@@ -248,5 +250,52 @@ export default function LearningProgress() {
         </div>
       )}
     </StudyShell>
+  );
+}
+
+function LearningProgressSkeleton() {
+  return (
+    <div className="lp-page" aria-hidden="true">
+      <SkeletonStatRow count={4} />
+      <div className="flex flex-col gap-2.5">
+        <SkeletonBar width="78%" height={22} />
+        <SkeletonBar width="54%" height={22} />
+      </div>
+      <div className="lp-section">
+        <SkeletonBar width={220} height={20} />
+        <div className="surface-card !p-5">
+          <SkeletonBar width="100%" height={180} radius={8} />
+        </div>
+      </div>
+      <div className="lp-section">
+        <div className="lp-section__head">
+          <SkeletonBar width={200} height={20} />
+          <SkeletonBar width={220} height={40} radius={999} />
+        </div>
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="lp-concept">
+            <div className="lp-concept__text gap-2">
+              <SkeletonBar width={`${52 + i * 9}%`} height={18} />
+              <SkeletonBar width="42%" height={15} />
+            </div>
+            <div className="lp-track flex items-center">
+              <SkeletonBar width="100%" height={8} radius={999} />
+            </div>
+            <SkeletonBar width={68} height={44} radius={8} className="lp-concept__action !border-0 !p-0" />
+          </div>
+        ))}
+      </div>
+      <div className="lp-section">
+        <SkeletonBar width={130} height={20} />
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="lp-attempt">
+            <SkeletonBar width={72} height={15} className="lp-attempt__date" />
+            <SkeletonBar width={`${58 + i * 10}%`} height={18} className="lp-attempt__title" />
+            <SkeletonBar width={64} height={18} className="lp-attempt__result" />
+            <SkeletonBar width={82} height={44} radius={8} className="lp-attempt__action !border-0 !p-0" />
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

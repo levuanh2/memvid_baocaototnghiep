@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import Tree from "react-d3-tree";
 import StudyShell, { EmptyState } from "../../components/study/StudyShell";
+import { SkeletonBar } from "../../components/study/StudySkeleton";
 import { Icon } from "../../components/ui/Icon";
 import Spinner from "../../components/ui/Spinner";
 import { useStudyJob } from "../../hooks/useStudyJob";
@@ -599,6 +600,7 @@ export default function StudyMapView() {
       backLabel="Về Thư viện"
       breadcrumbDocumentLabel={doc?.title || doc?.filename}
       loading={loading}
+      skeleton={<StudyMapViewSkeleton />}
       error={error && !map ? error : null}
       notFound={khongTimThay && Boolean(error)}
       onRetry={load}
@@ -985,6 +987,53 @@ function NodeDetail({ node, chunks, edges, nodeById }) {
             ))}
           </ul>
         )}
+      </div>
+    </div>
+  );
+}
+
+function StudyMapViewSkeleton() {
+  return (
+    <div aria-hidden="true">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 mb-4">
+        {[84, 72, 92, 68].map((w, i) => (
+          <SkeletonBar key={i} width={w} height={15} radius={999} />
+        ))}
+      </div>
+      <SkeletonBar width={280} height={30} radius={6} className="mb-3" />
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <SkeletonBar width={310} height={14} className="hidden lg:block" />
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <SkeletonBar width={96} height={28} radius={6} />
+          <SkeletonBar width={160} height={28} radius={6} />
+          <SkeletonBar width={110} height={28} radius={6} />
+        </div>
+      </div>
+      <div className="flex flex-col lg:flex-row gap-4 items-start">
+        <div
+          className="surface-card w-full flex items-center justify-center gap-8 px-6"
+          style={{ height: "min(70vh, 640px)" }}
+        >
+          <SkeletonBar width={150} height={44} radius={10} />
+          <div className="hidden sm:flex flex-col gap-6">
+            <SkeletonBar width={170} height={38} radius={8} />
+            <SkeletonBar width={190} height={38} radius={8} />
+            <SkeletonBar width={155} height={38} radius={8} />
+          </div>
+          <div className="hidden md:flex flex-col gap-4">
+            <SkeletonBar width={150} height={30} radius={8} />
+            <SkeletonBar width={165} height={30} radius={8} />
+            <SkeletonBar width={140} height={30} radius={8} />
+            <SkeletonBar width={160} height={30} radius={8} />
+          </div>
+        </div>
+        <div className="surface-card w-full lg:w-[340px] shrink-0 flex flex-col gap-3 py-6">
+          <SkeletonBar width="68%" height={18} />
+          <SkeletonBar width="100%" height={14} />
+          <SkeletonBar width="88%" height={14} />
+          <SkeletonBar width="74%" height={14} />
+          <SkeletonBar width="92%" height={84} radius={8} className="mt-2" />
+        </div>
       </div>
     </div>
   );

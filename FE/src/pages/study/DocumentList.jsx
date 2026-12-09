@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import StudyShell, { EmptyState } from "../../components/study/StudyShell";
+import { SkeletonCardList } from "../../components/study/StudySkeleton";
 import StudyCard from "../../components/study/StudyCard";
 import AiInsightCard from "../../components/study/AiInsightCard";
 import CollectionSidebar from "../../components/study/CollectionSidebar";
@@ -126,18 +127,7 @@ function ghiBool(khoa, gia) {
 }
 
 function DocumentSkeleton() {
-  return (
-    <div className="flex flex-col gap-2.5" aria-hidden="true">
-      {[0, 1, 2].map((i) => (
-        <div key={i} className="surface-card !py-5 flex flex-col gap-3">
-          <div className="h-[14px] rounded bg-surface-elevated animate-pulse"
-               style={{ width: `${58 + i * 12}%` }} />
-          <div className="h-[11px] w-[80%] rounded bg-surface-elevated animate-pulse" />
-          <div className="h-[11px] w-[45%] rounded bg-surface-elevated animate-pulse" />
-        </div>
-      ))}
-    </div>
-  );
+  return <SkeletonCardList count={3} lines={[58, 80, 45]} stepFirstLine={12} />;
 }
 
 export default function DocumentList() {

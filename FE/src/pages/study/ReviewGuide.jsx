@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import StudyShell, { EmptyState } from "../../components/study/StudyShell";
+import { SkeletonBar, SkeletonCircle } from "../../components/study/StudySkeleton";
 import SealMeter from "../../components/study/SealMeter";
 import {
   DifficultyControl,
@@ -125,6 +126,7 @@ export default function ReviewGuide() {
       backTo={`/app/study/result/${attemptId}`}
       backLabel="Kết quả"
       loading={loading}
+      skeleton={<ReviewGuideSkeleton />}
       error={error}
       notFound={khongTimThay && Boolean(error)}
       onRetry={load}
@@ -431,5 +433,34 @@ function ArchivedTopics({ items }) {
         ))}
       </ul>
     </section>
+  );
+}
+
+function ReviewGuideSkeleton() {
+  return (
+    <div aria-hidden="true">
+      <div className="quiz-review-summary mb-6 flex flex-col gap-2.5">
+        <SkeletonBar width="86%" height={20} />
+        <SkeletonBar width="58%" height={20} />
+      </div>
+      <SkeletonBar width={260} height={14} className="mb-6" />
+      <div className="quiz-review-plan-list">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="surface-card quiz-review-plan-item flex items-start gap-4">
+            <SkeletonCircle size={46} />
+            <div className="flex-1 min-w-0 flex flex-col gap-2.5">
+              <SkeletonBar width={132} height={12} />
+              <SkeletonBar width="74%" height={18} />
+              <SkeletonBar width="92%" height={14} />
+              <SkeletonBar width="76%" height={14} />
+              <div className="flex flex-wrap gap-3 mt-2">
+                <SkeletonBar width={156} height={44} radius={8} />
+                <SkeletonBar width={104} height={44} radius={8} />
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

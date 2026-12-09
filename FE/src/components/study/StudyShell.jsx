@@ -114,8 +114,13 @@ export default function StudyShell({
           // Có khung xương thì dùng khung xương: nó giữ NGUYÊN chỗ mà nội dung sắp
           // chiếm, nên lúc dữ liệu về không có cú nhảy. Dòng "Đang tải…" một hàng thì
           // ngược lại — trang cao 1 dòng rồi bung ra cả màn hình.
-          skeleton || (
-            <div className="flex items-center gap-2.5 text-body text-text-secondary py-10">
+          skeleton ? (
+            <div role="status">
+              <span className="sr-only">Đang tải…</span>
+              {skeleton}
+            </div>
+          ) : (
+            <div role="status" className="flex items-center gap-2.5 text-body text-text-secondary py-10">
               <Spinner size={15} /> Đang tải…
             </div>
           )
