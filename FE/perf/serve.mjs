@@ -1,5 +1,5 @@
 // Static server for A/B lab runs: gzip like the CDN, SPA fallback like render.yaml, and
-// Render's default Cache-Control, so two builds differ only by their files.
+// production's Cache-Control (HTML revalidated, assets cached), so two builds differ only by their files.
 // Usage: node perf/serve.mjs <distDir> <port>
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
@@ -19,7 +19,8 @@ createServer(async (req, res) => {
     file = join(dir, 'index.html'); body = await readFile(file)
   }
   const type = TYPES[extname(file)] || 'application/octet-stream'
-  const headers = { 'Content-Type': type, 'Cache-Control': 'public, max-age=14400' }
+  // Production (render.yaml): HTML revalidates on every load, hashed assets are long-lived.
+  const headers = { 'Content-Type': type, 'Cache-Control': type.startsWith('text/html') ? 'public, max-age=0' : 'public, max-age=14400' }
   if (/gzip/.test(req.headers['accept-encoding'] || '') && /text|javascript|svg|json/.test(type)) {
     if (!cache.has(file)) cache.set(file, gzipSync(body))
     body = cache.get(file); headers['Content-Encoding'] = 'gzip'

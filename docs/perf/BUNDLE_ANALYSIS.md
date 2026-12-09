@@ -42,7 +42,7 @@ NotFound eager (Landing is the `/` LCP route), mind map in its own lazy chunk.
 
 ## Lab A/B (same machine, same server)
 
-`FE/perf/serve.mjs` served each `dist/` with gzip and Render's `max-age=14400`, slow 4G + CPU x4,
+`FE/perf/serve.mjs` served each `dist/` with gzip and `max-age=14400`, slow 4G + CPU x4,
 390x844, 7 cold + 7 warm samples per route.
 
 | route, cold | LCP p50 main → branch | LCP p75 | JS KB | requests |
@@ -50,7 +50,10 @@ NotFound eager (Landing is the `/` LCP route), mind map in its own lazy chunk.
 | `/` | 1784 → 1520 ms | 1844 → 1540 | 143.4 → 96.7 | 20 → 17 |
 | `/login` | 1792 → 1532 ms | 1820 → 1580 | 147.5 → 100.8 | 23 → 22 |
 
-Warm loads: `/` 240 → 204 ms, `/login` 456 → 428 ms (p50). Lab numbers on localhost (TTFB ~4 ms);
+Warm lab numbers withdrawn: that run served `index.html` with `max-age=14400`, which production
+does not (HTML revalidates), so they did not model a returning visit (Codex review, 2026-12-09).
+`serve.mjs` now sends `max-age=0` for HTML. Cold numbers are unaffected (fresh context each sample).
+Lab numbers on localhost (TTFB ~4 ms);
 production adds ~180 ms TTFB and the real CDN. Production after-numbers come after deploy.
 
 ## Candidates not done here
