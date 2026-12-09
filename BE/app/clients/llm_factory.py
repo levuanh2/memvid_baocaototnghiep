@@ -14,6 +14,7 @@ import os
 import threading
 from collections import OrderedDict
 from contextlib import contextmanager
+from functools import wraps
 from typing import Any, Iterator, Optional
 
 import numpy as np
@@ -88,6 +89,15 @@ _DEFAULT_LLM_OUT = int((os.getenv("LLM_MAX_TOKENS") or "8192").strip() or "8192"
 # trình gateway không tự gọi lại chính nó.
 _GRPC_LLM_CACHE: dict = {}
 _GRPC_EMB_CACHE: dict = {}
+_provider_cache_lock = threading.RLock()
+
+
+def _locked_provider_cache(method):
+    @wraps(method)
+    def locked(*args, **kwargs):
+        with _provider_cache_lock:
+            return method(*args, **kwargs)
+    return locked
 
 
 def _gateway_addr() -> str:
@@ -193,6 +203,7 @@ class _Slot:
             sem.release()
 
 
+@_locked_provider_cache
 def _grpc_llm_provider(addr: str):
     p = _GRPC_LLM_CACHE.get(addr)
     if p is None:
@@ -202,6 +213,7 @@ def _grpc_llm_provider(addr: str):
     return p
 
 
+@_locked_provider_cache
 def _grpc_embedding_provider(addr: str, name: str):
     key = (addr, name)
     p = _GRPC_EMB_CACHE.get(key)
@@ -1049,6 +1061,7 @@ class FptEmbeddings(_LCEmbeddings):
         return result
 
 
+@_locked_provider_cache
 def get_embeddings() -> Any:
     """
     Lazy singleton embeddings.
@@ -1153,6 +1166,7 @@ _EMB_QUERY_VEC_CACHE: OrderedDict[str, np.ndarray] = OrderedDict()
 QUERY_EMBED_CACHE_MAX = int(os.getenv("QUERY_EMBED_CACHE_MAX", "512"))
 
 
+@_locked_provider_cache
 def clear_embeddings_cache() -> None:
     global _emb_instance, _emb_bound_name, _EMB_QUERY_VEC_CACHE
     _emb_instance = None
@@ -1173,18 +1187,20 @@ def encode_query_cached(query: str, model_name: Optional[str] = None) -> Optiona
     if not q:
         return None
     key = hashlib.md5(q.lower().encode("utf-8")).hexdigest()
-    if key in _EMB_QUERY_VEC_CACHE:
-        _EMB_QUERY_VEC_CACHE.move_to_end(key)
-        return _EMB_QUERY_VEC_CACHE[key]
+    with _provider_cache_lock:
+        if key in _EMB_QUERY_VEC_CACHE:
+            _EMB_QUERY_VEC_CACHE.move_to_end(key)
+            return _EMB_QUERY_VEC_CACHE[key]
 
     m = get_embedding_model(model_name)
     if m is None:
         return None
     v = m.encode([q], convert_to_numpy=True).astype("float32")
-    _EMB_QUERY_VEC_CACHE[key] = v
-    _EMB_QUERY_VEC_CACHE.move_to_end(key)
-    while len(_EMB_QUERY_VEC_CACHE) > QUERY_EMBED_CACHE_MAX:
-        _EMB_QUERY_VEC_CACHE.popitem(last=False)
+    with _provider_cache_lock:
+        _EMB_QUERY_VEC_CACHE[key] = v
+        _EMB_QUERY_VEC_CACHE.move_to_end(key)
+        while len(_EMB_QUERY_VEC_CACHE) > QUERY_EMBED_CACHE_MAX:
+            _EMB_QUERY_VEC_CACHE.popitem(last=False)
     return v
 
 
@@ -1221,6 +1237,7 @@ _emb_adapter_cache: Optional[LangChainEmbeddingAdapter] = None
 _emb_adapter_name: Optional[str] = None
 
 
+@_locked_provider_cache
 def get_embedding_model(model_name: Optional[str] = None) -> Optional[LangChainEmbeddingAdapter]:
     """SKIP_MODEL_LOAD=1 → None. Đổi model_name → cập nhật env + clear cache embeddings."""
     global _emb_adapter_cache, _emb_adapter_name

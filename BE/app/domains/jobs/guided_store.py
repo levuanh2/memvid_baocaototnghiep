@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import socket
+import threading
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
@@ -18,6 +19,7 @@ from typing import Any, Optional
 from sqlalchemy import create_engine, text
 
 _engine = None
+_engine_lock = threading.RLock()
 
 
 def _production_role() -> bool:
@@ -57,22 +59,24 @@ def _postgres_url(value: str) -> str:
 
 def _get_engine():
     global _engine
-    if _engine is None:
-        value = dsn()
-        if not value:
-            raise RuntimeError("durable_store_unavailable")
-        kwargs: dict[str, Any] = {"pool_pre_ping": True, "pool_size": 5, "max_overflow": 5}
-        if ":6543" in value:
-            kwargs["connect_args"] = {"prepare_threshold": None}
-        _engine = create_engine(_postgres_url(value), **kwargs)
-    return _engine
+    with _engine_lock:
+        if _engine is None:
+            value = dsn()
+            if not value:
+                raise RuntimeError("durable_store_unavailable")
+            kwargs: dict[str, Any] = {"pool_pre_ping": True, "pool_size": 5, "max_overflow": 5}
+            if ":6543" in value:
+                kwargs["connect_args"] = {"prepare_threshold": None}
+            _engine = create_engine(_postgres_url(value), **kwargs)
+        return _engine
 
 
 def reset_engine() -> None:
     global _engine
-    if _engine is not None:
-        _engine.dispose()
-    _engine = None
+    with _engine_lock:
+        if _engine is not None:
+            _engine.dispose()
+        _engine = None
 
 
 def health() -> dict[str, Any]:

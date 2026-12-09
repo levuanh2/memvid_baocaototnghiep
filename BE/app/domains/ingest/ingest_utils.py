@@ -70,9 +70,11 @@ def extract_text(path: str) -> str:
 
 
 import re
+import threading
 
 _EMBEDDING_MODEL_NAME = os.environ.get("EMBEDDING_MODEL_NAME", "sentence-transformers/all-MiniLM-L6-v2")
 _semantic_embeddings = None
+_semantic_embeddings_lock = threading.Lock()
 
 
 def _get_semantic_embeddings():
@@ -81,8 +83,10 @@ def _get_semantic_embeddings():
     if os.getenv("SKIP_MODEL_LOAD") == "1":
         return None
     if _semantic_embeddings is None:
-        from langchain_huggingface import HuggingFaceEmbeddings
-        _semantic_embeddings = HuggingFaceEmbeddings(model_name=_EMBEDDING_MODEL_NAME)
+        with _semantic_embeddings_lock:
+            if _semantic_embeddings is None:
+                from langchain_huggingface import HuggingFaceEmbeddings
+                _semantic_embeddings = HuggingFaceEmbeddings(model_name=_EMBEDDING_MODEL_NAME)
     return _semantic_embeddings
 
 

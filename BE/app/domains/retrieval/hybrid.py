@@ -4,7 +4,9 @@ import json
 import logging
 import os
 import re
+import threading
 from dataclasses import dataclass
+from functools import wraps
 from pathlib import Path
 from typing import Iterable
 
@@ -20,6 +22,15 @@ from app.clients.llm_factory import (
 from app.domains.vectorstore.store import _use_lc_vector_store
 from shared.source_id import canonical_source_stem
 logger = logging.getLogger(__name__)
+
+
+def _with_index_lock(method):
+    """Keep a retrieval on one complete index snapshot while another thread reloads it."""
+    @wraps(method)
+    def locked(self, *args, **kwargs):
+        with self._index_lock:
+            return method(self, *args, **kwargs)
+    return locked
 
 
 @dataclass(frozen=True)
@@ -102,6 +113,7 @@ class HybridRetriever:
     def __init__(self, *, index_path: Path, meta_path: Path):
         self.index_path = Path(index_path)
         self.meta_path = Path(meta_path)
+        self._index_lock = threading.RLock()  # retrieve_scored may call retrieve_faiss_only
 
         self._meta_mtime: float | None = None
         self._chunks: list[RetrievedChunk] = []
@@ -221,6 +233,7 @@ class HybridRetriever:
             )
         ]
 
+    @_with_index_lock
     def retrieve_scored(
         self,
         query: str,
@@ -300,6 +313,7 @@ class HybridRetriever:
             out = [(c, s) for c, s in out if _meta_match(c, category, language)]
         return out[:top_k]
 
+    @_with_index_lock
     def retrieve_bm25_only(
         self, query: str, *, selected_sources: list[str] | None = None, top_k: int = 6
     ) -> list[RetrievedChunk]:
@@ -335,6 +349,7 @@ class HybridRetriever:
             )
         return out[:top_k]
 
+    @_with_index_lock
     def retrieve_faiss_only(
         self, query: str, *, selected_sources: list[str] | None = None, top_k: int = 6
     ) -> list[RetrievedChunk]:

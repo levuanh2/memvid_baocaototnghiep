@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import os
 import secrets
+import threading
 from typing import Optional
 
 from itsdangerous import BadData, SignatureExpired, URLSafeTimedSerializer
@@ -20,6 +21,7 @@ _log = logging.getLogger(__name__)
 _SALT = "mv-auth-v1"
 _ephemeral_secret: Optional[str] = None
 _warned = False
+_secret_lock = threading.Lock()
 
 
 def _truthy(name: str, default: str = "0") -> bool:
@@ -34,12 +36,13 @@ def _get_secret() -> str:
     if _truthy("AUTH_REQUIRE_SECRET"):
         raise RuntimeError("AUTH_SECRET is required (AUTH_REQUIRE_SECRET=true) but not set.")
     # Dev fallback: ephemeral per-process secret. Tokens do NOT survive a restart.
-    if _ephemeral_secret is None:
-        _ephemeral_secret = secrets.token_hex(32)
-    if not _warned:
-        _log.warning("AUTH_SECRET not set — using an ephemeral per-process secret (dev only; "
-                     "tokens invalidate on restart). Set AUTH_SECRET for persistence.")
-        _warned = True
+    with _secret_lock:
+        if _ephemeral_secret is None:
+            _ephemeral_secret = secrets.token_hex(32)
+        if not _warned:
+            _log.warning("AUTH_SECRET not set — using an ephemeral per-process secret (dev only; "
+                         "tokens invalidate on restart). Set AUTH_SECRET for persistence.")
+            _warned = True
     return _ephemeral_secret
 
 

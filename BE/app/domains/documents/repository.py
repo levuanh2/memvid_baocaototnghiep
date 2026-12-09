@@ -52,10 +52,13 @@ _cache_lock = threading.Lock()
 _cache: dict = {"t": 0.0, "rows": None}
 # V9.3 security: owners per canonical stem over EVERY document row (soft-deleted too).
 _stem_cache: dict = {"t": 0.0, "map": None}
+_cache_generation = 0
 
 
 def invalidate_cache() -> None:
+    global _cache_generation
     with _cache_lock:
+        _cache_generation += 1
         _cache["rows"] = None
         _cache["t"] = 0.0
         _stem_cache["map"] = None
@@ -67,17 +70,19 @@ def _now_iso() -> str:
 
 
 _anon_id_cache: Optional[str] = None
+_anon_id_lock = threading.RLock()
 
 
 def anonymous_user_id() -> Optional[str]:
     """Id user ẩn danh nếu đã tồn tại (không tạo mới). Cache trong process."""
     global _anon_id_cache
-    if _anon_id_cache:
-        return _anon_id_cache
-    with session_scope() as s:
-        u = s.execute(select(User).where(User.email == ANONYMOUS_EMAIL)).scalar_one_or_none()
-        _anon_id_cache = u.id if u else None
-        return _anon_id_cache
+    with _anon_id_lock:
+        if _anon_id_cache:
+            return _anon_id_cache
+        with session_scope() as s:
+            u = s.execute(select(User).where(User.email == ANONYMOUS_EMAIL)).scalar_one_or_none()
+            _anon_id_cache = u.id if u else None
+            return _anon_id_cache
 
 
 def ensure_anonymous_user() -> str:
@@ -87,20 +92,23 @@ def ensure_anonymous_user() -> str:
     ẩn danh. Thay vì nới ràng buộc, gắn mọi upload ẩn danh vào một user hệ thống.
     ponytail: shim tương thích ngược — bỏ khi bật auth bắt buộc cho mọi API.
     """
-    with session_scope() as s:
-        u = s.execute(select(User).where(User.email == ANONYMOUS_EMAIL)).scalar_one_or_none()
-        if u is None:
-            u = User(
-                email=ANONYMOUS_EMAIL,
-                full_name="Anonymous",
-                password_hash="!",   # không đăng nhập được: hash không hợp lệ
-                role="learner",
-            )
-            s.add(u)
-            s.flush()
     global _anon_id_cache
-    _anon_id_cache = u.id
-    return u.id
+    with _anon_id_lock:
+        if _anon_id_cache:
+            return _anon_id_cache
+        with session_scope() as s:
+            u = s.execute(select(User).where(User.email == ANONYMOUS_EMAIL)).scalar_one_or_none()
+            if u is None:
+                u = User(
+                    email=ANONYMOUS_EMAIL,
+                    full_name="Anonymous",
+                    password_hash="!",   # không đăng nhập được: hash không hợp lệ
+                    role="learner",
+                )
+                s.add(u)
+                s.flush()
+        _anon_id_cache = u.id
+        return u.id
 
 
 def _row(d: Document) -> Dict[str, Any]:
@@ -215,8 +223,9 @@ def get_by_stem(source_stem: str) -> Optional[Dict[str, Any]]:
 
 def all_rows(*, use_cache: bool = True) -> Dict[str, Dict[str, Any]]:
     """Thay `_load_source_registry()`: {document_id: row}. Bỏ tài liệu soft-deleted."""
-    if use_cache and _CACHE_TTL > 0:
-        with _cache_lock:
+    with _cache_lock:
+        generation = _cache_generation
+        if use_cache and _CACHE_TTL > 0:
             rows = _cache["rows"]
             if rows is not None and (time.time() - _cache["t"]) < _CACHE_TTL:
                 return rows
@@ -224,8 +233,9 @@ def all_rows(*, use_cache: bool = True) -> Dict[str, Dict[str, Any]]:
         docs = s.execute(select(Document).where(Document.status != "deleted")).scalars().all()
         rows = {d.id: _row(d) for d in docs}
     with _cache_lock:
-        _cache["rows"] = rows
-        _cache["t"] = time.time()
+        if generation == _cache_generation:
+            _cache["rows"] = rows
+            _cache["t"] = time.time()
     return rows
 
 
@@ -240,8 +250,9 @@ def stem_owners(*, use_cache: bool = True) -> Dict[str, set]:
     still has chunks, not only the live ones `all_rows()` returns. Anonymous owner -> None,
     like `_row`.
     """
-    if use_cache and _CACHE_TTL > 0:
-        with _cache_lock:
+    with _cache_lock:
+        generation = _cache_generation
+        if use_cache and _CACHE_TTL > 0:
             cached = _stem_cache["map"]
             if cached is not None and (time.time() - _stem_cache["t"]) < _CACHE_TTL:
                 return cached
@@ -256,8 +267,9 @@ def stem_owners(*, use_cache: bool = True) -> Dict[str, set]:
         owner = None if (not uid or uid == anon) else str(uid)
         out.setdefault(stem, set()).add(owner)
     with _cache_lock:
-        _stem_cache["map"] = out
-        _stem_cache["t"] = time.time()
+        if generation == _cache_generation:
+            _stem_cache["map"] = out
+            _stem_cache["t"] = time.time()
     return out
 
 

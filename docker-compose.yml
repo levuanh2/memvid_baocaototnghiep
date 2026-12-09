@@ -23,6 +23,7 @@ services:
       # HITL resume metadata is currently process-local; keep one HTTP worker so a
       # pause and its resume request are handled by the same process.
       WEB_CONCURRENCY: "1"
+      GUNICORN_THREADS: "4"
       OLLAMA_HOST: "${OLLAMA_HOST:-http://host.docker.internal:11434}"
       SLM_MODEL_CHAT: "${SLM_MODEL_CHAT:-qwen2.5:7b-instruct}"
       SLM_MODEL: "${SLM_MODEL:-qwen2.5:7b-instruct}"

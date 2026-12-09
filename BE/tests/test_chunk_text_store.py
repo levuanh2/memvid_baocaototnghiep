@@ -1,5 +1,6 @@
 import importlib
 import json
+import threading
 import app.domains.vectorstore.store as store
 
 def _setup(tmp_path):
@@ -28,3 +29,31 @@ def test_iter_all_uses_inline_when_sqlite_empty(tmp_path, monkeypatch):
     cts = _setup(tmp_path)
     monkeypatch.setattr(store, "load_meta", lambda: {"0": {"text": "x"}, "1": {"text": "y"}})
     assert sorted(cts.iter_all()) == [(0, "x"), (1, "y")]
+
+
+def test_concurrent_reads_and_writes_share_sqlite_connection_safely(tmp_path):
+    cts = _setup(tmp_path)
+    cts.put_many([(0, "seed")])
+    start = threading.Barrier(8)
+    errors = []
+
+    def worker(i):
+        try:
+            start.wait(timeout=10)
+            for n in range(80):
+                if i < 4:
+                    cts.put_many([(i * 1000 + n + 1, f"{i}:{n}")])
+                else:
+                    cts.get_text(0)
+                    list(cts.iter_all())
+        except BaseException as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+    assert all(not thread.is_alive() for thread in threads)
+    assert not errors
+    assert len(list(cts.iter_all())) == 321
