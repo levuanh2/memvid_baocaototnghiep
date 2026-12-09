@@ -11,7 +11,7 @@ import threading
 from pathlib import Path
 from typing import Iterable, Optional
 
-_lock = threading.Lock()
+_lock = threading.RLock()
 _conn: Optional[sqlite3.Connection] = None
 _conn_path: Optional[str] = None
 
@@ -56,8 +56,8 @@ def reset_cache() -> None:
 def put_many(items: list[tuple[int, str]]) -> None:
     if not items:
         return
-    conn = _get_conn()
     with _lock:
+        conn = _get_conn()
         conn.executemany(
             "INSERT OR REPLACE INTO chunks (chunk_id, text) VALUES (?, ?)",
             [(int(cid), str(t or "")) for cid, t in items],
@@ -66,8 +66,9 @@ def put_many(items: list[tuple[int, str]]) -> None:
 
 
 def _from_sqlite(chunk_id: int) -> Optional[str]:
-    conn = _get_conn()
-    row = conn.execute("SELECT text FROM chunks WHERE chunk_id=?", (int(chunk_id),)).fetchone()
+    with _lock:
+        conn = _get_conn()
+        row = conn.execute("SELECT text FROM chunks WHERE chunk_id=?", (int(chunk_id),)).fetchone()
     return row[0] if row else None
 
 
@@ -97,8 +98,9 @@ def get_texts(ids: Iterable[int]) -> dict[int, str]:
 
 
 def iter_all() -> Iterable[tuple[int, str]]:
-    conn = _get_conn()
-    rows = conn.execute("SELECT chunk_id, text FROM chunks").fetchall()
+    with _lock:
+        conn = _get_conn()
+        rows = conn.execute("SELECT chunk_id, text FROM chunks").fetchall()
     if rows:
         for cid, t in rows:
             yield int(cid), t or ""

@@ -204,13 +204,14 @@ lines) is the Docker/production profile. Highlights:
 | `DATABASE_URL` / `SUPABASE_URL` | — | Postgres connection |
 | `REDIS_URL` | — | Optional; every dependent feature fails open without it |
 | `WEB_CONCURRENCY` | `1` | Must stay `1` — see `docs/ARCHITECTURE.md#backend-architecture` for why |
+| `GUNICORN_THREADS` | `4` | Request threads in the single backend process; use at least `2` |
 
 ## Running Locally
 
 ```bash
 # Terminal 1 — backend
 cd BE
-python -m app.main   # or: gunicorn -w 1 -b 0.0.0.0:8080 app.main:app
+python -m app.main   # or: gunicorn -w 1 -k gthread --threads 4 -b 0.0.0.0:8080 app.main:app
 
 # Terminal 2 — frontend
 cd FE

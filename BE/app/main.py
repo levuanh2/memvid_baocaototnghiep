@@ -321,6 +321,13 @@ except Exception:
 # Query async job store (separate from rebuild jobs)
 query_jobs: Dict[str, Dict[str, Any]] = {}
 query_jobs_lock = threading.Lock()
+try:
+    _request_threads = max(2, int(os.environ.get("GUNICORN_THREADS", "4")))
+except ValueError:
+    _request_threads = 4
+# A streaming response keeps its Gunicorn thread until completion/disconnect.
+# Reserve at least one thread for status/auth/health requests even with several chats open.
+_sse_slots = threading.BoundedSemaphore(min(2, _request_threads - 1))
 QUERY_JOB_TTL_MINUTES = int(os.environ.get("QUERY_JOB_TTL_MINUTES", "30"))
 QUERY_JOB_TIMEOUT_SEC = int(os.environ.get("QUERY_JOB_TIMEOUT_SEC", str(5 * 60)))
 QUERY_MAX_CONCURRENT = int(os.environ.get("QUERY_MAX_CONCURRENT", "4"))
@@ -5510,8 +5517,27 @@ def query_stream(job_id: str):
     if _auth_protect_enabled() and _query_job_owner_ok(job_id, uid) is not True:
         return jsonify({"error": "Job not found"}), 404  # SSE token_buffer must not leak cross-user
     sse_timeout = int(os.getenv("SSE_TIMEOUT_SEC", "300"))
+    slot_pool = _sse_slots
+    if not slot_pool.acquire(blocking=False):
+        return jsonify({"error": "SSE capacity reached; use query-status polling"}), 503
+
+    released = False
+    release_lock = threading.Lock()
+
+    def release_slot():
+        nonlocal released
+        with release_lock:
+            if not released:
+                released = True
+                slot_pool.release()
 
     def generate():
+        try:
+            yield from _generate_status_events()
+        finally:
+            release_slot()
+
+    def _generate_status_events():
         waited = 0.0
         interval = float(os.getenv("SSE_POLL_INTERVAL_SEC", "0.4"))
         last_token_len = 0
@@ -5557,7 +5583,7 @@ def query_stream(job_id: str):
 
         yield f"data: {json.dumps({'job_id': job_id, 'error': 'SSE timeout', 'status': 'error', 'type': 'status'}, ensure_ascii=False)}\n\n"
 
-    return Response(
+    response = Response(
         stream_with_context(generate()),
         mimetype="text/event-stream",
         headers={
@@ -5566,6 +5592,8 @@ def query_stream(job_id: str):
             "Connection": "keep-alive",
         },
     )
+    response.call_on_close(release_slot)
+    return response
 
 # -------------------------
 # 📝 Summary v2 — section-first, job async (mirror mindmap; spec docs/SUMMARY_V2_SPEC.md)

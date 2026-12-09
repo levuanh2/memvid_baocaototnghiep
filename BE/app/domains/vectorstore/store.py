@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import shutil
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -360,6 +361,7 @@ def _backup_dir_before_write(index_dir: Path, keep: int = 3) -> None:
 # lần đọc kế. Writer (append/remove) PHẢI load fresh (use_cache=False, mặc định):
 # họ mutate instance rồi save — mutate bản cache đang được query dùng là race.
 _VS_CACHE: dict = {"key": None, "vs": None}
+_VS_CACHE_LOCK = threading.Lock()
 
 
 def _vs_cache_key() -> Optional[tuple]:
@@ -402,8 +404,10 @@ def load_vectorstore(use_cache: bool = False) -> Optional[FAISS]:
     if not pkl.exists():
         return None
     key = _vs_cache_key() if use_cache else None
-    if use_cache and key is not None and _VS_CACHE["key"] == key and _VS_CACHE["vs"] is not None:
-        return _VS_CACHE["vs"]
+    if use_cache and key is not None:
+        with _VS_CACHE_LOCK:
+            if _VS_CACHE["key"] == key and _VS_CACHE["vs"] is not None:
+                return _VS_CACHE["vs"]
     lech = check_index_identity()
     if lech:
         # KHÔNG xoá, KHÔNG dựng lại: index là dữ liệu, và việc dựng lại là quyết
@@ -415,9 +419,10 @@ def load_vectorstore(use_cache: bool = False) -> Optional[FAISS]:
         vs = FAISS.load_local(str(INDEX_DIR), get_embeddings(), allow_dangerous_deserialization=True)
     except Exception:
         return None
-    if use_cache and key is not None:
-        _VS_CACHE["key"] = key
-        _VS_CACHE["vs"] = vs
+    if use_cache and key is not None and _vs_cache_key() == key:
+        with _VS_CACHE_LOCK:
+            _VS_CACHE["key"] = key
+            _VS_CACHE["vs"] = vs
     return vs
 
 

@@ -40,6 +40,7 @@ services:
       DATA_DIR: /app
       PORT: "8080"
       WEB_CONCURRENCY: "1"
+      GUNICORN_THREADS: "4"
       GUNICORN_TIMEOUT: "120"
       JOBS_DB_PATH: /app/memory/jobs.sqlite
       LOG_DB_PATH: /app/memory/logs.sqlite

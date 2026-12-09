@@ -65,4 +65,4 @@ EXPOSE 8080
 
 # Mặc định chạy monolith (Flask). docker-compose override `command:` cho
 # llm-gateway (python -m services.llm_gateway.server) và mindmap-service.
-CMD ["sh", "-c", "gunicorn -w ${WEB_CONCURRENCY:-1} -b 0.0.0.0:${PORT:-8080} --timeout ${GUNICORN_TIMEOUT:-300} app.main:app"]
+CMD ["sh", "-c", "gunicorn -w 1 -k gthread --threads ${GUNICORN_THREADS:-4} -b 0.0.0.0:${PORT:-8080} --timeout ${GUNICORN_TIMEOUT:-300} app.main:app"]

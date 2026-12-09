@@ -94,10 +94,14 @@ services sharing the backend's image but running a different entrypoint:
 `llm-gateway` (gRPC, centralizes LLM calls behind a global concurrency
 cap — `MAX_CONCURRENT_LLM_CALLS`) and `mindmap-service` (gRPC).
 
-Served over `gunicorn`, `WEB_CONCURRENCY` pinned to 1 by requirement (not
-a tuning choice): HITL resume metadata and an in-process quiz-job dedupe
-dict both live in single-process memory — a second worker would silently
-break resume and let one "Tạo quiz" click spawn duplicate jobs.
+Served over Gunicorn with one `gthread` process and four request threads by
+default (`GUNICORN_THREADS`; minimum supported value 2). The process count
+stays at one: HITL resume metadata and the in-process quiz-job dedupe dict
+live in process memory, so a second worker would break resume and allow
+duplicate quiz jobs. PostgreSQL's main engine pool allows 5 base connections
+plus 5 overflow, enough for four request threads and background jobs. SSE
+streams occupy a request thread while open; the per-process SSE cap reserves
+threads for ordinary requests and excess streams fall back to status polling.
 
 ## AI Pipeline
 
