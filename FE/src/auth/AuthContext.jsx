@@ -20,6 +20,9 @@ function friendlyError(err) {
   return "Đã có lỗi xảy ra. Vui lòng thử lại.";
 }
 
+// How long a session check after another tab's change may take before the cover offers a retry.
+const KIEM_TOI_DA_MS = 10000;
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -60,11 +63,19 @@ export function AuthProvider({ children }) {
         if (getToken()) taiLaiTrang();
         return;
       }
-      if (!getToken()) { setKiemLai("dang-xuat"); return; }
+      const t = getToken();
+      if (!t) { setKiemLai("dang-xuat"); return; }
       setKiemLai("dang");
       let u;
-      try { u = await getCurrentUser(); } catch { if (id === lan) setKiemLai("loi"); return; }
+      // A stalled request must not leave the page covered with no way out: give up after
+      // KIEM_TOI_DA_MS and offer the retry (round 7).
+      let hen;
+      const quaGio = new Promise((_, tuChoi) => { hen = setTimeout(() => tuChoi(new Error("timeout")), KIEM_TOI_DA_MS); });
+      try { u = await Promise.race([getCurrentUser(), quaGio]); } catch { if (id === lan) setKiemLai("loi"); return; } finally { clearTimeout(hen); }
       if (id !== lan) return;
+      // The answer is about `t` only. If the token changed meanwhile (a 401 cleared it, or a
+      // change this tab got no event for), check again for the token there is now.
+      if (getToken() !== t) { kiem(); return; }
       if (!u) setKiemLai("dang-xuat");
       else if (u.id === chuCuRef.current) setKiemLai(false);
       else taiLaiTrang();
@@ -122,12 +133,11 @@ export function AuthProvider({ children }) {
   // duyệt này — dọn y như đăng xuất chủ động, nếu không thì đường "token hết hạn"
   // vẫn để lại đúng những gì đường đăng xuất vừa được sửa để xoá.
   useEffect(() => installUnauthorizedHandler(() => {
-    // Covered while another tab's change is resolved: keep the page (and its input) until the
-    // identity is known; the cover already hides it.
-    if (kiemLaiRef.current) return;
     xoaDuLieuPhienNguoiDung();
     setUser(null);
-  }), []);
+  // Covered while another tab's change is resolved: leave the session (token included) alone,
+  // the cover already hides the page and the check decides (Codex review of PR 281, round 7).
+  }, () => Boolean(kiemLaiRef.current)), []);
 
   // Trang được khôi phục từ bfcache: React không mount lại nên KHÔNG hàng rào nào
   // ở trên chạy, và giao diện cũ của người dùng trước vẫn nằm nguyên trên màn hình.

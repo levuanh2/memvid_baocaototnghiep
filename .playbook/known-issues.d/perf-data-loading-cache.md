@@ -137,3 +137,15 @@ history). Patching stores one by one kept missing the next one. Now:
 - Regression: `AuthContext.otherTab.test.jsx` (sign-out then same-person sign-in keeps the
   typing; sign-out then other person reloads; error then retry keeps the typing),
   `chuDuLieu.test.js` (no-owner data dropped). Each fix reverted once: matching tests failed.
+
+## Round 7 (Codex re-review, 2026-12-10)
+
+- **A stalled `/auth/me` left the page covered by a spinner with no way out.** The check now
+  gives up after 10 s and shows the error cover ("Thử lại" and "Đăng nhập ở tab này").
+- **A 401 while covered still cleared the token** (`authEvents` clears before the callback), and
+  a late successful answer could then uncover a page with no token. `installUnauthorizedHandler`
+  takes a `boQua` predicate (AuthContext passes "covered"), and the check re-runs when the token
+  changed while it was waiting.
+- Regression: `AuthContext.otherTab.test.jsx` (stalled check offers retry/sign-in and keeps the
+  typing; 401 while covered keeps the token; stale success with a cleared token stays covered).
+  Each fix reverted once: matching test failed.

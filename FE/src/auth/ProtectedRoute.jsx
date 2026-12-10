@@ -84,7 +84,10 @@ export default function ProtectedRoute({ children }) {
           {kiemLai === "loi" && (
             <>
               <p className="max-w-[44ch]">Chưa kiểm tra được phiên đăng nhập. Kiểm tra kết nối mạng rồi thử lại.</p>
-              <button type="button" className="btn-secondary" onClick={kiemTraLai}>Thử lại</button>
+              <div className="flex gap-3">
+                <button type="button" className="btn-secondary" onClick={kiemTraLai}>Thử lại</button>
+                <button type="button" className="btn-secondary" onClick={taiLaiTrang}>Đăng nhập ở tab này</button>
+              </div>
             </>
           )}
         </div>

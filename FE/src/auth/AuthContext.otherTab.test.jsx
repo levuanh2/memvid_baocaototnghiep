@@ -178,3 +178,36 @@ it("a slow first /auth/me for A cannot replace B, who signed in meanwhile (round
   expect(auth.user?.id).toBe("b");
   expect(localStorage.getItem("memvid-token")).toBe("token-b");
 });
+
+it("a stalled /auth/me does not trap the page: after the limit the cover offers retry and sign-in (round 7)", async () => {
+  await mount();
+  await type("half-typed note");
+  vi.useFakeTimers();
+  try {
+    me = () => new Promise(() => {}); // never answers
+    await otherTabSets("token-a2");
+    expect(host.textContent).not.toContain("Thử lại");
+    await act(async () => { vi.advanceTimersByTime(10000); });
+    await act(async () => {});
+  } finally { vi.useRealTimers(); }
+  expect(host.textContent).toContain("Thử lại");
+  expect(host.textContent).toContain("Đăng nhập ở tab này");
+  expect(q("draft").value).toBe("half-typed note");
+});
+
+it("a 401 while covered keeps the token, and a stale success cannot uncover a cleared token (round 7)", async () => {
+  await mount();
+  await type("half-typed note");
+  let answer;
+  me = () => new Promise((r) => { answer = r; });
+  await otherTabSets("token-a2");
+  await act(async () => { window.dispatchEvent(new Event("auth:unauthorized")); });
+  expect(localStorage.getItem("memvid-token")).toBe("token-a2"); // left alone while covered
+  expect(q("draft").value).toBe("half-typed note");
+  // the token disappears without an event reaching this tab, then the old check answers
+  me = () => Promise.resolve(null);
+  await act(async () => { localStorage.removeItem("memvid-token"); answer({ id: "a" }); });
+  await flush();
+  expect(covered()).toBe(true);
+  expect(host.textContent).toContain("Bạn đã đăng xuất ở một tab khác");
+});
