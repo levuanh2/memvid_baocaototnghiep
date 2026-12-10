@@ -192,6 +192,7 @@ async function collect(page, api) {
   const secs = Object.entries(m).filter(([k]) => !["shell", "ready", "FCP", "LCP", "CLS"].includes(k)).map(([, v]) => v).filter((v) => v != null)
   if (secs.length) m.first = Math.min(...secs)
   const paths = api.map((a) => a.path)
+  if (process.env.NAV_BENCH_DUPS) { const seen = new Set(); for (const p of paths) { if (seen.has(p)) console.error(`dup ${p}`); seen.add(p) } }
   return { ...m, api: api.length, dup: paths.length - new Set(paths).size, kB: api.reduce((s, a) => s + a.bytes, 0) / 1024 }
 }
 
