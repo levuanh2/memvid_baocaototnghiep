@@ -5,6 +5,7 @@ import { getAuthRedirectState } from "./authRedirect";
 import { getToken } from "./tokenStore";
 import Spinner from "../components/ui/Spinner";
 import { prefetchRoute } from "../routePrefetch";
+import { taiLaiTrang } from "./taiLaiTrang";
 
 // Lazy: the frame is a shared chunk every framed page needs anyway, so fetching it here only
 // moves it earlier; importing it statically would add ~12 kB to the entry that Landing pays.
@@ -19,7 +20,7 @@ const FRAMED = /^\/app\/(study|notifications|profile|guide)(\/|$)/;
 // prefetches the page's chunk and data (memory only, drawn after the gate; see routePrefetch.js),
 // redirects unauthenticated users to /login?next=<path>, else renders the page.
 export default function ProtectedRoute({ children }) {
-  const { user, loading, kiemLai } = useAuth();
+  const { user, loading, kiemLai, kiemTraLai } = useAuth();
   const location = useLocation();
   const state = getAuthRedirectState({ loading, user, path: location.pathname + location.search });
   const restoring = state.action === "loading";
@@ -56,18 +57,36 @@ export default function ProtectedRoute({ children }) {
   if (state.action === "redirect") {
     return <Navigate to={state.to} replace />;
   }
-  // Keyed by the signed-in person: another account (signed in from another tab) remounts every
-  // private view, so none keeps the previous account's state or applies its late answers. While
-  // the session is checked again (`kiemLai`), a neutral cover hides the page without unmounting it:
-  // the same person signing in again elsewhere loses nothing being typed here.
+  // Keyed by the signed-in person (defense in depth: another person normally reloads the page, see
+  // AuthContext). While another tab's change is resolved (`kiemLai`), a cover hides the page
+  // without unmounting it: the same person signing in again elsewhere loses nothing typed here.
   return (
     <>
       <Fragment key={user?.id ?? "none"}>{children}</Fragment>
       {kiemLai && (
-        <div role="status" className="fixed inset-0 z-[9999] flex items-center justify-center text-forest"
+        <div role="status" className="fixed inset-0 z-[9999] flex flex-col items-center justify-center gap-4 px-6 text-center"
           style={{ background: "var(--bg-base)" }}>
-          <Spinner size={22} />
-          <span className="sr-only">Đang kiểm tra phiên đăng nhập…</span>
+          {kiemLai === "dang" && (
+            <span className="text-forest">
+              <Spinner size={22} />
+              <span className="sr-only">Đang kiểm tra phiên đăng nhập…</span>
+            </span>
+          )}
+          {kiemLai === "dang-xuat" && (
+            <>
+              <p className="max-w-[44ch]">
+                Bạn đã đăng xuất ở một tab khác. Đăng nhập lại cùng tài khoản ở tab đó thì trang này
+                giữ nguyên những gì bạn đang làm.
+              </p>
+              <button type="button" className="btn-secondary" onClick={taiLaiTrang}>Đăng nhập ở tab này</button>
+            </>
+          )}
+          {kiemLai === "loi" && (
+            <>
+              <p className="max-w-[44ch]">Chưa kiểm tra được phiên đăng nhập. Kiểm tra kết nối mạng rồi thử lại.</p>
+              <button type="button" className="btn-secondary" onClick={kiemTraLai}>Thử lại</button>
+            </>
+          )}
         </div>
       )}
     </>

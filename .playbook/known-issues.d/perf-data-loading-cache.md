@@ -121,3 +121,19 @@ history). Patching stores one by one kept missing the next one. Now:
   here; none for same-person relogin or first sign-in; slow first `/auth/me` of A cannot replace
   B), `chuDuLieu.test.js`, `api.unauthorizedOnce.test.js` (late `/auth/me` 401). Each guard was
   removed once and the matching test failed.
+
+## Round 6 (Codex re-review, 2026-12-10)
+
+- **Unowned browser data was handed to the next account.** Data written before the owner key
+  existed (or after a sign-out) had no owner, and `nhanChuDuLieu(B)` just recorded B. Now no
+  recorded owner also drops it. One-time cost after deploy: signed-in users lose the local
+  "sources being processed" hints, running-job pointers and palette history once.
+- **The normal "sign out, sign back in as the same person" in another tab reloaded this tab at
+  the sign-out and lost the typed input; a transient `/auth/me` error did the same.** Now a
+  missing/refused token shows a cover ("signed out in another tab", button to sign in here)
+  without unmounting; a later same-person token removes it. A network error shows a cover with
+  "Thử lại". Only a verified different person reloads. `auth:unauthorized` is ignored while
+  covered (the page is hidden; the identity is resolved by the storage event).
+- Regression: `AuthContext.otherTab.test.jsx` (sign-out then same-person sign-in keeps the
+  typing; sign-out then other person reloads; error then retry keeps the typing),
+  `chuDuLieu.test.js` (no-owner data dropped). Each fix reverted once: matching tests failed.

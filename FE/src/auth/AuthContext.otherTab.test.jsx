@@ -90,11 +90,44 @@ it("same account signing in again elsewhere: the page and the typing stay", asyn
   expect(q("draft").value).toBe("half-typed note");
 });
 
-it("another tab signing out: full page load", async () => {
+it("another tab signs out then back in as the same person: no reload, the typing stays (round 6)", async () => {
   await mount();
+  await type("half-typed note");
   await otherTabSets(null);
   await flush();
+  expect(reload).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("Bạn đã đăng xuất ở một tab khác");
+  expect(q("draft").value).toBe("half-typed note"); // hidden, not unmounted
+  await otherTabSets("token-a2");
+  await flush();
+  expect(reload).not.toHaveBeenCalled();
+  expect(covered()).toBe(false);
+  expect(q("draft").value).toBe("half-typed note");
+});
+
+it("another tab signs out then in as someone else: full page load", async () => {
+  await mount();
+  await otherTabSets(null);
+  me = () => Promise.resolve({ id: "b" });
+  await otherTabSets("token-b");
+  await flush();
   expect(reload).toHaveBeenCalledTimes(1);
+});
+
+it("/auth/me cannot be reached: covered with a retry, no reload, typing kept (round 6)", async () => {
+  await mount();
+  await type("half-typed note");
+  me = () => Promise.reject(new TypeError("Failed to fetch"));
+  await otherTabSets("token-a2");
+  await flush();
+  expect(reload).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("Chưa kiểm tra được phiên đăng nhập");
+  me = () => Promise.resolve({ id: "a" });
+  const retry = [...host.querySelectorAll("button")].find((b) => b.textContent === "Thử lại");
+  await act(async () => { retry.click(); });
+  await flush();
+  expect(covered()).toBe(false);
+  expect(q("draft").value).toBe("half-typed note");
 });
 
 it("this tab: A signs out, B signs in -> full page load, B never drawn in the old page", async () => {

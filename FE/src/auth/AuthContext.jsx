@@ -24,7 +24,7 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  // True while the session is checked again after another tab changed the token (see below).
+  // Set while another tab's token change is resolved (false | "dang" | "dang-xuat" | "loi").
   const [kiemLai, setKiemLai] = useState(false);
   // Listener `pageshow` đăng ký MỘT lần nhưng phải đọc được người dùng ở thời điểm
   // sự kiện xảy ra. Đọc qua ref, không đóng gói giá trị lúc đăng ký — nếu không nó
@@ -37,31 +37,44 @@ export function AuthProvider({ children }) {
   const chuCuRef = useRef(null);
   if (user) chuCuRef.current = user.id;
 
-  // Another tab signed in, out, or as someone else (Codex review of PR 281, 2026-12-10). While
-  // /auth/me is asked again, `kiemLai` makes ProtectedRoute cover the page (nothing private is
-  // visible, nothing unmounts). Same person (a new login of the same account): the cover goes and
-  // the page, with whatever was being typed, stays. Anyone else, or nobody: full page load, so no
-  // in-memory store of the previous account survives (patching each store one by one kept
-  // missing some). The cover stays until the page unloads. Same-tab login/logout never fire this
-  // ("storage" only reaches the other tabs); same-tab login is handled in `vao` below.
+  // Another tab signed in, out, or as someone else (Codex review of PR 281, rounds 3-6,
+  // 2026-12-10). `kiemLai` makes ProtectedRoute cover the page: nothing private is visible and
+  // nothing unmounts, so what was being typed survives while the identity is unknown.
+  //   "dang"     /auth/me is being asked for the new token;
+  //   "dang-xuat" no valid token (signed out elsewhere): wait, the usual next step is signing in
+  //              again in that tab, which fires this again;
+  //   "loi"      /auth/me could not be asked (network): the cover offers a retry.
+  // Same person: the cover goes, the page stays. Anyone else: full page load, so no in-memory
+  // store of the previous account survives (patching stores one by one kept missing some).
+  // Same-tab login/logout never fire this ("storage" only reaches the other tabs); same-tab login
+  // is handled in `vao` below.
+  const kiemLaiRef = useRef(false);
+  kiemLaiRef.current = kiemLai;
+  const kiemRef = useRef(() => {});
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
     let lan = 0;
-    const doi = async (e) => {
-      if (e.key !== TOKEN_KEY && e.key !== null) return;
+    const kiem = async () => {
       const id = ++lan;
-      setKiemLai(true);
-      let u = null;
-      if (getToken()) {
-        try { u = await getCurrentUser(); } catch { u = null; }
+      if (chuCuRef.current === null) { // nobody was shown on this page: nothing to protect
+        if (getToken()) taiLaiTrang();
+        return;
       }
+      if (!getToken()) { setKiemLai("dang-xuat"); return; }
+      setKiemLai("dang");
+      let u;
+      try { u = await getCurrentUser(); } catch { if (id === lan) setKiemLai("loi"); return; }
       if (id !== lan) return;
-      if ((u?.id ?? null) === chuCuRef.current) { setKiemLai(false); return; }
-      taiLaiTrang();
+      if (!u) setKiemLai("dang-xuat");
+      else if (u.id === chuCuRef.current) setKiemLai(false);
+      else taiLaiTrang();
     };
+    kiemRef.current = kiem;
+    const doi = (e) => { if (e.key === TOKEN_KEY || e.key === null) kiem(); };
     window.addEventListener("storage", doi);
     return () => { lan += 1; window.removeEventListener("storage", doi); };
   }, []);
+  const kiemTraLai = useCallback(() => kiemRef.current(), []);
 
   // Restore session on mount: if a token exists, validate it via /auth/me.
   useEffect(() => {
@@ -109,6 +122,9 @@ export function AuthProvider({ children }) {
   // duyệt này — dọn y như đăng xuất chủ động, nếu không thì đường "token hết hạn"
   // vẫn để lại đúng những gì đường đăng xuất vừa được sửa để xoá.
   useEffect(() => installUnauthorizedHandler(() => {
+    // Covered while another tab's change is resolved: keep the page (and its input) until the
+    // identity is known; the cover already hides it.
+    if (kiemLaiRef.current) return;
     xoaDuLieuPhienNguoiDung();
     setUser(null);
   }), []);
@@ -231,6 +247,6 @@ export function AuthProvider({ children }) {
     });
   }, []);
 
-  const value = { user, loading, kiemLai, error, setError, login, register, logout, refreshUser, updateUserFields };
+  const value = { user, loading, kiemLai, kiemTraLai, error, setError, login, register, logout, refreshUser, updateUserFields };
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

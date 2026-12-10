@@ -62,13 +62,13 @@ export function xoaDuLieuPhienNguoiDung() {
  * Account that the session data above belongs to (Codex review of PR 281, round 5). Called before
  * a verified user is shown: if the stored owner is someone else (an A token replaced by B's in
  * another tab, with no sign-out on this side), drop A's data first, so B's views never read it.
- * Same owner keeps everything; no owner yet (first sign-in, or data from before this key) just
- * records it.
+ * Same owner keeps everything. No owner recorded (first sign-in, after a sign-out, or data written
+ * before this key existed, round 6): whose data it is cannot be told, so it is dropped too, once.
  */
 export function nhanChuDuLieu(id) {
   if (id == null) return;
   let cu = null;
   try { cu = kho()?.getItem(KHOA_CHU) ?? null; } catch { /* ignore */ }
-  if (cu !== null && cu !== String(id)) xoaDuLieuPhienNguoiDung();
+  if (cu !== String(id)) xoaDuLieuPhienNguoiDung();
   try { kho()?.setItem(KHOA_CHU, String(id)); } catch { /* ignore */ }
 }

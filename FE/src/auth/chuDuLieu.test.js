@@ -23,6 +23,14 @@ it("another account drops the previous account's stored data", () => {
   expect(localStorage.getItem(LICH_SU)).toBeNull();
 });
 
+it("data with no recorded owner (written before the owner key) is dropped, not given to B (round 6)", () => {
+  nhoNguon({ sourceId: "src-a", filename: "tai-lieu-cua-a.pdf" });
+  localStorage.setItem(LICH_SU, JSON.stringify({ timKiem: ["bí mật của A"], lenh: [] }));
+  nhanChuDuLieu("b");
+  expect(nguonConDangXuLy()).toEqual([]);
+  expect(localStorage.getItem(LICH_SU)).toBeNull();
+});
+
 it("the same account keeps it", () => {
   aCoDuLieu();
   nhanChuDuLieu("a");
