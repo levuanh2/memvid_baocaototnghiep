@@ -77,7 +77,7 @@ delaying `/api/library` in production.
 ## Before / after (lab, same build conditions)
 
 `scripts/perf/nav-bench.mjs lab`: production build of each SHA (`VITE_API_BASE=http://localhost:8080`,
-`vite preview`), API answered by Playwright fixtures with fixed latencies (`/auth/me` 600 ms,
+`vite preview`), API answered by Playwright fixtures with fixed latencies (`/auth/me` 700 ms,
 `/api/library` 2600 ms, `/api/progress/overview` 1700 ms, …; see the file). Chromium 153.
 Desktop 1440x900 unthrottled, median of 5. Mobile 390x844, 150 ms RTT, 1.6/0.75 Mbps, CPU 4x,
 median of 3 (too few for a p95; none is claimed). Before = `bc67fb7`, after = `b4dd7df`.
