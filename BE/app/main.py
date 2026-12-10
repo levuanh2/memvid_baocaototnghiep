@@ -991,20 +991,11 @@ def _khoa_dinh_danh(tien_to: str, dinh_danh: str) -> str:
     return f"{tien_to}:{(dinh_danh or '').strip().lower()[:120]}"
 
 
-#: Tên provider ngoài, lấy từ lõi thay vì gõ lại chuỗi ở tầng route.
-from app.application.auth import NKS as _app_auth_NKS
-
-
 #: Lỗi đăng nhập → (mã HTTP, mã lỗi máy đọc được). `invalid_credentials`/401 giữ
-#: NGUYÊN như trước khi có provider: frontend đang map đúng chuỗi đó sang câu tiếng
-#: Việt, đổi là vỡ màn hình đăng nhập.
+#: NGUYÊN như trước: frontend đang map đúng chuỗi đó sang câu tiếng Việt.
 _LOI_DANG_NHAP = {
     "InvalidCredentials": (401, "invalid_credentials"),
     "InvalidProvider": (400, "invalid_provider"),
-    "ProviderNotEnabled": (400, "provider_not_enabled"),
-    "ProviderUnavailable": (503, "provider_unavailable"),
-    "ProviderProtocolError": (502, "provider_protocol_error"),
-    "IdentityNotLinked": (409, "identity_not_linked"),
 }
 
 
@@ -1014,14 +1005,8 @@ def auth_login():
     from app.domains.auth import service as _auth
     from app.domains.auth import tokens as _tokens
     data = request.json or {}
-    # Định danh: `email` là trường cũ và vẫn là trường CHÍNH. `username` chấp nhận
-    # thêm vì NKS định danh người dùng bằng username, không phải email — nhưng nó chỉ
-    # là đường dự phòng, KHÔNG bắt buộc cho local (yêu cầu: local không cần trường
-    # riêng của provider nào).
-    email = data.get("email") or data.get("username") or ""
+    email = data.get("email") or ""
     password = data.get("password") or ""
-    # `provider` là TUỲ CHỌN. Vắng mặt = "local" = đúng hành vi cũ, nên frontend
-    # hiện tại (chỉ gửi {email, password}) không phải sửa gì.
     provider = (data.get("provider") or _app_auth.LOCAL)
     # Reuse the Phase-4 token-bucket limiter (off by default; fail-open).
     allowed, retry_after = _rate_limit_check(f"login:{_client_ip()}")
@@ -1029,13 +1014,10 @@ def auth_login():
         return _rate_limited_response(retry_after)
 
     # Trần Redis-free, LUÔN bật. Cái ở trên chạy trên Redis, mà production đặt
-    # `REDIS_URL=""` và không bật `RATE_LIMIT_ENABLED`, nên nó fail-open — nghĩa là
-    # trước bản này `/auth/login` KHÔNG có trần nào. Với `provider=nks` đó là một máy
-    # dò mật khẩu không cần đăng nhập, nhắm vào hệ thống của người khác.
+    # `REDIS_URL=""` và không bật `RATE_LIMIT_ENABLED`, nên nó fail-open.
     #
     # Hai khoá: IP chặn một nguồn quét nhiều tài khoản; định danh chặn nhiều nguồn
-    # cùng dò MỘT tài khoản. Thiếu khoá định danh thì một botnet chia đều theo IP sẽ
-    # đi qua trần mà không chạm vào nó.
+    # cùng dò MỘT tài khoản.
     from app.domains.auth import gioi_han as _gh
     khoa_ip = f"login:ip:{_client_ip()}"
     khoa_dinh_danh = _khoa_dinh_danh("login:identifier", email)
@@ -1050,9 +1032,6 @@ def auth_login():
         # Generic error for bad credentials — no user enumeration.
         ma_http, ma_loi = _LOI_DANG_NHAP.get(type(exc).__name__, (401, "invalid_credentials"))
         if ma_http == 401:
-            # CHỈ đếm lỗi credential. Provider sập (503) hay cấu hình sai (400) không
-            # phải lỗi của người đang gõ; tính vào trần sẽ khoá người dùng thật vì một
-            # sự cố họ không gây ra.
             _gh.ghi_that_bai(khoa_ip)
             _gh.ghi_that_bai(khoa_dinh_danh)
         return jsonify({"error": ma_loi}), ma_http
@@ -1060,11 +1039,8 @@ def auth_login():
     _gh.xoa(khoa_ip)
     _gh.xoa(khoa_dinh_danh)
     token = _tokens.make_token(user)
-    # `provider` đi kèm ngay từ phản hồi đăng nhập, không đợi `/auth/me`: nếu thiếu,
-    # giao diện sẽ ẩn hết phần dành cho NKS cho tới lần tải trang kế tiếp. Giá trị lấy
-    # từ đường xác thực VỪA chạy, không phải từ thứ client khai.
     ho_so = _auth.public_user(user)
-    ho_so["provider"] = (provider or _app_auth.LOCAL).strip().lower()
+    ho_so["provider"] = _app_auth.LOCAL
     return jsonify({"token": token, "user": ho_so}), 200
 
 
@@ -1090,7 +1066,7 @@ def auth_password_reset():
     except _dl.MatKhauYeu:
         _gh.ghi_that_bai(khoa_link)
         return jsonify({"error": "weak_password"}), 400
-    except (_dl.LinkKhongDung, _dl.TaiKhoanNgoai):
+    except _dl.LinkKhongDung:
         _gh.ghi_that_bai(khoa_ip)
         _gh.ghi_that_bai(khoa_link)
         return jsonify({"error": "invalid_reset_link"}), 400
@@ -1101,96 +1077,6 @@ def auth_password_reset():
 @app.post('/auth/logout')
 def auth_logout():
     # Stateless: the client drops the token. (No token_version bump = not logout-all.)
-    # Nhưng chứng từ ghi NKS thì có trạng thái ở máy chủ, nên nó phải chết ở đây —
-    # nếu không, một token NKS còn sống thêm tối đa 10 phút sau khi người dùng đã
-    # chủ động đăng xuất. Token StudyMap hỏng/hết hạn ⇒ không biết là ai ⇒ không dọn
-    # được gì, và hạn tuyệt đối của chứng từ vẫn là hàng rào cuối.
-    from app.domains.auth import grants as _grants
-    from app.domains.auth import service as _auth
-    user = _auth.current_user_from_request()
-    if user is not None:
-        _grants.xoa_cua_user(str(user["user_id"]))
-    return jsonify({"ok": True}), 200
-
-
-#: Lỗi khi cấp chứng từ ghi → (mã HTTP, mã lỗi). `GrantKhongKhopDanhTinh` cố ý dùng
-#: CHUNG mã với sai mật khẩu: phân biệt hai ca đó là nói cho người gọi biết một tài
-#: khoản NKS nào đó có tồn tại và đã liên kết với ai.
-_LOI_GRANT = {
-    "InvalidCredentials": (401, "invalid_credentials"),
-    "GrantKhongKhopDanhTinh": (401, "invalid_credentials"),
-    "InvalidProvider": (400, "invalid_provider"),
-    "ProviderNotEnabled": (400, "provider_not_enabled"),
-    "ProviderUnavailable": (503, "provider_unavailable"),
-    "ProviderProtocolError": (502, "provider_protocol_error"),
-}
-
-
-@app.post('/auth/nks/grant')
-def auth_nks_grant_tao():
-    """Đổi mật khẩu provider ngoài lấy chứng từ ghi ngắn hạn (10 phút, chỉ trong RAM).
-
-    KHÔNG bao giờ trả chứng chỉ của provider ra ngoài. Thứ đi ra là một `grant_id`
-    ngẫu nhiên 256 bit, vô nghĩa nếu không kèm token StudyMap của đúng chủ nhân.
-    """
-    from app.application import auth as _app_auth
-    from app.domains.auth import gioi_han as _gh
-    from app.domains.auth import service as _auth
-
-    # Không dùng `_require_app_user`: nó trả (None, None) khi AUTH_PROTECT_APP_APIS
-    # tắt. Đường này cầm mật khẩu của một hệ thống khác — không có chế độ mở.
-    user = _auth.current_user_from_request()
-    if user is None:
-        return jsonify({"error": "unauthorized"}), 401
-    uid = str(user["user_id"])
-
-    data = request.json or {}
-    identifier = data.get("identifier") or data.get("username") or ""
-    password = data.get("password") or ""
-
-    # Trần theo NGƯỜI DÙNG và theo IP: người dùng chặn dò mật khẩu của một tài khoản,
-    # IP chặn quét nhiều tài khoản từ một chỗ.
-    khoa_user, khoa_ip = f"grant:u:{uid}", f"grant:ip:{_client_ip()}"
-    for k in (khoa_user, khoa_ip):
-        duoc, cho = _gh.cho_phep(k)
-        if not duoc:
-            return _rate_limited_response(cho)
-
-    try:
-        grant_id, het_han = _app_auth.mo_grant_ghi(uid, identifier, password)
-    except _app_auth.AuthError as exc:
-        ma_http, ma_loi = _LOI_GRANT.get(type(exc).__name__, (401, "invalid_credentials"))
-        if ma_http == 401:
-            # Chỉ đếm lỗi CREDENTIAL. NKS sập không phải lỗi của người đang gõ, và
-            # tính vào trần sẽ khoá luôn người dùng thật vì sự cố phía provider.
-            _gh.ghi_that_bai(khoa_user)
-            _gh.ghi_that_bai(khoa_ip)
-        return jsonify({"error": ma_loi}), ma_http
-
-    _gh.xoa(khoa_user)
-    _gh.xoa(khoa_ip)
-    return jsonify({"grant_id": grant_id, "expires_at": int(het_han)}), 201
-
-
-@app.delete('/auth/nks/grant')
-def auth_nks_grant_xoa():
-    """Chủ nhân tự thu hồi chứng từ. Idempotent, và không đụng được của người khác."""
-    from app.domains.auth import grants as _grants
-    from app.domains.auth import service as _auth
-
-    user = _auth.current_user_from_request()
-    if user is None:
-        return jsonify({"error": "unauthorized"}), 401
-
-    data = request.json if request.is_json else None
-    grant_id = (data or {}).get("grant_id") or ""
-    uid = str(user["user_id"])
-    # Không có `grant_id` ⇒ thu hồi tất cả của chính mình. Không bao giờ nói cho
-    # người gọi biết có thật sự tồn tại chứng từ nào hay không.
-    if grant_id:
-        _grants.xoa(str(grant_id), uid)
-    else:
-        _grants.xoa_cua_user(uid)
     return jsonify({"ok": True}), 200
 
 
@@ -1198,37 +1084,16 @@ def auth_nks_grant_xoa():
 def auth_logout_all():
     """Đăng xuất khỏi MỌI thiết bị: tăng `token_version` ⇒ mọi token đang phát chết.
 
-    Vì sao cần một endpoint riêng thay vì sửa `/auth/logout`: `/auth/logout` là đường
-    đi hàng ngày và phải giữ nguyên nghĩa "rời khỏi trình duyệt NÀY" — đá luôn điện
-    thoại của người dùng mỗi lần họ đóng tab trên máy tính là một hành vi không ai xin.
-
-    Vì sao cần TỒN TẠI: trước endpoint này, `bump_token_version` chỉ có ĐÚNG MỘT nơi
-    gọi — luồng đổi mật khẩu NKS. Nghĩa là người dùng local bị lộ token không có cách
-    nào thu hồi nó: đăng xuất không đụng tới `token_version`, `/auth/refresh` cấp lại
-    token mới vô hạn từ một token còn hạn, và không có luồng đổi mật khẩu local nào.
-    Token rò rỉ là token vĩnh viễn, trừ khi sửa tay trong database.
-
-    `/auth/refresh` KHÔNG phải sửa gì: nó đã đối chiếu `tv` với hàng users ở mỗi lần
-    gọi, nên sau khi tăng thì mọi token cũ — kể cả token vừa dùng để gọi chính endpoint
-    này — không refresh được nữa. Đó là ý đồ.
-
-    Idempotent theo nghĩa dùng được: gọi lại chỉ tăng tiếp và vẫn trả 200. Không có
-    trạng thái nào để hỏng, và người dùng bấm hai lần không gặp lỗi.
+    `/auth/logout` là đường đi hàng ngày cho trình duyệt hiện tại; `/auth/logout-all`
+    dành cho trường hợp lộ token và muốn thu hồi mọi phiên.
     """
-    from app.domains.auth import grants as _grants
     from app.domains.auth import service as _auth
     from app.domains.auth import users_store as _users
 
     user = _auth.current_user_from_request()
     if user is None:
         return jsonify({"error": "unauthorized"}), 401
-    uid = str(user["user_id"])
-
-    # Chứng từ ghi chết TRƯỚC: nó giữ một access token của provider ngoài, và một lần
-    # "đăng xuất mọi nơi" mà để lại credential đó thì chưa thu hồi được gì cả. Dùng
-    # đúng hàm mà `/auth/logout` vẫn dùng — không có ngữ nghĩa chứng từ nào bị đổi.
-    _grants.xoa_cua_user(uid)
-    _users.bump_token_version(uid)
+    _users.bump_token_version(str(user["user_id"]))
     return jsonify({"ok": True, "revoked_all": True}), 200
 
 
@@ -1245,217 +1110,26 @@ def auth_refresh():
     user = _auth.current_user_from_request()
     if user is None:
         return jsonify({"error": "unauthorized"}), 401
-    from app.domains.auth import identities_store as _idents
     ho_so = _auth.public_user(user)
-    lien_ket = _idents.find_by_user(_app_auth_NKS, str(user["user_id"]))
-    ho_so["provider"] = lien_ket["provider"] if lien_ket else "local"
+    ho_so["provider"] = "local"
     return jsonify({"token": _tokens.make_token(user), "user": ho_so}), 200
 
 
 @app.get('/auth/me')
 def auth_me():
-    """Người dùng của phiên hiện tại, KÈM provider ngoài đã liên kết (nếu có).
+    """Người dùng của phiên hiện tại.
 
-    `provider` phải đi cùng ở đây vì giao diện dùng nó để quyết định hiển thị: chỉ
-    người dùng NKS mới có mật khẩu NKS để đổi và hồ sơ NKS để sửa. Không có trường
-    này thì `dungHoSo()` luôn thấy `undefined`, và mọi phần dành cho NKS — nút "Chỉnh
-    sửa", mục "Đổi mật khẩu" — bị ẩn với TẤT CẢ mọi người, kể cả người dùng NKS.
-
-    Suy ra từ bảng `identities`, KHÔNG lấy từ thứ client tự khai: đây là dữ liệu chỉ
-    máy chủ mới biết chắc, và nó quyết định người dùng thấy được đường ghi nào.
-
-    Một truy vấn thêm cho mỗi lần gọi, đi qua `ix_identities_user_id`. Không có thì
-    không có cách nào để trang biết được điều này sau khi tải lại.
+    Mọi tài khoản đều trả `provider: "local"`, kể cả các tài khoản cũ trước đây từng
+    liên kết NKS (bảng `identities` vẫn giữ nguyên trong DB để không phải migrate).
     """
-    from app.domains.auth import identities_store as _idents
     from app.domains.auth import service as _auth
     user = _auth.current_user_from_request()
     if user is None:
         return jsonify({"error": "unauthorized"}), 401
 
     ho_so = _auth.public_user(user)
-    lien_ket = _idents.find_by_user(_app_auth_NKS, str(user["user_id"]))
-    ho_so["provider"] = lien_ket["provider"] if lien_ket else "local"
+    ho_so["provider"] = "local"
     return jsonify({"user": ho_so}), 200
-
-
-#: Lỗi hồ sơ → (mã HTTP, mã lỗi). `grant_required` là mã FE dựa vào để bật lại hộp
-#: thoại xác minh — và để GIỮ NGUYÊN những gì người dùng đang gõ dở.
-_LOI_HO_SO = {
-    "GrantKhongHopLe": (409, "grant_required"),
-    "AnhQuaLon": (413, "image_too_large"),
-    "AnhKhongHopLe": (400, "invalid_image"),
-    "TruongKhongSuaDuoc": (400, "invalid_field"),
-    "InvalidProvider": (400, "invalid_provider"),
-    "ProviderNotEnabled": (400, "provider_not_enabled"),
-    "ProviderUnavailable": (503, "provider_unavailable"),
-    "ProviderProtocolError": (502, "provider_protocol_error"),
-}
-
-
-def _grant_id_tu_request() -> str:
-    """Chứng từ đi ở HEADER, không phải trong URL: query string nằm trong log truy cập
-    của proxy, còn header thì không."""
-    return (request.headers.get("X-Grant-Id") or "").strip()
-
-
-def _ho_so_response(fn):
-    from app.application import profile as _profile
-
-    user = _auth_service().current_user_from_request()
-    if user is None:
-        return jsonify({"error": "unauthorized"}), 401
-    grant_id = _grant_id_tu_request()
-    if not grant_id:
-        return jsonify({"error": "grant_required"}), 409
-    try:
-        ho_so = fn(str(user["user_id"]), grant_id)
-    except _profile.AuthError as exc:
-        ma_http, ma_loi = _LOI_HO_SO.get(type(exc).__name__, (502, "provider_protocol_error"))
-        return jsonify({"error": ma_loi}), ma_http
-    # `to_dict` là danh sách trắng: phản hồi thật của provider có 56 trường, trong đó
-    # có token kích hoạt và ảnh giấy tờ tuỳ thân. Không bao giờ chuyển tiếp cả object.
-    return jsonify({"profile": ho_so.to_dict()}), 200
-
-
-def _auth_service():
-    from app.domains.auth import service as _auth
-
-    return _auth
-
-
-@app.get('/me/nks/profile')
-def me_nks_profile_doc():
-    """Hồ sơ hiện tại ở provider ngoài. Cần chứng từ ghi còn hạn."""
-    from app.application import profile as _profile
-
-    return _ho_so_response(lambda uid, gid: _profile.doc_ho_so(uid, gid))
-
-
-@app.patch('/me/nks/profile')
-def me_nks_profile_ghi():
-    """Ghi các trường được phép, rồi trả về hồ sơ ĐỌC LẠI từ provider.
-
-    Provider chỉ trả một boolean khi ghi, nên bản hồ sơ đi ra đây luôn là bản vừa đọc
-    lại — không phải thứ vừa gửi lên.
-    """
-    from app.application import profile as _profile
-
-    thay_doi = request.json if request.is_json else None
-    if not isinstance(thay_doi, dict):
-        return jsonify({"error": "invalid_field"}), 400
-    return _ho_so_response(lambda uid, gid: _profile.cap_nhat_ho_so(uid, gid, thay_doi))
-
-
-@app.put('/me/nks/avatar')
-def me_nks_avatar_ghi():
-    """Đổi ảnh đại diện: chuẩn hoá ảnh → ghi sang provider → đọc lại → trả hồ sơ mới.
-
-    Nhận multipart. Trần byte của ẢNH được chặn ở ĐÂY, không phải ở
-    `MAX_CONTENT_LENGTH`: mốc đó là 100 MB dùng chung cho upload tài liệu, rộng gấp
-    ~50 lần trần ảnh nên nó chỉ chặn được ca cực đoan. Hàng rào thật là `read(trần+1)`
-    ngay dưới — đo dữ liệu THẬT, không tin `Content-Length` client khai — rồi
-    `chuan_hoa` chặn lần nữa trên chính byte đó.
-    """
-    from app.application import profile as _profile
-    from app.domains.media import anh_dai_dien as _anh
-
-    user = _auth_service().current_user_from_request()
-    if user is None:
-        return jsonify({"error": "unauthorized"}), 401
-    grant_id = _grant_id_tu_request()
-    if not grant_id:
-        return jsonify({"error": "grant_required"}), 409
-
-    tep = request.files.get("avatar")
-    if tep is None:
-        return jsonify({"error": "invalid_image"}), 400
-
-    # Đọc TỐI ĐA trần + 1 byte. Đọc thêm đúng một byte là đủ để biết "còn nữa" mà
-    # không kéo cả file khổng lồ vào RAM chỉ để rồi từ chối nó.
-    raw = tep.read(_anh.GIOI_HAN_BYTE + 1)
-    if len(raw) > _anh.GIOI_HAN_BYTE:
-        return jsonify({"error": "image_too_large"}), 413
-
-    try:
-        ho_so = _profile.cap_nhat_anh_dai_dien(str(user["user_id"]), grant_id, raw)
-    except (_anh.AnhQuaLon, _anh.AnhKhongHopLe) as exc:
-        # Thông điệp của các lớp này chỉ mang con số/tên định dạng, không mang nội
-        # dung ảnh — nhưng vẫn KHÔNG trả `str(exc)` ra ngoài, chỉ trả mã.
-        ma_http, ma_loi = _LOI_HO_SO.get(type(exc).__name__, (400, "invalid_image"))
-        return jsonify({"error": ma_loi}), ma_http
-    except _profile.AuthError as exc:
-        ma_http, ma_loi = _LOI_HO_SO.get(type(exc).__name__, (502, "provider_protocol_error"))
-        return jsonify({"error": ma_loi}), ma_http
-    return jsonify({"profile": ho_so.to_dict()}), 200
-
-
-#: Lỗi đổi mật khẩu → (mã HTTP, mã lỗi). `InvalidCredentials` và
-#: `KhongPhaiNguoiDungProvider` cố ý DÙNG CHUNG mã: phân biệt chúng là nói cho người
-#: gọi biết một tài khoản NKS nào đó có tồn tại và đã liên kết với ai.
-_LOI_MAT_KHAU = {
-    "MatKhauKhongHopLe": (400, "invalid_password"),
-    "InvalidCredentials": (401, "invalid_credentials"),
-    "KhongPhaiNguoiDungProvider": (401, "invalid_credentials"),
-    "InvalidProvider": (400, "invalid_provider"),
-    "ProviderNotEnabled": (400, "provider_not_enabled"),
-    "ProviderUnavailable": (503, "provider_unavailable"),
-    "ProviderProtocolError": (502, "provider_protocol_error"),
-}
-
-
-@app.post('/me/nks/password')
-def me_nks_password_doi():
-    """Đổi mật khẩu NKS. KHÔNG dùng chứng từ ghi — tự đăng nhập bằng mật khẩu cũ.
-
-    Thành công ⇒ mọi token StudyMap của người này bị vô hiệu (`token_version` tăng),
-    nên FE phải dọn phiên và đưa về màn hình đăng nhập.
-    """
-    from app.application import mat_khau as _mk
-    from app.domains.auth import gioi_han as _gh
-
-    user = _auth_service().current_user_from_request()
-    if user is None:
-        return jsonify({"error": "unauthorized"}), 401
-    uid = str(user["user_id"])
-
-    data = request.json if request.is_json else None
-    if not isinstance(data, dict):
-        return jsonify({"error": "invalid_password"}), 400
-
-    # Cùng bộ đếm Redis-free với đường cấp chứng từ, khoá riêng: đây là một endpoint
-    # nhận mật khẩu của HỆ THỐNG KHÁC, không có trần thì nó là máy dò mật khẩu.
-    khoa_user, khoa_ip = f"pass:u:{uid}", f"pass:ip:{_client_ip()}"
-    for k in (khoa_user, khoa_ip):
-        duoc, cho = _gh.cho_phep(k)
-        if not duoc:
-            return _rate_limited_response(cho)
-
-    try:
-        _mk.doi_mat_khau(
-            uid,
-            data.get("identifier") or "",
-            data.get("old_password") or "",
-            data.get("password") or "",
-            data.get("password_confirmation") or "",
-        )
-    except _mk.MatKhauKhongHopLe as exc:
-        # Thông điệp này CHỈ nói về hình dạng dữ liệu ("xác nhận không khớp"), không
-        # tiết lộ gì về tài khoản — nên trả ra được, và trả ra thì hữu ích hơn nhiều.
-        return jsonify({"error": "invalid_password", "message": str(exc)}), 400
-    except _mk.AuthError as exc:
-        ma_http, ma_loi = _LOI_MAT_KHAU.get(type(exc).__name__, (502, "provider_protocol_error"))
-        if ma_http == 401:
-            # CHỈ đếm lỗi credential. NKS sập không phải lỗi của người đang gõ, và
-            # tính vào trần sẽ khoá người dùng thật vì sự cố phía provider.
-            _gh.ghi_that_bai(khoa_user)
-            _gh.ghi_that_bai(khoa_ip)
-        return jsonify({"error": ma_loi}), ma_http
-
-    _gh.xoa(khoa_user)
-    _gh.xoa(khoa_ip)
-    # `reauth_required` là hợp đồng với FE: dọn token + state rồi về trang đăng nhập.
-    return jsonify({"ok": True, "reauth_required": True}), 200
 
 
 @app.get('/stats')

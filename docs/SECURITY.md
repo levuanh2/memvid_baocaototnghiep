@@ -56,14 +56,13 @@ Hai lớp khác nhau, và một trong hai đang tắt ở production:
 - **Lớp chung** (`_rate_limit_check`, dùng Redis) — production tier miễn phí
   đặt `REDIS_URL=""` nên lớp này **fail-open** (không chặn gì khi không có
   Redis), và `RATE_LIMIT_ENABLED` cũng chưa được bật trong `render.yaml`.
-- **Lớp riêng cho route nhận mật khẩu** (`BE/app/domains/auth/gioi_han.py`) —
+- **Lớp riêng cho route nhận mật khẩu / khôi phục** (`BE/app/domains/auth/gioi_han.py`) —
   đếm SỐ LẦN THẤT BẠI trong tiến trình (in-memory, cửa sổ cố định, có trần bộ
-  nhớ), viết RIÊNG để không phụ thuộc Redis. Comment đầu file
-  (`gioi_han.py:1-9`) tự nói rõ lý do: "một endpoint nhận mật khẩu NKS mà
-  không có trần thì thành máy dò mật khẩu cho hệ thống của người khác."
+  nhớ), viết RIÊNG để không phụ thuộc Redis (`gioi_han.py` bảo vệ `/auth/login`,
+  `/auth/register`, và `/auth/password-reset`).
 
-Kết luận trung thực: các route nhận mật khẩu (đổi mật khẩu, xác minh NKS) có
-hàng rào thật dù không có Redis. Các route KHÁC (API thường) hiện **không có**
+Kết luận trung thực: các route xác thực và đặt lại mật khẩu có hàng rào thật
+dù không có Redis. Các route KHÁC (API thường) hiện **không có**
 giới hạn tần suất hiệu lực ở production free-tier, vì lớp chung fail-open.
 Đây là khoảng trống thật, không phải suy đoán — bật `RATE_LIMIT_ENABLED` +
 cấp một Redis instance là việc hạ tầng/triển khai, ngoài phạm vi "quality

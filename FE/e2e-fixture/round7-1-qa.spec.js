@@ -411,17 +411,12 @@ test("visual metrics: mobile targets, local overflow and Quiz semantic contrast"
   await page.goto("/r71qa.html?view=profile");
   const back = page.getByRole("button", { name: "Quay lại" });
   const heading = page.getByRole("heading", { name: "Hồ sơ tài khoản" });
-  const edit = page.getByRole("button", { name: /Chỉnh sửa hồ sơ/ });
-  await recordTargets("profile-edit", [edit]);
   const [backBox, headingBox] = await Promise.all([back.boundingBox(), heading.boundingBox()]);
   report.layouts.profileHeader = { backBox, headingBox };
   expect.soft(backBox?.height || 0, "profile Back target height").toBeGreaterThanOrEqual(44);
   expect.soft(backBox?.width || 0, "profile Back target width").toBeGreaterThanOrEqual(44);
   expect.soft((backBox?.x || 0) + (backBox?.width || 0)).toBeLessThanOrEqual(headingBox?.x || 0);
-  await edit.click();
-  await expect(page.locator("#hs-firstname")).toBeVisible();
   await recordTargets("profile-form-actions", [
-    page.getByRole("button", { name: "Huỷ" }).last(),
     page.getByRole("button", { name: "Lưu thay đổi" }),
   ]);
 

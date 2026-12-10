@@ -1,15 +1,9 @@
 // Hồ sơ hiển thị — dựng TỪ `user` sẵn có trong AuthContext. Không gọi mạng.
 //
-// NKS là nguồn sự thật của hồ sơ NKS, StudyMap không sao chép nó xuống DB. Hệ quả
-// cho lớp giao diện: mọi trường ngoài `email` đều là TUỲ CÓ. Payload `/auth/me`
-// hôm nay chỉ mang {id, email, display_name, role}; `avatar`, `phone`, `provider`
-// chỉ xuất hiện khi backend chuyển tiếp chúng.
-//
-// Trường vắng ⇒ DÒNG ĐÓ BIẾN MẤT. Không "—", không "Chưa cập nhật", không đoán:
-// một ô trống có nhãn trông y hệt một ô mà người dùng đã xoá nội dung, và người
-// dùng sẽ đi tìm chỗ sửa nó ở một hệ thống mà StudyMap không có quyền ghi.
+// Mọi trường ngoài `email` đều là TUỲ CÓ.
+// Trường vắng ⇒ DÒNG ĐÓ BIẾN MẤT. Không "—", không "Chưa cập nhật", không đoán.
 
-export const NHA_CUNG_CAP = { nks: "NKS", local: "StudyMap" };
+export const NHA_CUNG_CAP = { local: "StudyMap" };
 export const VAI_TRO = { learner: "Học viên", teacher: "Giảng viên", admin: "Quản trị" };
 
 /** Tên để chào. Không có tên thật thì dùng phần trước @ của email, không dùng id. */
@@ -31,13 +25,10 @@ export function chuCaiDaiDien(ten, email) {
 }
 
 /**
- * Chỉ nhận URL **https** tuyệt đối.
+ * Chỉ nhận URL **https** tuyệt đối từ `users.avatar_url`.
  *
- * Hợp đồng NKS đã xác minh trả `user.avatar` là URL https trực tiếp. Bất cứ thứ gì
- * khác — `http:` (nội dung lẫn lộn, chặn bởi trình duyệt), `data:` (ảnh nhúng, thứ
- * mà chiều ĐỌC không bao giờ trả), `javascript:` — là giá trị không thuộc hợp đồng
- * và bị bỏ, rơi về chữ cái. Đây là chỗ duy nhất giá trị từ hệ thống ngoài trở thành
- * `src` của một thẻ trên trang.
+ * Bất cứ thứ gì khác (`http:`, `data:`, `javascript:`, đường dẫn tương đối) đều
+ * bị bỏ và rơi về chữ cái đại diện.
  */
 export function anhDaiDien(user) {
   const url = String(user?.avatar || "").trim();

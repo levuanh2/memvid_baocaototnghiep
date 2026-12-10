@@ -102,7 +102,7 @@ async function setupAuthAndCommonRoutes(page, { signedIn = true, provider = "loc
 
 for (const width of [390, 1440]) {
   test(`${width}px: settings has 5 tabs, ?tab= deep-link, preferences PUT, and touch/overflow budgets`, async ({ page }) => {
-    const api = await setupAuthAndCommonRoutes(page, { signedIn: true, provider: "nks" });
+    const api = await setupAuthAndCommonRoutes(page, { signedIn: true, provider: "local" });
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/app/profile");
 
@@ -119,7 +119,6 @@ for (const width of [390, 1440]) {
     // Tab 1: Hồ sơ cá nhân
     await expect(page.getByLabel("Ngành / lĩnh vực học")).toHaveValue("Khoa học máy tính");
     await expect(page.getByLabel("Mục tiêu hiện tại")).toHaveValue("Ôn thi cuối kỳ");
-    await expect(page.getByRole("button", { name: /Chỉnh sửa hồ sơ/ })).toBeVisible();
     await page.getByLabel("Mục tiêu hiện tại").fill("Qua môn Hệ điều hành");
     await page.getByRole("button", { name: "Lưu thay đổi" }).click();
     await expect(page.getByText("Đã lưu")).toBeVisible();
@@ -147,7 +146,7 @@ for (const width of [390, 1440]) {
 
     await page.getByRole("tab", { name: "Dữ liệu và bảo mật" }).click();
     await expect(page).toHaveURL(/\/app\/profile\?tab=du-lieu-bao-mat/);
-    await expect(page.getByRole("button", { name: "Đổi mật khẩu" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Đổi mật khẩu" })).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Dữ liệu và bảo mật" })).toBeVisible();
     await noHorizontalOverflow(page, width);
 

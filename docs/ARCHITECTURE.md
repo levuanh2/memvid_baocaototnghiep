@@ -153,8 +153,9 @@ not a session cookie and not a standard-library JWT. Payload is
 `{uid, token_version}`; `token_version` on the user row allows
 server-side revocation (password change, logout-everywhere) without a
 session table. Default 7-day TTL, configurable
-(`AUTH_TOKEN_TTL_SEC`). Also supports an NKS SSO identity provider path
-(`BE/app/domains/auth/`) alongside local email/password registration.
+(`AUTH_TOKEN_TTL_SEC`). Local email/password registration and login only
+(NKS external SSO was removed; existing `identities` schema/rows are
+retained in DB untouched and treated as local accounts without a password).
 
 ## Data Flow
 

@@ -6,18 +6,6 @@ import { dungHoSo, chuCaiDaiDien, anhDaiDien, nhanNhaCungCap, nhanVaiTro } from 
 import ProfileView from "../components/Layout/ProfileView";
 import Modal from "../components/ui/Modal";
 
-/**
- * Hồ sơ CHỈ ĐỌC — NKS là nguồn sự thật, StudyMap không giữ bản sao.
- *
- * Kho này chạy test ở env node, không có DOM (xem `phienNguoiDung.test.js`). Nên
- * `ProfileView` được viết KHÔNG hook và gọi thẳng như một hàm: nó trả về cây
- * element của React — dữ liệu thuần, đọc được — thay vì phải render. Đổi lại là
- * không phải kéo jsdom + testing-library vào chỉ để xem một ngăn hồ sơ.
- *
- * `ProfileDrawer` (bọc ngoài) giữ state của chế độ sửa nên KHÔNG gọi thẳng được nữa;
- * phần logic của nó được đo ở `hoSoForm.test.js`.
- */
-
 const SRC = dirname(fileURLToPath(import.meta.url));
 const doc = (p) => readFileSync(join(SRC, "..", p), "utf8");
 const NGUON_MOI = [
@@ -43,25 +31,23 @@ function chuoiTrongCay(node, out = []) {
   return out;
 }
 
-const NGUOI_NKS = {
+const NGUOI_DAY_DU = {
   id: "u-1",
   display_name: "Nguyễn Hữu Lực",
-  email: "nks.manager01@example.com",
-  phone: "0900010001",
+  email: "luc@example.com",
   role: "admin",
-  provider: "nks",
-  avatar: "https://account.nks.vn/upload/avatar/91.jpg",
+  provider: "local",
+  avatar: "https://cdn.example.com/upload/avatar/91.jpg",
 };
 const NGUOI_LOCAL = { id: "u-2", display_name: "Trần Bình", email: "binh@vidu.com", role: "learner" };
 
 const ve = (user, open = true) =>
   (open ? ProfileView({ hoSo: dungHoSo(user), onClose: () => {} }) : null);
 
-// ── 1. mở ────────────────────────────────────────────────────────────────────
 describe("1. ngăn hồ sơ mở", () => {
   it("open=true ⇒ có cây element; open=false ⇒ null", () => {
-    expect(ve(NGUOI_NKS, true)).not.toBeNull();
-    expect(ve(NGUOI_NKS, false)).toBeNull();
+    expect(ve(NGUOI_DAY_DU, true)).not.toBeNull();
+    expect(ve(NGUOI_DAY_DU, false)).toBeNull();
   });
 
   it("chưa đăng nhập ⇒ null, không dựng hồ sơ rỗng", () => {
@@ -70,25 +56,24 @@ describe("1. ngăn hồ sơ mở", () => {
   });
 
   it("đi qua Modal — tức là thừa hưởng Escape/bấm-ra-ngoài/nút đóng có sẵn", () => {
-    expect(ve(NGUOI_NKS).type).toBe(Modal);
+    expect(ve(NGUOI_DAY_DU).type).toBe(Modal);
   });
 });
 
-// ── 2. các trường ────────────────────────────────────────────────────────────
-describe("2. tên · email · điện thoại · vai trò", () => {
-  it("hiện đủ khi NKS trả đủ", () => {
-    const t = chuoiTrongCay(ve(NGUOI_NKS));
+describe("2. tên · email · vai trò", () => {
+  it("hiện đủ khi user trả đủ", () => {
+    const t = chuoiTrongCay(ve(NGUOI_DAY_DU));
     expect(t).toContain("Nguyễn Hữu Lực");
-    expect(t).toContain("nks.manager01@example.com");
-    expect(t).toContain("0900010001");
+    expect(t).toContain("luc@example.com");
     expect(t).toContain("Quản trị");
+    expect(t).toContain("StudyMap");
   });
 
   it("vai trò dịch sang tiếng Việt, vai trò lạ giữ nguyên văn", () => {
     expect(nhanVaiTro("learner")).toBe("Học viên");
     expect(nhanVaiTro("teacher")).toBe("Giảng viên");
     expect(nhanVaiTro("admin")).toBe("Quản trị");
-    expect(nhanVaiTro("Faculty")).toBe("Faculty");   // hiện ra để còn biết mà ánh xạ
+    expect(nhanVaiTro("Faculty")).toBe("Faculty");
     expect(nhanVaiTro("")).toBeNull();
   });
 
@@ -102,32 +87,24 @@ describe("2. tên · email · điện thoại · vai trò", () => {
   });
 });
 
-// ── 3. nhà cung cấp ──────────────────────────────────────────────────────────
-describe("3. dấu hiệu đăng nhập qua NKS", () => {
-  it("người NKS: có nhãn NKS và câu nói rõ ai là nguồn sự thật", () => {
-    const t = chuoiTrongCay(ve(NGUOI_NKS));
-    expect(t).toContain("NKS");
-    expect(t.join(" ")).toContain("do NKS quản lý");
-  });
-
-  it("không biết provider ⇒ KHÔNG đoán là local", () => {
+describe("3. nhà cung cấp", () => {
+  it("chỉ ánh xạ local; provider lạ hoặc NKS cũ không hiện nhãn NKS", () => {
     expect(nhanNhaCungCap(undefined)).toBeNull();
     expect(nhanNhaCungCap("")).toBeNull();
-    expect(nhanNhaCungCap("nks")).toBe("NKS");
+    expect(nhanNhaCungCap("nks")).toBeNull();
     expect(nhanNhaCungCap("LOCAL")).toBe("StudyMap");
     expect(dungHoSo(NGUOI_LOCAL).dong.map((d) => d.khoa)).not.toContain("provider");
   });
 });
 
-// ── 4. ảnh đại diện ──────────────────────────────────────────────────────────
 describe("4. ảnh đại diện khi có URL", () => {
   it("URL https đi thẳng vào cây", () => {
-    expect(chuoiTrongCay(ve(NGUOI_NKS))).toContain(NGUOI_NKS.avatar);
+    expect(chuoiTrongCay(ve(NGUOI_DAY_DU))).toContain(NGUOI_DAY_DU.avatar);
   });
 
   it("chỉ nhận https tuyệt đối — mọi thứ khác rơi về chữ cái", () => {
-    expect(anhDaiDien({ avatar: "https://a.nks.vn/x.jpg" })).toBe("https://a.nks.vn/x.jpg");
-    expect(anhDaiDien({ avatar: "http://a.nks.vn/x.jpg" })).toBeNull();
+    expect(anhDaiDien({ avatar: "https://cdn.example.com/x.jpg" })).toBe("https://cdn.example.com/x.jpg");
+    expect(anhDaiDien({ avatar: "http://cdn.example.com/x.jpg" })).toBeNull();
     expect(anhDaiDien({ avatar: "data:image/png;base64,iVBOR" })).toBeNull();
     expect(anhDaiDien({ avatar: "javascript:alert(1)" })).toBeNull();
     expect(anhDaiDien({ avatar: "/upload/91.jpg" })).toBeNull();
@@ -135,7 +112,6 @@ describe("4. ảnh đại diện khi có URL", () => {
   });
 });
 
-// ── 5. chữ cái thay ảnh ──────────────────────────────────────────────────────
 describe("5. không có ảnh ⇒ chữ cái", () => {
   it("dựng chữ cái từ tên", () => {
     expect(chuCaiDaiDien("Nguyễn Hữu Lực", "a@b.c")).toBe("NL");
@@ -144,20 +120,19 @@ describe("5. không có ảnh ⇒ chữ cái", () => {
     expect(chuCaiDaiDien("", "")).toBe("?");
   });
 
-  it("hồ sơ không ảnh vẫn có chữ cái trong cây, và không có URL nào", () => {
+  it("hồ sơ không ảnh vẫn có chữ cái trong cây", () => {
     const hs = dungHoSo(NGUOI_LOCAL);
     expect(hs.avatar).toBeNull();
     expect(chuoiTrongCay(ve(NGUOI_LOCAL))).toContain("TB");
   });
 
-  it("chữ cái LUÔN được dựng, kể cả khi có ảnh — ảnh hỏng là lộ ra ngay", () => {
-    expect(dungHoSo(NGUOI_NKS).chuCai).toBe("NL");
+  it("chữ cái LUÔN được dựng, kể cả khi có ảnh", () => {
+    expect(dungHoSo(NGUOI_DAY_DU).chuCai).toBe("NL");
   });
 });
 
-// ── 6. LocalAuth ─────────────────────────────────────────────────────────────
-describe("6. tài khoản local vẫn hiện đúng", () => {
-  it("hiện tên/email/vai trò, không có dòng NKS nào", () => {
+describe("6. tài khoản local", () => {
+  it("hiện tên/email/vai trò, không có nội dung NKS", () => {
     const t = chuoiTrongCay(ve(NGUOI_LOCAL));
     expect(t).toContain("Trần Bình");
     expect(t).toContain("binh@vidu.com");
@@ -165,63 +140,48 @@ describe("6. tài khoản local vẫn hiện đúng", () => {
     expect(t.join(" ")).not.toContain("NKS");
   });
 
-  it("payload `/auth/me` hôm nay (không avatar/phone/provider) không làm vỡ gì", () => {
+  it("payload tối thiểu từ `/auth/me` không làm vỡ gì", () => {
     const u = { id: "u-3", email: "a@vidu.com", display_name: "A", role: "learner" };
     expect(dungHoSo(u).dong.map((d) => d.khoa)).toEqual(["email", "role"]);
     expect(ve(u)).not.toBeNull();
   });
 });
 
-// ── 7. đóng ──────────────────────────────────────────────────────────────────
 describe("7. ngăn hồ sơ đóng", () => {
-  it("onClose truyền thẳng xuống Modal — một đường đóng cho cả ba lối", () => {
+  it("onClose truyền thẳng xuống Modal", () => {
     const dong = () => {};
-    const el = ProfileView({ hoSo: dungHoSo(NGUOI_NKS), onClose: dong });
+    const el = ProfileView({ hoSo: dungHoSo(NGUOI_DAY_DU), onClose: dong });
     expect(el.props.onClose).toBe(dong);
     expect(el.props.title).toBe("Hồ sơ tài khoản");
   });
 });
 
-// ── 8. không lưu bí mật ──────────────────────────────────────────────────────
 describe("8. không có bí mật nào được giữ lại", () => {
-  it("không file mới nào chạm localStorage/sessionStorage", () => {
+  it("không file nào chạm localStorage/sessionStorage", () => {
     for (const f of NGUON_MOI) {
       expect(doc(f), f).not.toMatch(/localStorage|sessionStorage|indexedDB/);
     }
   });
 
   it("hồ sơ dựng ra không mang theo token dù user có lỡ chứa", () => {
-    const hs = dungHoSo({ ...NGUOI_NKS, access_token: "eyJ0eXAiOiJKV1Q", password: "12345678" });
+    const hs = dungHoSo({ ...NGUOI_DAY_DU, access_token: "eyJ0eXAiOiJKV1Q", password: "12345678" });
     const phang = JSON.stringify(hs);
     expect(phang).not.toContain("eyJ0eXAiOiJKV1Q");
     expect(phang).not.toContain("12345678");
     expect(Object.keys(hs)).not.toContain("access_token");
-    expect(hs.dong.map((d) => d.khoa)).toEqual(["email", "phone", "role", "provider"]);
   });
 });
 
-// ── 9. mở ngăn không gọi mạng ────────────────────────────────────────────────
-describe("9. mở ngăn hồ sơ không sinh request nào", () => {
-  it("phần HIỂN THỊ không import utils/api — nó không có đường nào gọi mạng", () => {
-    for (const f of ["auth/hoSoNguoiDung.js", "components/Layout/ProfileView.jsx",
-                     "components/ui/Avatar.jsx", "components/Layout/AccountMenu.jsx"]) {
+describe("9. mở hồ sơ không sinh request nào", () => {
+  it("phần HIỂN THỊ không import utils/api", () => {
+    for (const f of ["auth/hoSoNguoiDung.js", "components/Layout/ProfileDrawer.jsx",
+                     "components/Layout/ProfileView.jsx", "components/ui/Avatar.jsx",
+                     "components/Layout/AccountMenu.jsx"]) {
       expect(doc(f), f).not.toMatch(/utils\/api|apiFetch|\bfetch\s*\(/);
     }
   });
 
-  it("ProfileDrawer chỉ dùng effect mount cho cleanup tài nguyên, không gọi API", () => {
-    // ProfileDrawer PHẢI import API cho các handler chỉnh sửa. Blob preview cũng
-    // PHẢI có lifecycle cleanup khi route unmount, nên cấm toàn bộ useEffect sẽ
-    // nhầm cleanup an toàn với side effect mạng. Khoá đúng invariant: effect duy
-    // nhất là cleanup-only và không chứa lời gọi API.
-    const drawer = doc("components/Layout/ProfileDrawer.jsx");
-    expect(drawer).toMatch(/utils\/api/);
-    const effect = drawer.slice(drawer.indexOf("useEffect("), drawer.indexOf("}, []);", drawer.indexOf("useEffect(")) + 7);
-    expect(effect).toMatch(/URL\.revokeObjectURL/);
-    expect(effect).not.toMatch(/layHoSoNks|capNhatHoSoNks|doiAnhDaiDienNks|taoGrantNks|fetch\s*\(/);
-  });
-
   it("dựng hồ sơ là phép thuần: gọi hai lần cho kết quả bằng nhau", () => {
-    expect(dungHoSo(NGUOI_NKS)).toEqual(dungHoSo(NGUOI_NKS));
+    expect(dungHoSo(NGUOI_DAY_DU)).toEqual(dungHoSo(NGUOI_DAY_DU));
   });
 });

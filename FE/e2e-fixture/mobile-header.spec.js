@@ -29,7 +29,7 @@ const MAP = {
 /**
  * Opens the workspace with mocked API.
  *  usage:    "ok" | "warn" | "exhausted" | "error-then-ok" | "loading"
- *  provider: account provider ("local" | "NKS") — NKS shows the password item.
+ *  provider: account provider (always "local")
  *  withMap:  include one map (enables contextual row and Mind Map canvas).
  * Returns { release } so a "loading" usage response can be released by the test.
  */
@@ -407,7 +407,7 @@ test.describe("menu dismissal", () => {
     await expect(menu).toHaveCount(0);
   });
 
-  test("account menu: outside click and Escape close it; profile and logout stay present (password only for NKS)", async ({ page }) => {
+  test("account menu: outside click and Escape close it; profile and logout stay present (no password dialog)", async ({ page }) => {
     await openApp(page, { width: 390, height: 844 });
     const acct = page.locator('header button[aria-haspopup="menu"][aria-label^="Tài khoản"]');
     const menu = page.getByRole("menu").filter({ hasText: "qa@example.test" });
@@ -421,12 +421,6 @@ test.describe("menu dismissal", () => {
     await expect(menu).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
-  });
-
-  test("account menu shows the password item for an NKS account", async ({ page }) => {
-    await openApp(page, { width: 390, height: 844, provider: "NKS" });
-    await page.locator(accountSel(390)).click();
-    await expect(page.getByRole("menuitem", { name: /Đổi mật khẩu/ })).toBeVisible();
   });
 });
 

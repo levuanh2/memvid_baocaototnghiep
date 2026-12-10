@@ -497,20 +497,6 @@
     "rule": "/auth/me"
   },
   {
-    "endpoint": "auth_nks_grant_tao",
-    "methods": [
-      "POST"
-    ],
-    "rule": "/auth/nks/grant"
-  },
-  {
-    "endpoint": "auth_nks_grant_xoa",
-    "methods": [
-      "DELETE"
-    ],
-    "rule": "/auth/nks/grant"
-  },
-  {
     "endpoint": "auth_password_reset",
     "methods": [
       "POST"
@@ -607,34 +593,6 @@
       "GET"
     ],
     "rule": "/list-indexed"
-  },
-  {
-    "endpoint": "me_nks_avatar_ghi",
-    "methods": [
-      "PUT"
-    ],
-    "rule": "/me/nks/avatar"
-  },
-  {
-    "endpoint": "me_nks_password_doi",
-    "methods": [
-      "POST"
-    ],
-    "rule": "/me/nks/password"
-  },
-  {
-    "endpoint": "me_nks_profile_doc",
-    "methods": [
-      "GET"
-    ],
-    "rule": "/me/nks/profile"
-  },
-  {
-    "endpoint": "me_nks_profile_ghi",
-    "methods": [
-      "PATCH"
-    ],
-    "rule": "/me/nks/profile"
   },
   {
     "endpoint": "memory_tree_status",

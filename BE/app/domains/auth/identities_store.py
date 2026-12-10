@@ -1,7 +1,7 @@
-"""Liên kết danh tính provider ngoài ↔ `users`.
+"""Liên kết danh tính provider ngoài ↔ `users` (bảng lịch sử giữ nguyên trong DB).
 
-Không biết NKS: `provider` chỉ là một chuỗi. Đây là lý do gỡ một provider không phải
-đụng tới lược đồ hay tầng này.
+`provider` chỉ là một chuỗi tự do để không phải đụng tới lược đồ hay migration khi
+thêm hoặc gỡ provider.
 
 Hai luật an toàn nằm ở đây, không nằm ở adapter:
   1. **Không bao giờ nhận ra người dùng bằng email.** Chỉ tra

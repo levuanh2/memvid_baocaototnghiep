@@ -27,7 +27,6 @@ vi.mock("./tokenStore", () => ({
 vi.mock("./authEvents", () => ({ installUnauthorizedHandler: () => () => {} }));
 vi.mock("./khoiPhucBfcache", () => ({ caiDatKiemTraKhoiPhuc: () => () => {} }));
 vi.mock("./phienNguoiDung", () => ({ xoaDuLieuPhienNguoiDung: () => {} }));
-vi.mock("./grantNks", () => ({ quenGrant: () => {} }));
 
 let container, root;
 let api;

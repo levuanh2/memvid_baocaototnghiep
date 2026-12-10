@@ -31,9 +31,6 @@ export default function ForgotPassword() {
               </code>{" "}
               và đặt mật khẩu mới.
             </li>
-            <li>
-              Nếu bạn đăng nhập bằng tài khoản NKS, khôi phục mật khẩu tại cổng NKS.
-            </li>
           </ol>
         </div>
 
