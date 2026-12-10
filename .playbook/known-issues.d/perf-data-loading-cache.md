@@ -84,3 +84,16 @@ the lazy page only after the session restore, so its chunk and data could not st
   `ProtectedRoute` keys the private tree by user id, so it remounts. No user: redirect to /login.
   Regression: `AuthContext.otherTab.test.jsx` (switch remounts, same-account relogin keeps the
   typed text, sign-out elsewhere redirects); the switch case fails without the key.
+
+## Round 4 (Codex re-review, 2026-12-10)
+
+- **Study selection/history (`StudyContextProvider`) sits above the auth gate**, so neither the
+  gate remount nor logout cleared it: B could see A's selected document/question in Tutor, the
+  command palette and the dashboard history. Fix: the provider tracks the signed-in user id and
+  resets to `TRANG_THAI_RONG` during render when it changes away from someone (logout or another
+  account); same id keeps it, ordinary route changes keep it.
+- Regression: `src/study/StudyContextProvider.account.test.jsx` (other account empty, logout
+  empty, same id kept); two fail without the reset.
+- Prevention: any state mounted above `ProtectedRoute` (main.jsx / App.jsx) must be scoped to the
+  user id. Only `AuthProvider` and `StudyContextProvider` live there today; `StorageNotice` holds
+  no account data.
