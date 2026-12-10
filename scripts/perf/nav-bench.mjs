@@ -78,14 +78,22 @@ const INIT = () => {
   window.__perf = { lcp: 0, cls: 0, t0: 0, marks: {} }
   new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__perf.lcp = e.startTime })
     .observe({ type: 'largest-contentful-paint', buffered: true })
-  new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput && e.startTime >= window.__perf.t0) window.__perf.cls += e.value })
-    .observe({ type: 'layout-shift', buffered: true })
+  // Shift sources are kept for NAV_BENCH_SHIFTS=1 (element tag/id/classes only, no text).
+  const name = (n) => n && n.nodeType === 1 ? `${n.tagName.toLowerCase()}${n.id ? '#' + n.id : ''}.${String(n.className || '').trim().split(/\s+/).slice(0, 3).join('.')}` : '?'
+  window.__perf.shifts = []
+  new PerformanceObserver((l) => {
+    for (const e of l.getEntries()) {
+      if (e.hadRecentInput || e.startTime < window.__perf.t0) continue
+      window.__perf.cls += e.value
+      window.__perf.shifts.push(`${e.value.toFixed(4)} @${Math.round(e.startTime - window.__perf.t0)}ms ${(e.sources || []).map((s) => name(s.node)).join(' | ')}`)
+    }
+  }).observe({ type: 'layout-shift', buffered: true })
 }
 
 // Runs in the page: poll each frame, stamp the first time each selector matches.
 const WATCH = ({ spec, t0 }) => {
   const P = window.__perf
-  P.t0 = t0; P.marks = {}; P.cls = 0
+  P.t0 = t0; P.marks = {}; P.cls = 0; P.shifts = []
   const shown = (sel) => [...document.querySelectorAll(sel)].some((el) => {
     if (el.closest('[role=status]') || /Đang tải/.test(el.textContent || '')) return false
     const r = el.getBoundingClientRect()
@@ -186,12 +194,14 @@ async function collect(page, api) {
   const m = await page.evaluate(() => {
     const p = window.__perf
     const fcp = performance.getEntriesByName('first-contentful-paint')[0]?.startTime
-    return { ...p.marks, FCP: fcp, LCP: p.lcp, CLS: p.cls }
+    return { ...p.marks, FCP: fcp, LCP: p.lcp, CLS: p.cls, shifts: p.shifts }
   })
   // "first" = earliest data block, whichever selector got there first.
-  const secs = Object.entries(m).filter(([k]) => !["shell", "ready", "FCP", "LCP", "CLS"].includes(k)).map(([, v]) => v).filter((v) => v != null)
+  const secs = Object.entries(m).filter(([k]) => !["shell", "ready", "FCP", "LCP", "CLS", "shifts"].includes(k)).map(([, v]) => v).filter((v) => v != null)
   if (secs.length) m.first = Math.min(...secs)
   const paths = api.map((a) => a.path)
+  if (process.env.NAV_BENCH_SHIFTS) for (const s of m.shifts || []) console.error(`shift ${s}`)
+  delete m.shifts
   if (process.env.NAV_BENCH_DUPS) { const seen = new Set(); for (const p of paths) { if (seen.has(p)) console.error(`dup ${p}`); seen.add(p) } }
   return { ...m, api: api.length, dup: paths.length - new Set(paths).size, kB: api.reduce((s, a) => s + a.bytes, 0) / 1024 }
 }

@@ -152,7 +152,8 @@ export default function LearningProgress() {
             <StatRow loading={w.loading || q.loading}
               stats={tinhSoLieu({ overview: gia(ov), weekly: gia(w), queue: gia(q) })} />
           )}
-          {kn.loading ? (
+          {/* The thesis also quotes the overview average: wait for both, or it grows a line later. */}
+          {kn.loading || ov.loading ? (
             <Dang><ThesisSkeleton /></Dang>
           ) : kn.data === undefined ? (
             <LoiPhan text="Chưa tải được mức nắm khái niệm." onRetry={kn.reload} />
@@ -270,9 +271,14 @@ export default function LearningProgress() {
 
 function ThesisSkeleton() {
   return (
-    <div className="flex flex-col gap-2.5" aria-hidden="true">
-      <SkeletonBar width="78%" height={22} />
-      <SkeletonBar width="54%" height={22} />
+    // Lines of the real thesis type: the usual three-sentence summary runs 4 lines on a phone,
+    // 3 on wider screens (the third bar hides there), so the blocks below do not jump.
+    <div className="lp-thesis-skel" aria-hidden="true">
+      {["100%", "94%", "82%", "56%"].map((w, i) => (
+        <span key={i} className="block">
+          <SkeletonBar width={w} height="0.9em" className="!inline-block align-middle" />{"\u200b"}
+        </span>
+      ))}
     </div>
   );
 }
