@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
+from sqlalchemy.orm import load_only
 
 from app.db import session_scope
 from app.db.models import Document, Quiz, QuizAttempt
@@ -13,6 +14,8 @@ BASIS = "minutes_from_submitted_attempt_duration_only; events_count_real_rows"
 def _events(s, user_id, start=None, end=None):
     events = []
     attempts = s.execute(select(QuizAttempt, Quiz, Document)
+        .options(load_only(QuizAttempt.submitted_at, QuizAttempt.duration_seconds),
+                 load_only(Quiz.quiz_type), load_only(Document.title))
         .join(Quiz, Quiz.id == QuizAttempt.quiz_id)
         .join(Document, Document.id == Quiz.document_id)
         .where(QuizAttempt.user_id == user_id, QuizAttempt.submitted_at.is_not(None))).all()
@@ -21,7 +24,10 @@ def _events(s, user_id, start=None, end=None):
                 else f"/app/study/result/{attempt.id}")
         events.append((utc(attempt.submitted_at), "attempt_submitted", "Hoàn thành bài kiểm tra",
                        doc.title, link, max(0, attempt.duration_seconds or 0), doc.id))
-    docs = s.execute(select(Document).where(Document.user_id == user_id,
+    docs = s.execute(select(Document)
+        .options(load_only(Document.title, Document.created_at,
+                           Document.last_opened_at, Document.metadata_json))
+        .where(Document.user_id == user_id,
                  Document.status != "deleted")).scalars().all()
     for doc in docs:
         events.append((utc(doc.created_at), "document_uploaded", "Đã tải tài liệu lên", doc.title,
@@ -32,7 +38,7 @@ def _events(s, user_id, start=None, end=None):
     kinds = {"query": ("chat_query", "Đã hỏi trợ lý"),
              "summary": ("summary_generated", "Đã tạo tóm tắt"),
              "mindmap": ("mindmap_generated", "Đã tạo sơ đồ tư duy")}
-    for _, kind, outcome, at, document_id in terminal_jobs(s, user_id):
+    for _, kind, outcome, at, document_id in terminal_jobs(s, user_id, documents=docs):
         if outcome != "completed" or at is None:
             continue
         events.append((at, kinds[kind][0], kinds[kind][1], "Hoàn thành",
