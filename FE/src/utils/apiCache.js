@@ -68,6 +68,16 @@ export function peek(path) {
   return e.data;
 }
 
+/**
+ * Changes on every write and every account switch. A page that applies a read's answer to state
+ * it also edits locally compares this before and after: a change means the answer predates a
+ * write and must not overwrite the local edit.
+ */
+export function cacheGeneration() {
+  checkScope();
+  return gen;
+}
+
 /** True when `path` has an answer younger than FRESH_MS that no write has outdated. */
 export function isFresh(path) {
   checkScope();

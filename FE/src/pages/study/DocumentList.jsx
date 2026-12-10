@@ -18,6 +18,7 @@ import {
   bulkDocuments, createCollection, deleteCollection, getLibrary,
   patchCollection, patchDocument, uploadDocument, moTaLoi,
 } from "../../utils/studyApi";
+import { cacheGeneration } from "../../utils/apiCache";
 import { tim, loc, sapXep, chiaMuc, NHOM_THU_VIEN, laNhomThuVien, taiLieuTheoNhom, demTheoNhom, tenHienThi } from "../../utils/thuVienTaiLieu";
 import { tiepTucHoc } from "../../utils/tiepTucHoc";
 import { docJobDangChay } from "../../utils/trangThaiAi";
@@ -141,8 +142,11 @@ export default function DocumentList() {
   const matrixListRef = useRef(null);
   const matrixScrollRestoredRef = useRef(false);
 
-  const [documents, setDocuments] = useState([]);
-  const [loading, setLoading] = useState(true);
+  // Perf (2026-12-10): the last library answer of this account, if any (utils/apiCache.js), is
+  // drawn at once and refreshed quietly in the background instead of a skeleton.
+  const daLuu = useRef(getLibrary.peek?.({ kemBoSuuTap: true })).current;
+  const [documents, setDocuments] = useState(() => daLuu?.documents || []);
+  const [loading, setLoading] = useState(!daLuu);
   const [error, setError] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [tenDangTai, setTenDangTai] = useState("");
@@ -183,7 +187,7 @@ export default function DocumentList() {
 
   // Phase 1B. `collections` là nguồn DUY NHẤT của tên/màu bộ sưu tập — tài liệu chỉ
   // mang `collection_id`, nên không có bản sao nào để lệch.
-  const [collections, setCollections] = useState([]);
+  const [collections, setCollections] = useState(() => daLuu?.collections || []);
   const [chonBoSuuTap, setChonBoSuuTap] = useState(matrixInitial.collectionId);
   const [chonThe, setChonThe] = useState(matrixInitial.tags);
   const [daChon, setDaChon] = useState(() => new Set());
@@ -196,25 +200,31 @@ export default function DocumentList() {
   // `yen` (quiet): refresh after an upload without the skeleton, and if it fails say so inline
   // instead of the page error. Both used to unmount the list, the upload queue with it, and
   // drop keyboard focus, and the page error made a successful upload look failed (Codex, #202).
-  const load = useCallback(async ({ yen = false } = {}) => {
+  // `tuCache`: the quiet refresh of a list drawn from the cache; its failure keeps that list.
+  const load = useCallback(async ({ yen = false, tuCache = false } = {}) => {
     setLoiLamMoi(null);
     if (!yen) { setLoading(true); setError(null); }
+    // A rename, pin or delete made while this read runs edits the list locally; the read's
+    // older answer must not put the old values back.
+    const gen = cacheGeneration();
     try {
       // V9.3 P3b: the practice numbers, weak concepts and recent attempts live on the
       // dashboard now (/app/study/dashboard); the Library loads the library only.
       const thuVien = await getLibrary({ kemBoSuuTap: true });
+      if (yen && gen !== cacheGeneration()) return;
       setDocuments(thuVien.documents);
       setCollections(thuVien.collections);
       setJobs(docJobDangChay());
     } catch (e) {
-      if (yen) setLoiLamMoi(`Đã tải lên xong, nhưng chưa làm mới được danh sách. ${moTaLoi(e, "Hãy tải lại trang.")}`);
+      if (tuCache) setLoiLamMoi(`Chưa làm mới được thư viện; đang hiện danh sách lần trước. ${moTaLoi(e, "Hãy tải lại trang.")}`);
+      else if (yen) setLoiLamMoi(`Đã tải lên xong, nhưng chưa làm mới được danh sách. ${moTaLoi(e, "Hãy tải lại trang.")}`);
       else setError(moTaLoi(e, "Không tải được thư viện tài liệu."));
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(daLuu ? { yen: true, tuCache: true } : {}); }, [load, daLuu]);
 
   // ── Upload ────────────────────────────────────────────────────────────────
   // V9.3 P3a: several files per pick, each checked before sending (kiemTraTep), sent ONE AT
