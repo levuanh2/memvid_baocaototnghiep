@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Sequence
 
 from sqlalchemy import Integer, func, select
+from sqlalchemy.orm import load_only
 
 from app.db import session_scope
 from app.db.models import ConceptMastery, Document, Quiz, QuizAttempt, ReviewPlan
@@ -95,10 +96,25 @@ def overview(user_id: Optional[str]) -> Dict[str, Any]:
     """Chỉ số tổng quan (FR-12)."""
     uid = _chu_so_huu(user_id)
     with session_scope() as s:
-        documents = int(s.execute(
-            select(func.count()).select_from(Document)
-            .where(Document.user_id == uid, Document.status != "deleted")
-        ).scalar() or 0)
+        # Independent scalar aggregates share one network round trip. Keep the
+        # predicates identical to the previous individual statements.
+        document_count = (select(func.count()).select_from(Document)
+                          .where(Document.user_id == uid, Document.status != "deleted")
+                          .scalar_subquery())
+        graded_where = (QuizAttempt.user_id == uid,
+                        QuizAttempt.status == "graded", _grading_complete_clause())
+        graded_count = (select(func.count()).select_from(QuizAttempt)
+                        .where(*graded_where).scalar_subquery())
+        graded_average = (select(func.avg(QuizAttempt.percentage))
+                          .where(*graded_where).scalar_subquery())
+        review_count = (select(func.count()).select_from(ReviewPlan)
+                        .where(ReviewPlan.user_id == uid).scalar_subquery())
+        documents, graded_complete, avg_percentage, review_plans = s.execute(
+            select(document_count, graded_count, graded_average, review_count)
+        ).one()
+        documents = int(documents or 0)
+        graded_complete = int(graded_complete or 0)
+        review_plans = int(review_plans or 0)
         quiz_rows = s.execute(
             select(Quiz.quiz_type, func.count()).where(Quiz.user_id == uid)
             .group_by(Quiz.quiz_type)
@@ -110,22 +126,6 @@ def overview(user_id: Optional[str]) -> Dict[str, Any]:
             .group_by(QuizAttempt.status)
         ).all()
         attempts = {t: int(n) for t, n in attempt_rows}
-        graded_complete = int(s.execute(
-            select(func.count()).select_from(QuizAttempt)
-            .where(QuizAttempt.user_id == uid,
-                   QuizAttempt.status == "graded",
-                   _grading_complete_clause())
-        ).scalar() or 0)
-        avg_percentage = s.execute(
-            select(func.avg(QuizAttempt.percentage))
-            .where(QuizAttempt.user_id == uid,
-                   QuizAttempt.status == "graded",
-                   _grading_complete_clause())
-        ).scalar()
-        review_plans = int(s.execute(
-            select(func.count()).select_from(ReviewPlan)
-            .where(ReviewPlan.user_id == uid)
-        ).scalar() or 0)
 
     total_attempts = sum(attempts.values())
     concepts = concept_progress(user_id)
@@ -155,6 +155,12 @@ def concept_progress(user_id: Optional[str], *, document_id: Optional[str] = Non
     uid = _chu_so_huu(user_id)
     with session_scope() as s:
         q = (select(ConceptMastery, QuizAttempt.started_at)
+             .options(load_only(ConceptMastery.concept_name,
+                                ConceptMastery.document_id,
+                                ConceptMastery.section_id,
+                                ConceptMastery.mastery_score,
+                                ConceptMastery.status,
+                                ConceptMastery.attempt_id))
              .join(QuizAttempt, QuizAttempt.id == ConceptMastery.attempt_id)
              .where(ConceptMastery.user_id == uid)
              .order_by(QuizAttempt.started_at))
@@ -202,6 +208,12 @@ def attempt_history(user_id: Optional[str], *, limit: int = 50) -> List[Dict[str
         rows = s.execute(
             select(QuizAttempt, Quiz.title, Quiz.quiz_type, Quiz.document_id,
                    Quiz.source_review_item_id, Quiz.source_attempt_id)
+            .options(load_only(QuizAttempt.quiz_id, QuizAttempt.status,
+                               QuizAttempt.score, QuizAttempt.max_score,
+                               QuizAttempt.percentage, QuizAttempt.metadata_json,
+                               QuizAttempt.correct_count, QuizAttempt.incorrect_count,
+                               QuizAttempt.duration_seconds, QuizAttempt.started_at,
+                               QuizAttempt.submitted_at))
             .join(Quiz, Quiz.id == QuizAttempt.quiz_id)
             .where(QuizAttempt.user_id == uid)
             .order_by(QuizAttempt.started_at.desc()).limit(int(limit))

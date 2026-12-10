@@ -63,6 +63,7 @@ from app.domains.documents import thu_vien as _thu_vien
 # vay xay ra o day, dung huong phu thuoc.
 from app.domains.documents import cau_hoi_goi_y as _cau_hoi
 from app.domains.documents import tri_thuc as _tri_thuc
+from app.domains.perf.api_profile import profile_api, measure as _profile_measure
 from shared.config import DEFAULT_LOCAL_MODEL
 # Chỉ dùng cho local Ollama (Gemini sẽ bỏ qua model).
 SLM_MODEL = os.environ.get("SLM_MODEL_CHAT", os.environ.get("SLM_MODEL", DEFAULT_LOCAL_MODEL))
@@ -3392,6 +3393,7 @@ def _doc_tags(gia_tri):
 
 
 @app.get('/api/library')
+@profile_api('library')
 def api_library():
     """Thư viện học tập — MỘT lần gọi thay cho hàng chục lượt hỏi trạng thái.
 
@@ -3403,15 +3405,15 @@ def api_library():
     của nó về `not_generated` và danh sách vẫn hiện. Danh sách tài liệu là thứ
     trang này tồn tại để hiện; tóm tắt là phần thêm.
     """
-    uid, err = _require_app_user()
+    uid, err = _profile_measure('auth', _require_app_user)
     if err:
         return err
     from app.domains.documents import repository as _docs
 
-    rows = {
+    rows = _profile_measure('documents', lambda: {
         did: row for did, row in _docs.all_rows().items()
         if not _auth_protect_enabled() or row.get("user_id") == uid
-    }
+    })
     scope_uid = uid if _auth_protect_enabled() else None
 
     def _thu(ham, du_phong):
@@ -3422,18 +3424,21 @@ def api_library():
             print(f"⚠️ /api/library: nguồn phụ lỗi ({exc})", flush=True)
             return du_phong
 
-    summaries = _thu(
+    summaries = _profile_measure('summaries', lambda: _thu(
         lambda: (summary_store.list_records(user_id=uid, enforce_owner=True)
-                 if _auth_protect_enabled() else summary_store.list_records()), [])
-    mindmaps = _thu(
+                 if _auth_protect_enabled() else summary_store.list_records()), []))
+    mindmaps = _profile_measure('mindmaps', lambda: _thu(
         lambda: (mindmap_store.list_records(user_id=uid, enforce_owner=True)
-                 if _auth_protect_enabled() else mindmap_store.list_records()), [])
-    counts = _thu(lambda: _docs.ai_counts(scope_uid),
-                  {"quizzes": {}, "reviews": {}, "studymaps": {}})
-    languages = _thu(lambda: _docs.languages_for(rows.keys()), {})
+                 if _auth_protect_enabled() else mindmap_store.list_records()), []))
+    counts = _profile_measure('ai_counts', lambda: _thu(
+        lambda: _docs.ai_counts(scope_uid),
+        {"quizzes": {}, "reviews": {}, "studymaps": {}}))
+    languages = _profile_measure('languages', lambda: _thu(
+        lambda: _docs.languages_for(rows.keys()), {}))
     # Chu de + moc thoi gian: MOT vong truy van gom cho ca thu vien, khong
     # phai moi tai lieu mot lan. Hong thi mat dung khoi tri thuc.
-    tri_thuc_tho = _thu(lambda: _docs.tri_thuc_tho(scope_uid), {})
+    tri_thuc_tho = _profile_measure('knowledge', lambda: _thu(
+        lambda: _docs.tri_thuc_tho(scope_uid), {}))
 
     # Bộ sưu tập đi CÙNG payload: thanh bên và huy hiệu trên thẻ đều cần nó, và một
     # lượt gọi thứ hai chỉ để lấy danh sách này là đúng thứ endpoint gộp sinh ra để
@@ -3442,7 +3447,8 @@ def api_library():
     #
     # Danh sách THẺ thì KHÔNG trả riêng: mọi tài liệu trong payload đã mang `tags`,
     # nên thanh bên gộp lại ở client. Trả thêm một mảng thẻ là nhân bản dữ liệu đã có.
-    collections = _thu(lambda: _bo_suu_tap.liet_ke(scope_uid), [])
+    collections = _profile_measure('collections', lambda: _thu(
+        lambda: _bo_suu_tap.liet_ke(scope_uid), []))
 
     documents = _thu_vien.chieu_thu_vien(
         rows,
@@ -4761,8 +4767,9 @@ def api_review_item_reschedule(item_id):
 
 
 @app.get('/api/progress/weekly')
+@profile_api('progress_weekly')
 def api_progress_weekly():
-    uid, err = _require_usage_user()
+    uid, err = _profile_measure('auth', _require_usage_user)
     if err:
         return err
     offset, err = _v7_tz()
@@ -4782,7 +4789,7 @@ def api_progress_weekly():
         today = (datetime.now(timezone.utc) + timedelta(minutes=offset)).date()
         start = today - timedelta(days=today.weekday())
     try:
-        return jsonify(service.weekly(uid, start, offset))
+        return jsonify(_profile_measure('activity', lambda: service.weekly(uid, start, offset)))
     except (ValueError, OverflowError):
         return jsonify({"error": "week_start is outside the supported date range"}), 400
 
@@ -4881,17 +4888,19 @@ def api_notifications_read_all():
 
 
 @app.get('/api/progress/overview')
+@profile_api('progress_overview')
 def api_progress_overview():
-    uid, err = _require_app_user()
+    uid, err = _profile_measure('auth', _require_app_user)
     if err:
         return err
-    return jsonify(progress_uc.overview(uid))
+    return jsonify(_profile_measure('overview', lambda: progress_uc.overview(uid)))
 
 
 @app.get('/api/progress/concepts')
+@profile_api('progress_concepts')
 def api_progress_concepts():
     """Mastery theo concept qua nhiều attempt (FR-12.3, FR-12.4). `?weak=1` lọc chủ đề yếu."""
-    uid, err = _require_app_user()
+    uid, err = _profile_measure('auth', _require_app_user)
     if err:
         return err
     document_id = (request.args.get("document_id") or "").strip() or None
@@ -4901,19 +4910,22 @@ def api_progress_concepts():
         if err:
             return err
     weak_only = str(request.args.get("weak", "")).lower() in ("1", "true", "yes")
-    return jsonify(progress_uc.concepts(uid, document_id=document_id, weak_only=weak_only))
+    return jsonify(_profile_measure('concepts', lambda: progress_uc.concepts(
+        uid, document_id=document_id, weak_only=weak_only)))
 
 
 @app.get('/api/progress/attempts')
+@profile_api('progress_attempts')
 def api_progress_attempts():
-    uid, err = _require_app_user()
+    uid, err = _profile_measure('auth', _require_app_user)
     if err:
         return err
     try:
         limit = max(1, min(200, int(request.args.get("limit", 50))))
     except (TypeError, ValueError):
         return jsonify({"error": "limit phải là số nguyên"}), 400
-    return jsonify(progress_uc.attempt_history(uid, limit=limit))
+    return jsonify(_profile_measure('attempts', lambda: progress_uc.attempt_history(
+        uid, limit=limit)))
 
 
 # -------------------------

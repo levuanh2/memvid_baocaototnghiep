@@ -111,13 +111,18 @@ def ensure_anonymous_user() -> str:
         return u.id
 
 
-def _row(d: Document) -> Dict[str, Any]:
+_ANON_UNSET = object()
+
+
+def _row(d: Document, *, anonymous_id=_ANON_UNSET) -> Dict[str, Any]:
     meta = d.metadata_json or {}
     # Chủ sở hữu: MỘT nguồn duy nhất là cột `documents.user_id`. Upload ẩn danh
     # (chế độ mở) trỏ vào user hệ thống → trả None để mọi kiểm tra quyền cũ
     # (so với `_current_user_id()`) hành xử y như trước.
     owner = d.user_id
-    if owner and owner == anonymous_user_id():
+    if anonymous_id is _ANON_UNSET:
+        anonymous_id = anonymous_user_id()
+    if owner and owner == anonymous_id:
         owner = None
     out: Dict[str, Any] = {
         "filename": d.title,
@@ -231,7 +236,8 @@ def all_rows(*, use_cache: bool = True) -> Dict[str, Dict[str, Any]]:
                 return rows
     with session_scope() as s:
         docs = s.execute(select(Document).where(Document.status != "deleted")).scalars().all()
-        rows = {d.id: _row(d) for d in docs}
+        anonymous_id = anonymous_user_id() if docs else None
+        rows = {d.id: _row(d, anonymous_id=anonymous_id) for d in docs}
     with _cache_lock:
         if generation == _cache_generation:
             _cache["rows"] = rows
