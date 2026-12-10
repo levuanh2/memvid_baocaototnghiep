@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { registerUser, loginUser, logoutUser, getCurrentUser } from "../utils/api";
-import { getToken, setToken, clearToken } from "./tokenStore";
+import { getToken, setToken, clearToken, TOKEN_KEY } from "./tokenStore";
 import { installUnauthorizedHandler } from "./authEvents";
 import { caiDatKiemTraKhoiPhuc } from "./khoiPhucBfcache";
 import { xoaDuLieuPhienNguoiDung } from "./phienNguoiDung";
@@ -23,13 +23,33 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // Bumped when another tab changes the token: the session is restored again (see below).
+  const [phien, setPhien] = useState(0);
   // Listener `pageshow` đăng ký MỘT lần nhưng phải đọc được người dùng ở thời điểm
   // sự kiện xảy ra. Đọc qua ref, không đóng gói giá trị lúc đăng ký — nếu không nó
   // mãi mãi so với `null` của lần render đầu.
   const userRef = useRef(null);
   userRef.current = user;
 
-  // Restore session on mount: if a token exists, validate it via /auth/me.
+  // Another tab signed in, out, or as someone else (Codex review of PR 281, 2026-12-10). Drop the
+  // user and restore again: while `loading`, ProtectedRoute unmounts every private view, so no
+  // page keeps the previous account's data on screen or applies its late answers, and the pages
+  // mount again for whoever /auth/me says is signed in now. Same-tab login/logout never fire this
+  // ("storage" only reaches the other tabs).
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const doi = (e) => {
+      if (e.key !== TOKEN_KEY && e.key !== null) return;
+      setUser(null);
+      setLoading(true);
+      setPhien((n) => n + 1);
+    };
+    window.addEventListener("storage", doi);
+    return () => window.removeEventListener("storage", doi);
+  }, []);
+
+  // Restore session on mount, and again after another tab changed the token: validate it via
+  // /auth/me.
   useEffect(() => {
     let alive = true;
     (async () => {
@@ -58,7 +78,7 @@ export function AuthProvider({ children }) {
       }
     })();
     return () => { alive = false; };
-  }, []);
+  }, [phien]);
 
   // Global sign-out signal: apiFetch fires `auth:unauthorized` when a protected app
   // API returns 401 (expired/invalid token) → clear the token and drop the user so

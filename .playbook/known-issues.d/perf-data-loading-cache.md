@@ -63,3 +63,17 @@ the lazy page only after the session restore, so its chunk and data could not st
   write, retry cap) and `api.unauthorizedOnce.test.js`; the new cases fail against round 1.
 - Prevention: anything drawn from a per-account source carries the account it was loaded for and
   is compared with the current one at render time, not only when stored.
+
+## Round 3 (Codex re-review, 2026-12-10)
+
+- **Views with their own state (Library, review schedule, sidebar badge) kept account A's data
+  after another tab switched to B, and could apply A's late answers.** Patching each view would
+  leave the next one open. Fix at the auth boundary: `AuthContext` listens to the `storage` event
+  for the token; on a change it drops the user and restores the session again. While it restores,
+  `ProtectedRoute` unmounts every private view (state and pending answers go with it) and mounts
+  them again for whoever `/auth/me` returns. Another tab signing out sends this tab to /login.
+- Regression: `src/auth/AuthContext.otherTab.test.jsx` (A shown, A's refresh in flight, switch to
+  B: A gone before /auth/me answers, A's late answer never shown, B's shown; sign-out elsewhere
+  redirects). Both fail with the listener removed.
+- Prevention: account isolation belongs at the auth boundary (unmount private trees when the
+  account changes), with per-view checks as a second layer, not the only one.

@@ -5,7 +5,8 @@
 // cookie + same-origin proxy. All access is guarded so a blocked/unavailable
 // localStorage (private mode, SSR) never throws.
 
-const KEY = "memvid-token";
+export const TOKEN_KEY = "memvid-token";
+const KEY = TOKEN_KEY;
 
 export function getToken() {
   try {
