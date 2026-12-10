@@ -129,7 +129,9 @@ def test_document_refresh_cannot_restore_cache_after_invalidation(monkeypatch):
     monkeypatch.setattr(repository, "_cache", {"t": 0.0, "rows": None})
     monkeypatch.setattr(repository, "_stem_cache", {"t": 0.0, "map": None})
     monkeypatch.setattr(repository, "_cache_generation", 0)
-    monkeypatch.setattr(repository, "_row", lambda d: {"id": d.id})
+    monkeypatch.setattr(repository, "_row", lambda d, **_kw: {"id": d.id})
+    # all_rows resolves the anonymous owner once per list (perf #280); not under test here.
+    monkeypatch.setattr(repository, "anonymous_user_id", lambda: None)
     entered = threading.Event()
     resume = threading.Event()
 
