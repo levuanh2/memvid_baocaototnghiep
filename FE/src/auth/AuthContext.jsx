@@ -23,33 +23,46 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  // Bumped when another tab changes the token: the session is restored again (see below).
-  const [phien, setPhien] = useState(0);
+  // True while the session is checked again after another tab changed the token (see below).
+  const [kiemLai, setKiemLai] = useState(false);
   // Listener `pageshow` đăng ký MỘT lần nhưng phải đọc được người dùng ở thời điểm
   // sự kiện xảy ra. Đọc qua ref, không đóng gói giá trị lúc đăng ký — nếu không nó
   // mãi mãi so với `null` của lần render đầu.
   const userRef = useRef(null);
   userRef.current = user;
 
-  // Another tab signed in, out, or as someone else (Codex review of PR 281, 2026-12-10). Drop the
-  // user and restore again: while `loading`, ProtectedRoute unmounts every private view, so no
-  // page keeps the previous account's data on screen or applies its late answers, and the pages
-  // mount again for whoever /auth/me says is signed in now. Same-tab login/logout never fire this
-  // ("storage" only reaches the other tabs).
+  // Another tab signed in, out, or as someone else (Codex review of PR 281, 2026-12-10). While
+  // /auth/me is asked again, `kiemLai` makes ProtectedRoute cover the page (nothing private is
+  // visible, but nothing unmounts). Same person (a new login of the same account): the cover goes
+  // and the page, with whatever was being typed, stays. Someone else: `user` changes and
+  // ProtectedRoute remounts the private views (keyed by user id), so no state or late answer of
+  // the previous account survives. Nobody: the user is dropped and the gate goes to /login.
+  // Same-tab login/logout never fire this ("storage" only reaches the other tabs).
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
-    const doi = (e) => {
+    let lan = 0;
+    const doi = async (e) => {
       if (e.key !== TOKEN_KEY && e.key !== null) return;
-      setUser(null);
-      setLoading(true);
-      setPhien((n) => n + 1);
+      const id = ++lan;
+      const bo = () => { xoaDuLieuPhienNguoiDung(); setUser(null); };
+      if (!getToken()) { bo(); return; }
+      setKiemLai(true);
+      try {
+        const u = await getCurrentUser(); // null on 401 (clears token)
+        if (id !== lan) return;
+        if (!u) bo();
+        else setUser((truoc) => (truoc && truoc.id === u.id ? truoc : u));
+      } catch {
+        if (id === lan) { clearToken(); bo(); }
+      } finally {
+        if (id === lan) setKiemLai(false);
+      }
     };
     window.addEventListener("storage", doi);
-    return () => window.removeEventListener("storage", doi);
+    return () => { lan += 1; window.removeEventListener("storage", doi); };
   }, []);
 
-  // Restore session on mount, and again after another tab changed the token: validate it via
-  // /auth/me.
+  // Restore session on mount: if a token exists, validate it via /auth/me.
   useEffect(() => {
     let alive = true;
     (async () => {
@@ -78,7 +91,7 @@ export function AuthProvider({ children }) {
       }
     })();
     return () => { alive = false; };
-  }, [phien]);
+  }, []);
 
   // Global sign-out signal: apiFetch fires `auth:unauthorized` when a protected app
   // API returns 401 (expired/invalid token) → clear the token and drop the user so
@@ -194,6 +207,6 @@ export function AuthProvider({ children }) {
     });
   }, []);
 
-  const value = { user, loading, error, setError, login, register, logout, refreshUser, updateUserFields };
+  const value = { user, loading, kiemLai, error, setError, login, register, logout, refreshUser, updateUserFields };
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

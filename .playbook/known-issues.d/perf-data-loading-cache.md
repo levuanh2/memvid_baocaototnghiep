@@ -77,3 +77,10 @@ the lazy page only after the session restore, so its chunk and data could not st
   redirects). Both fail with the listener removed.
 - Prevention: account isolation belongs at the auth boundary (unmount private trees when the
   account changes), with per-view checks as a second layer, not the only one.
+- **Follow-up (same day): the round-3 fix remounted the page even when the same person signed in
+  again in another tab (every login makes a new token), losing what was being typed.** Now
+  `AuthContext` only covers the page (`kiemLai`, a neutral overlay; nothing unmounts) while
+  `/auth/me` is asked again. Same user id: cover removed, page and input kept. Another user:
+  `ProtectedRoute` keys the private tree by user id, so it remounts. No user: redirect to /login.
+  Regression: `AuthContext.otherTab.test.jsx` (switch remounts, same-account relogin keeps the
+  typed text, sign-out elsewhere redirects); the switch case fails without the key.

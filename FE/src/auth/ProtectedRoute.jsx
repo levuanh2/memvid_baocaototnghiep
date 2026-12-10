@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from "react";
+import { Fragment, lazy, Suspense, useEffect } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "./useAuth";
 import { getAuthRedirectState } from "./authRedirect";
@@ -19,7 +19,7 @@ const FRAMED = /^\/app\/(study|notifications|profile|guide)(\/|$)/;
 // prefetches the page's chunk and data (memory only, drawn after the gate; see routePrefetch.js),
 // redirects unauthenticated users to /login?next=<path>, else renders the page.
 export default function ProtectedRoute({ children }) {
-  const { user, loading } = useAuth();
+  const { user, loading, kiemLai } = useAuth();
   const location = useLocation();
   const state = getAuthRedirectState({ loading, user, path: location.pathname + location.search });
   const restoring = state.action === "loading";
@@ -56,5 +56,20 @@ export default function ProtectedRoute({ children }) {
   if (state.action === "redirect") {
     return <Navigate to={state.to} replace />;
   }
-  return children;
+  // Keyed by the signed-in person: another account (signed in from another tab) remounts every
+  // private view, so none keeps the previous account's state or applies its late answers. While
+  // the session is checked again (`kiemLai`), a neutral cover hides the page without unmounting it:
+  // the same person signing in again elsewhere loses nothing being typed here.
+  return (
+    <>
+      <Fragment key={user?.id ?? "none"}>{children}</Fragment>
+      {kiemLai && (
+        <div role="status" className="fixed inset-0 z-[9999] flex items-center justify-center text-forest"
+          style={{ background: "var(--bg-base)" }}>
+          <Spinner size={22} />
+          <span className="sr-only">Đang kiểm tra phiên đăng nhập…</span>
+        </div>
+      )}
+    </>
+  );
 }
