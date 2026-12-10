@@ -4,6 +4,7 @@ import BrandMark from "../ui/BrandMark";
 import Avatar from "../ui/Avatar";
 import { dungHoSo } from "../../auth/hoSoNguoiDung";
 import "./appShell.css";
+import { prefetchRoute } from "../../routePrefetch";
 
 // V7 (owner, 2026-12-07): one left sidebar for every signed-in page, as in the reference
 // design. Each `match` claims disjoint paths so exactly one item is current.
@@ -74,6 +75,8 @@ export default function AppSidebarView({ pathname, user, counts = {}, id }) {
                 return (
                   <li key={item.key}>
                     <Link to={item.to} className="app-sidebar__link"
+                      onMouseEnter={() => prefetchRoute(item.to, { data: false })}
+                      onFocus={() => prefetchRoute(item.to, { data: false })}
                       aria-current={current ? "page" : undefined}>
                       <Icon name={item.icon} size={18} aria-hidden="true" />
                       <span className="flex-1">{item.label}</span>

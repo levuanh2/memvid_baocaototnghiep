@@ -114,6 +114,20 @@ function assertSkeletonContract(main, selector) {
   expect(status.querySelector(selector)).not.toBeNull();
 }
 
+// Per-section loading: every pending block is its own status region holding only the hidden
+// "Đang tải…" (no spinner, no made-up numbers) and real skeleton shapes.
+function assertSectionSkeletons(main) {
+  expect(main).not.toBeNull();
+  const regions = main.querySelectorAll('[role="status"]');
+  expect(regions.length).toBeGreaterThanOrEqual(2);
+  for (const status of regions) {
+    expect(status.textContent).toMatch(/^Đang tải/);
+    expect(status.querySelector(".sr-only")).not.toBeNull();
+    expect(status.querySelector("svg")).toBeNull();
+    expect(status.querySelectorAll(".bg-surface-elevated.animate-pulse").length).toBeGreaterThanOrEqual(2);
+  }
+}
+
 describe("StudyShell pages render layout-matched accessible skeletons", () => {
   it("DocumentList renders DocumentSkeleton card list", async () => {
     const main = await renderRoute("/app/study", <DocumentList />);
@@ -121,16 +135,23 @@ describe("StudyShell pages render layout-matched accessible skeletons", () => {
     expect(main.querySelectorAll('[role="status"] .surface-card').length).toBe(3);
   });
 
-  it("Dashboard renders hero, today, stat row, docs, and rhythm skeletons", async () => {
+  // Perf (2026-12-10): Dashboard and Tiến độ load per section. While everything is pending the
+  // heading and the section titles are already real; each pending block has its own status.
+  it("Dashboard keeps the page and section headings while each block shows its own skeleton", async () => {
     const main = await renderRoute("/app/study/dashboard", <Dashboard />);
-    assertSkeletonContract(main, ".dash-top");
+    assertSectionSkeletons(main);
+    expect(main.querySelector("h1")?.textContent).toMatch(/Chào Lan/);
+    expect(main.querySelector('[role="status"] .dash-top')).not.toBeNull();
     expect(main.querySelector('[role="status"] .stat-row')).not.toBeNull();
-    expect(main.querySelector('[role="status"] .dash-rhythm')).not.toBeNull();
+    expect(main.querySelector("#dash-rhythm")?.textContent).toBe("Nhìn lại nhịp học");
+    expect(main.querySelectorAll(".dash-rhythm .animate-pulse").length).toBeGreaterThanOrEqual(3);
+    expect(main.querySelector("#dash-practice")?.textContent).toBe("Kết quả luyện tập");
   });
 
   it("LearningProgress renders stat row, chart, concepts, and attempts skeletons matching responsive grid slots", async () => {
     const main = await renderRoute("/app/study/progress", <LearningProgress />);
-    assertSkeletonContract(main, ".lp-page");
+    assertSectionSkeletons(main);
+    expect(main.querySelector("h1")?.textContent).toBe("Tiến độ học");
     expect(main.querySelector('[role="status"] .stat-row')).not.toBeNull();
     const conceptRows = main.querySelectorAll('[role="status"] .lp-concept');
     expect(conceptRows.length).toBe(4);

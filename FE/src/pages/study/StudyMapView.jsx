@@ -684,8 +684,8 @@ export default function StudyMapView() {
       ) : !map && !job.running ? (
         <EmptyState
           icon="Network"
-          title="Chưa dựng sơ đồ cho tài liệu này"
-          hint="Bản đồ kiến thức tách tài liệu thành cây khái niệm, mỗi khái niệm neo về đúng đoạn văn sinh ra nó."
+          title="Tài liệu này chưa có bản đồ kiến thức"
+          hint="Bản đồ kiến thức tách tài liệu thành cây khái niệm, mỗi khái niệm neo về đúng đoạn văn sinh ra nó. Khác với sơ đồ tư duy (sắp xếp ý chính): tài liệu có sơ đồ tư duy vẫn cần dựng bản đồ này riêng."
           action={
             <button
               type="button"
@@ -693,7 +693,7 @@ export default function StudyMapView() {
               disabled={starting}
               onClick={() => build()}
             >
-              {starting ? <><Spinner size={13} /> Đang bắt đầu…</> : "Dựng sơ đồ kiến thức"}
+              {starting ? <><Spinner size={13} /> Đang bắt đầu…</> : "Dựng bản đồ kiến thức"}
             </button>
           }
         />

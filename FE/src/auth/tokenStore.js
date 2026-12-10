@@ -5,7 +5,8 @@
 // cookie + same-origin proxy. All access is guarded so a blocked/unavailable
 // localStorage (private mode, SSR) never throws.
 
-const KEY = "memvid-token";
+export const TOKEN_KEY = "memvid-token";
+const KEY = TOKEN_KEY;
 
 export function getToken() {
   try {
@@ -21,6 +22,7 @@ export function setToken(token) {
   } catch {
     /* localStorage unavailable — ignore */
   }
+  notify();
 }
 
 export function clearToken() {
@@ -29,4 +31,21 @@ export function clearToken() {
   } catch {
     /* localStorage unavailable — ignore */
   }
+  notify();
+}
+
+// Token changes, for views that must drop what they show when the account changes (perf cache,
+// 2026-12-10). Same tab: setToken/clearToken below notify. Other tabs: the "storage" event.
+const listeners = new Set();
+const notify = () => { for (const fn of [...listeners]) fn(); };
+
+/** Calls `fn` whenever the token may have changed; returns an unsubscribe function. */
+export function onTokenChange(fn) {
+  listeners.add(fn);
+  const fromOtherTab = (e) => { if (e.key === KEY || e.key === null) fn(); };
+  if (typeof window !== "undefined") window.addEventListener("storage", fromOtherTab);
+  return () => {
+    listeners.delete(fn);
+    if (typeof window !== "undefined") window.removeEventListener("storage", fromOtherTab);
+  };
 }

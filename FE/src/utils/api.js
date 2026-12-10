@@ -16,6 +16,7 @@ export const apiUrl = (path) => {
 };
 
 import { getToken, clearToken } from "../auth/tokenStore";
+import { markAllStale } from "./apiCache";
 
 // Auth endpoints own their own 401 semantics (login = bad creds, /auth/me = probe),
 // so a 401 from these must NOT trigger the global sign-out flow — otherwise the
@@ -45,8 +46,24 @@ export const apiFetch = async (path, options = {}) => {
   const headers = { ...(options.headers || {}) };
   const hasAuth = Object.keys(headers).some((k) => k.toLowerCase() === "authorization");
   if (token && !hasAuth) headers["Authorization"] = `Bearer ${token}`;
-  const res = await fetch(apiUrl(path), { ...options, headers });
-  if (res.status === 401 && !AUTH_PATH_RE.test(String(path))) {
+  // A write outdates cached reads (see apiCache.js): before it, so no read joins an older one,
+  // and after it, so a read that ran during the write is not taken as fresh.
+  // Deletes and bulk document changes forget the cache outright (a removed item must not flash
+  // back); other writes only mark it stale.
+  const method = String(options.method || "GET").toUpperCase();
+  const write = method !== "GET" && method !== "HEAD";
+  const drop = method === "DELETE" || /\/api\/documents\/bulk\b/.test(String(path));
+  if (write) markAllStale({ drop });
+  let res;
+  try {
+    res = await fetch(apiUrl(path), { ...options, headers });
+  } finally {
+    if (write) markAllStale({ drop });
+  }
+  // Only a 401 for the token still in use signs out: the first one clears it, so the others of a
+  // burst (prefetch with an expired token) stay quiet, and a late 401 of an earlier session never
+  // signs out the account that replaced it.
+  if (res.status === 401 && !AUTH_PATH_RE.test(String(path)) && getToken() === token) {
     _notifyUnauthorized(String(path));
   }
   return res;
@@ -158,9 +175,12 @@ export const logoutUser = async () => {
 };
 
 export const getCurrentUser = async () => {
+  const token = getToken();
   const res = await apiFetch(`/auth/me`);
   if (res.status === 401) {
-    clearToken();
+    // Only the token that was refused: a late 401 for account A must not sign out B, who signed
+    // in meanwhile (Codex review of PR 281, round 5).
+    if (getToken() === token) clearToken();
     return null;
   }
   const body = await _authJson(res);

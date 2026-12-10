@@ -103,3 +103,10 @@
 .lp-trend__line { fill: none; stroke: var(--seal); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .lp-trend__dot { fill: var(--seal); stroke: var(--bg-base); stroke-width: 2; }
 .lp-trend__dot:hover { r: 7; }
+
+/* Thesis skeleton: 4 lines on phones, 3 from 768px (the summary's usual length). */
+@media (min-width: 768px) {
+  .lp-thesis-skel > :nth-child(3) { display: none; }
+}
+/* Same metrics as .lp-thesis (own class so tests and probes never read the skeleton as text). */
+.lp-thesis-skel { max-width: 60ch; margin: 0; font-size: clamp(19px, 2.2vw, 23px); line-height: 1.5; }

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import StudyShell from "../../components/study/StudyShell";
 import { SkeletonBar, SkeletonStatRow } from "../../components/study/StudySkeleton";
+import { useCachedQuery } from "../../hooks/useCachedQuery";
 import {
   MASTERY_LABEL,
   formatDuration,
@@ -86,50 +87,53 @@ function MasteryTrend({ attempts }) {
   );
 }
 
+// A block still waiting for its first answer: shape-matched placeholder, announced once.
+function Dang({ children }) {
+  return <div role="status"><span className="sr-only">Đang tải…</span>{children}</div>;
+}
+
+// A block whose read failed with nothing to show: says which part, retries only that part.
+function LoiPhan({ text, onRetry }) {
+  return (
+    <div className="surface-card flex flex-wrap items-center gap-3">
+      <span role="alert" className="text-body" style={{ color: "var(--err)" }}>{text}</span>
+      <button type="button" className="btn-secondary text-small" onClick={onRetry}>Thử lại</button>
+    </div>
+  );
+}
+
+// Perf (2026-12-10): each part loads on its own. The page used to wait for all six requests
+// (one Promise.all) before drawing anything; now the stat row, the summary + concepts, and the
+// chart + attempt list each appear when their own data arrives, from the per-account cache first
+// (hooks/useCachedQuery.js). A failed part shows its own error and retry; the rest stays usable.
 export default function LearningProgress() {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
   const [loc, setLoc] = useState(null);
+  const ov = useCachedQuery(getProgressOverview);
+  const kn = useCachedQuery(getProgressConcepts);
+  // 200 (the API cap) for the chart, so open or ungraded attempts cannot hide older scores;
+  // the "Bài đã làm" list still shows the newest 20.
+  const at = useCachedQuery(getProgressAttempts, { limit: 200 });
+  // Titles only, for the concept groups: until it answers (or if it fails) groups fall back to
+  // their stored names; it never holds up the learner's own results.
+  const lib = useCachedQuery(getLibrary);
+  const w = useCachedQuery(getWeeklyActivity);
+  const q = useCachedQuery(getReviewQueue);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      // One batch: the stat-row extras used to start only after the four main requests.
-      const [overview, concepts, attempts, documents, weekly, queue] = await Promise.all([
-        getProgressOverview(),
-        getProgressConcepts(),
-        // 200 (the API cap) for the chart, so open or ungraded attempts cannot hide older scores;
-        // the "Bài đã làm" list still shows the newest 20.
-        getProgressAttempts({ limit: 200 }),
-        // Titles only; a library failure must not hide the learner's own results.
-        getLibrary().catch(() => []),
-        // Stat row extras: a failure shows "Chưa tải được" on that stat only.
-        getWeeklyActivity().catch(() => null),
-        getReviewQueue().catch(() => null),
-      ]);
-      setData({ overview, concepts, attempts, documents, weekly, queue });
-    } catch (e) {
-      setError(moTaLoi(e, "Không tải được tiến độ học."));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
-
-  const concepts = useMemo(() => data?.concepts || [], [data]);
+  const concepts = useMemo(() => kn.data || [], [kn.data]);
   const soCanOn = concepts.filter((c) => c.status !== "mastered").length;
   const locDangChon = loc || (soCanOn ? "can-on" : "tat-ca");
   const nhom = useMemo(
-    () => nhomTheoTaiLieu(locKhaiNiem(concepts, locDangChon), data?.documents),
-    [concepts, locDangChon, data],
+    () => nhomTheoTaiLieu(locKhaiNiem(concepts, locDangChon), lib.data),
+    [concepts, locDangChon, lib.data],
   );
   const dem = { "can-on": soCanOn, "da-nam": concepts.length - soCanOn, "tat-ca": concepts.length };
-  const allAttempts = data?.attempts || [];
+  const allAttempts = at.data || [];
   const attempts = allAttempts.slice(0, 20);
-  const thesis = data ? tomTatTienDo(data.overview, concepts) : null;
+  const thesis = kn.data ? tomTatTienDo(ov.data, concepts) : null;
+  const gia = (r) => (r.data !== undefined ? r.data : null);
+  // Whole-page error only when every part of the learner's own results failed.
+  const hongHet = [ov, kn, at].every((r) => r.error && r.data === undefined);
+  const thuLaiHet = () => { ov.reload(); kn.reload(); at.reload(); };
 
   return (
     <StudyShell
@@ -137,16 +141,23 @@ export default function LearningProgress() {
       title="Tiến độ học"
       subtitle={null}
       backTo="/app/study"
-      loading={loading}
-      skeleton={<LearningProgressSkeleton />}
-      error={error && !data ? error : null}
-      onRetry={load}
+      error={hongHet ? moTaLoi(ov.error, "Không tải được tiến độ học.") : null}
+      onRetry={thuLaiHet}
       width="max-w-[880px]"
     >
-      {data && (
-        <div className="lp-page">
-          <StatRow stats={tinhSoLieu(data)} />
-          {thesis ? (
+      <div className="lp-page">
+          {ov.loading ? (
+            <Dang><SkeletonStatRow count={4} /></Dang>
+          ) : (
+            <StatRow loading={w.loading || q.loading}
+              stats={tinhSoLieu({ overview: gia(ov), weekly: gia(w), queue: gia(q) })} />
+          )}
+          {/* The thesis also quotes the overview average: wait for both, or it grows a line later. */}
+          {kn.loading || ov.loading ? (
+            <Dang><ThesisSkeleton /></Dang>
+          ) : kn.data === undefined ? (
+            <LoiPhan text="Chưa tải được mức nắm khái niệm." onRetry={kn.reload} />
+          ) : thesis ? (
             <p className="lp-thesis font-display">{thesis}</p>
           ) : (
             <div className="lp-empty">
@@ -158,13 +169,18 @@ export default function LearningProgress() {
             </div>
           )}
 
-          {attempts.length > 0 && (
+          {at.loading ? (
+            <Dang><TrendSkeleton /></Dang>
+          ) : at.data === undefined ? (
+            <LoiPhan text="Chưa tải được điểm các bài đã làm." onRetry={at.reload} />
+          ) : attempts.length > 0 && (
             <section className="lp-section" aria-labelledby="lp-trend">
               <h2 id="lp-trend" className="lp-h2 font-display">Điểm qua các bài đã chấm</h2>
               <MasteryTrend attempts={allAttempts} />
             </section>
           )}
 
+          {kn.loading && <Dang><ConceptsSkeleton /></Dang>}
           {concepts.length > 0 && (
             <section className="lp-section" aria-labelledby="lp-concepts">
               <div className="lp-section__head">
@@ -216,6 +232,7 @@ export default function LearningProgress() {
             </section>
           )}
 
+          {at.loading && <Dang><AttemptsSkeleton /></Dang>}
           {attempts.length > 0 && (
             <section className="lp-section" aria-labelledby="lp-attempts">
               <h2 id="lp-attempts" className="lp-h2 font-display">Bài đã làm</h2>
@@ -247,27 +264,39 @@ export default function LearningProgress() {
               </ol>
             </section>
           )}
-        </div>
-      )}
+      </div>
     </StudyShell>
   );
 }
 
-function LearningProgressSkeleton() {
+function ThesisSkeleton() {
   return (
-    <div className="lp-page" aria-hidden="true">
-      <SkeletonStatRow count={4} />
-      <div className="flex flex-col gap-2.5">
-        <SkeletonBar width="78%" height={22} />
-        <SkeletonBar width="54%" height={22} />
+    // Lines of the real thesis type: the usual three-sentence summary runs 4 lines on a phone,
+    // 3 on wider screens (the third bar hides there), so the blocks below do not jump.
+    <div className="lp-thesis-skel" aria-hidden="true">
+      {["100%", "94%", "82%", "56%"].map((w, i) => (
+        <span key={i} className="block">
+          <SkeletonBar width={w} height="0.9em" className="!inline-block align-middle" />{"\u200b"}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function TrendSkeleton() {
+  return (
+    <div className="lp-section" aria-hidden="true">
+      <SkeletonBar width={220} height={20} />
+      <div className="surface-card !p-5">
+        <SkeletonBar width="100%" height={180} radius={8} />
       </div>
-      <div className="lp-section">
-        <SkeletonBar width={220} height={20} />
-        <div className="surface-card !p-5">
-          <SkeletonBar width="100%" height={180} radius={8} />
-        </div>
-      </div>
-      <div className="lp-section">
+    </div>
+  );
+}
+
+function ConceptsSkeleton() {
+  return (
+      <div className="lp-section" aria-hidden="true">
         <div className="lp-section__head">
           <SkeletonBar width={200} height={20} />
           <SkeletonBar width={220} height={40} radius={999} />
@@ -285,7 +314,12 @@ function LearningProgressSkeleton() {
           </div>
         ))}
       </div>
-      <div className="lp-section">
+  );
+}
+
+function AttemptsSkeleton() {
+  return (
+      <div className="lp-section" aria-hidden="true">
         <SkeletonBar width={130} height={20} />
         {[0, 1, 2].map((i) => (
           <div key={i} className="lp-attempt">
@@ -296,6 +330,5 @@ function LearningProgressSkeleton() {
           </div>
         ))}
       </div>
-    </div>
   );
 }

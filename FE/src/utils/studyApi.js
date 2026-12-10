@@ -3,6 +3,7 @@
 // Dùng lại `apiFetch` + `_appError` của chat: token, sự kiện 401 và shape lỗi
 // (`err.status`) y hệt, nên mọi trang StudyMap xử lý hết phiên giống trang chat.
 import { apiFetch, _appError } from "./api";
+import { cachedEndpoint } from "./apiCache";
 
 async function _json(res) {
   if (!res.ok) throw await _appError(res);
@@ -38,24 +39,26 @@ const _send = (path, method, body) =>
     body: JSON.stringify(body ?? {}),
   }).then(_json);
 
+// Danh sách đọc lại nhiều lần giữa các trang đi qua cache theo tài khoản (apiCache.js):
+// gọi hàm vẫn hỏi mạng, `.peek()` trả câu trả lời gần nhất để trang vẽ ngay.
+const _read = (pathOf, select) => cachedEndpoint(pathOf, _get, select);
+
 // ── Tài liệu ────────────────────────────────────────────────────────────────
-export const listDocuments = () =>
-  _get("/api/documents").then((b) => b.documents || []);
+export const listDocuments = _read(() => "/api/documents", (b) => b.documents || []);
 
 // ── Thư viện học tập (Phase 1A) ─────
 // MỘT lượt gọi cho cả trang: tài liệu + trạng thái AI + đếm quiz/ôn tập + ngôn ngữ.
 // Mọi mục, bộ lọc và chế độ sắp trên trang đều là phép chiếu của payload này —
 // không có endpoint `/sections`, không có tìm kiếm phía máy chủ.
-export const getLibrary = ({ kemBoSuuTap = false } = {}) =>
-  _get("/api/library").then((b) => (kemBoSuuTap
-    ? { documents: b.documents || [], collections: b.collections || [] }
-    : b.documents || []));
+// Hai dạng trả về dùng CHUNG một lượt gọi và một mục cache.
+export const getLibrary = _read(() => "/api/library", (b, { kemBoSuuTap = false } = {}) => (kemBoSuuTap
+  ? { documents: b.documents || [], collections: b.collections || [] }
+  : b.documents || []));
 
 // ── Bộ sưu tập (Phase 1B) ───────────────────────────────────────────────────
 // Route riêng ngoài `/api/library` để thanh bên làm mới sau khi tạo/sửa/xoá mà
 // không phải tải lại cả thư viện.
-export const listCollections = () =>
-  _get("/api/collections").then((b) => b.collections || []);
+export const listCollections = _read(() => "/api/collections", (b) => b.collections || []);
 
 export const createCollection = (payload) => _send("/api/collections", "POST", payload);
 
@@ -187,13 +190,17 @@ export const getPracticeComparison = (practiceQuizId) =>
   _get(`/api/practice/${encodeURIComponent(practiceQuizId)}/comparison`);
 
 // ── Tiến độ ─────────────────────────────────────────────────────────────────
-export const getProgressOverview = () => _get("/api/progress/overview");
+export const getProgressOverview = _read(() => "/api/progress/overview");
 
-export const getProgressConcepts = ({ weakOnly = false } = {}) =>
-  _get(`/api/progress/concepts${weakOnly ? "?weak=1" : ""}`).then((b) => b.concepts || []);
+export const getProgressConcepts = _read(
+  ({ weakOnly = false } = {}) => `/api/progress/concepts${weakOnly ? "?weak=1" : ""}`,
+  (b) => b.concepts || [],
+);
 
-export const getProgressAttempts = ({ limit = 50 } = {}) =>
-  _get(`/api/progress/attempts?limit=${encodeURIComponent(limit)}`).then((b) => b.attempts || []);
+export const getProgressAttempts = _read(
+  ({ limit = 50 } = {}) => `/api/progress/attempts?limit=${encodeURIComponent(limit)}`,
+  (b) => b.attempts || [],
+);
 
 // ── Job ─────────────────────────────────────────────────────────────────────
 // Một endpoint cho MỌI loại job. Trước đây mỗi tính năng có route riêng và mỗi
