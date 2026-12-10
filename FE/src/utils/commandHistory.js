@@ -45,3 +45,9 @@ export function themLenh(state, id, label) {
   const muc = { id, label: label || id, luc: Date.now() };
   return { ...state, lenh: [muc, ...state.lenh.filter((x) => x.id !== id)].slice(0, TRAN) };
 }
+
+// Search queries belong to the person who typed them: dropped with the rest of the session data
+// (auth/phienNguoiDung.js), so the next account on this browser does not see them.
+export function quenLichSu(storage) {
+  try { storage?.removeItem(KHOA); } catch { /* private mode / full: nothing to forget */ }
+}

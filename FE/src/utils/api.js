@@ -175,9 +175,12 @@ export const logoutUser = async () => {
 };
 
 export const getCurrentUser = async () => {
+  const token = getToken();
   const res = await apiFetch(`/auth/me`);
   if (res.status === 401) {
-    clearToken();
+    // Only the token that was refused: a late 401 for account A must not sign out B, who signed
+    // in meanwhile (Codex review of PR 281, round 5).
+    if (getToken() === token) clearToken();
     return null;
   }
   const body = await _authJson(res);

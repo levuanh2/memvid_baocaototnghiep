@@ -26,7 +26,7 @@ vi.mock("./tokenStore", () => ({
 }));
 vi.mock("./authEvents", () => ({ installUnauthorizedHandler: () => () => {} }));
 vi.mock("./khoiPhucBfcache", () => ({ caiDatKiemTraKhoiPhuc: () => () => {} }));
-vi.mock("./phienNguoiDung", () => ({ xoaDuLieuPhienNguoiDung: () => {} }));
+vi.mock("./phienNguoiDung", () => ({ xoaDuLieuPhienNguoiDung: () => {}, nhanChuDuLieu: () => {} }));
 vi.mock("./grantNks", () => ({ quenGrant: () => {} }));
 
 let container, root;
@@ -73,8 +73,10 @@ describe("AuthContext.updateUserFields", () => {
 
     // User A's slow profile save resolves AFTER user B has since logged in on the
     // same tab -- this must not overwrite user B's data with user A's.
-    loginUser.mockResolvedValueOnce({ token: "t-b", user: { id: "user-b", email: "b@test.com" } });
-    await act(async () => { await api.login("b@test.com", "pw"); });
+    // (A login of B on this tab now reloads the page; the user can still change in place
+    // through refreshUser, so the identity guard stays.)
+    getCurrentUser.mockResolvedValueOnce({ id: "user-b", email: "b@test.com" });
+    await act(async () => { await api.refreshUser(); });
 
     await act(async () => { api.updateUserFields({ phone: "0900000000" }, "user-a"); });
     expect(container.textContent).toBe("user-b:");

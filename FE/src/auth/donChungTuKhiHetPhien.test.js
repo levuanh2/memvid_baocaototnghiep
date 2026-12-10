@@ -136,8 +136,8 @@ describe("đổi người dùng", () => {
     const s = doc("auth/AuthContext.jsx");
     const login = s.slice(s.indexOf("const login = useCallback"), s.indexOf("const register"));
     expect(login).toMatch(/quenGrant\(\);/);
-    // Phải quên TRƯỚC khi đặt người dùng mới, không phải sau.
-    expect(login.indexOf("quenGrant()")).toBeLessThan(login.indexOf("setUser(u)"));
+    // Phải quên TRƯỚC khi đặt người dùng mới (qua `vao`), không phải sau.
+    expect(login.indexOf("quenGrant()")).toBeLessThan(login.indexOf("vao(token, u)"));
   });
 });
 

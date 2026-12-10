@@ -18,6 +18,10 @@ import { clearActiveSummaryJob } from "../utils/activeSummaryJob";
 import { quenHetNguon } from "../utils/nguonDangXuLy";
 import { quenGrant } from "./grantNks";
 import { flushThenForgetPendingNotes } from "../utils/notesPreview";
+import { quenLichSu } from "../utils/commandHistory";
+
+const KHOA_CHU = "memvid.chu_du_lieu";
+const kho = () => (typeof window !== "undefined" ? window.localStorage : null);
 
 /**
  * Xoá mọi thứ thuộc về phiên của MỘT người dùng.
@@ -50,4 +54,21 @@ export function xoaDuLieuPhienNguoiDung() {
   // key, then drops them from memory. Saved notes are KEPT. A refused write is not claimed as
   // saved: the login screen says a draft was lost (#210 review P2).
   flushThenForgetPendingNotes();
+  quenLichSu(kho());
+  try { kho()?.removeItem(KHOA_CHU); } catch { /* ignore */ }
+}
+
+/**
+ * Account that the session data above belongs to (Codex review of PR 281, round 5). Called before
+ * a verified user is shown: if the stored owner is someone else (an A token replaced by B's in
+ * another tab, with no sign-out on this side), drop A's data first, so B's views never read it.
+ * Same owner keeps everything; no owner yet (first sign-in, or data from before this key) just
+ * records it.
+ */
+export function nhanChuDuLieu(id) {
+  if (id == null) return;
+  let cu = null;
+  try { cu = kho()?.getItem(KHOA_CHU) ?? null; } catch { /* ignore */ }
+  if (cu !== null && cu !== String(id)) xoaDuLieuPhienNguoiDung();
+  try { kho()?.setItem(KHOA_CHU, String(id)); } catch { /* ignore */ }
 }

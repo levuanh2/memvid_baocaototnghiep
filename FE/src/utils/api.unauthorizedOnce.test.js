@@ -36,3 +36,15 @@ it("a late 401 of account A does not sign out account B", async () => {
   expect(signout).not.toHaveBeenCalled();
   expect(getToken()).toBe("token-b");
 });
+
+it("a late /auth/me 401 for account A keeps account B's token (round 5)", async () => {
+  setToken("token-a");
+  let answer;
+  vi.stubGlobal("fetch", vi.fn(() => new Promise((r) => { answer = r; })));
+  const { getCurrentUser } = await import("./api");
+  const call = getCurrentUser();
+  setToken("token-b");
+  answer(new Response("{}", { status: 401 }));
+  expect(await call).toBeNull();
+  expect(getToken()).toBe("token-b");
+});

@@ -3,9 +3,10 @@ import { registerUser, loginUser, logoutUser, getCurrentUser } from "../utils/ap
 import { getToken, setToken, clearToken, TOKEN_KEY } from "./tokenStore";
 import { installUnauthorizedHandler } from "./authEvents";
 import { caiDatKiemTraKhoiPhuc } from "./khoiPhucBfcache";
-import { xoaDuLieuPhienNguoiDung } from "./phienNguoiDung";
+import { nhanChuDuLieu, xoaDuLieuPhienNguoiDung } from "./phienNguoiDung";
 import { quenGrant } from "./grantNks";
 import { AuthContext } from "./context";
+import { taiLaiTrang } from "./taiLaiTrang";
 
 // Map backend error codes → friendly Vietnamese messages for the forms.
 function friendlyError(err) {
@@ -31,32 +32,32 @@ export function AuthProvider({ children }) {
   const userRef = useRef(null);
   userRef.current = user;
 
+  // Last person signed in on this page (kept after logout): the in-memory stores (query cache,
+  // page state, study selection) may still hold their data.
+  const chuCuRef = useRef(null);
+  if (user) chuCuRef.current = user.id;
+
   // Another tab signed in, out, or as someone else (Codex review of PR 281, 2026-12-10). While
   // /auth/me is asked again, `kiemLai` makes ProtectedRoute cover the page (nothing private is
-  // visible, but nothing unmounts). Same person (a new login of the same account): the cover goes
-  // and the page, with whatever was being typed, stays. Someone else: `user` changes and
-  // ProtectedRoute remounts the private views (keyed by user id), so no state or late answer of
-  // the previous account survives. Nobody: the user is dropped and the gate goes to /login.
-  // Same-tab login/logout never fire this ("storage" only reaches the other tabs).
+  // visible, nothing unmounts). Same person (a new login of the same account): the cover goes and
+  // the page, with whatever was being typed, stays. Anyone else, or nobody: full page load, so no
+  // in-memory store of the previous account survives (patching each store one by one kept
+  // missing some). The cover stays until the page unloads. Same-tab login/logout never fire this
+  // ("storage" only reaches the other tabs); same-tab login is handled in `vao` below.
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
     let lan = 0;
     const doi = async (e) => {
       if (e.key !== TOKEN_KEY && e.key !== null) return;
       const id = ++lan;
-      const bo = () => { xoaDuLieuPhienNguoiDung(); setUser(null); };
-      if (!getToken()) { bo(); return; }
       setKiemLai(true);
-      try {
-        const u = await getCurrentUser(); // null on 401 (clears token)
-        if (id !== lan) return;
-        if (!u) bo();
-        else setUser((truoc) => (truoc && truoc.id === u.id ? truoc : u));
-      } catch {
-        if (id === lan) { clearToken(); bo(); }
-      } finally {
-        if (id === lan) setKiemLai(false);
+      let u = null;
+      if (getToken()) {
+        try { u = await getCurrentUser(); } catch { u = null; }
       }
+      if (id !== lan) return;
+      if ((u?.id ?? null) === chuCuRef.current) { setKiemLai(false); return; }
+      taiLaiTrang();
     };
     window.addEventListener("storage", doi);
     return () => { lan += 1; window.removeEventListener("storage", doi); };
@@ -74,15 +75,23 @@ export function AuthProvider({ children }) {
         if (alive) setLoading(false);
         return;
       }
+      // The answer is about this token only. If it changed while /auth/me was pending (a login
+      // here, or another tab), `vao` or the storage handler owns the session now: a late answer
+      // for the old token must not put its user back or clear anything (Codex review of PR 281,
+      // round 5).
+      const t = getToken();
       try {
-        const u = await getCurrentUser(); // null on 401 (clears token)
+        const u = await getCurrentUser(); // null on 401 (clears token if still current)
+        if (getToken() !== t) return;
         // `/auth/me` khớp `AUTH_PATH_RE` nên 401 ở ĐÂY **không** phát
         // `auth:unauthorized` — cố ý, vì lượt thăm dò phiên không được kéo theo một
         // vòng đăng xuất toàn cục. Hệ quả là nhánh dọn kia không bao giờ chạy cho
         // token hết hạn, nên phải dọn tại chỗ.
         if (!u) xoaDuLieuPhienNguoiDung();
+        else nhanChuDuLieu(u.id);
         if (alive) setUser(u || null);
       } catch {
+        if (getToken() !== t) return;
         clearToken();
         xoaDuLieuPhienNguoiDung();
         if (alive) setUser(null);
@@ -130,6 +139,21 @@ export function AuthProvider({ children }) {
   // username. `login(email, password)` giữ nguyên chữ ký cũ nên mọi caller cũ không
   // phải sửa. Phiên sau khi đăng nhập giống hệt nhau bất kể provider nào — chỉ có
   // token StudyMap được lưu, không bao giờ có gì của provider ngoài.
+  // Sign-in on this tab. A different person than the last one on this page: full page load
+  // (the token is stored first, so the reload restores the new session), because the in-memory
+  // stores may still hold the previous person's data. The returned promise never settles then,
+  // so the caller does not navigate inside the old page. Same person or first sign-in: as usual.
+  const vao = useCallback((token, u) => {
+    nhanChuDuLieu(u?.id); // drop a previous account's browser-stored data before anything reads it
+    setToken(token);
+    if (chuCuRef.current !== null && chuCuRef.current !== u?.id) {
+      taiLaiTrang();
+      return new Promise(() => {});
+    }
+    setUser(u);
+    return u;
+  }, []);
+
   const login = useCallback(async (dinhDanh, password, provider) => {
     setError("");
     try {
@@ -143,27 +167,23 @@ export function AuthProvider({ children }) {
       // tải lại — thuộc về một user_id khác và máy chủ sẽ từ chối nó; quên ngay ở đây
       // để người mới được hỏi mật khẩu như bình thường, thay vì gặp một lỗi lạ.
       quenGrant();
-      setToken(token);
-      setUser(u);
-      return u;
+      return vao(token, u);
     } catch (err) {
       setError(friendlyError(err));
       throw err;
     }
-  }, []);
+  }, [vao]);
 
   const register = useCallback(async ({ email, password, display_name }) => {
     setError("");
     try {
       const { token, user: u } = await registerUser({ email, password, display_name });
-      setToken(token);
-      setUser(u);
-      return u;
+      return vao(token, u);
     } catch (err) {
       setError(friendlyError(err));
       throw err;
     }
-  }, []);
+  }, [vao]);
 
   const logout = useCallback(async () => {
     await logoutUser();       // best-effort server call
@@ -178,11 +198,15 @@ export function AuthProvider({ children }) {
   }, []);
 
   const refreshUser = useCallback(async () => {
+    const t = getToken();
     try {
       const u = await getCurrentUser();
+      if (getToken() !== t) return userRef.current; // answer for a token no longer in use
+      if (u) nhanChuDuLieu(u.id);
       setUser(u || null);
       return u;
     } catch {
+      if (getToken() !== t) return userRef.current;
       setUser(null);
       return null;
     }

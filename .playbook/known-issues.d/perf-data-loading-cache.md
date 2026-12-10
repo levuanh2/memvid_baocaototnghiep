@@ -97,3 +97,27 @@ the lazy page only after the session restore, so its chunk and data could not st
 - Prevention: any state mounted above `ProtectedRoute` (main.jsx / App.jsx) must be scoped to the
   user id. Only `AuthProvider` and `StudyContextProvider` live there today; `StorageNotice` holds
   no account data.
+
+## Round 5 (Codex re-review + side-agent note, 2026-12-10): one boundary instead of patches
+
+Each review round found another store that kept account A's data after a switch to B (query
+cache, Library/review state, badge, study selection, then browser-stored sources and palette
+history). Patching stores one by one kept missing the next one. Now:
+
+- **A different person on this page means a full page load** (`src/auth/taiLaiTrang.js`):
+  another tab switching to someone else or signing out, or this tab signing in as someone other
+  than the last person seen here (`vao` in `AuthContext`; the token is stored first so the reload
+  restores the new session, and the login promise never settles so nothing renders in the old
+  page). Every in-memory store goes at once. Same person signing in again (new token) keeps the
+  page and what was typed; the page is only covered while `/auth/me` is re-asked.
+- **Browser-stored data has an owner** (`memvid.chu_du_lieu`, `nhanChuDuLieu` in
+  `phienNguoiDung.js`): before a verified user is shown, a different stored owner drops the
+  previous account's session data. Palette search history (`memvidx.palette.history.v1`) is now
+  part of that session data.
+- **`/auth/me` answers apply only to the token they were asked for**: the mount restore and
+  `refreshUser` ignore answers for a replaced token, and `getCurrentUser` clears the token on 401
+  only if it is still the one refused.
+- Regression: `AuthContext.otherTab.test.jsx` (reload on switch, sign-out elsewhere, A-out-B-in
+  here; none for same-person relogin or first sign-in; slow first `/auth/me` of A cannot replace
+  B), `chuDuLieu.test.js`, `api.unauthorizedOnce.test.js` (late `/auth/me` 401). Each guard was
+  removed once and the matching test failed.
