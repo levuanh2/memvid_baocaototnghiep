@@ -100,7 +100,7 @@ def test_users_avatar_url_ton_tai_va_nullable(engine):
     """`users.avatar_url` — bộ nhớ đệm HIỂN THỊ, migration c7f3a92b5e41.
 
     NULLABLE là một phần của hợp đồng, không phải chi tiết bỏ qua được: hàng cũ để
-    NULL và tự điền ở lần đăng nhập NKS kế tiếp, nên không cần backfill.
+    NULL nếu chưa có URL ảnh đại diện, nên không cần backfill.
     """
     from sqlalchemy import text
     with engine.connect() as c:

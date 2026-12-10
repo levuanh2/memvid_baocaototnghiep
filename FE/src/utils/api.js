@@ -144,24 +144,12 @@ export const registerUser = async ({ email, password, display_name }) => {
 
 // `provider` TUỲ CHỌN. Không truyền = backend hiểu là "local" = đúng hành vi cũ,
 // nên mọi lời gọi hiện có không phải sửa. Khoá `provider` chỉ được thêm vào thân
-// yêu cầu khi thật sự có giá trị — gửi `provider: undefined` thì JSON.stringify bỏ
-// đi, nhưng gửi `provider: ""` thì backend đọc ra chuỗi rỗng và phải đoán.
-//
-// Không có logic xác thực nào ở đây: FE chỉ chuyển tiếp lựa chọn, backend vẫn là
-// nơi duy nhất quyết định provider nào hợp lệ và bật hay tắt.
-export const loginUser = async ({ email, username, password, provider } = {}) => {
-  // Local gửi `email`, provider ngoài gửi `username` — NKS định danh người dùng bằng
-  // username, không phải email. Backend chấp nhận cả hai khoá, nhưng gửi đúng tên
-  // trường của từng provider thì thân yêu cầu tự nói nó là loại đăng nhập nào.
-  const dinhDanh = username ?? email;
-  const laProviderNgoai = Boolean(provider) && provider !== "local";
-  const body = laProviderNgoai
-    ? { provider, username: dinhDanh, password }
-    : { email: dinhDanh, password };
+// Chỉ gửi `{ email, password }` cho đường đăng nhập local.
+export const loginUser = async ({ email, password } = {}) => {
   const res = await apiFetch(`/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ email, password }),
   });
   return _authJson(res); // { token, user }
 };
@@ -311,95 +299,4 @@ export const fetchChunkText = async (chunkId) => {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = await res.json();
   return typeof data?.text === "string" ? data.text : null;
-};
-
-// ── Hồ sơ NKS: chứng từ ghi ngắn hạn + đọc/ghi ─────────────────────────────
-//
-// Access token của NKS KHÔNG bao giờ đi qua đây — nó nằm trong RAM của máy chủ, tối
-// đa 10 phút. Thứ trình duyệt cầm là `grant_id`: chuỗi ngẫu nhiên không mang thông
-// tin, vô dụng nếu không kèm token StudyMap của đúng chủ nhân.
-//
-// Chứng từ đi ở HEADER `X-Grant-Id`, không phải query string: query nằm trong log
-// truy cập của proxy, header thì không.
-
-const _GRANT_HEADER = "X-Grant-Id";
-
-/** Đổi mật khẩu NKS lấy chứng từ. Trả `{ grant_id, expires_at }`. */
-export const taoGrantNks = async ({ identifier, password }) => {
-  const res = await apiFetch(`/auth/nks/grant`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ identifier, password }),
-  });
-  return _authJson(res);
-};
-
-/** Thu hồi chứng từ. Best-effort: hạn tuyệt đối phía máy chủ vẫn là hàng rào cuối. */
-export const xoaGrantNks = async (grantId) => {
-  try {
-    await apiFetch(`/auth/nks/grant`, {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(grantId ? { grant_id: grantId } : {}),
-    });
-  } catch {
-    /* không sao — chứng từ tự chết theo hạn */
-  }
-};
-
-export const layHoSoNks = async (grantId) => {
-  const res = await apiFetch(`/me/nks/profile`, { headers: { [_GRANT_HEADER]: grantId || "" } });
-  const body = await _authJson(res);
-  return body.profile;
-};
-
-/** Ghi các ô đã đổi. Máy chủ tự đọc lại NKS, nên thứ trả về là hồ sơ MỚI THẬT. */
-export const capNhatHoSoNks = async (grantId, thayDoi) => {
-  const res = await apiFetch(`/me/nks/profile`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json", [_GRANT_HEADER]: grantId || "" },
-    body: JSON.stringify(thayDoi || {}),
-  });
-  const body = await _authJson(res);
-  return body.profile;
-};
-
-/**
- * Đổi ảnh đại diện. `blob` là ảnh ĐÃ thu nhỏ ở trình duyệt.
- *
- * Gửi multipart — không gửi base64: base64 phình 33% và bắt cả hai đầu giữ nguyên
- * chuỗi khổng lồ trong RAM. Việc dựng data-URI cho provider là của MÁY CHỦ, sau khi
- * nó đã tự giải mã và mã hoá lại ảnh.
- */
-export const doiAnhDaiDienNks = async (grantId, blob) => {
-  const form = new FormData();
-  form.append("avatar", blob, "avatar.jpg");
-  const res = await apiFetch(`/me/nks/avatar`, {
-    method: "PUT",
-    headers: { [_GRANT_HEADER]: grantId || "" },   // KHÔNG đặt Content-Type: boundary do trình duyệt sinh
-    body: form,
-  });
-  const body = await _authJson(res);
-  return body.profile;
-};
-
-/**
- * Đổi mật khẩu NKS. KHÔNG dùng chứng từ ghi — máy chủ tự đăng nhập bằng mật khẩu cũ.
- *
- * Thành công ⇒ `{ok: true, reauth_required: true}`: mọi token StudyMap của người này
- * đã bị vô hiệu ở máy chủ, nên caller PHẢI dọn phiên và đưa về màn hình đăng nhập.
- * Mật khẩu chỉ tồn tại trong tham số của lời gọi này rồi biến mất cùng nó.
- */
-export const doiMatKhauNks = async ({ identifier, oldPassword, password, passwordConfirmation }) => {
-  const res = await apiFetch(`/me/nks/password`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      identifier,
-      old_password: oldPassword,
-      password,
-      password_confirmation: passwordConfirmation,
-    }),
-  });
-  return _authJson(res);
 };

@@ -12,9 +12,6 @@ let usageResponse;
 vi.mock("../../utils/api", () => ({
   apiFetch: vi.fn((path) => (path === "/usage/me" ? usageResponse() : Promise.resolve({ ok: true, json: async () => ({}) }))),
 }));
-vi.mock("./ChangePasswordDialog", () => ({
-  default: ({ open, onDoiXong }) => (open ? <div role="dialog" aria-label="Đổi mật khẩu"><button type="button" onClick={onDoiXong}>xong</button></div> : null),
-}));
 
 const USAGE = {
   plan: "free", used: 1500, reserved: 0, limit: 10000, remaining: 8500, percentage: 15,
@@ -37,7 +34,7 @@ afterEach(() => {
 async function render(props = {}) {
   host = document.createElement("div"); document.body.appendChild(host);
   root = createRoot(host);
-  await act(async () => { root.render(<ProfileSections laNks={false} email="ban@vidu.com" onLogout={() => {}} {...props} />); });
+  await act(async () => { root.render(<ProfileSections {...props} />); });
   await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
 }
 const button = (text) => [...host.querySelectorAll("button")].find((b) => b.textContent.includes(text));
@@ -94,7 +91,7 @@ describe("ProfileSections", () => {
   // V9.3 F4 (owner brief, scope P1/P13) supersedes the V6 "one theme control, in the header"
   // decision: the account page now has an Appearance section. Sign-out stays in the menu only.
   it("adds no second sign-out (the account menu has it)", async () => {
-    await render({ laNks: true });
+    await render();
     expect(button("Đăng xuất")).toBeUndefined();
   });
 
@@ -130,18 +127,13 @@ describe("ProfileSections", () => {
     });
   });
 
-  it("a local account has no password section at all", async () => {
-    await render({ laNks: false });
+  it("has no in-app password dialog and explains admin one-time reset link in privacy tab", async () => {
+    await render();
     expect(button("Đổi mật khẩu")).toBeUndefined();
     expect(host.textContent).not.toContain("Mật khẩu");
-  });
 
-  it("an NKS account can change its password here; finishing signs out with the password-change reason", async () => {
-    const onLogout = vi.fn();
-    await render({ laNks: true, onLogout });
-    await act(async () => { button("Đổi mật khẩu").click(); });
-    expect(host.querySelector('[role="dialog"]')).toBeTruthy();
-    await act(async () => { button("xong").click(); });
-    expect(onLogout).toHaveBeenCalledWith({ lyDo: "doi-mat-khau" });
+    act(() => root.unmount());
+    await render({ activeTab: "du-lieu-bao-mat" });
+    expect(host.textContent).toContain("liên kết dùng một lần");
   });
 });

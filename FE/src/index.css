@@ -565,10 +565,6 @@
     transform: none;
   }
 
-  .profile-edit-action,
-  .profile-form-action,
-  .profile-avatar-action { min-height: 44px; }
-
   /* V6 account page: one record sheet. Each section is a ruled row; from `md` its name sits
      in a left column, like the field names of a form, and the content keeps one left edge. */
   .profile-sections { margin-top: 28px; }

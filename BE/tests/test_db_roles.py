@@ -331,7 +331,7 @@ def test_every_column_has_a_decided_update_right(owner_conn):
 
 _SEED = [
     ("users", "INSERT INTO users (id, full_name, email, password_hash) VALUES (:user, 'RLS seed', :email, 'x')"),
-    ("identities", "INSERT INTO identities (id, provider, provider_user_id, user_id) VALUES (:ident, 'nks', :tag, :user)"),
+    ("identities", "INSERT INTO identities (id, provider, provider_user_id, user_id) VALUES (:ident, 'external', :tag, :user)"),
     ("collections", "INSERT INTO collections (id, user_id, name) VALUES (:coll, :user, 'Seed collection')"),
     ("documents", "INSERT INTO documents (id, user_id, title, file_type, file_path, status, collection_id) "
                   "VALUES (:doc, :user, 'Seed doc', 'md', 'seed.md', 'completed', :coll)"),

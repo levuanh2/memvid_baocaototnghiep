@@ -1,18 +1,5 @@
 """Trần số lần thử cho `/auth/login`, `/auth/register`, và thu hồi phiên.
 
-Hai lỗ hổng bản này bịt, cả hai đều nằm ở lớp auth CŨ của StudyMap chứ không phải ở
-phần NKS thêm sau:
-
-  1. `/auth/login` và `/auth/register` KHÔNG có trần nào ở production. Bộ đếm cũ chạy
-     trên Redis, mà `render.yaml` đặt `REDIS_URL=""` và không bật `RATE_LIMIT_ENABLED`,
-     nên `_rate_limit_check` trả về "cho phép" trước cả khi chạm Redis. Với
-     `provider=nks`, `/auth/login` là một máy dò mật khẩu KHÔNG cần đăng nhập, nhắm
-     vào hệ thống xác thực của người khác.
-
-  2. Không có đường thu hồi nào. `bump_token_version` chỉ được gọi ở luồng đổi mật
-     khẩu NKS; đăng xuất không đụng tới nó, và `/auth/refresh` cấp token mới vô hạn từ
-     một token còn hạn. Token rò rỉ của người dùng local là token VĨNH VIỄN.
-
 Không chạm database: `users_store` được thay bằng đồ giả, còn `tokens` là mã thật —
 chính chữ ký và phép đối chiếu `tv` mới là thứ đang được kiểm.
 """
@@ -21,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.domains.auth import gioi_han, grants, tokens
+from app.domains.auth import gioi_han, tokens
 
 UID = "user-A"
 EMAIL = "nguoi-dung@example.com"
@@ -47,26 +34,18 @@ class UsersGia:
 @pytest.fixture(autouse=True)
 def _sach():
     gioi_han.reset_for_tests()
-    grants.reset_for_tests()
     yield
     gioi_han.reset_for_tests()
-    grants.reset_for_tests()
 
 
 @pytest.fixture
 def users(monkeypatch):
-    """Thay `users_store` ở CẢ HAI chỗ nó được nạp: service (đọc) và main (ghi).
-
-    `identities_store.find_by_user` cũng phải thay: từ khi `/auth/me` và
-    `/auth/refresh` trả thêm `provider`, chúng tra bảng `identities` — không thay thì
-    bộ test không-database này đâm thẳng vào Postgres và nhận 500.
-    """
-    from app.domains.auth import identities_store, service, users_store
+    """Thay `users_store` ở CẢ HAI chỗ nó được nạp: service (đọc) và main (ghi)."""
+    from app.domains.auth import service, users_store
     gia = UsersGia()
     monkeypatch.setattr(service, "users_store", gia)
     monkeypatch.setattr(users_store, "get_by_id", gia.get_by_id)
     monkeypatch.setattr(users_store, "bump_token_version", gia.bump_token_version)
-    monkeypatch.setattr(identities_store, "find_by_user", lambda p, uid: None)
     return gia
 
 
@@ -153,15 +132,16 @@ def test_login_dinh_danh_khac_khong_bi_va_lay_theo_IP_thi_co(client, monkeypatch
     assert r2.status_code == 401
 
 
-def test_login_su_co_ha_tang_KHONG_tinh_vao_tran(client, monkeypatch):
-    """Provider sập không phải lỗi của người đang gõ."""
-    _dang_nhap_hong(monkeypatch, "ProviderUnavailable")
-    than = {"email": EMAIL, "password": MAT_KHAU, "provider": "nks"}
+def test_login_invalid_provider_KHONG_tinh_vao_tran(client):
+    """Yêu cầu provider sai cấu hình (400) không tiêu tốn hạn mức đăng nhập local."""
+    than = {"email": EMAIL, "password": MAT_KHAU, "provider": "other"}
 
     for _ in range(gioi_han.SO_LAN_TOI_DA + 3):
-        assert client.post("/auth/login", json=than).status_code == 503
+        r = client.post("/auth/login", json=than)
+        assert r.status_code == 400
+        assert r.get_json()["error"] == "invalid_provider"
 
-    # Hạn mức còn nguyên cho lần gõ đúng.
+    # Hạn mức còn nguyên cho lần đăng nhập đúng.
     assert gioi_han.cho_phep(f"login:ip:{'127.0.0.1'}")[0] is True
 
 
@@ -248,17 +228,6 @@ def test_logout_all_can_dang_nhap(client, users):
     assert client.post("/auth/logout-all").status_code == 401
     assert client.post("/auth/logout-all", headers=_bearer("khong-phai-token")).status_code == 401
     assert users.bumps == []
-
-
-def test_logout_all_cung_huy_chung_tu_ghi(client, users):
-    """Thu hồi mọi phiên mà để lại một access token của provider ngoài trong RAM thì
-    chưa thu hồi được gì cả."""
-    gid, _ = grants.tao(UID, "nks", "token-nks-trong-ram")
-    assert grants.lay(gid, UID) == "token-nks-trong-ram"
-
-    client.post("/auth/logout-all", headers=_bearer(_token(users)))
-
-    assert grants.lay(gid, UID) is None
 
 
 # ── 5. Refresh sau logout-all phải hỏng ─────────────────────────────────────

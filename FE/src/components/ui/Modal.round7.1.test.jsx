@@ -23,8 +23,7 @@ async function renderReady(children, props = {}) {
 
 describe("Round 7.1 Modal findings", () => {
   // Round 7's report speculated the header close button, lacking type="button",
-  // could submit a <form> rendered inside a Modal consumer (NksVerifyDialog,
-  // ChangePasswordDialog). The actual DOM: the close button is a SIBLING of the
+  // could submit a <form> rendered inside a Modal consumer. The actual DOM: the close button is a SIBLING of the
   // children wrapper, never a descendant of any <form> the consumer renders, so
   // it was never form-associated and could never have submitted it -- verified
   // here with jsdom's programmatic click, not merely asserted from JSX shape.

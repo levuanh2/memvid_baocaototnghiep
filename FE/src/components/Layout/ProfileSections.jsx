@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../ui/Icon";
 import Spinner from "../ui/Spinner";
-import ChangePasswordDialog from "./ChangePasswordDialog";
 import { formatTokens, usageByActivity, useAiUsage } from "../../hooks/useAiUsage";
 import { useTheme } from "../../hooks/useTheme";
 import { useMotionPreference } from "../../hooks/useMotionPreference";
@@ -27,14 +26,11 @@ const NOTIFY_ITEMS = [
 /**
  * V6/V7 account settings sections.
  *
- * When `activeTab` is null (default, preserved for existing unit tests), renders Usage,
- * Appearance and NKS Security stacked on one sheet. When `activeTab` is set by ProfilePage,
- * renders only the selected tab's content.
+ * When `activeTab` is null (default, preserved for existing unit tests), renders Usage and
+ * Appearance stacked on one sheet. When `activeTab` is set by ProfilePage, renders only
+ * the selected tab's content.
  */
 export default function ProfileSections({
-  laNks,
-  email,
-  onLogout,
   activeTab = null,
   preferencesProps = null,
 }) {
@@ -51,20 +47,13 @@ export default function ProfileSections({
     return <UsageSection />;
   }
   if (activeTab === "du-lieu-bao-mat") {
-    return (
-      <div className="space-y-6">
-        {laNks && <SecuritySection email={email} onLogout={onLogout} standalone />}
-        <PrivacyDataSection laNks={laNks} hasPasswordBlock={laNks} />
-      </div>
-    );
+    return <PrivacyDataSection />;
   }
 
   return (
     <div className="profile-sections">
       <UsageSection />
       <AppearanceSection />
-      {/* Only NKS accounts have an NKS password; for a local account the section does not exist. */}
-      {laNks && <SecuritySection email={email} onLogout={onLogout} />}
     </div>
   );
 }
@@ -404,30 +393,11 @@ function UsageSection() {
   return <Section id="profile-usage" title="Mức sử dụng AI">{body}</Section>;
 }
 
-function SecuritySection({ email, onLogout, standalone = false }) {
-  const [moDoiMatKhau, setMoDoiMatKhau] = useState(false);
-  return (
-    <Section id="profile-security" title="Mật khẩu" standalone={standalone}>
-      <button type="button" className="pill-action min-h-[44px]" onClick={() => setMoDoiMatKhau(true)}>
-        <Icon name="KeyRound" size={14} /> Đổi mật khẩu
-      </button>
-      <p className="mt-2 text-caption text-text-muted">Đổi mật khẩu xong, StudyMap đăng xuất mọi thiết bị và mời bạn đăng nhập lại.</p>
-      <ChangePasswordDialog
-        open={moDoiMatKhau}
-        email={email}
-        onClose={() => setMoDoiMatKhau(false)}
-        onDoiXong={() => { setMoDoiMatKhau(false); onLogout?.({ lyDo: "doi-mat-khau" }); }}
-      />
-    </Section>
-  );
-}
-
-function PrivacyDataSection({ laNks, hasPasswordBlock }) {
+function PrivacyDataSection() {
   return (
     <section
       aria-labelledby="profile-privacy"
-      className={hasPasswordBlock ? "pt-6 border-t space-y-3" : "space-y-3"}
-      style={hasPasswordBlock ? { borderColor: "var(--border-color)" } : undefined}
+      className="space-y-3"
     >
       <h2 id="profile-privacy" className="text-h3 font-semibold text-text-primary">
         Dữ liệu và bảo mật
@@ -438,11 +408,9 @@ function PrivacyDataSection({ laNks, hasPasswordBlock }) {
       <ul className="space-y-2 text-small text-text-secondary list-disc pl-5">
         <li>Màu nền và tùy chọn giảm chuyển động được lưu riêng trên trình duyệt hiện tại.</li>
         <li>Ngành học, mục tiêu và tùy chọn thông báo được đồng bộ theo tài khoản của bạn.</li>
-        {!laNks && (
-          <li>
-            Tài khoản đăng nhập bằng email đặt lại mật khẩu qua liên kết dùng một lần do quản trị viên cấp.
-          </li>
-        )}
+        <li>
+          Tài khoản đăng nhập bằng email đặt lại mật khẩu qua liên kết dùng một lần do quản trị viên cấp.
+        </li>
       </ul>
     </section>
   );

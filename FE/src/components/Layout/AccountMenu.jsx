@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Icon } from "../ui/Icon";
 import Avatar from "../ui/Avatar";
-import ChangePasswordDialog from "./ChangePasswordDialog";
 import { dungHoSo } from "../../auth/hoSoNguoiDung";
 
 /**
@@ -10,16 +9,9 @@ import { dungHoSo } from "../../auth/hoSoNguoiDung";
  *
  * `user` đi vào từ `AuthContext` qua props — chỗ này KHÔNG được có bản sao thứ hai
  * của trạng thái đăng nhập, nếu không hai bản sẽ lệch nhau đúng lúc phiên chết.
- *
- * Round 7: "Hồ sơ tài khoản" giờ điều hướng sang trang `/app/profile` thay vì mở
- * ngăn kéo tại chỗ (approved design là trang riêng). Việc sửa hồ sơ NKS chỉ còn
- * xảy ra ở đó; trang ấy đẩy dữ liệu mới thẳng vào `AuthContext.user` qua
- * `updateUserFields`, nên khối này không cần giữ một bản sao `hoSoMoi` cục bộ như
- * bản ngăn kéo cũ nữa — `user` truyền vào đây tự cập nhật theo.
  */
 export default function AccountMenu({ user, onLogout, onShowShortcuts }) {
   const navigate = useNavigate();
-  const [moDoiMatKhau, setMoDoiMatKhau] = useState(false);
   const [moMenu, setMoMenu] = useState(false);
   const boc = useRef(null);
 
@@ -75,19 +67,6 @@ export default function AccountMenu({ user, onLogout, onShowShortcuts }) {
             <Icon name="UserRound" size={15} /> Hồ sơ tài khoản
           </button>
 
-          {/* Chỉ tài khoản NKS mới có mật khẩu NKS để đổi. Người dùng local KHÔNG
-              được đưa tới endpoint NKS — với họ mục này không tồn tại, chứ không
-              phải hiện ra rồi báo lỗi. */}
-          {hoSo.nhaCungCap === "NKS" && (
-            <button
-              role="menuitem"
-              className={`${muc} text-text-secondary hover:text-accent`}
-              onClick={() => { setMoMenu(false); setMoDoiMatKhau(true); }}
-            >
-              <Icon name="KeyRound" size={15} /> Đổi mật khẩu
-            </button>
-          )}
-
           {/* Keyboard-shortcut help (V6: moved here from its own header button). Only at the
               widths where the old button showed: a phone has no keyboard to use them with. */}
           {typeof onShowShortcuts === "function" && (
@@ -109,19 +88,6 @@ export default function AccountMenu({ user, onLogout, onShowShortcuts }) {
           </button>
         </div>
       )}
-
-      <ChangePasswordDialog
-        open={moDoiMatKhau}
-        email={hoSo.email}
-        onClose={() => setMoDoiMatKhau(false)}
-        onDoiXong={() => {
-          setMoDoiMatKhau(false);
-          // Máy chủ đã vô hiệu mọi token StudyMap của người này, nên ở lại là ở lại
-          // với một phiên đã chết. Dùng chính đường đăng xuất sẵn có: nó dọn token,
-          // dọn state theo người dùng, rồi chuyển về trang đăng nhập.
-          onLogout?.({ lyDo: "doi-mat-khau" });
-        }}
-      />
     </div>
   );
 }

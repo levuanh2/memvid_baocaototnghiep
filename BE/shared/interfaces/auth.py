@@ -1,8 +1,4 @@
-"""Seam xác thực — lõi auth chỉ biết `InternalIdentity`, không biết provider nào.
-
-Vì sao tách: thêm một nguồn đăng nhập (NKS) mà không để tên trường/URL của nguồn đó
-rò vào route hay application layer. Gỡ provider ra sau này = xoá adapter + wiring,
-không đụng lõi.
+"""Seam xác thực — lõi auth chỉ biết `InternalIdentity`.
 
 Cùng khuôn với `interfaces/llm.py`: `typing.Protocol` (structural), nên adapter khớp
 mà KHÔNG cần kế thừa.

@@ -158,9 +158,7 @@ curls `/health`, then a separate frontend job. Real, not a stub.
 
 Architecture (`docs/ARCHITECTURE.md`), deployment
 (`docs/deployment/render-free.md`, `database-boundary.md`), security
-(`docs/SECURITY.md`, Phase 6), API reference (`docs/NKS API.md` +
-`docs/nks-api.md` — verified NOT duplicates: one is the raw vendor doc, the
-other a deliberately maintained "cleaned" rewrite). All present.
+(`docs/SECURITY.md`, Phase 6). External NKS integration and `docs/nks-api.md` were removed when NKS login was retired. All present.
 
 ## Benchmark
 

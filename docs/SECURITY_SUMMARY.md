@@ -47,7 +47,7 @@ Two independent layers:
   Redis** — and the current production config does not enable it
   (`RATE_LIMIT_ENABLED` is absent from `render.yaml`). **Not effective on
   the live deployment today.**
-- Password-accepting routes (login, NKS re-auth, password change) have a
+- Auth and recovery routes (login, register, password reset) have a
   separate, working, in-process failure counter
   (`BE/app/domains/auth/gioi_han.py`) that does **not** depend on Redis —
   built specifically because the general limiter can't be relied on here.

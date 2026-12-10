@@ -9,7 +9,6 @@ import ReviewGuide from "./pages/study/ReviewGuide";
 import ChatArea from "./components/Layout/ChatArea";
 import ProfilePage from "./pages/ProfilePage";
 import { AuthContext } from "./auth/context";
-import { luuGrant } from "./auth/grantNks";
 import DestructiveConfirmDialog from "./components/ui/DestructiveConfirmDialog";
 
 const params = new URLSearchParams(location.search);
@@ -53,7 +52,6 @@ let saveCallCount = 0;
 let submitCallCount = 0;
 const deleteLog = [];
 const practiceCalls = [];
-if (VIEW === "profile") luuGrant("round7-fixture-grant", Date.now() / 1000 + 3600);
 
 window.__qa = {
   forceNextSaveFail: () => { forceNextSaveFail = true; },
@@ -134,13 +132,6 @@ window.fetch = async (input, init = {}) => {
       }],
     });
   }
-  if (method === "GET" && path === "/me/nks/profile") {
-    return jsonRes({ profile: {
-      firstname: "An", lastname: "Nguyễn", phone: "+84 900 000 071", gender: 1,
-      dob: "2000-01-02", pob: "Hà Nội", province: "Hà Nội",
-      website: "https://example.test", intro: "Người học kiểm thử Round 7.",
-    } });
-  }
   if (method === "POST" && path === "/api/practice/generate") {
     practiceCalls.push(JSON.parse(init.body || "{}"));
     return jsonRes({ job_id: "job-qa-1" });
@@ -196,7 +187,7 @@ function ProfileDemo() {
     <AuthContext.Provider value={{
       user: {
         id: "profile-qa-1", display_name: "Nguyễn An", email: "qa-round7@example.test",
-        phone: "+84 900 000 071", role: "learner", provider: "nks", avatar: null,
+        role: "learner", provider: "local", avatar: null,
       },
       updateUserFields: () => {},
     }}>

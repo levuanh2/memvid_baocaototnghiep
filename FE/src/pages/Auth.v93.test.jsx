@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // V9.3 P2b (docs/StudyMap-V9.3/04 "Auth"): dark intro panel + light form; label →
 // input → helper/error → CTA; the error is announced and tied to the fields; the real
-// auth calls, StudyMap/NKS provider, safeNext and the 8-character rule are unchanged.
+// auth calls, safeNext and the 8-character rule stay intact for local login.
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
@@ -67,15 +67,11 @@ describe("Login V9.3", () => {
     expect(c.querySelector("h1").textContent).toBe("Đăng nhập");
   });
 
-  it("keeps the StudyMap/NKS choice and the typed values when switching", async () => {
+  it("renders local email and password fields without external provider switcher", async () => {
     const c = await render("/login");
-    await type(c.querySelector("input[type='email']"), "a@b.vn");
-    const nks = [...c.querySelectorAll("[role='radio']")].find((b) => b.textContent === "NKS");
-    await act(async () => { nks.click(); });
-    expect(c.querySelector("input[autocomplete='username']")).not.toBeNull();
-    const local = [...c.querySelectorAll("[role='radio']")].find((b) => b.textContent === "StudyMap");
-    await act(async () => { local.click(); });
-    expect(c.querySelector("input[type='email']").value).toBe("a@b.vn");
+    expect(c.querySelectorAll("[role='radio']").length).toBe(0);
+    expect(c.querySelector("input[type='email']")).not.toBeNull();
+    expect(c.querySelector("input[type='password']")).not.toBeNull();
   });
 
   it("announces the error and ties it to the fields, keeping what was typed", async () => {
@@ -94,7 +90,7 @@ describe("Login V9.3", () => {
     await type(c.querySelector("input[type='email']"), "a@b.vn");
     await type(c.querySelector("input[type='password']"), "matkhau123");
     await submit(c);
-    expect(auth.login).toHaveBeenCalledWith("a@b.vn", "matkhau123", undefined);
+    expect(auth.login).toHaveBeenCalledWith("a@b.vn", "matkhau123");
     expect(where.pathname).toBe("/app");
   });
 

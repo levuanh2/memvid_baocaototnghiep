@@ -4,7 +4,6 @@ import { getToken, setToken, clearToken, TOKEN_KEY } from "./tokenStore";
 import { installUnauthorizedHandler } from "./authEvents";
 import { caiDatKiemTraKhoiPhuc } from "./khoiPhucBfcache";
 import { nhanChuDuLieu, xoaDuLieuPhienNguoiDung } from "./phienNguoiDung";
-import { quenGrant } from "./grantNks";
 import { AuthContext } from "./context";
 import { taiLaiTrang } from "./taiLaiTrang";
 
@@ -158,13 +157,6 @@ export function AuthProvider({ children }) {
     },
   }), []);
 
-  // `provider` là tham số THỨ BA, tuỳ chọn: `login(email, password)` giữ nguyên chữ
-  // ký cũ nên trang Login hiện tại không phải sửa. Chọn provider là việc của giao
-  // diện sau này; ở đây chỉ mở đường cho nó.
-  // Tham số đầu là ĐỊNH DANH, không nhất thiết là email: local dùng email, NKS dùng
-  // username. `login(email, password)` giữ nguyên chữ ký cũ nên mọi caller cũ không
-  // phải sửa. Phiên sau khi đăng nhập giống hệt nhau bất kể provider nào — chỉ có
-  // token StudyMap được lưu, không bao giờ có gì của provider ngoài.
   // Sign-in on this tab. A different person than the last one on this page: full page load
   // (the token is stored first, so the reload restores the new session), because the in-memory
   // stores may still hold the previous person's data. The returned promise never settles then,
@@ -180,19 +172,10 @@ export function AuthProvider({ children }) {
     return u;
   }, []);
 
-  const login = useCallback(async (dinhDanh, password, provider) => {
+  const login = useCallback(async (email, password) => {
     setError("");
     try {
-      const laProviderNgoai = Boolean(provider) && provider !== "local";
-      const { token, user: u } = await loginUser(
-        laProviderNgoai
-          ? { username: dinhDanh, password, provider }
-          : { email: dinhDanh, password },
-      );
-      // Đăng nhập là ĐỔI NGƯỜI DÙNG. Chứng từ ghi của người trước — nếu tab này chưa
-      // tải lại — thuộc về một user_id khác và máy chủ sẽ từ chối nó; quên ngay ở đây
-      // để người mới được hỏi mật khẩu như bình thường, thay vì gặp một lỗi lạ.
-      quenGrant();
+      const { token, user: u } = await loginUser({ email, password });
       return vao(token, u);
     } catch (err) {
       setError(friendlyError(err));
@@ -238,17 +221,8 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
-  // `/auth/me` (refreshUser) không mang phone/avatar — xem ProfileDrawer. Khi NKS trả
-  // về hồ sơ mới sau khi lưu, nơi gọi (trang Hồ sơ) đẩy thẳng các trường đó vào đây để
-  // AccountMenu và mọi nơi khác đọc `user` đều thấy ngay, không cần một bản sao state
-  // song song như trước (Round 7 — trước đó bản sao này chỉ sống trong AccountMenu).
-  //
-  // `expectUserId`: id của người đang đăng nhập TẠI THỜI ĐIỂM lưu hồ sơ bắt đầu. Một
-  // lần lưu chậm có thể về sau khi người dùng đã đăng xuất rồi người KHÁC đăng nhập
-  // trên cùng tab — không kiểm danh tính thì dữ liệu của người cũ ghi đè lên `user`
-  // của người mới. Khớp đúng danh tính mới merge; lệch thì bỏ qua lặng lẽ, coi như
-  // một lần lưu đã quá hạn sử dụng (độc giả tiếp theo không có gì để mất ở đây — hồ
-  // sơ của HỌ không hề bị đụng tới trên máy chủ, chỉ là giao diện không cập nhật).
+  // Cập nhật cục bộ một vài trường trên `user` trong context; `expectUserId` đảm bảo
+  // một callback chậm từ phiên cũ không ghi đè lên người dùng mới vừa đăng nhập.
   const updateUserFields = useCallback((partial, expectUserId) => {
     setUser((u) => {
       if (!u) return u;
