@@ -46,3 +46,20 @@ the lazy page only after the session restore, so its chunk and data could not st
 - Reader heading match removed every `_`, `*`, backtick, so "A_B" matched "AB"; now only emphasis
   wrapping the whole line is ignored (`readerHeading.test.js`).
 - Prefetch skips its reads if the token is gone by the time the modules load.
+
+## Round 2 (Codex re-review, 2026-12-10)
+
+- **Account A's answer already on screen stayed after switching to B.** The hook did not know the
+  token changed (args unchanged, no re-render). Fix: `tokenStore.onTokenChange` (setToken/
+  clearToken in this tab, the "storage" event from others); `useCachedQuery` reads the token with
+  `useSyncExternalStore`, tags its state with the token, and drops the data in the same render
+  when they differ.
+- **After two retries the hook accepted an outdated answer.** Now it never draws one: after two
+  retries it shows `OutdatedAnswerError` with "Thử lại".
+- **A burst of 401s signed out once per request; a late 401 of an earlier session could sign out
+  the new one.** `apiFetch` now fires `auth:unauthorized` only if the token it used is still the
+  current token.
+- Regression: `useCachedQuery.test.jsx` (A shown then B, logout, other tab, crossed switch, crossed
+  write, retry cap) and `api.unauthorizedOnce.test.js`; the new cases fail against round 1.
+- Prevention: anything drawn from a per-account source carries the account it was loaded for and
+  is compared with the current one at render time, not only when stored.

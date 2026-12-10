@@ -60,7 +60,10 @@ export const apiFetch = async (path, options = {}) => {
   } finally {
     if (write) markAllStale({ drop });
   }
-  if (res.status === 401 && !AUTH_PATH_RE.test(String(path))) {
+  // Only a 401 for the token still in use signs out: the first one clears it, so the others of a
+  // burst (prefetch with an expired token) stay quiet, and a late 401 of an earlier session never
+  // signs out the account that replaced it.
+  if (res.status === 401 && !AUTH_PATH_RE.test(String(path)) && getToken() === token) {
     _notifyUnauthorized(String(path));
   }
   return res;

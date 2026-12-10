@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-// Codex review #281 (2026-12-10): an answer that was in flight while the account changed or a write
-// went out must not be drawn; the read is made again.
+// Codex review #281 (2026-12-10), rounds 1 and 2: what is shown belongs to the token it was
+// loaded with, and an answer that crossed an account switch or a write is never drawn.
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
+import { clearToken, setToken } from "../auth/tokenStore";
 import { cachedEndpoint, markAllStale } from "../utils/apiCache";
-import { useCachedQuery } from "./useCachedQuery";
+import { OutdatedAnswerError, useCachedQuery } from "./useCachedQuery";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let host, root;
@@ -25,23 +26,63 @@ function setup() {
   return { answers, load, render: () => act(async () => root.render(<Probe />)), seen: () => seen };
 }
 
-it("an answer that crossed an account switch is not drawn; the read is made again", async () => {
-  localStorage.setItem("memvid-token", "token-a");
+it("account A's answer on screen is dropped as soon as the token becomes B", async () => {
+  setToken("token-a");
   const t = setup();
   await t.render();
-  expect(t.load).toHaveBeenCalledTimes(1);
-  localStorage.setItem("memvid-token", "token-b");
   await act(async () => { t.answers[0]({ owner: "a" }); });
   await flush();
-  expect(t.seen().data).toBeUndefined();
+  expect(t.seen().data).toEqual({ owner: "a" });
+
+  await act(async () => { setToken("token-b"); });
+  expect(t.seen().data).toBeUndefined(); // same render as the switch, before B's answer
+  expect(t.seen().loading).toBe(true);
+  await flush();
   expect(t.load).toHaveBeenCalledTimes(2);
   await act(async () => { t.answers[1]({ owner: "b" }); });
   await flush();
   expect(t.seen().data).toEqual({ owner: "b" });
 });
 
+it("logout drops what is shown", async () => {
+  setToken("token-a");
+  const t = setup();
+  await t.render();
+  await act(async () => { t.answers[0]({ owner: "a" }); });
+  await flush();
+  await act(async () => { clearToken(); });
+  expect(t.seen().data).toBeUndefined();
+});
+
+it("another tab switching the account drops what is shown", async () => {
+  setToken("token-a");
+  const t = setup();
+  await t.render();
+  await act(async () => { t.answers[0]({ owner: "a" }); });
+  await flush();
+  await act(async () => {
+    localStorage.setItem("memvid-token", "token-b");
+    window.dispatchEvent(new StorageEvent("storage", { key: "memvid-token" }));
+  });
+  expect(t.seen().data).toBeUndefined();
+});
+
+it("an answer that crossed an account switch is not drawn; B's is", async () => {
+  setToken("token-a");
+  const t = setup();
+  await t.render();
+  await act(async () => { setToken("token-b"); });
+  await act(async () => { t.answers[0]({ owner: "a" }); });
+  await flush();
+  expect(t.seen().data).toBeUndefined();
+  const last = t.answers.length - 1;
+  await act(async () => { t.answers[last]({ owner: "b" }); });
+  await flush();
+  expect(t.seen().data).toEqual({ owner: "b" });
+});
+
 it("an answer that crossed a write is replaced by a fresh read", async () => {
-  localStorage.setItem("memvid-token", "token-a");
+  setToken("token-a");
   const t = setup();
   await t.render();
   markAllStale();
@@ -51,4 +92,18 @@ it("an answer that crossed a write is replaced by a fresh read", async () => {
   await act(async () => { t.answers[1]({ v: "after write" }); });
   await flush();
   expect(t.seen().data).toEqual({ v: "after write" });
+});
+
+it("after two outdated answers it shows an error, never the outdated answer", async () => {
+  setToken("token-a");
+  const t = setup();
+  await t.render();
+  for (let i = 0; i < 3; i += 1) {
+    markAllStale();
+    await act(async () => { t.answers[i]({ v: `outdated ${i}` }); });
+    await flush();
+  }
+  expect(t.load).toHaveBeenCalledTimes(3);
+  expect(t.seen().data).toBeUndefined();
+  expect(t.seen().error).toBeInstanceOf(OutdatedAnswerError);
 });
