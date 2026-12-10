@@ -39,9 +39,6 @@ def main(argv=None) -> int:
     from app.application import dat_lai_mat_khau as dl
     try:
         token = dl.tao_token(a.user_id)
-    except dl.TaiKhoanNgoai:
-        print("REFUSED: this is an NKS account; its password is reset by the NKS administrator.")
-        return 1
     except dl.LinkKhongDung:
         print("REFUSED: no such user id.")
         return 1

@@ -16,6 +16,7 @@ export const apiUrl = (path) => {
 };
 
 import { getToken, clearToken } from "../auth/tokenStore";
+import { markAllStale } from "./apiCache";
 
 // Auth endpoints own their own 401 semantics (login = bad creds, /auth/me = probe),
 // so a 401 from these must NOT trigger the global sign-out flow — otherwise the
@@ -45,8 +46,24 @@ export const apiFetch = async (path, options = {}) => {
   const headers = { ...(options.headers || {}) };
   const hasAuth = Object.keys(headers).some((k) => k.toLowerCase() === "authorization");
   if (token && !hasAuth) headers["Authorization"] = `Bearer ${token}`;
-  const res = await fetch(apiUrl(path), { ...options, headers });
-  if (res.status === 401 && !AUTH_PATH_RE.test(String(path))) {
+  // A write outdates cached reads (see apiCache.js): before it, so no read joins an older one,
+  // and after it, so a read that ran during the write is not taken as fresh.
+  // Deletes and bulk document changes forget the cache outright (a removed item must not flash
+  // back); other writes only mark it stale.
+  const method = String(options.method || "GET").toUpperCase();
+  const write = method !== "GET" && method !== "HEAD";
+  const drop = method === "DELETE" || /\/api\/documents\/bulk\b/.test(String(path));
+  if (write) markAllStale({ drop });
+  let res;
+  try {
+    res = await fetch(apiUrl(path), { ...options, headers });
+  } finally {
+    if (write) markAllStale({ drop });
+  }
+  // Only a 401 for the token still in use signs out: the first one clears it, so the others of a
+  // burst (prefetch with an expired token) stay quiet, and a late 401 of an earlier session never
+  // signs out the account that replaced it.
+  if (res.status === 401 && !AUTH_PATH_RE.test(String(path)) && getToken() === token) {
     _notifyUnauthorized(String(path));
   }
   return res;
@@ -127,24 +144,12 @@ export const registerUser = async ({ email, password, display_name }) => {
 
 // `provider` TUỲ CHỌN. Không truyền = backend hiểu là "local" = đúng hành vi cũ,
 // nên mọi lời gọi hiện có không phải sửa. Khoá `provider` chỉ được thêm vào thân
-// yêu cầu khi thật sự có giá trị — gửi `provider: undefined` thì JSON.stringify bỏ
-// đi, nhưng gửi `provider: ""` thì backend đọc ra chuỗi rỗng và phải đoán.
-//
-// Không có logic xác thực nào ở đây: FE chỉ chuyển tiếp lựa chọn, backend vẫn là
-// nơi duy nhất quyết định provider nào hợp lệ và bật hay tắt.
-export const loginUser = async ({ email, username, password, provider } = {}) => {
-  // Local gửi `email`, provider ngoài gửi `username` — NKS định danh người dùng bằng
-  // username, không phải email. Backend chấp nhận cả hai khoá, nhưng gửi đúng tên
-  // trường của từng provider thì thân yêu cầu tự nói nó là loại đăng nhập nào.
-  const dinhDanh = username ?? email;
-  const laProviderNgoai = Boolean(provider) && provider !== "local";
-  const body = laProviderNgoai
-    ? { provider, username: dinhDanh, password }
-    : { email: dinhDanh, password };
+// Chỉ gửi `{ email, password }` cho đường đăng nhập local.
+export const loginUser = async ({ email, password } = {}) => {
   const res = await apiFetch(`/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ email, password }),
   });
   return _authJson(res); // { token, user }
 };
@@ -158,9 +163,12 @@ export const logoutUser = async () => {
 };
 
 export const getCurrentUser = async () => {
+  const token = getToken();
   const res = await apiFetch(`/auth/me`);
   if (res.status === 401) {
-    clearToken();
+    // Only the token that was refused: a late 401 for account A must not sign out B, who signed
+    // in meanwhile (Codex review of PR 281, round 5).
+    if (getToken() === token) clearToken();
     return null;
   }
   const body = await _authJson(res);
@@ -291,95 +299,4 @@ export const fetchChunkText = async (chunkId) => {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = await res.json();
   return typeof data?.text === "string" ? data.text : null;
-};
-
-// ── Hồ sơ NKS: chứng từ ghi ngắn hạn + đọc/ghi ─────────────────────────────
-//
-// Access token của NKS KHÔNG bao giờ đi qua đây — nó nằm trong RAM của máy chủ, tối
-// đa 10 phút. Thứ trình duyệt cầm là `grant_id`: chuỗi ngẫu nhiên không mang thông
-// tin, vô dụng nếu không kèm token StudyMap của đúng chủ nhân.
-//
-// Chứng từ đi ở HEADER `X-Grant-Id`, không phải query string: query nằm trong log
-// truy cập của proxy, header thì không.
-
-const _GRANT_HEADER = "X-Grant-Id";
-
-/** Đổi mật khẩu NKS lấy chứng từ. Trả `{ grant_id, expires_at }`. */
-export const taoGrantNks = async ({ identifier, password }) => {
-  const res = await apiFetch(`/auth/nks/grant`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ identifier, password }),
-  });
-  return _authJson(res);
-};
-
-/** Thu hồi chứng từ. Best-effort: hạn tuyệt đối phía máy chủ vẫn là hàng rào cuối. */
-export const xoaGrantNks = async (grantId) => {
-  try {
-    await apiFetch(`/auth/nks/grant`, {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(grantId ? { grant_id: grantId } : {}),
-    });
-  } catch {
-    /* không sao — chứng từ tự chết theo hạn */
-  }
-};
-
-export const layHoSoNks = async (grantId) => {
-  const res = await apiFetch(`/me/nks/profile`, { headers: { [_GRANT_HEADER]: grantId || "" } });
-  const body = await _authJson(res);
-  return body.profile;
-};
-
-/** Ghi các ô đã đổi. Máy chủ tự đọc lại NKS, nên thứ trả về là hồ sơ MỚI THẬT. */
-export const capNhatHoSoNks = async (grantId, thayDoi) => {
-  const res = await apiFetch(`/me/nks/profile`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json", [_GRANT_HEADER]: grantId || "" },
-    body: JSON.stringify(thayDoi || {}),
-  });
-  const body = await _authJson(res);
-  return body.profile;
-};
-
-/**
- * Đổi ảnh đại diện. `blob` là ảnh ĐÃ thu nhỏ ở trình duyệt.
- *
- * Gửi multipart — không gửi base64: base64 phình 33% và bắt cả hai đầu giữ nguyên
- * chuỗi khổng lồ trong RAM. Việc dựng data-URI cho provider là của MÁY CHỦ, sau khi
- * nó đã tự giải mã và mã hoá lại ảnh.
- */
-export const doiAnhDaiDienNks = async (grantId, blob) => {
-  const form = new FormData();
-  form.append("avatar", blob, "avatar.jpg");
-  const res = await apiFetch(`/me/nks/avatar`, {
-    method: "PUT",
-    headers: { [_GRANT_HEADER]: grantId || "" },   // KHÔNG đặt Content-Type: boundary do trình duyệt sinh
-    body: form,
-  });
-  const body = await _authJson(res);
-  return body.profile;
-};
-
-/**
- * Đổi mật khẩu NKS. KHÔNG dùng chứng từ ghi — máy chủ tự đăng nhập bằng mật khẩu cũ.
- *
- * Thành công ⇒ `{ok: true, reauth_required: true}`: mọi token StudyMap của người này
- * đã bị vô hiệu ở máy chủ, nên caller PHẢI dọn phiên và đưa về màn hình đăng nhập.
- * Mật khẩu chỉ tồn tại trong tham số của lời gọi này rồi biến mất cùng nó.
- */
-export const doiMatKhauNks = async ({ identifier, oldPassword, password, passwordConfirmation }) => {
-  const res = await apiFetch(`/me/nks/password`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      identifier,
-      old_password: oldPassword,
-      password,
-      password_confirmation: passwordConfirmation,
-    }),
-  });
-  return _authJson(res);
 };

@@ -130,7 +130,7 @@ const PRINCIPLES = [
   {
     Icon: Layers,
     title: "Không gian riêng theo tài khoản",
-    body: "Tài liệu tải lên, sơ đồ kiến thức và kết quả luyện tập gắn với tài khoản StudyMap hoặc NKS của bạn.",
+    body: "Tài liệu tải lên, sơ đồ kiến thức và kết quả luyện tập gắn với tài khoản StudyMap của bạn.",
   },
 ];
 
@@ -145,7 +145,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "Tôi dùng tài khoản nào để đăng nhập?",
-    a: "Bạn có thể đăng ký mới bằng email ngay trên StudyMap hoặc đăng nhập qua tài khoản nhà trường (NKS).",
+    a: "Bạn có thể đăng ký mới và đăng nhập bằng email ngay trên StudyMap.",
   },
   {
     q: "Ngoài hỏi đáp, tôi có thể ôn tập trên cùng tài liệu bằng cách nào?",
@@ -400,7 +400,7 @@ export default function Landing() {
                 <p className="lp-hero__note">
                   {signedIn
                     ? "Bạn đã đăng nhập — mở trực tiếp Thư viện học tập và không gian làm việc."
-                    : "Tạo tài khoản StudyMap miễn phí hoặc đăng nhập bằng tài khoản nhà trường (NKS)."}
+                    : "Tạo tài khoản StudyMap miễn phí để lưu tài liệu, sơ đồ kiến thức và tiến độ học."}
                 </p>
               </div>
 

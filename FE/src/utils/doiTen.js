@@ -1,7 +1,6 @@
 // Đổi tên hiển thị — kiểm tra đầu vào THUẦN, tách khỏi component.
 //
-// Cùng khuôn với `hoSoForm.js` / `matKhauForm.js`: component ở env node không render
-// được, nên phần quyết định nằm ở đây và được test thẳng.
+// Giữ phần quyết định ở module thuần để unit test chạy không cần render.
 
 export const DAI_TOI_DA = 200;
 

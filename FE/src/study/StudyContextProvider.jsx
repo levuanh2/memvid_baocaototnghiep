@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import { StudyContext } from "./studyContext";
+import { useOptionalAuth } from "../auth/useOptionalAuth";
 import {
   chonDoc, chonEntity, chonEvidence, chonNode, chonQuestion, chonSummary, chonTopic,
   datLearningMode, TRANG_THAI_RONG, xoaLichSu, xoaLuaChon,
@@ -25,6 +26,17 @@ import {
  */
 export function StudyContextProvider({ children }) {
   const [state, setState] = useState(TRANG_THAI_RONG);
+
+  // The selection and history belong to the signed-in person (Codex review of PR 281, 2026-12-10).
+  // This provider sits above the auth gate, so nothing unmounts it on logout or an account switch:
+  // when the user id changes away from someone, forget their selection in the same render (state
+  // reset during render, not in an effect, so no view ever reads the previous account's choice).
+  const owner = useOptionalAuth().user?.id ?? null;
+  const [chuSoHuu, setChuSoHuu] = useState(owner);
+  if (chuSoHuu !== owner) {
+    setChuSoHuu(owner);
+    if (chuSoHuu !== null) setState(TRANG_THAI_RONG);
+  }
 
   // `opts` (Phase 4B): `{ source }` — bề mặt gọi lựa chọn này (một trong
   // SELECTION_SOURCES). Tuỳ chọn, không phá lời gọi cũ chưa truyền nó — thiếu thì

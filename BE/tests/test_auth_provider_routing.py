@@ -1,9 +1,4 @@
-"""`/auth/login` sau khi có nhiều provider — tương thích ngược + cô lập lỗi.
-
-Câu hỏi nặng nhất của đợt này KHÔNG phải "NKS chạy chưa" mà là **"login cũ có còn
-y nguyên không"**. Frontend hiện tại gửi đúng `{email, password}` và map chuỗi
-`invalid_credentials` sang câu tiếng Việt; đổi một trong hai là vỡ màn đăng nhập.
-"""
+"""`/auth/login` sau khi gỡ provider ngoài — chỉ hỗ trợ tài khoản local."""
 
 from __future__ import annotations
 
@@ -24,7 +19,6 @@ def _cleanup_test_users():
     yield
     from sqlalchemy import text
 
-    from app.db import get_engine
     from tests._owner_db import owner_engine  # the app role may not delete users
     with owner_engine().begin() as c:
         c.execute(text("DELETE FROM users WHERE email LIKE :pat"),
@@ -40,17 +34,15 @@ def _tao_user(client, password="password123"):
 
 # ── Tương thích ngược ────────────────────────────────────────────────────────
 def test_khong_co_provider_van_dang_nhap_nhu_cu(client):
-    """Đúng payload frontend đang gửi hôm nay."""
+    """Đúng payload frontend gửi cho tài khoản local."""
     email, pw = _tao_user(client)
     r = client.post("/auth/login", json={"email": email, "password": pw})
     assert r.status_code == 200
     body = r.get_json()
     assert body["token"]
-    # `avatar`/`provider` gia nhập hợp đồng công khai ở f2dd4c2 (public_user() +
-    # định tuyến provider) — test_auth_me_provider.py:109 đã khoá đúng bộ khoá
-    # mới; hai chỗ dưới NGAY BÊN NÀY từng bị bỏ sót khi cập nhật.
     assert set(body["user"].keys()) == {"id", "email", "display_name", "role", "avatar", "provider"}
     assert body["user"]["email"] == email
+    assert body["user"]["provider"] == "local"
 
 
 def test_sai_mat_khau_van_la_401_invalid_credentials(client):
@@ -86,95 +78,23 @@ def test_provider_local_tuong_minh_giong_het_khong_ghi_provider(client):
     assert a.get_json()["user"] == b.get_json()["user"]
 
 
-# ── Định tuyến provider ──────────────────────────────────────────────────────
-def test_provider_la_thi_400_invalid_provider(client):
+# ── Từ chối mọi provider ngoài ───────────────────────────────────────────────
+@pytest.mark.parametrize("bad_provider", ["nks", "NKS", "khong-co-that"])
+def test_provider_ngoai_va_provider_la_bi_400_invalid_provider(client, bad_provider):
     email, pw = _tao_user(client)
     r = client.post("/auth/login",
-                    json={"email": email, "password": pw, "provider": "khong-co-that"})
+                    json={"email": email, "password": pw, "provider": bad_provider})
     assert r.status_code == 400
     assert r.get_json()["error"] == "invalid_provider"
+    assert "token" not in r.get_json()
 
 
-def test_nks_tat_thi_400_provider_not_enabled(client, monkeypatch):
-    """Mặc định AUTH_NKS_ENABLED chưa bật ⇒ chọn nks phải bị từ chối rõ ràng."""
-    monkeypatch.delenv("AUTH_NKS_ENABLED", raising=False)
+def test_loi_invalid_provider_khong_chan_dang_nhap_local(client):
     email, pw = _tao_user(client)
-    r = client.post("/auth/login", json={"email": email, "password": pw, "provider": "nks"})
-    assert r.status_code == 400
-    assert r.get_json()["error"] == "provider_not_enabled"
-
-
-# ── Cô lập lỗi: NKS hỏng KHÔNG được kéo theo local ───────────────────────────
-@pytest.mark.parametrize("kieu_hong", ["unavailable", "protocol", "not_enabled", "vo_y"])
-def test_nks_hong_kieu_gi_local_van_dang_nhap_duoc(client, monkeypatch, kieu_hong):
-    from app.clients.auth_nks.errors import (
-        NksNotEnabled, NksProtocolError, NksUnavailable,
-    )
-    from app.application import auth as app_auth
-
-    loi = {
-        "unavailable": NksUnavailable("NKS trả 503"),
-        "protocol": NksProtocolError("JSON hỏng"),
-        "not_enabled": NksNotEnabled("tắt"),
-        "vo_y": RuntimeError("lỗi lạ chưa phân loại"),
-    }[kieu_hong]
-
-    class NksHong:
-        name = "nks"
-
-        def authenticate(self, credentials):
-            raise loi
-
-    monkeypatch.setattr(app_auth, "_nks_provider", lambda deps=None: NksHong())
-
-    email, pw = _tao_user(client)
-    # NKS hỏng…
-    r_nks = client.post("/auth/login", json={"email": email, "password": pw, "provider": "nks"})
-    assert r_nks.status_code in (400, 401, 502, 503)
-    # …local vẫn đăng nhập bình thường.
+    for _ in range(3):
+        r_bad = client.post("/auth/login",
+                            json={"email": email, "password": pw, "provider": "nks"})
+        assert r_bad.status_code == 400
     r_local = client.post("/auth/login", json={"email": email, "password": pw})
     assert r_local.status_code == 200
     assert r_local.get_json()["token"]
-
-
-def test_nks_unavailable_ra_503_khong_phai_401(client, monkeypatch):
-    """Provider chết ≠ sai mật khẩu. Trộn hai cái là bảo người dùng đi đổi mật khẩu
-    trong khi thứ hỏng là máy chủ NKS."""
-    from app.application import auth as app_auth
-    from app.clients.auth_nks.errors import NksUnavailable
-
-    class NksChet:
-        name = "nks"
-
-        def authenticate(self, credentials):
-            raise NksUnavailable("timeout")
-
-    monkeypatch.setattr(app_auth, "_nks_provider", lambda deps=None: NksChet())
-    email, pw = _tao_user(client)
-    r = client.post("/auth/login", json={"email": email, "password": pw, "provider": "nks"})
-    assert r.status_code == 503
-    assert r.get_json()["error"] == "provider_unavailable"
-
-
-def test_nks_xac_thuc_xong_nhung_chua_co_tai_khoan_thi_409_ro_rang(client, monkeypatch):
-    """Chặn auto-link theo email: xác thực NKS THÀNH CÔNG vẫn không được mượn tài
-    khoản local trùng email. Phải là một mã lỗi riêng, không phải 200."""
-    from app.application import auth as app_auth
-    from shared.interfaces.auth import InternalIdentity
-
-    email, pw = _tao_user(client)
-
-    class NksTraDanhTinhTrungEmail:
-        name = "nks"
-
-        def authenticate(self, credentials):
-            return InternalIdentity(provider="nks", provider_user_id="nks-999",
-                                    email=email, display_name="Kẻ mạo danh",
-                                    role="admin")
-
-    monkeypatch.setattr(app_auth, "_nks_provider", lambda deps=None: NksTraDanhTinhTrungEmail())
-    r = client.post("/auth/login", json={"email": email, "password": pw, "provider": "nks"})
-    assert r.status_code == 409
-    assert r.get_json()["error"] == "identity_not_linked"
-    # Và tuyệt đối không phát token cho danh tính đó.
-    assert "token" not in r.get_json()

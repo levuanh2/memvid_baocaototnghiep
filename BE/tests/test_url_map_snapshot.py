@@ -126,9 +126,11 @@ def test_tong_so_route_khop(client, cu):
       `POST /api/notifications/read-all`.
     +3 ngày 2026-12-08 (V7 preferences/review): `GET /api/me/preferences`,
       `PUT /api/me/preferences`, `POST /api/review/items/<item_id>/reschedule`.
+    -6 ngày 2026-12-10 (Gỡ bỏ NKS): gỡ `POST`/`DELETE /auth/nks/grant`,
+      `GET`/`PATCH /me/nks/profile`, `PUT /me/nks/avatar`, `POST /me/nks/password`.
     Con số ở đây CỐ Ý viết cứng — sửa nó là một dòng diff mà người review phải nhìn
     thấy, đúng mục đích của cả file này."""
-    assert len(_hien_tai()) == len(cu) == 126
+    assert len(_hien_tai()) == len(cu) == 120
 
 
 def test_khong_co_cap_duong_dan_method_trung(client):

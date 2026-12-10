@@ -94,7 +94,7 @@ class User(Base):
 
 
 class Identity(Base):
-    """Danh tính ở provider ngoài (NKS…) trỏ về một `users` row.
+    """Danh tính ở provider ngoài trỏ về một `users` row.
 
     Bảng này là thứ CHẶN chiếm tài khoản qua email: nhận ra người quay lại bằng
     `UNIQUE(provider, provider_user_id)` — một phép tra khoá — thay vì bằng cách so

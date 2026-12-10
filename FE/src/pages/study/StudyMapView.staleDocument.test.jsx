@@ -81,7 +81,7 @@ describe("StudyMapView: a slow load for the previous document cannot land on the
     });
     await act(async () => { docs["doc-A"].resolve({ document_id: "doc-A", title: "Tài liệu A", source_stem: "a" }); });
     await flush();
-    const buildButton = [...container.querySelectorAll("button")].find((b) => b.textContent.includes("Dựng sơ đồ kiến thức"));
+    const buildButton = [...container.querySelectorAll("button")].find((b) => b.textContent.includes("Dựng bản đồ kiến thức"));
     expect(buildButton).toBeTruthy();
     await act(async () => { buildButton.click(); });
     expect(builds["doc-A"]).toBeTruthy();

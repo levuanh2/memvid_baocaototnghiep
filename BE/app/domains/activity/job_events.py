@@ -24,10 +24,11 @@ def _sources(value):
     return value if isinstance(value, list) else []
 
 
-def terminal_jobs(s, user_id):
+def terminal_jobs(s, user_id, *, documents=None):
     """Return (id, type, outcome, timestamp, document_id) for visible jobs."""
-    docs = s.execute(select(Document).where(Document.user_id == user_id,
-                     Document.status != "deleted")).scalars().all()
+    docs = documents if documents is not None else s.execute(
+        select(Document).where(Document.user_id == user_id,
+                               Document.status != "deleted")).scalars().all()
     by_id = {str(doc.id): doc for doc in docs}
     by_stem = {}
     for doc in docs:

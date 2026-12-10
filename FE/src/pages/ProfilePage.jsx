@@ -15,7 +15,7 @@ import { moTaLoi } from "../utils/studyApi";
  * thay vì gọi `navigate(-1)`.
  */
 export default function ProfilePage() {
-  const { user, updateUserFields, logout } = useAuth();
+  const { user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -108,22 +108,6 @@ export default function ProfilePage() {
     else navigate("/app");
   }, [navigate, location.key]);
 
-  const onHoSoMoi = useCallback((moi) => {
-    updateUserFields({
-      display_name: moi.display_name ?? user?.display_name,
-      email: moi.email ?? user?.email,
-      phone: moi.phone ?? user?.phone,
-      avatar: moi.avatar ?? user?.avatar,
-    }, user?.id);
-  }, [updateUserFields, user]);
-
-  const dangXuat = useCallback(async (tuyChon) => {
-    await logout();
-    const ma = tuyChon?.lyDo;
-    if (ma) navigate(`/login?tb=${encodeURIComponent(ma)}`, { replace: true });
-    else navigate("/");
-  }, [logout, navigate]);
-
   const hoSo = dungHoSo(user);
   if (!hoSo) return null;
 
@@ -133,15 +117,11 @@ export default function ProfilePage() {
       variant="page"
       hoSo={hoSo}
       onClose={quayLai}
-      onHoSoMoi={onHoSoMoi}
       settingsTabs={SETTINGS_TABS}
       activeTab={activeTab}
       onTabChange={onTabChange}
       phanThem={(
         <ProfileSections
-          laNks={hoSo.nhaCungCap === "NKS"}
-          email={hoSo.email}
-          onLogout={dangXuat}
           activeTab={activeTab}
           preferencesProps={{
             prefs,

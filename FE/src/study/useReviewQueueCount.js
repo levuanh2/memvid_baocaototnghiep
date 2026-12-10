@@ -9,12 +9,14 @@ export function useReviewQueueCount(enabled = true) {
   useEffect(() => {
     if (!enabled) return undefined;
     let live = true;
-    const load = () => getReviewQueue()
+    // A fresh cached queue (prefetch, the page) is enough for the badge; a change asks again.
+    const load = (force) => (!force && getReviewQueue.isFresh?.() ? Promise.resolve(getReviewQueue.peek()) : getReviewQueue())
       .then((items) => { if (live) setCount(items.length); })
       .catch(() => { if (live) setCount(0); });
-    load();
-    window.addEventListener(REVIEW_CHANGED, load);
-    return () => { live = false; window.removeEventListener(REVIEW_CHANGED, load); };
+    load(false);
+    const changed = () => load(true);
+    window.addEventListener(REVIEW_CHANGED, changed);
+    return () => { live = false; window.removeEventListener(REVIEW_CHANGED, changed); };
   }, [enabled]);
   return enabled ? count : 0;
 }

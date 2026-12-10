@@ -1,10 +1,8 @@
-"""Đếm lần THẤT BẠI trong tiến trình — hàng rào cho các đường có nhận mật khẩu.
+"""Đếm lần THẤT BẠI trong tiến trình — hàng rào cho các đường có nhận mật khẩu hoặc link đặt lại.
 
 Vì sao không dùng `_rate_limit_check` sẵn có: nó chạy trên Redis, mà production Free
 đặt `REDIS_URL=""` nên nó fail-open, và `RATE_LIMIT_ENABLED` cũng không được bật ở
-`render.yaml`. Nghĩa là hôm nay các đường nhận mật khẩu KHÔNG được chặn gì cả. Một
-endpoint nhận mật khẩu NKS mà không có trần thì thành máy dò mật khẩu cho một hệ
-thống của người khác — nên hàng rào phải chạy được mà không cần Redis.
+`render.yaml`. Hàng rào trong tiến trình này luôn bật và không cần Redis.
 
 Chỉ đếm THẤT BẠI. Người gõ đúng ngay lần đầu không bao giờ chạm tới trần, dù họ có
 mở trình sửa bao nhiêu lần.

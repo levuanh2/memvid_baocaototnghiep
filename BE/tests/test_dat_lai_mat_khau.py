@@ -74,13 +74,20 @@ def test_weak_password_keeps_the_link_usable(store):
     dl.dat_lai(t, "long-enough-1")
 
 
-def test_nks_accounts_get_no_link_and_cannot_use_an_old_one(store):
-    t = dl.tao_token(UID)
+def test_legacy_nks_account_is_treated_as_local_and_can_reset_password(store, client, capsys, monkeypatch):
+    """Existing accounts with an `identities.provider == 'nks'` row can obtain a reset link
+    and set a password after NKS removal."""
+    from scripts import tao_link_dat_lai_mat_khau as cli
+    monkeypatch.setattr("shared.env_loader.load_project_env", lambda: None)
+    monkeypatch.setenv("CORS_ORIGINS", "https://app.example")
     store["nks"].add(UID)
-    with pytest.raises(dl.TaiKhoanNgoai):
-        dl.tao_token(UID)
-    with pytest.raises(dl.LinkKhongDung):
-        dl.dat_lai(t, "new-password-1")
+    assert cli.main(["--user-id", UID, "--base-url", "https://app.example"]) == 0
+    url = capsys.readouterr().out.strip()
+    assert url.startswith("https://app.example/reset-password#")
+    token = url.split("#", 1)[1]
+    r = client.post("/auth/password-reset", json={"token": token, "password": "new-password-1"})
+    assert r.status_code == 200
+    assert check_password_hash(store["password_hash"], "new-password-1")
 
 
 def test_unknown_user_gets_no_link(store):
@@ -109,8 +116,6 @@ def test_cli_prints_only_the_link(store, capsys, monkeypatch):
     assert out.startswith("https://app.example/reset-password#") and "\n" not in out
     with pytest.raises(SystemExit):
         cli.main(["--user-id", UID, "--base-url", "http://app.example"])
-    store["nks"].add(UID)
-    assert cli.main(["--user-id", UID, "--base-url", "https://app.example"]) == 1
 
 
 def test_logout_all_between_check_and_write_still_kills_the_link(store, monkeypatch):

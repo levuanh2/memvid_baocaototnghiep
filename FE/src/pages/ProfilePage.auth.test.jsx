@@ -3,7 +3,6 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ProfilePage from "./ProfilePage";
-import { quenGrant } from "../auth/grantNks";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -16,19 +15,17 @@ vi.mock("react-router-dom", () => ({
   Link: ({ children, to, ...rest }) => <a href={to} {...rest}>{children}</a>,
 }));
 
-const updateUserFields = vi.fn();
 let mockUser = null;
-vi.mock("../auth/useAuth", () => ({ useAuth: () => ({ user: mockUser, updateUserFields }) }));
+vi.mock("../auth/useAuth", () => ({ useAuth: () => ({ user: mockUser }) }));
 
 vi.mock("../components/ui/Toaster", () => ({ toast: () => {} }));
 
-const NKS_USER = { email: "nks@vidu.com", display_name: "Nguyễn Khôi", provider: "nks", phone: "0900000000" };
+const LEGACY_NKS_USER = { email: "cu@vidu.com", display_name: "Nguyễn Khôi", provider: "nks" };
 const LOCAL_USER = { email: "local@vidu.com", display_name: "Người Dùng", provider: "local" };
 
 let container, root;
 beforeEach(() => {
   locationKey = "abc123";
-  quenGrant();
 });
 afterEach(() => {
   if (root) act(() => root.unmount());
@@ -55,7 +52,7 @@ describe("Round 7 full-page Profile", () => {
 
   it("back button navigates(-1) when opened via app navigation, and to /app when opened directly", async () => {
     let c = await renderReady(LOCAL_USER);
-    const back = () => c.querySelector('button[aria-label="Quay lại"]'); // V7: icon button beside the title
+    const back = () => c.querySelector('button[aria-label="Quay lại"]');
     await act(async () => back().click());
     expect(navigate).toHaveBeenCalledWith(-1);
 
@@ -67,18 +64,13 @@ describe("Round 7 full-page Profile", () => {
     expect(navigate).toHaveBeenCalledWith("/app");
   });
 
-  it("does not expose the NKS edit action for a non-NKS account, but shows it for an NKS account", async () => {
+  it("never exposes an external edit button for local or legacy provider values", async () => {
     let c = await renderReady(LOCAL_USER);
     expect([...c.querySelectorAll("button")].some((b) => b.textContent.includes("Chỉnh sửa"))).toBe(false);
 
     if (root) act(() => root.unmount());
-    c = await renderReady(NKS_USER);
-    expect([...c.querySelectorAll("button")].some((b) => b.textContent.includes("Chỉnh sửa"))).toBe(true);
+    c = await renderReady(LEGACY_NKS_USER);
+    expect([...c.querySelectorAll("button")].some((b) => b.textContent.includes("Chỉnh sửa"))).toBe(false);
+    expect(c.textContent).not.toContain("NKS");
   });
 });
-
-// NKS grant lifecycle (request-grant-before-edit, expiry mid-save, server-confirmed
-// re-read) is owned by ProfileDrawer.jsx, which Round 7 did not change beyond
-// threading a `variant` prop through to ProfileView — that logic is unmodified and
-// already covered by the existing auth/grantNks.js + auth/hoSoForm.js unit tests.
-// This file covers only the NEW page/routing contract Round 7 introduced.

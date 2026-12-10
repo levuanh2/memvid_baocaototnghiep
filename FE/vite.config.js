@@ -54,6 +54,9 @@ export default defineConfig({
       'e2e/**',
       'e2e-fixture/**',
     ],
+    // The API read cache is module state: empty it between tests so one test's answers never
+    // show up in the next (src/utils/apiCache.js).
+    setupFiles: ['./src/test/resetApiCache.js'],
   },
   build: {
     rollupOptions: {

@@ -6,29 +6,15 @@ import AppFrame from "../study/AppFrame";
 import AppTopbar from "../study/AppTopbar";
 
 /**
- * Phần HIỂN THỊ của ngăn hồ sơ — không hook mạng, không state nghiệp vụ.
+ * Phần HIỂN THỊ của hồ sơ — không hook mạng, không state nghiệp vụ.
  *
- * Tách khỏi `ProfileDrawer` khi ngăn này có thêm chế độ sửa: chế độ sửa cần state
- * thật, mà kho này test ở env node không có DOM (xem `phienNguoiDung.test.js`). Giữ
- * phần vẽ ở một hàm thuần thì nó vẫn gọi thẳng được như một hàm bình thường và trả
- * về cây element — dữ liệu đọc được — thay vì phải render.
- *
- * KHÔNG có ô "Tên hiển thị" ở chế độ sửa: đo thật cho thấy `name` của NKS độc lập
- * với firstname/lastname và endpoint ghi không có tham số nào đặt nó.
- *
- * Round 7: `variant="page"` vẽ CÙNG nội dung này như một trang riêng thay vì hộp
- * thoại — không Modal bọc ngoài, có nút quay lại và tự nhận focus vào tiêu đề khi
- * mở. `variant="modal"` (mặc định) giữ nguyên hành vi cũ, không đổi gì — không còn
- * nơi nào trong sản phẩm mount nó nữa (AccountMenu giờ điều hướng sang trang), chỉ
- * giữ lại để không phải viết lại `ProfileDrawer` thành hai bản logic song song.
+ * Round 7: `variant="page"` vẽ nội dung như một trang riêng có nút quay lại
+ * và tiêu đề tự nhận focus; `variant="modal"` (mặc định) bọc trong Modal.
  */
 export default function ProfileView({
-  hoSo, onClose, laNks, dangSua, dangTai, onSua, rongHon, khoiAnh, children,
+  hoSo, onClose, children,
   variant = "modal",
-  // V6: sections under the personal details on the PAGE (usage, appearance, security).
-  // An element built by the caller, so this function stays hook-free.
   phanThem = null,
-  // V7 gap F1: 5 settings tabs when rendered as page.
   settingsTabs = null,
   activeTab = "ho-so",
   onTabChange = null,
@@ -50,12 +36,9 @@ export default function ProfileView({
         </div>
       )}
 
-      {/* Danh tính: ảnh lớn, tên, nơi đăng nhập.
-          `khoiAnh` thay chỗ tấm ảnh khi tài khoản đổi được ảnh — nó tự mang ảnh,
-          nút bấm và trạng thái xem trước của riêng nó. */}
-      {khoiAnh}
-      <div className={`flex items-center gap-4${khoiAnh ? " mt-4" : ""}`}>
-        {!khoiAnh && <Avatar src={hoSo.avatar} chuCai={hoSo.chuCai} size={72} />}
+      {/* Danh tính: ảnh đại diện, tên, nhà cung cấp. */}
+      <div className="flex items-center gap-4">
+        <Avatar src={hoSo.avatar} chuCai={hoSo.chuCai} size={72} />
         <div className="min-w-0 flex-1">
           <div className="font-display text-h3 font-semibold text-text-primary truncate" title={hoSo.ten}>
             {hoSo.ten}
@@ -66,19 +49,6 @@ export default function ProfileView({
             </div>
           )}
         </div>
-        {laNks && !dangSua && (
-          <button
-            onClick={onSua}
-            disabled={dangTai}
-            type="button"
-            aria-label="Chỉnh sửa hồ sơ tại NKS"
-            className="pill-action profile-edit-action flex-shrink-0"
-            title="Chỉnh sửa hồ sơ tại NKS"
-          >
-            <Icon name={dangTai ? "Clock" : "Pencil"} size={14} />
-            <span>{dangTai ? "Đang mở…" : "Chỉnh sửa"}</span>
-          </button>
-        )}
       </div>
 
       {/* Trường chỉ đọc — trường vắng thì KHÔNG có dòng, không hiện ô trống có nhãn. */}
@@ -93,14 +63,7 @@ export default function ProfileView({
 
       {children}
 
-      {hoSo.nhaCungCap === "NKS" && !dangSua && (
-        <p className="mt-6 pt-4 border-t text-small text-text-muted"
-          style={{ borderColor: "var(--border-color)" }}>
-          Hồ sơ này do NKS quản lý. Thông tin và ảnh đại diện sửa ở đây được ghi thẳng sang
-          NKS; riêng tên hiển thị phải sửa tại tài khoản NKS.
-        </p>
-      )}
-      {hoSo.nhaCungCap !== "NKS" && variant === "page" && (
+      {variant === "page" && (
         <p className="mt-6 pt-4 border-t text-small text-text-muted"
           style={{ borderColor: "var(--border-color)" }}>
           Thông tin của tài khoản đăng nhập bằng email chưa sửa được trong StudyMap.
@@ -126,7 +89,7 @@ export default function ProfileView({
   }
 
   return (
-    <Modal open title="Hồ sơ tài khoản" onClose={onClose} maxWidth={rongHon ? 620 : 460}>
+    <Modal open title="Hồ sơ tài khoản" onClose={onClose} maxWidth={460}>
       <div className="px-5 py-6">{body}</div>
     </Modal>
   );
