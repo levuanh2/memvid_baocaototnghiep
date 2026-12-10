@@ -12,6 +12,7 @@ import {
   resolveWorkspaceDocument,
 } from "../../utils/readerModel";
 import { readerNoteSource, selectionInReader } from "../../utils/readerNote";
+import { boTieuDeTrung } from "../../utils/readerHeading";
 
 const PAGE_SIZE = 500;
 
@@ -347,7 +348,7 @@ export default function ReaderPane({ active = false, selectedSources = [], citat
                       if (node) chunkRefs.current.set(key, node); else chunkRefs.current.delete(key);
                     }} data-reader-chunk={chunk.chunk_id}
                         className={`reader-chunk scroll-mt-6 rounded-[7px] px-2 py-1 -mx-2 mb-5 last:mb-0 ${String(highlightedChunkId) === String(chunk.chunk_id) ? "reader-chunk--highlighted" : ""}`}>
-                        <MdProse text={chunk.text} components={{ a: safeLink }} />
+                        <MdProse text={showHeading ? boTieuDeTrung(chunk.text, section.title) : chunk.text} components={{ a: safeLink }} />
                       </div>
                     </Fragment>
                   ))}

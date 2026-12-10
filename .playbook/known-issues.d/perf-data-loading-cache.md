@@ -1,0 +1,31 @@
+# Dashboard and Tiến độ waited for their slowest request; going back reloaded everything (fixed perf/data-loading-cache, 2026-12-10)
+
+**Symptom (production bc67fb7, audit 2026-12-10 + nav-bench):** Tổng quan showed nothing but a
+skeleton until `/api/library` answered (`StudyShell loading={thuVien.dangTai}` swapped the whole
+page), although progress and activity had arrived. Tiến độ waited for one `Promise.all` of six
+requests. Coming back to a menu repeated every request: Dashboard return 11.4 s median on
+production (desktop, 5 samples). A full load ran `/auth/me`, then the lazy page chunk, then the
+data, one after another.
+
+**Root cause:** loading state was per page, not per block, and the only client-side sharing was
+in-flight dedup in `v7Api.js` (gone as soon as the request settled). `ProtectedRoute` rendered
+the lazy page only after the session restore, so its chunk and data could not start earlier.
+
+**Fix:**
+- `FE/src/utils/apiCache.js`: memory-only read cache scoped to the token. Token change (login,
+  logout, other tab) empties it and drops in-flight reads; any `apiFetch` write marks entries
+  stale before and after the request; DELETE and `/api/documents/bulk` drop them; a read that was
+  in flight across a write or a token change is not stored. FRESH 15 s, max age 10 min, 60 entries.
+- `FE/src/hooks/useCachedQuery.js`: draw cached answer first, revalidate in the background,
+  keep old data on error, never abort a shared request on unmount.
+- Dashboard / LearningProgress: one query per block, each with its own skeleton, error and retry.
+  DocumentList starts from the cache and refreshes quietly (an answer older than a write is dropped).
+- `FE/src/routePrefetch.js` + `ProtectedRoute`: chunk and data start during the session restore
+  (memory only, drawn after the gate); framed pages show the empty app frame instead of a spinner.
+
+**Regression:** `apiCache.test.js` (account switch, late answer, write/delete, LRU),
+`Dashboard.sections.test.jsx`, `LearningProgress.sections.test.jsx`, `DocumentList.cache.test.jsx`,
+`ProtectedRoute.prefetch.test.jsx`. Each was red against the bc67fb7 code (or with the guard removed).
+
+**Not covered:** ReviewSchedule, Notifications, QuizSetup, the workspace still load as before
+(they benefit only from shared in-flight requests).
