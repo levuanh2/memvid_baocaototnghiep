@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef } from "react";
 import { Link } from "react-router-dom";
 import StudyShell, { EmptyState } from "../../components/study/StudyShell";
 import { SkeletonBar, SkeletonCircle, SkeletonStatRow } from "../../components/study/StudySkeleton";
 import DocThumb from "../../components/study/DocThumb";
 import { Icon } from "../../components/ui/Icon";
 import { useAuth } from "../../auth/useAuth";
+import { useCachedQuery } from "../../hooks/useCachedQuery";
 import { useOpenSurface } from "../../study/useOpenSurface";
 import { hanhTrinhHoc } from "../../study/learningJourney";
 import {
@@ -36,56 +37,28 @@ const nhanNgay = (d = new Date()) => {
   return s.charAt(0).toUpperCase() + s.slice(1);
 };
 
+// Perf (2026-12-10): every block loads on its own. The page heading and frame are drawn at once;
+// a slow or failed library no longer hides the rhythm and practice blocks (the shell used to
+// swap the whole page for a skeleton until /api/library answered). Each read comes from the
+// per-account cache first and refreshes in the background (hooks/useCachedQuery.js).
+// `gia`: the answer, `null` when the read failed with nothing to show, `undefined` while loading.
+const gia = (q) => (q.data !== undefined ? q.data : q.error ? null : undefined);
+
 function TongQuan({ user }) {
   const moBeMat = useOpenSurface();
-  const [thuVien, setThuVien] = useState({ dangTai: true, loi: null, documents: [] });
-  const [tienDo, setTienDo] = useState({ dangTai: true });
-  const [nhip, setNhip] = useState({ dangTai: true });
-  const luotThuVien = useRef(0);
-  const luotTienDo = useRef(0);
   const khungTienDoRef = useRef(null);
+  const lib = useCachedQuery(getLibrary, { kemBoSuuTap: true });
+  const ov = useCachedQuery(getProgressOverview);
+  const kn = useCachedQuery(getProgressConcepts, { weakOnly: true });
+  const bl = useCachedQuery(getProgressAttempts, { limit: SO_BAI_GAN_NHAT });
+  const q = useCachedQuery(getReviewQueue);
+  const w = useCachedQuery(getWeeklyActivity);
+  const a = useCachedQuery(getRecentActivity, 5);
 
-  const taiThuVien = useCallback(async () => {
-    const luot = ++luotThuVien.current;
-    setThuVien((t) => ({ ...t, dangTai: true, loi: null }));
-    try {
-      const { documents } = await getLibrary({ kemBoSuuTap: true });
-      if (luot === luotThuVien.current) setThuVien({ dangTai: false, loi: null, documents });
-    } catch (e) {
-      if (luot === luotThuVien.current) {
-        setThuVien({ dangTai: false, loi: moTaLoi(e, "Không tải được thư viện tài liệu."), documents: [] });
-      }
-    }
-  }, []);
-
-  const taiTienDo = useCallback(async () => {
-    const luot = ++luotTienDo.current;
-    setTienDo({ dangTai: true });
-    const [ov, kn, bl] = await Promise.allSettled([
-      getProgressOverview(),
-      getProgressConcepts({ weakOnly: true }),
-      getProgressAttempts({ limit: SO_BAI_GAN_NHAT }),
-    ]);
-    if (luot !== luotTienDo.current) return;
-    const gia = (r) => (r.status === "fulfilled" ? r.value : null);
-    setTienDo({ dangTai: false, overview: gia(ov), concepts: gia(kn), attempts: gia(bl) });
-  }, []);
-
-  useEffect(() => {
-    taiThuVien();
-    taiTienDo();
-    let live = true;
-    Promise.allSettled([getReviewQueue(), getWeeklyActivity(), getRecentActivity(5)]).then(([q, w, a]) => {
-      if (!live) return;
-      const gia = (r) => (r.status === "fulfilled" ? r.value : null);
-      setNhip({ dangTai: false, queue: gia(q), weekly: gia(w), recent: gia(a) });
-    });
-    return () => { live = false; };
-  }, [taiThuVien, taiTienDo]);
-
-  const documents = thuVien.documents;
-  const mucHienThi = useMemo(() => chiaMuc(sapXep(loc(documents), "newest")), [documents]);
+  const documents = lib.data?.documents;
+  const mucHienThi = useMemo(() => chiaMuc(sapXep(loc(documents || []), "newest")), [documents]);
   const ten = user?.display_name?.trim();
+  const tienDo = { overview: gia(ov), concepts: gia(kn), attempts: gia(bl) };
 
   return (
     <StudyShell
@@ -95,35 +68,56 @@ function TongQuan({ user }) {
       subtitle="Một chút tập trung hôm nay, một phần kiến thức vững hơn ngày mai."
       backTo="/app/study"
       backLabel="Thư viện"
-      loading={thuVien.dangTai}
-      skeleton={<DashboardSkeleton />}
-      error={thuVien.loi}
-      onRetry={() => taiThuVien()}
       actions={
         <Link to="/app/study" className="btn-seal dash-add">
           <Icon name="Plus" size={16} aria-hidden="true" /> Tải tài liệu lên
         </Link>
       }
     >
-      {documents.length === 0 ? (
-        <EmptyState
-          icon="Upload"
-          title="Chưa có tài liệu nào"
-          hint="Tóm tắt, sơ đồ và quiz đều dựng từ tài liệu bạn tải lên ở Thư viện."
-          action={<Link to="/app/study" className="btn-seal text-small mt-1">Tải tài liệu lên ở Thư viện</Link>}
-        />
-      ) : (
-        <>
-          <div className="dash-top">
-            <ResumeHero dangHoc={mucHienThi.tiepTucHoc} onMo={moBeMat} />
-            <NhipHomNay dangHoc={mucHienThi.tiepTucHoc} nhip={nhip} onMo={moBeMat} />
+      <div aria-busy={lib.loading || undefined}>
+        {lib.loading ? (
+          <div role="status">
+            <span className="sr-only">Đang tải tài liệu…</span>
+            <TopSkeleton />
           </div>
-          <StatRow loading={tienDo.dangTai || nhip.dangTai}
-            stats={tinhSoLieu({ overview: tienDo.overview, weekly: nhip.weekly, queue: nhip.queue })} />
-          <TiepTucTaiLieu docs={[mucHienThi.tiepTucHoc, ...mucHienThi.hocGanDay].filter(Boolean).slice(0, SO_TIEP_TUC)}
-            onMo={moBeMat} />
-        </>
-      )}
+        ) : documents === undefined ? (
+          <div className="surface-card flex flex-col items-start gap-3 mb-6">
+            <div role="alert" className="flex items-center gap-2 text-body" style={{ color: "var(--err)" }}>
+              <Icon name="AlertCircle" size={15} /> {moTaLoi(lib.error, "Không tải được thư viện tài liệu.")}
+            </div>
+            <button type="button" className="btn-secondary text-small" onClick={lib.reload}>Thử lại</button>
+          </div>
+        ) : (
+          <>
+            {lib.error && (
+              <div className="dash-note dash-note--error mb-4" role="alert">
+                <span>Chưa cập nhật được thư viện; đang hiện danh sách lần trước.</span>
+                <button type="button" className="btn-secondary text-small" onClick={lib.reload}>Thử lại</button>
+              </div>
+            )}
+            {documents.length === 0 ? (
+              <EmptyState
+                icon="Upload"
+                title="Chưa có tài liệu nào"
+                hint="Tóm tắt, sơ đồ và quiz đều dựng từ tài liệu bạn tải lên ở Thư viện."
+                action={<Link to="/app/study" className="btn-seal text-small mt-1">Tải tài liệu lên ở Thư viện</Link>}
+              />
+            ) : (
+              <>
+                <div className="dash-top">
+                  <ResumeHero dangHoc={mucHienThi.tiepTucHoc} onMo={moBeMat} />
+                  <NhipHomNay dangHoc={mucHienThi.tiepTucHoc} nhip={{ dangTai: q.loading, queue: gia(q) }}
+                    onMo={moBeMat} />
+                </div>
+                <StatRow loading={ov.loading || w.loading || q.loading}
+                  stats={tinhSoLieu({ overview: gia(ov), weekly: gia(w), queue: gia(q) })} />
+                <TiepTucTaiLieu docs={[mucHienThi.tiepTucHoc, ...mucHienThi.hocGanDay].filter(Boolean).slice(0, SO_TIEP_TUC)}
+                  onMo={moBeMat} />
+              </>
+            )}
+          </>
+        )}
+      </div>
 
       <section className="dash-block" aria-labelledby="dash-rhythm">
         <div className="dash-block__head">
@@ -131,15 +125,15 @@ function TongQuan({ user }) {
           <Link to="/app/study/progress" className="dash-link">Xem tiến độ</Link>
         </div>
         <div className="dash-rhythm">
-          <HoatDongGanDay nhip={nhip} />
-          <TuanNay nhip={nhip} />
+          <HoatDongGanDay nhip={{ dangTai: a.loading, recent: gia(a) }} onThuLai={a.reload} />
+          <TuanNay nhip={{ dangTai: w.loading, weekly: gia(w) }} onThuLai={w.reload} />
         </div>
       </section>
 
-      <KetQuaLuyenTap khungRef={khungTienDoRef} tienDo={tienDo} onThuLai={taiTienDo} />
-      {!tienDo.dangTai && <CanCungCo khungRef={khungTienDoRef} tienDo={tienDo} onThuLai={taiTienDo} />}
-      {!tienDo.dangTai && (tienDo.attempts === null || tienDo.attempts?.length > 0) && (
-        <BaiGanNhat khungRef={khungTienDoRef} attempts={tienDo.attempts} onThuLai={taiTienDo} />
+      <KetQuaLuyenTap khungRef={khungTienDoRef} tienDo={{ ...tienDo, dangTai: ov.loading }} onThuLai={ov.reload} />
+      {!kn.loading && <CanCungCo khungRef={khungTienDoRef} tienDo={tienDo} onThuLai={kn.reload} />}
+      {!bl.loading && (tienDo.attempts === null || tienDo.attempts?.length > 0) && (
+        <BaiGanNhat khungRef={khungTienDoRef} attempts={tienDo.attempts} onThuLai={bl.reload} />
       )}
     </StudyShell>
   );
@@ -319,7 +313,7 @@ function nhanThoiDiem(iso) {
   return `${t.getDate()}/${t.getMonth() + 1}`;
 }
 
-function HoatDongGanDay({ nhip }) {
+function HoatDongGanDay({ nhip, onThuLai }) {
   const items = nhip.recent;
   return (
     <section className="dash-card dash-card--flush" aria-labelledby="dash-recent">
@@ -327,9 +321,9 @@ function HoatDongGanDay({ nhip }) {
         <h3 id="dash-recent" className="dash-card__title">Hoạt động gần đây</h3>
       </div>
       {nhip.dangTai ? (
-        <p className="dash-card__empty">Đang tải hoạt động…</p>
+        <div role="status"><span className="sr-only">Đang tải…</span><RecentSkeleton /></div>
       ) : items === null ? (
-        <p className="dash-card__empty" role="alert">Chưa tải được hoạt động gần đây.</p>
+        <div className="dash-card__empty" role="alert">Chưa tải được hoạt động gần đây. <ThuLai onThuLai={onThuLai} /></div>
       ) : !items.length ? (
         <p className="dash-card__empty">Chưa có hoạt động nào. Mở một tài liệu hoặc làm một bài quiz để bắt đầu.</p>
       ) : (
@@ -361,7 +355,7 @@ function HoatDongGanDay({ nhip }) {
 
 const THU = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
 
-function TuanNay({ nhip }) {
+function TuanNay({ nhip, onThuLai }) {
   const w = nhip.weekly;
   const days = w?.days || [];
   // Minutes when the backend measured any (submitted quiz time only), else activity counts.
@@ -379,9 +373,9 @@ function TuanNay({ nhip }) {
         <span className="dash-chip">{dau.getDate()}–{cuoi.getDate()}/{cuoi.getMonth() + 1}</span>
       </div>
       {nhip.dangTai ? (
-        <p className="dash-card__empty">Đang tải…</p>
+        <div role="status"><span className="sr-only">Đang tải…</span><WeekSkeleton /></div>
       ) : !w ? (
-        <p className="dash-card__empty" role="alert">Chưa tải được số liệu tuần này.</p>
+        <div className="dash-card__empty" role="alert">Chưa tải được số liệu tuần này. <ThuLai onThuLai={onThuLai} /></div>
       ) : (
         <>
           <ol className="dash-week" aria-label={`${dungPhut ? "Số phút làm bài" : "Số hoạt động"} mỗi ngày trong tuần`}>
@@ -405,6 +399,10 @@ function TuanNay({ nhip }) {
   );
 }
 
+function ThuLai({ onThuLai }) {
+  return <button type="button" className="dash-link" onClick={onThuLai}>Thử lại</button>;
+}
+
 function NutThuLai({ khungRef, onThuLai }) {
   return (
     <button type="button" className="btn-secondary text-small"
@@ -419,7 +417,7 @@ function KetQuaLuyenTap({ khungRef, tienDo, onThuLai }) {
              aria-busy={tienDo.dangTai || undefined}>
       <h2 id="dash-practice" className="dash-h2">Kết quả luyện tập</h2>
       {tienDo.dangTai ? (
-        <p className="dash-note">Đang tải số liệu luyện tập…</p>
+        <div role="status"><span className="sr-only">Đang tải…</span><div aria-hidden="true" className="dash-stats">{[0, 1, 2].map((i) => <div key={i} className="flex flex-col gap-2"><SkeletonBar width={90} height={13} /><SkeletonBar width={120} height={26} /><SkeletonBar width="80%" height={13} /></div>)}</div></div>
       ) : !ov ? (
         <div className="dash-note dash-note--error" role="alert">
           <span>Chưa tải được số liệu luyện tập. Phần tài liệu ở trên vẫn dùng được.</span>
@@ -534,7 +532,9 @@ function BaiGanNhat({ khungRef, attempts, onThuLai }) {
   );
 }
 
-function DashboardSkeleton() {
+// Library-dependent blocks only (hero, today, stats, continue). The rhythm and practice blocks
+// keep their real headings and draw their own placeholders.
+function TopSkeleton() {
   return (
     <div aria-hidden="true">
       <div className="dash-top mb-6">
@@ -592,33 +592,32 @@ function DashboardSkeleton() {
         </div>
       </div>
 
-      <div className="dash-block">
-        <div className="dash-block__head">
-          <SkeletonBar width={175} height={22} />
-          <SkeletonBar width={96} height={18} />
-        </div>
-        <div className="dash-rhythm">
-          <div className="dash-card dash-card--flush">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="dash-activity__row border-t first:border-t-0" style={{ borderColor: "var(--border-color)" }}>
-                <SkeletonBar width={36} height={36} radius={8} className="shrink-0" />
-                <div className="flex-1 flex flex-col gap-2">
-                  <SkeletonBar width={`${56 + i * 12}%`} height={14} />
-                  <SkeletonBar width="42%" height={13} />
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="dash-card p-6 flex flex-col justify-between min-h-[220px]">
-            <SkeletonBar width={130} height={17} />
-            <div className="grid grid-cols-7 gap-2.5 items-end h-[140px] pt-6">
-              {[42, 68, 54, 88, 60, 76, 48].map((h, i) => (
-                <SkeletonBar key={i} width={24} height={h} radius="4px 4px 2px 2px" className="mx-auto" />
-              ))}
-            </div>
+    </div>
+  );
+}
+
+function RecentSkeleton() {
+  return (
+    <div aria-hidden="true">
+      {[0, 1, 2].map((i) => (
+        <div key={i} className="dash-activity__row border-t first:border-t-0" style={{ borderColor: "var(--border-color)" }}>
+          <SkeletonBar width={36} height={36} radius={8} className="shrink-0" />
+          <div className="flex-1 flex flex-col gap-2">
+            <SkeletonBar width={`${56 + i * 12}%`} height={14} />
+            <SkeletonBar width="42%" height={13} />
           </div>
         </div>
-      </div>
+      ))}
+    </div>
+  );
+}
+
+function WeekSkeleton() {
+  return (
+    <div aria-hidden="true" className="grid grid-cols-7 gap-2.5 items-end h-[140px] px-6 pt-6 pb-4">
+      {[42, 68, 54, 88, 60, 76, 48].map((h, i) => (
+        <SkeletonBar key={i} width={24} height={h} radius="4px 4px 2px 2px" className="mx-auto" />
+      ))}
     </div>
   );
 }

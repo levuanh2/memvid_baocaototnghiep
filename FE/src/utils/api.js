@@ -16,6 +16,7 @@ export const apiUrl = (path) => {
 };
 
 import { getToken, clearToken } from "../auth/tokenStore";
+import { markAllStale } from "./apiCache";
 
 // Auth endpoints own their own 401 semantics (login = bad creds, /auth/me = probe),
 // so a 401 from these must NOT trigger the global sign-out flow — otherwise the
@@ -45,7 +46,20 @@ export const apiFetch = async (path, options = {}) => {
   const headers = { ...(options.headers || {}) };
   const hasAuth = Object.keys(headers).some((k) => k.toLowerCase() === "authorization");
   if (token && !hasAuth) headers["Authorization"] = `Bearer ${token}`;
-  const res = await fetch(apiUrl(path), { ...options, headers });
+  // A write outdates cached reads (see apiCache.js): before it, so no read joins an older one,
+  // and after it, so a read that ran during the write is not taken as fresh.
+  // Deletes and bulk document changes forget the cache outright (a removed item must not flash
+  // back); other writes only mark it stale.
+  const method = String(options.method || "GET").toUpperCase();
+  const write = method !== "GET" && method !== "HEAD";
+  const drop = method === "DELETE" || /\/api\/documents\/bulk\b/.test(String(path));
+  if (write) markAllStale({ drop });
+  let res;
+  try {
+    res = await fetch(apiUrl(path), { ...options, headers });
+  } finally {
+    if (write) markAllStale({ drop });
+  }
   if (res.status === 401 && !AUTH_PATH_RE.test(String(path))) {
     _notifyUnauthorized(String(path));
   }
