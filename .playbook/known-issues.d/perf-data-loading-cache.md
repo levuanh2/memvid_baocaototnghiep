@@ -29,3 +29,20 @@ the lazy page only after the session restore, so its chunk and data could not st
 
 **Not covered:** ReviewSchedule, Notifications, QuizSetup, the workspace still load as before
 (they benefit only from shared in-flight requests).
+
+## Follow-up fixes on PR #281 (2026-12-10)
+
+- **Answer from account A drawn for account B (Codex review, major).** The cache refused to *store*
+  a read that crossed an account switch or a write, but `useCachedQuery` still *drew* it. Root
+  cause: the hook checked only its own run id, not the cache generation. Fix: capture
+  `cacheGeneration()` per request; if it moved, drop the answer and read again (at most twice).
+  Regression: `src/hooks/useCachedQuery.test.jsx` (A->B switch, write in flight); both red with the
+  check removed. Prevention: any consumer of a shared cache must apply the same "late answer" rule
+  the cache applies to itself, not only the store.
+- **Library lost its scroll position on Back (fixture e2e, all browsers).** The restore effect set
+  its "done" flag before the animation frame ran. With the list drawn from cache on the first
+  render, StrictMode's effect re-run cancelled the frame and found the flag already set. Fix: set
+  the flag inside the frame callback. Regression: `e2e-fixture/library-one-list.spec.js` scroll tests.
+- Reader heading match removed every `_`, `*`, backtick, so "A_B" matched "AB"; now only emphasis
+  wrapping the whole line is ignored (`readerHeading.test.js`).
+- Prefetch skips its reads if the token is gone by the time the modules load.

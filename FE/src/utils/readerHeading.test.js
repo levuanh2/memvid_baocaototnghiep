@@ -21,3 +21,9 @@ it("keeps the text when there is no title", () => {
 it("a chunk that is only the heading becomes empty", () => {
   expect(boTieuDeTrung("# Phân loại", "Phân loại")).toBe("");
 });
+
+it("keeps underscores and asterisks inside the line (Codex review #281)", () => {
+  expect(boTieuDeTrung("AB\nNội dung", "A_B")).toBe("AB\nNội dung");
+  expect(boTieuDeTrung("A_B\nNội dung", "AB")).toBe("A_B\nNội dung");
+  expect(boTieuDeTrung("_A_B_\nNội dung", "A_B")).toBe("Nội dung");
+});

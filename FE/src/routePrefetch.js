@@ -1,3 +1,5 @@
+import { getToken } from "./auth/tokenStore";
+
 // Route prefetch (perf, 2026-12-10).
 //
 // A full load of a signed-in page used to run three waits in a row: restore the session
@@ -43,7 +45,13 @@ export function prefetchRoute(path, { data = true } = {}) {
   const reads = data && DATA[path];
   if (!reads) return;
   Promise.all([import("./utils/studyApi"), import("./utils/v7Api")])
-    .then(([s, v]) => reads(s, v).forEach((p) => p.catch(() => {}))) // the page shows any error itself
+    .then(([s, v]) => {
+      // The session may have ended while the modules loaded (a 401 elsewhere clears the token).
+      // An expired token still present here costs a few 401s: the sign-out handler is idempotent
+      // (authEvents.js) and the gate redirects once /auth/me fails.
+      if (!getToken()) { done.delete(key); return; }
+      reads(s, v).forEach((p) => p.catch(() => {})); // the page shows any error itself
+    })
     .catch(() => done.delete(key));
 }
 

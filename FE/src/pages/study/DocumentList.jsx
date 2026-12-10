@@ -383,8 +383,9 @@ export default function DocumentList() {
   useEffect(() => {
     if (!LIBRARY_ACTION_MATRIX || loading || matrixScrollRestoredRef.current
         || !matrixInitial.scrollY || !matrixListRef.current) return undefined;
-    matrixScrollRestoredRef.current = true;
-    const frame = requestAnimationFrame(() => cuonToi(matrixInitial.scrollY));
+    // The flag is set when the scroll really runs: a cleanup (StrictMode, fast re-render) that
+    // cancels the frame must leave the restore to the next run, not mark it done.
+    const frame = requestAnimationFrame(() => { matrixScrollRestoredRef.current = true; cuonToi(matrixInitial.scrollY); });
     return () => cancelAnimationFrame(frame);
   }, [loading, matrixInitial.scrollY, matrixProjection.rows.length]);
 
@@ -406,8 +407,7 @@ export default function DocumentList() {
 
   useEffect(() => {
     if (LIBRARY_ACTION_MATRIX || loading || theScrollRestoredRef.current || !theInitial?.scrollY) return undefined;
-    theScrollRestoredRef.current = true;
-    const frame = requestAnimationFrame(() => cuonToi(theInitial.scrollY));
+    const frame = requestAnimationFrame(() => { theScrollRestoredRef.current = true; cuonToi(theInitial.scrollY); });
     return () => cancelAnimationFrame(frame);
   }, [loading, theInitial]);
 

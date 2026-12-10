@@ -5,7 +5,8 @@
 const chuan = (s) => String(s || "")
   .normalize("NFC")
   .replace(/^\s{0,3}#{1,6}\s+/, "") // markdown heading marks
-  .replace(/[*_`]+/g, "") // emphasis around the heading
+  .trim()
+  .replace(/^([*_`]+)(.*?)\1$/, "$2") // emphasis wrapping the whole line (**x**, _x_, `x`) only
   .replace(/\s+/g, " ")
   .replace(/[\s:.\-–—]+$/, "") // trailing punctuation
   .trim()

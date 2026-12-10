@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { cacheGeneration } from "../utils/apiCache";
 
 // Stale-while-revalidate for one cached read (perf, 2026-12-10). See utils/apiCache.js.
 //
@@ -11,7 +12,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 // earlier data stays on screen). `reload()` asks the network again.
 //
 // Unmounting or changing `args` never aborts the request: other consumers may share it. The
-// answer of an outdated run is simply not applied.
+// answer of an outdated run is simply not applied. Nor is an answer that was in flight while the
+// account changed or a write went out (cache generation moved): it may be the other account's or
+// older than the write, so the read is made again (at most twice, then the last answer stands).
 const peekOf = (fn, args) => (typeof fn.peek === "function" ? fn.peek(...args) : undefined);
 const freshOf = (fn, args) => (typeof fn.isFresh === "function" ? fn.isFresh(...args) : false);
 
@@ -25,7 +28,7 @@ export function useCachedQuery(fn, ...args) {
     return { key, data, error: null, loading: data === undefined, refreshing: false };
   });
 
-  const load = useCallback((force) => {
+  const load = useCallback((force, again = 0) => {
     const a = argsRef.current;
     const k = JSON.stringify(a);
     const cached = peekOf(fn, a);
@@ -38,10 +41,15 @@ export function useCachedQuery(fn, ...args) {
       const data = s.key === k && s.data !== undefined ? s.data : cached;
       return { key: k, data, error: null, loading: data === undefined, refreshing: data !== undefined };
     });
+    const g = cacheGeneration();
     Promise.resolve()
       .then(() => fn(...a))
       .then(
-        (data) => { if (id === run.current) setState({ key: k, data, error: null, loading: false, refreshing: false }); },
+        (data) => {
+          if (id !== run.current) return;
+          if (cacheGeneration() !== g && again < 2) { load(true, again + 1); return; }
+          setState({ key: k, data, error: null, loading: false, refreshing: false });
+        },
         (error) => {
           if (id === run.current) setState((s) => ({ ...s, error, loading: false, refreshing: false }));
         },
