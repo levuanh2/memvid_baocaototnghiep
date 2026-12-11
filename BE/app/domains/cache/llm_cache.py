@@ -183,13 +183,40 @@ def _meta_path() -> Path:
     return Path(os.environ.get("INDEX_DIR", str(data_root / "index"))) / "index.json"
 
 
-def index_version() -> str:
-    """Phiên bản index rẻ tiền: stat mtime+size của index.json. Không có file → '0'."""
+def _memory_paths() -> List[Path]:
+    """Hai file mà câu trả lời Memory Tree đọc: index vector của node và cây tóm tắt.
+    Mirror `memory/tree.py` (MEMORY_DIR) — không import module đó (kéo faiss + LLM)."""
     try:
-        st = os.stat(_meta_path())
+        from shared.paths import BE_ROOT
+        data_root = Path(os.environ.get("DATA_DIR", str(BE_ROOT)))
+    except Exception:
+        data_root = Path(os.environ.get("DATA_DIR", "."))
+    mem = Path(os.environ.get("MEMORY_DIR", str(data_root / "memory")))
+    return [mem / "memory_index.json", mem / "memory_trees.json"]
+
+
+def _stat_part(path: Path) -> str:
+    try:
+        st = os.stat(path)
         return f"{st.st_mtime_ns}-{st.st_size}"
     except OSError:
         return "0"
+
+
+def index_version() -> str:
+    """Phiên bản dữ liệu mà một câu trả lời có thể dựa vào — rẻ tiền (chỉ stat).
+
+    Gồm chunk index (`index.json`) VÀ Memory Tree (`memory_index.json`, `memory_trees.json`).
+    Bản cũ chỉ xem `index.json`: dựng lại cây tóm tắt mà không đổi chunk index thì câu trả
+    lời Memory Tree cũ vẫn trúng cache. Không có file → phần đó là '0'.
+
+    Giữ dạng cũ ('<mtime_ns>-<size>') khi không có file Memory Tree nào, để key/bucket đã có
+    không đổi vô cớ trên máy không dùng Memory Tree."""
+    parts = [_stat_part(_meta_path())]
+    mem = [_stat_part(p) for p in _memory_paths()]
+    if any(m != "0" for m in mem):
+        parts.extend(mem)
+    return "|".join(parts)
 
 
 # --- Vietnamese-aware normalization ------------------------------------------

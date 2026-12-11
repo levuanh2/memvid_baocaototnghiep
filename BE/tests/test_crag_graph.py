@@ -149,7 +149,7 @@ def test_full_corrective_pipeline_executes_in_order_and_is_bounded(monkeypatch):
             from tests._qg_build import StubChunk
             return [StubChunk("evidence one", cid=1), StubChunk("evidence two", cid=2)]
 
-    monkeypatch.setattr(rerank, "rerank_texts", lambda q, texts, top_n=None: events.append(("rerank", q)) or [(0, 2.0), (1, 1.0)])
+    monkeypatch.setattr(rerank, "rerank_texts_with_status", lambda q, texts, top_n=None, **k: events.append(("rerank", q)) or ([(0, 2.0), (1, 1.0)], "applied", "logit"))
     monkeypatch.setattr(nli, "detect_conflicts", lambda texts, **kwargs: events.append(("nli", len(texts))) or [])
     grades = iter(["ambiguous", "correct"])
     monkeypatch.setattr(grading, "grade_documents", lambda q, *a, **k: events.append(("grade", q)) or next(grades))

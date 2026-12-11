@@ -23,6 +23,7 @@ Backend cắm-rút qua RERANK_BACKEND:
 from __future__ import annotations
 
 import logging
+import math
 import os
 import re
 import threading
@@ -311,14 +312,73 @@ def get_reranker() -> Reranker:
     return _reranker_cache
 
 
-def rerank_texts(
+# Trạng thái một lượt rerank — một bộ từ vựng cho mọi tầng (graph, log, trace):
+#   applied  : reranker thật trả điểm; thứ tự và điểm là của nó.
+#   skipped  : không có reranker để chạy (tắt cờ, backend identity, SKIP_MODEL_LOAD với
+#              backend cục bộ). Thứ tự giữ nguyên, KHÔNG có điểm.
+#   fallback : reranker được gọi nhưng lỗi / trả rỗng / quá hạn. Thứ tự giữ nguyên, cắt
+#              top_n, KHÔNG có điểm.
+#   failed   : node rerank ném lỗi ngoài dự kiến (graph tự gán). Như fallback.
+# Chỉ `applied` được phép đưa điểm vào CRAG grade: các trạng thái còn lại trả điểm 0.0
+# của IdentityReranker, mà sigmoid(0.0) = 0.5 thì vượt ngưỡng `correct`.
+RERANK_APPLIED = "applied"
+RERANK_SKIPPED = "skipped"
+RERANK_FALLBACK = "fallback"
+RERANK_FAILED = "failed"
+
+# Thang điểm mỗi backend trả về — điểm phải đưa về (0, 1) đúng cách trước khi so ngưỡng.
+#   logit       : số thực bất kỳ → sigmoid.
+#   probability : đã nằm trong [0, 1] (FPT/Cohere `relevance_score`) → giữ nguyên.
+#                 Áp sigmoid lên nó (như trước) nén về [0.5, 0.73] → mọi chunk "correct".
+#   scale_0_10  : LLMReranker hỏi số 0-10 → chia 10.
+SCORE_LOGIT = "logit"
+SCORE_PROBABILITY = "probability"
+SCORE_SCALE_0_10 = "scale_0_10"
+
+
+def score_kind_of(reranker) -> str:
+    """Thang điểm của một reranker. CrossEncoder: hỏi activation thật của model vì
+    sentence-transformers đổi mặc định giữa các phiên bản (Sigmoid với 1 nhãn ở bản mới)."""
+    if isinstance(reranker, (FptReranker, CohereReranker)):
+        return SCORE_PROBABILITY
+    if isinstance(reranker, LLMReranker):
+        return SCORE_SCALE_0_10
+    if isinstance(reranker, CrossEncoderReranker):
+        model = reranker._model
+        act = None
+        if model is not None:
+            act = getattr(model, "activation_fn", None) or getattr(model, "default_activation_function", None)
+        name = type(act).__name__.lower() if act is not None else ""
+        return SCORE_PROBABILITY if "sigmoid" in name else SCORE_LOGIT
+    return SCORE_LOGIT
+
+
+def to_unit_interval(score: float, kind: str) -> float:
+    """Đưa một điểm rerank về [0, 1] theo đúng thang của backend."""
+    s = float(score)
+    if kind == SCORE_PROBABILITY:
+        return min(1.0, max(0.0, s))
+    if kind == SCORE_SCALE_0_10:
+        return min(1.0, max(0.0, s / 10.0))
+    # logit — chặn để exp không tràn.
+    s = max(-60.0, min(60.0, s))
+    return 1.0 / (1.0 + math.exp(-s))
+
+
+def rerank_texts_with_status(
     query: str, texts: List[str], *, top_n: Optional[int] = None,
     usage_context=None, attempt_prefix: str = "query-rerank:0",
-) -> List[Tuple[int, float]]:
-    """Wrapper an toàn: trả [(index, score)]; mọi lỗi predict → giữ nguyên thứ tự."""
+) -> Tuple[List[Tuple[int, float]], str, str]:
+    """Như `rerank_texts` nhưng nói thật chuyện gì đã xảy ra.
+
+    Trả `(ranked, status, score_kind)`. `status` theo bộ từ vựng ở trên. Khi status khác
+    `applied`, `ranked` là thứ tự gốc cắt top_n với điểm 0.0 — người gọi KHÔNG được coi
+    các điểm đó là độ liên quan."""
     if not texts:
-        return []
+        return [], RERANK_SKIPPED, SCORE_LOGIT
     reranker = get_reranker()
+    if reranker is _IDENTITY or isinstance(reranker, IdentityReranker):
+        return _IDENTITY.rerank(query, texts, top_n=top_n), RERANK_SKIPPED, SCORE_LOGIT
     try:
         if isinstance(reranker, LLMReranker):
             out = reranker.rerank(
@@ -328,10 +388,25 @@ def rerank_texts(
         else:
             out = reranker.rerank(query, texts, top_n=top_n)
         if out:
-            return out
+            return out, RERANK_APPLIED, score_kind_of(reranker)
+        logger.warning("rerank_texts: reranker trả rỗng → giữ nguyên thứ tự.")
     except Exception as exc:
         logger.warning("rerank_texts: predict thất bại (%s) → giữ nguyên thứ tự.", exc)
-    return _IDENTITY.rerank(query, texts, top_n=top_n)
+    return _IDENTITY.rerank(query, texts, top_n=top_n), RERANK_FALLBACK, SCORE_LOGIT
+
+
+def rerank_texts(
+    query: str, texts: List[str], *, top_n: Optional[int] = None,
+    usage_context=None, attempt_prefix: str = "query-rerank:0",
+) -> List[Tuple[int, float]]:
+    """Wrapper an toàn: trả [(index, score)]; mọi lỗi predict → giữ nguyên thứ tự.
+
+    Giữ cho người gọi cũ. Ai cần biết rerank có thật sự chạy không thì dùng
+    `rerank_texts_with_status`."""
+    ranked, _status, _kind = rerank_texts_with_status(
+        query, texts, top_n=top_n, usage_context=usage_context, attempt_prefix=attempt_prefix,
+    )
+    return ranked
 
 
 def warmup(timeout_sec: float = 120.0) -> None:
