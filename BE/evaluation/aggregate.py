@@ -17,6 +17,18 @@ def aggregate(reports_root: Path) -> Path:
     for run_dir in sorted((root / "runs").glob("*")):
         if not run_dir.is_dir() or not (run_dir / "manifest.json").exists():
             continue
+        status_path = run_dir / "run_status.json"
+        if status_path.exists():
+            status = json.loads(status_path.read_text(encoding="utf-8")).get("status")
+            if status != "SUCCESS":
+                bo_qua.append(f"{run_dir.name} (status {status})")
+                continue
+        else:
+            # Legacy archives predate run_status. Exclude any trace with an adapter error.
+            trace_path = run_dir / "per_query.jsonl"
+            if trace_path.exists() and any(row.get("error") for row in load_jsonl(trace_path)):
+                bo_qua.append(f"{run_dir.name} (legacy adapter error)")
+                continue
         # Run DỞ DANG (bị giết giữa chừng, hết pin, Ctrl+C) thiếu retrieval.jsonl/qa.jsonl.
         # Bản cũ ném FileNotFoundError và CHẾT — kéo theo mọi run phía sau không được gộp,
         # nên báo cáo ra thiếu số mà KHÔNG BÁO GÌ. Đã thực sự xảy ra: một thí nghiệm bị
