@@ -304,6 +304,12 @@ QUERY_CACHE_MAX_SIZE = int(os.environ.get("QUERY_CACHE_MAX_SIZE", "200"))
 QUERY_CACHE_TTL_SEC = int(os.environ.get("CACHE_TTL_SEC", os.environ.get("QUERY_CACHE_TTL_SEC", "1800")))
 _query_cache: "OrderedDict[str, dict]" = OrderedDict()
 _query_cache_lock = threading.Lock()
+# Thế hệ cache câu trả lời. Mỗi lần dữ liệu nguồn đổi mà index.json KHÔNG đổi theo (xoá
+# mềm, xoá nguồn qua route mới) thì tăng số này: key mới mang thế hệ mới nên không trúng
+# entry cũ, và một query đang chạy (key thế hệ cũ) bị chặn ghi ở `_set_cached_query`.
+# ponytail: đếm trong tiến trình — production chạy MỘT tiến trình gunicorn (gthread x4,
+# xem .playbook backend-gthread-concurrency); thêm worker thì phải chuyển số này vào Redis.
+_query_cache_gen = 0
 
 # File lock để chặn rebuild đồng thời giữa nhiều gunicorn workers
 
@@ -378,6 +384,11 @@ def _make_query_cache_key(q: str, selected_sources: list, use_memory_tree: bool,
             "category": (f.get("category") or None),
             "language": (f.get("language") or None),
             "cache_scope": str(cache_scope or "public"),
+            # Phiên bản dữ liệu (chunk index + Memory Tree) và thế hệ cache lúc query BẮT
+            # ĐẦU. Dữ liệu đổi giữa chừng → key này không còn được ai tra nữa, và lượt ghi
+            # cuối query bị `_set_cached_query` chặn (GEN-06 / RET-04).
+            "index_version": llm_cache.index_version(),
+            "gen": _query_cache_gen,
         },
         ensure_ascii=False,
         sort_keys=True
@@ -403,20 +414,67 @@ def _get_cached_query(
         usage_attempt_id=usage_attempt_id,
     )
 
+def _cache_key_is_current(cache_key: str) -> bool:
+    """Key còn ứng với dữ liệu hiện tại không. Key không parse được / thiếu trường phiên
+    bản (key dạng cũ trong test) → coi là hiện hành, giữ hành vi cũ."""
+    try:
+        d = json.loads(cache_key)
+    except (TypeError, ValueError):
+        return True
+    if not isinstance(d, dict):
+        return True
+    if "gen" in d and d.get("gen") != _query_cache_gen:
+        return False
+    if "index_version" in d and d.get("index_version") != llm_cache.index_version():
+        return False
+    return True
+
+
+def invalidate_query_caches(reason: str) -> None:
+    """Quên mọi câu trả lời đã cache (L1 trong tiến trình + L2 Redis) khi dữ liệu nguồn đổi.
+
+    Gọi ở MỌI đường xoá/đổi nguồn. Tăng thế hệ trước rồi mới xoá, nên query đang chạy
+    (mang key thế hệ cũ) không ghi lại được entry vừa xoá."""
+    global _query_cache_gen
+    with _query_cache_lock:
+        _query_cache_gen += 1
+        n = len(_query_cache)
+        _query_cache.clear()
+    try:
+        llm_cache.invalidate_all()
+    except Exception:
+        pass
+    llm_cache.METRICS["l1_invalidations"] += 1
+    llm_cache.logger.info("[cache] event=query_cache_invalidated reason=%s l1_dropped=%d gen=%d",
+                          reason, n, _query_cache_gen)
+
+
 def _set_cached_query(cache_key: str, value: dict) -> None:
     # INVARIANT: answer rỗng không được vào L1 lẫn L2 — hit sau sẽ trả "Không có phản hồi."
     _p = value.get("payload") if isinstance(value, dict) else None
     if not (isinstance(_p, dict) and str(_p.get("answer") or "").strip()):
         llm_cache.METRICS["write_skipped_empty"] += 1
         return
+    # Query bắt đầu trước khi dữ liệu đổi: câu trả lời dựa trên dữ liệu cũ → không ghi.
+    if not _cache_key_is_current(cache_key):
+        llm_cache.METRICS["write_skipped_stale"] += 1
+        llm_cache.logger.info("[cache] event=cache_write_skipped_stale")
+        return
     with _query_cache_lock:
+        # Kiểm lại TRONG khoá: invalidate chen vào giữa lần kiểm trên và lần ghi này.
+        if not _cache_key_is_current(cache_key):
+            llm_cache.METRICS["write_skipped_stale"] += 1
+            return
         if cache_key in _query_cache:
             _query_cache.move_to_end(cache_key)
         _query_cache[cache_key] = {"ts": time.time(), "value": value}
         while len(_query_cache) > QUERY_CACHE_MAX_SIZE:
             _query_cache.popitem(last=False)
     # L2: ghi semantic cache (chỉ khi classify_risk cho phép) — fire-and-forget, fail-open.
-    llm_cache.semantic_store(cache_key, value)
+    # ponytail: còn một khe nhỏ giữa khoá trên và lượt ghi Redis này; Redis không có trên
+    # production. Bật Redis thì đưa thế hệ vào bucket của llm_cache.
+    if _cache_key_is_current(cache_key):
+        llm_cache.semantic_store(cache_key, value)
 
 
 # ============================================================================
@@ -3031,6 +3089,7 @@ def api_documents_delete(document_id: str):
         return err
     from app.domains.documents import repository as _docs
     _docs.soft_delete(document_id)
+    invalidate_query_caches("document_soft_delete")
     return jsonify({"document_id": document_id, "status": "deleted"})
 
 
@@ -3458,8 +3517,9 @@ def api_documents_bulk():
     scope = uid if _auth_protect_enabled() else None
 
     if hanh_dong == "delete":
-        return jsonify({"updated": _docs.bulk_soft_delete(ids, user_id=scope),
-                        "action": hanh_dong})
+        updated = _docs.bulk_soft_delete(ids, user_id=scope)
+        invalidate_query_caches("document_bulk_soft_delete")
+        return jsonify({"updated": updated, "action": hanh_dong})
 
     kw = {}
     if hanh_dong in ("pin", "unpin"):
@@ -4910,7 +4970,7 @@ def query():
 
             # Conversation Context Layer (flag-gated): replace the unscoped session
             # history with source-scoped, reset-aware turns so context never leaks
-            # across documents and respects Clear-context. Fail-open to the legacy history.
+            # across documents and respects Clear-context. Builder error → empty history (fail closed).
             conv_ctx = None
             conv_sch = None
             if _conversation_enabled() and not (conv_enforce and not req_user_id):
@@ -4930,6 +4990,12 @@ def query():
                         history = []  # no same-scope context → treat as standalone (no leak)
                 except Exception:
                     conv_ctx = None
+                    # SEC-06: fail CLOSED. Lịch sử phiên cũ ở trên chỉ lọc theo session +
+                    # user, không theo nguồn đang chọn hay mốc Clear-context; giữ nó khi
+                    # builder lỗi là đưa lượt hỏi về tài liệu khác vào prompt. Mất ngữ cảnh
+                    # follow-up một lượt rẻ hơn lẫn tài liệu.
+                    history = []
+                    llm_cache.logger.warning("[conversation] event=context_builder_failed_fail_closed")
 
             # Phase C: rewrite the follow-up into a standalone question for retrieval.
             # Original question is preserved for answer generation. Fail-open to original.
@@ -5640,12 +5706,9 @@ def delete_source():
             except Exception as e:
                 print("delete_source_from_index failed:", stored, e)
 
-        # Cache Redis: index_version (mtime index.json) đã đổi nên entry cũ tự orphan;
-        # xoá chủ động thêm cho chắc (best-effort, fail-open).
-        try:
-            llm_cache.invalidate_all()
-        except Exception as e:
-            print("cache invalidate failed:", e)
+        # Cache câu trả lời L1 + L2. Bản cũ chỉ xoá Redis (không có trên production) và để
+        # L1 trong tiến trình sống tiếp (GEN-06).
+        invalidate_query_caches("delete_source")
 
         # Dọn bản ghi documents cùng canonical stem (+ file gốc local và trên Storage).
         try:
@@ -6874,6 +6937,10 @@ def delete_source_v2(source_id: str):
         # 5️⃣ DELETE REGISTRY
         registry_deleted = _delete_registry_entry(source_id)
 
+        # Cache câu trả lời: route FE mặc định này từng KHÔNG xoá L1 lẫn L2 (SEC-08), nên
+        # câu trả lời trích từ tài liệu vừa xoá còn sống tới 30 phút.
+        invalidate_query_caches("delete_source_v2")
+
         # 6️⃣ DELETE MINDMAPS liên quan tới source (best-effort)
         try:
             mindmap_store.delete_by_source(source_stem)
@@ -6908,6 +6975,8 @@ def delete_source_v2(source_id: str):
         import traceback
         traceback.print_exc()
         print(f"❌ [Delete] Lỗi khi xóa source {source_id}, đang rollback...")
+        # Xoá dở dang vẫn có thể đã gỡ chunk/cây: quên cache để không phục vụ trạng thái lai.
+        invalidate_query_caches("delete_source_v2_failed")
         
         for orig, bak in backups:
             try:

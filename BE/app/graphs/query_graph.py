@@ -73,6 +73,59 @@ def run_with_timeout(fn: Callable[[], Any], timeout: float, *, propagate_ctx: bo
         ex.shutdown(wait=False)
 
 
+def _project_parallel(state: dict, idxs: list[int]) -> dict:
+    """Áp CÙNG MỘT hoán vị/lọc `idxs` lên mọi danh sách song song với `retrieved_chunks`.
+
+    `retrieved_chunks`, `retrieved_chunk_ids`, `retrieved_stems`, `rerank_scores` là các
+    list khớp nhau theo vị trí; `_attach_evidence` (main.py) đọc chúng theo cùng chỉ số
+    `i` để dựng khung "Bằng chứng". Node nào sắp lại chunk mà quên sắp lại một list —
+    như rerank từng làm với `retrieved_stems` (POST-01) — là gắn nhầm tên tài liệu cho
+    đoạn trích. Mọi node lọc/sắp chunk đi qua đây.
+
+    Một list phụ dài KHÁC `retrieved_chunks` thì đã lệch từ trước; chiếu nó theo chỉ số
+    chỉ đổi lỗi này lấy lỗi khác, nên trả `[]` (không biết) thay vì một ánh xạ sai.
+    `retrieved_sources` dựng lại từ stems đã chiếu (thứ tự xuất hiện, không trùng)."""
+    chunks = state.get("retrieved_chunks") or []
+    n = len(chunks)
+    out: dict = {"retrieved_chunks": [chunks[i] for i in idxs]}
+    for key in ("retrieved_chunk_ids", "retrieved_stems", "rerank_scores"):
+        seq = state.get(key)
+        if not isinstance(seq, list) or not seq:
+            if key != "rerank_scores":
+                out[key] = []
+            continue
+        if len(seq) != n:
+            _log.warning("[project] %s có %d phần tử, retrieved_chunks có %d → bỏ (không chiếu lệch)",
+                         key, len(seq), n)
+            out[key] = []
+            continue
+        out[key] = [seq[i] for i in idxs]
+    stems = out.get("retrieved_stems") or []
+    sources: list[str] = []
+    for s in stems:
+        s = (s or "").strip()
+        if s and s not in sources:
+            sources.append(s)
+    if stems:
+        out["retrieved_sources"] = sources
+    return out
+
+
+def _valid_unique_indices(ranked, n: int) -> list[int]:
+    """Chỉ số hợp lệ, không trùng, giữ thứ tự reranker trả về."""
+    seen: set[int] = set()
+    idxs: list[int] = []
+    for item in ranked or []:
+        try:
+            i = int(item[0])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if 0 <= i < n and i not in seen:
+            seen.add(i)
+            idxs.append(i)
+    return idxs
+
+
 def build_query_graph(
     *,
     data_dir: Path,
@@ -356,7 +409,16 @@ def build_query_graph(
             if not retrieved:
                 payload = {"answer": "Không tìm thấy dữ liệu phù hợp trong file đã chọn."}
                 log_node_event(state["job_id"], "RetrieveFAISS", "ok", t.ms(), {"chunks": 0})
-                return {**state, "payload": payload, "status_code": 200, "done": True, "progress": 20, "current_node": "RetrieveFAISS"}
+                # GEN-05: câu này KHÔNG được cache. Nó không rỗng nên lọt qua cổng "answer
+                # rỗng" ở Finalize; tài liệu vừa tải/đang index xong là hỏi lại sẽ có kết
+                # quả, nhưng cache 30 phút giữ "không tìm thấy". Xoá luôn các list truy hồi
+                # của lượt trước (CRAG rewrite → retrieve lại rỗng) để provenance không mang
+                # chunk id cũ.
+                return {**state, "payload": payload, "status_code": 200, "done": True,
+                        "cache_write_allowed": False, "runtime_path": "retrieval_empty",
+                        "retrieved_chunks": [], "retrieved_chunk_ids": [], "retrieved_stems": [],
+                        "retrieved_sources": [], "rerank_scores": [],
+                        "progress": 20, "current_node": "RetrieveFAISS"}
 
             chunks_with_citation: list[str] = []
             chunk_ids: list[int] = []
@@ -418,84 +480,78 @@ def build_query_graph(
                     or (state.get("standalone_question") or "").strip()
                     or state["q"]
                 )
-                kwargs = {"top_n": RERANK_TOP_N}
-                try:
-                    parameters = inspect.signature(rerank.rerank_texts).parameters.values()
-                    accepts_usage = any(
-                        item.name == "usage_context" or item.kind == item.VAR_KEYWORD
-                        for item in parameters
-                    )
-                except (TypeError, ValueError):
-                    accepts_usage = False
-                if accepts_usage:
-                    kwargs.update({
-                        "usage_context": _usage_context(state),
-                        "attempt_prefix": f"query-rerank:{int(state.get('retry_count') or 0)}",
-                    })
-                return rerank.rerank_texts(retrieval_q, chunks, **kwargs)
+                return rerank.rerank_texts_with_status(
+                    retrieval_q, chunks, top_n=RERANK_TOP_N,
+                    usage_context=_usage_context(state),
+                    attempt_prefix=f"query-rerank:{int(state.get('retry_count') or 0)}",
+                )
 
-            scored_ok = True
             try:
-                ranked = run_with_timeout(_do_rerank, RERANK_TIMEOUT)
+                ranked, status, score_kind = run_with_timeout(_do_rerank, RERANK_TIMEOUT)
             except TimeoutError:
                 # Quá hạn → giữ nguyên thứ tự, chỉ cắt top_n (không làm hỏng câu trả lời).
                 ranked = [(i, 0.0) for i in range(min(RERANK_TOP_N, len(chunks)))]
-                scored_ok = False  # điểm 0.0 giả → KHÔNG dùng cho CRAG grade
+                status, score_kind = rerank.RERANK_FALLBACK, rerank.SCORE_LOGIT
 
-            idxs = [i for i, _ in ranked if 0 <= i < len(chunks)]
-            kept = [chunks[i] for i in idxs]
-            kept_stems = [stems[i] for i in idxs if i < len(stems)] if stems else []
-            kept_ids = [chunk_ids[i] for i in idxs if i < len(chunk_ids)] if chunk_ids else []
-
+            idxs = _valid_unique_indices(ranked, len(chunks))
+            if not idxs:
+                # Reranker trả toàn chỉ số hỏng: coi như không chạy được, giữ thứ tự gốc.
+                idxs = list(range(min(RERANK_TOP_N, len(chunks))))
+                status = rerank.RERANK_FALLBACK
+            # Điểm chỉ có nghĩa khi reranker thật sự chạy. Các trạng thái khác mang điểm 0.0
+            # của IdentityReranker; đưa nó vào CRAG grade (sigmoid(0)=0.5 ≥ ngưỡng) là bịa
+            # ra "liên quan" (POST-07). Điểm được đưa về [0,1] theo ĐÚNG thang của backend.
+            score_by_idx: dict[int, float] = {}
+            if status == rerank.RERANK_APPLIED:
+                for item in ranked:
+                    try:
+                        i = int(item[0])
+                    except (TypeError, ValueError, IndexError):
+                        continue
+                    if i not in score_by_idx:
+                        score_by_idx[i] = rerank.to_unit_interval(item[1], score_kind)
+            # Một hoán vị cho mọi list song song (POST-01): chunk, id, stem, điểm.
+            proj = _project_parallel(
+                {**state, "rerank_scores": [score_by_idx.get(i, 0.0) for i in range(len(chunks))]
+                 if score_by_idx else []},
+                idxs,
+            )
             patch: dict = {
-                "retrieved_chunks": kept,
-                "retrieved_chunk_ids": kept_ids,
-                "rerank_status": "applied" if scored_ok else "fallback",
+                **proj,
+                "rerank_scores": proj.get("rerank_scores", []) if score_by_idx else [],
+                "rerank_status": status,
                 "progress": 35,
                 "current_node": "RerankDocuments",
                 "error": None,
             }
-            # Điểm cross-encoder (logit) → sigmoid về (0,1) cho CRAG grade dùng lại
-            # (sau rerank chunk là str nên grade mất vector/bm25 score). Bỏ qua khi timeout.
-            if scored_ok:
-                patch["rerank_scores"] = [
-                    1.0 / (1.0 + math.exp(-float(s)))
-                    for i, s in ranked if 0 <= i < len(chunks)
-                ]
-            # Sau khi lọc, nguồn có thể thu hẹp → cập nhật lại danh sách hiển thị.
-            if kept_stems:
-                sources: list[str] = []
-                for s in kept_stems:
-                    s = (s or "").strip()
-                    if s and s not in sources:
-                        sources.append(s)
-                patch["retrieved_sources"] = sources
 
             # `status` là thứ QUAN TRỌNG NHẤT ở đây mà log cũ bỏ sót: "fallback" nghĩa
-            # là rerank đã chạm hạn giờ và thứ hạng giữ nguyên như trước — tức node
+            # là rerank đã chạm hạn giờ / lỗi và thứ hạng giữ nguyên như trước — tức node
             # tốn trọn thời gian mà không đổi gì. Không ghi thì nhìn log không tài nào
             # phân biệt được với một lượt rerank thành công.
             log_node_event(
                 state["job_id"], "RerankDocuments", "ok", t.ms(),
                 {
                     "candidates": len(chunks),
-                    "kept": len(kept),
+                    "kept": len(patch["retrieved_chunks"]),
                     "backend": _s.rerank_backend,
-                    "status": patch["rerank_status"],
+                    "status": status,
+                    "score_kind": score_kind,
                     "timeout_sec": RERANK_TIMEOUT,
                 },
             )
             return {**state, **patch}
         except Exception as e:
-            # Rerank lỗi KHÔNG fail pipeline — giữ ứng viên đầu, cắt top_n.
+            # Rerank lỗi KHÔNG fail pipeline — giữ ứng viên đầu, cắt top_n, cùng một phép cắt
+            # cho mọi list song song.
             log_node_event(state["job_id"], "RerankDocuments", "error", t.ms(), {"error": str(e)})
+            proj = _project_parallel({**state, "rerank_scores": []},
+                                     list(range(min(RERANK_TOP_N, len(chunks)))))
             return {
                 **state,
-                "retrieved_chunks": chunks[:RERANK_TOP_N],
-                "retrieved_stems": stems[:RERANK_TOP_N],
-                "retrieved_chunk_ids": chunk_ids[:RERANK_TOP_N],
+                **proj,
                 "rerank_scores": [],
-                "rerank_status": "fallback",
+                "rerank_status": rerank.RERANK_FAILED,
                 "progress": 35,
                 "current_node": "RerankDocuments",
                 "error": None,
@@ -510,7 +566,10 @@ def build_query_graph(
         chunk_ids = state.get("retrieved_chunk_ids") or []
         try:
             _set_job(state["job_id"], progress=42, current_node="VerifyContext")
-            texts = [str(c) for c in chunks if c]
+            # `texts` bỏ chunk rỗng, nên chỉ số trong `texts` KHÁC chỉ số trong `chunks`;
+            # `text_pos[k]` đổi ngược về chỉ số chunk trước khi chiếu các list song song.
+            text_pos = [i for i, c in enumerate(chunks) if c]
+            texts = [str(chunks[i]) for i in text_pos]
             if len(texts) < 2:
                 return {**state, "progress": 42, "current_node": "VerifyContext", "error": None}
 
@@ -536,36 +595,22 @@ def build_query_graph(
                 log_node_event(state["job_id"], "VerifyContext", "ok", t.ms(), {"conflicts": 0})
                 return {**state, "context_conflicts": [], "nli_status": "fallback" if nli_timed_out else "applied", "progress": 42, "current_node": "VerifyContext", "error": None}
 
-            keep = nli.resolve_conflicts(len(texts), conflicts)
-            kept = [texts[i] for i in keep]
-            kept_stems = [stems[i] for i in keep if i < len(stems)] if stems else []
-            kept_ids = [chunk_ids[i] for i in keep if i < len(chunk_ids)] if chunk_ids else []
+            keep = [text_pos[k] for k in nli.resolve_conflicts(len(texts), conflicts)
+                    if 0 <= k < len(texts)]
 
+            # Một phép lọc cho mọi list song song (chunk, id, stem, rerank_scores).
             patch: dict = {
-                "retrieved_chunks": kept,
-                "retrieved_chunk_ids": kept_ids,
+                **_project_parallel(state, keep),
                 "context_conflicts": conflicts,
                 "nli_status": "applied",
                 "progress": 42,
                 "current_node": "VerifyContext",
                 "error": None,
             }
-            # Giữ rerank_scores khớp 1-1 với chunk còn lại (CRAG grade dựa vào độ dài khớp).
-            prev_scores = state.get("rerank_scores")
-            if isinstance(prev_scores, list) and len(prev_scores) == len(texts):
-                patch["rerank_scores"] = [prev_scores[i] for i in keep]
-            if kept_stems:
-                sources: list[str] = []
-                for s in kept_stems:
-                    s = (s or "").strip()
-                    if s and s not in sources:
-                        sources.append(s)
-                patch["retrieved_stems"] = kept_stems
-                patch["retrieved_sources"] = sources
 
             log_node_event(
                 state["job_id"], "VerifyContext", "ok", t.ms(),
-                {"conflicts": len(conflicts), "dropped": len(texts) - len(kept)},
+                {"conflicts": len(conflicts), "dropped": len(chunks) - len(patch["retrieved_chunks"])},
             )
             return {**state, **patch}
         except Exception as e:
@@ -775,6 +820,18 @@ def build_query_graph(
         _ans = str(payload.get("answer") or "").strip() if isinstance(payload, dict) else ""
         if state.get("gen_fallback"):
             _ans = ""  # message chẩn đoán không được cache — coi như rỗng ở tầng ghi
+        # Câu trả lời không dựa trên chunk nào thì không cache: nó là thông điệp hệ thống
+        # (không tìm thấy, lỗi đã dịch) chứ không phải tri thức từ tài liệu. Riêng cache hit
+        # ghi lại chính entry đã qua cổng này từ trước.
+        _prov = state.get("evaluation_provenance")
+        _ev_ids = (_prov.get("chunk_ids") if isinstance(_prov, dict) else None) \
+            or state.get("retrieved_chunk_ids") or []
+        _skip_no_ev = bool(_ans) and state.get("runtime_path") != "cache" and not _ev_ids
+        if _skip_no_ev:
+            llm_cache.METRICS["write_skipped_no_evidence"] += 1
+            llm_cache.logger.info("[cache] event=cache_write_skipped_no_evidence path=%s",
+                                  state.get("runtime_path") or "unknown")
+            _ans = ""
         if cache_key and not state.get("crag_fallback") and state.get("cache_write_allowed", True):
             if _ans:
                 try:
@@ -791,7 +848,7 @@ def build_query_graph(
                 except Exception:
                     llm_cache.METRICS["write_failed"] += 1
                     llm_cache.logger.info("[cache] event=cache_write_failed stage=finalize")
-            elif isinstance(payload, dict):
+            elif isinstance(payload, dict) and not _skip_no_ev:
                 llm_cache.METRICS["write_skipped_empty"] += 1
                 llm_cache.logger.info("[cache] event=cache_write_skipped_empty_answer q=%r", str(state.get("q", ""))[:80])
         log_node_event(state["job_id"], "Finalize", "ok", 0.0)
@@ -889,6 +946,9 @@ def build_query_graph(
                 "rewritten_query": new_q or original_q,
                 "rewrite_count": rc + 1,
                 "retrieved_chunks": [],
+                # Từng thiếu ở nhánh này (nhánh except thì có): chunk id của lượt trước
+                # sống sót vào provenance nếu lượt truy hồi sau rỗng.
+                "retrieved_chunk_ids": [],
                 "retrieved_sources": [],
                 "retrieved_stems": [],
                 "rerank_scores": [],
