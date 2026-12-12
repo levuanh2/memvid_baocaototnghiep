@@ -20,6 +20,13 @@ def _scope(*stems):
                                            auth_protected=True).to_dict()
 
 
+def _scoped(q, *stems, **over):
+    """A state shaped like the /query route builds it (PR-R3-02): the scope, the same
+    resolved stems as selected_sources, and the user's cache scope."""
+    return init_state(q, authorized_scope=_scope(*stems), selected_sources=list(stems),
+                      cache_scope="user-1", **over)
+
+
 def _roundtrip(data):
     scope = AuthorizedScope.from_json(data["scope"])
     items = tuple(EvidenceItem(**item) for item in data["items"])
@@ -41,7 +48,7 @@ def _chunks():
 def _run_scoped(monkeypatch, **flags):
     base_env(monkeypatch, RAG_EVIDENCE_SET="1", **flags)
     g, _ = build(retriever_chunks=_chunks())
-    return run(g, init_state("q", authorized_scope=_scope("doc_alpha", "doc_beta")))
+    return run(g, _scoped("q", "doc_alpha", "doc_beta"))
 
 
 def test_retrieval_parity_and_flag_absence(monkeypatch):
@@ -94,7 +101,7 @@ def test_graph_rerank_and_nli_hooks(monkeypatch):
     monkeypatch.setattr(nli, "detect_conflicts", lambda *a, **k: [(0, 1, 0.99)])
     monkeypatch.setattr(nli, "resolve_conflicts", lambda *a, **k: [0])
     g, _ = build(retriever_chunks=_chunks())
-    out = run(g, init_state("q", authorized_scope=_scope("doc_alpha", "doc_beta")))
+    out = run(g, _scoped("q", "doc_alpha", "doc_beta"))
     assert out["retrieved_chunk_ids"] == [2]
     _assert_parity(out, "rerank")
     assert out["evidence_set"]["items"][0]["rerank_score"] == pytest.approx(0.9)
@@ -105,7 +112,7 @@ def test_memory_hit_parity(monkeypatch):
     answer = {"answer": "tree answer", "evidence_chunk_ids": ["7"],
               "evidence": [{"chunk_id": "7", "stem": "doc_alpha", "text": "memory text"}]}
     g, _ = build(query_with_memory_tree=lambda *a, **k: answer)
-    out = run(g, init_state("q", use_memory_tree=True, authorized_scope=_scope("doc_alpha")))
+    out = run(g, _scoped("q", "doc_alpha", use_memory_tree=True))
     assert out["runtime_path"] == "memory_tree"
     _assert_parity(out, "memory")
 
@@ -114,7 +121,7 @@ def test_out_of_scope_is_non_fatal_and_redacted(monkeypatch, caplog):
     base_env(monkeypatch, RAG_EVIDENCE_SET="1")
     g, _ = build(retriever_chunks=[StubChunk("private chunk text", "doc_beta", 2)])
     with caplog.at_level(logging.WARNING):
-        out = run(g, init_state("q", authorized_scope=_scope("doc_alpha")))
+        out = run(g, _scoped("q", "doc_alpha"))
     assert out["evidence_set"] is None
     assert out["retrieved_chunks"] == ["private chunk text"]
     assert out["retrieved_stems"] == ["doc_beta"]
@@ -126,11 +133,11 @@ def test_negative_control_without_graph_hook(monkeypatch):
     base_env(monkeypatch, RAG_EVIDENCE_SET="1")
     monkeypatch.setattr(HybridRetrieverAdapter, "project", staticmethod(lambda state: None))
     g, _ = build(retriever_chunks=_chunks())
-    out = run(g, init_state("q", authorized_scope=_scope("doc_alpha", "doc_beta")))
+    out = run(g, _scoped("q", "doc_alpha", "doc_beta"))
     with pytest.raises(KeyError, match="evidence_set"):
         _assert_parity(out, "retrieval")
     g, _ = build(retriever_chunks=[StubChunk("private chunk text", "doc_beta", 2)])
-    out = run(g, init_state("q", authorized_scope=_scope("doc_alpha")), thread_id="negative-scope")
+    out = run(g, _scoped("q", "doc_alpha"), thread_id="negative-scope")
     with pytest.raises(KeyError, match="evidence_set"):
         assert out["evidence_set"] is None
 
@@ -164,7 +171,7 @@ def test_checkpoint_persists_evidence(monkeypatch, tmp_path, memory):
     saver = MemorySaver() if memory else sqlite_saver_from_path(tmp_path / "pr3.sqlite")
     monkeypatch.setattr(qg, "sqlite_saver_from_path", lambda path: saver)
     g, _ = build(retriever_chunks=_chunks())
-    state = init_state("q", authorized_scope=_scope("doc_alpha", "doc_beta"))
+    state = _scoped("q", "doc_alpha", "doc_beta")
     cfg = {"configurable": {"thread_id": f"pr3-{memory}"}}
     out = g.invoke(state, config=cfg)
     saved = g.get_state(cfg).values
@@ -177,7 +184,7 @@ def test_checkpoint_persists_evidence(monkeypatch, tmp_path, memory):
 
 
 def test_hitl_resume_matches_off(monkeypatch):
-    state = init_state("q", authorized_scope=_scope("doc_alpha", "doc_beta"))
+    state = _scoped("q", "doc_alpha", "doc_beta")
     base_env(monkeypatch, RAG_EVIDENCE_SET="1", HITL_ENABLED="0")
     off, _ = build(retriever_chunks=_chunks())
     expected = run(off, state)
@@ -213,7 +220,7 @@ def test_non_canonical_stems_still_project(monkeypatch):
     base_env(monkeypatch, RAG_EVIDENCE_SET="1")
     g, _ = build(retriever_chunks=[StubChunk("alpha", "Doc Alpha.pdf", 1),
                                    StubChunk("beta", "Doc Alpha.pdf", 2)])
-    out = run(g, init_state("q", authorized_scope=_scope("Doc Alpha.pdf")))
+    out = run(g, _scoped("q", "Doc Alpha.pdf"))
     ev = out["evidence_set"]
     assert ev is not None and ev["stage"] == "retrieval"
     assert [i["source_stem"] for i in ev["items"]] == [canonical_source_stem(s) for s in out["retrieved_stems"]]
