@@ -153,9 +153,9 @@ def build_query_graph(
     # Thiếu (test cũ, caller cũ) thì dùng `query_with_memory_tree` một phát như trước.
     find_memory_candidates: Callable[..., Any] | None = None,
     answer_from_memory: Callable[..., Any] | None = None,
-    log_sink: Callable[..., Any] = log_node_event,
-    retrieval_cache_get: Callable[..., Any] = llm_cache.retrieval_get,
-    retrieval_cache_put: Callable[..., Any] = llm_cache.retrieval_put,
+    log_sink: Callable[..., Any] | None = None,
+    retrieval_cache_get: Callable[..., Any] | None = None,
+    retrieval_cache_put: Callable[..., Any] | None = None,
     checkpointer_factory: Callable[[Path], Any] | None = None,
     cache_facade: Any = llm_cache,
     usage_context_factory: Callable[[Any], Any] | None = None,
@@ -168,6 +168,19 @@ def build_query_graph(
 
     Giữ nguyên API contract bằng cách trả về (payload, status_code) qua state["payload"]/state["status_code"].
     """
+    # Default = production, LATE-bound like the original code: the global name is looked
+    # up at call time, so a reload of llm_cache or a monkeypatch of log_node_event still
+    # takes effect. Binding the function object as a parameter default froze it at
+    # import time (full-suite regression found before review).
+    if log_sink is None:
+        def log_sink(*a: Any, **k: Any) -> Any:
+            return log_node_event(*a, **k)
+    if retrieval_cache_get is None:
+        def retrieval_cache_get(*a: Any, **k: Any) -> Any:
+            return llm_cache.retrieval_get(*a, **k)
+    if retrieval_cache_put is None:
+        def retrieval_cache_put(*a: Any, **k: Any) -> Any:
+            return llm_cache.retrieval_put(*a, **k)
 
     def _usage_context(state: dict):
         from app.domains.usage import UsageReservationContext

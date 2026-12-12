@@ -118,9 +118,10 @@ def test_graph_adapter_matches_direct_graph(tmp_path, monkeypatch):
 def test_production_defaults_preserve_dependencies_and_node_set(tmp_path, monkeypatch):
     base_env(monkeypatch)
     sig = inspect.signature(qg.build_query_graph)
-    assert sig.parameters["log_sink"].default is log_node_event
-    assert sig.parameters["retrieval_cache_get"].default is llm_cache.retrieval_get
-    assert sig.parameters["retrieval_cache_put"].default is llm_cache.retrieval_put
+    # Defaults are None and resolve to the production globals at CALL time.
+    assert sig.parameters["log_sink"].default is None
+    assert sig.parameters["retrieval_cache_get"].default is None
+    assert sig.parameters["retrieval_cache_put"].default is None
     assert sig.parameters["cache_facade"].default is llm_cache
     g1, _ = build()
     g2, _ = build(log_sink=log_node_event, retrieval_cache_get=llm_cache.retrieval_get,
@@ -172,3 +173,15 @@ def test_runner_graph_pipeline_still_requires_preflight(tmp_path, monkeypatch):
     assert runner.main(["run", "--config", str(config), "--dataset", str(dataset),
                         "--reports-root", str(tmp_path / "reports"), "--pipeline", "graph"]) == 2
     assert not started
+
+
+def test_default_sinks_are_late_bound(monkeypatch):
+    """A monkeypatch of the production log/retrieval-cache functions AFTER the graph is
+    built must still be honoured, as it was before the DI seam."""
+    base_env(monkeypatch)
+    g, _ = build(retriever_chunks=[StubChunk("alpha", "doc_alpha", 1)])
+    calls = {"log": 0, "get": 0}
+    monkeypatch.setattr(qg, "log_node_event", lambda *a, **k: calls.__setitem__("log", calls["log"] + 1))
+    monkeypatch.setattr(llm_cache, "retrieval_get", lambda *a, **k: calls.__setitem__("get", calls["get"] + 1))
+    run(g, init_state("q"))
+    assert calls["log"] > 0
