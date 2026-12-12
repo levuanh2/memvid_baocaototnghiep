@@ -67,7 +67,7 @@ def mo_ta() -> str:
 
 # Lowest torch with the known weights_only unpickler fixes (CVE-2025-32434 in 2.6.0,
 # CVE-2026-24747 in 2.10.0). Newer bypasses may exist; verify weight hashes regardless.
-_BIN_WEIGHTS_MIN_TORCH = (2, 10)
+_BIN_WEIGHTS_MIN_TORCH = "2.10.0"
 
 
 def use_safetensors_flag() -> bool | None:
@@ -91,7 +91,9 @@ def use_safetensors_flag() -> bool | None:
         return True
     try:
         import torch
-        major, minor = (int(x) for x in torch.__version__.split("+")[0].split(".")[:2])
+        from packaging.version import Version
+        # PEP 440 order: 2.10.0a0+git... (a build before the fix) < 2.10.0 <= 2.10.0+cpu.
+        patched = Version(str(torch.__version__)) >= Version(_BIN_WEIGHTS_MIN_TORCH)
     except Exception:
         return True
-    return None if (major, minor) >= _BIN_WEIGHTS_MIN_TORCH else True
+    return None if patched else True

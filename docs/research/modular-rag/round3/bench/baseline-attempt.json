@@ -30,17 +30,24 @@
     }
   },
   "hash_verification": {"status": "NOT RUN", "reason": "no listing from HF and no files on disk"},
+  "if_models_were_present": "only verify_model_snapshot.py, the model loads and the unit suite would run; every E0-E3 arm still stops at the dataset, index and generator blockers",
   "dataset": {
-    "status": "NOT AVAILABLE",
+    "status": "NOT RUNNABLE",
     "expected_path": "reports/evaluation/datasets/corpus_v1",
     "facts": [
       "reports/ is gitignored (.gitignore line 105)",
-      "git log --all -- 'reports/evaluation/*' and -- '*corpus_v1*' return no commit",
-      "find / -name 'corpus_v1*' or 'representation_qrels.jsonl' or 'E0_bm25.yaml' finds nothing outside pytest temp dirs"
+      "corrected after review of 48b6151: the first record said no commit touches reports/evaluation; the authoring clone was shallow. After git fetch --unshallow, root commit b18c795de598c748683dce4a3e43f8c8cde50ab0 (2026-08-20) holds 77 paths under reports/evaluation/, removed by f3d34fe9d0dcae8b01c52840fbdeb13e97ec3932 (2026-08-24)",
+      "b18c795 configs: 13 YAML (E0-E7, R0-R2, source_tags_on/off); E0-E3 all use index_dir reports/evaluation/indexes/R2_late, split test, seed 20260811, generator qwen2.5:7b-instruct",
+      "b18c795 corpus_v1: 42 files; queries.jsonl 55 rows (30 test, 25 development); canonical_evidence_spans 89; citation_annotations 77; representation_qrels.jsonl empty; extracted corpus text in canonical_documents.jsonl (3 docs) and source_units.jsonl (172 units)",
+      "label provenance contradictory: rows say annotation_status human_validated, reviewer R1; human_validation_status.json says not_started with 0 human-validated queries; not verified in Round 3",
+      "never committed in any of 477 remote refs: data/input_docs (the 2 PDF and 1 DOCX sources) and reports/evaluation/indexes (no *.faiss anywhere)",
+      "restored copy (scratch dir outside the repo, not committed): preflight.check_dataset_hashes -> PreflightError INVALID 'research dataset is not frozen' (manifest status corpus_frozen_annotation_in_progress, freeze_blocked true, dataset_hash null); validate_dataset passes",
+      "index_builder.build needs the source files (sha256-checked) and bge-m3 for late chunking; it does not index canonical_text directly",
+      "find / -name 'corpus_v1*' or 'representation_qrels.jsonl' or 'E0_bm25.yaml' finds nothing outside pytest temp dirs and the scratch restore"
     ]
   },
   "experiments": {
-    "E0_bm25": {"status": "NOT RUN", "reasons": ["corpus_v1 dataset, R1 index and E0 config are not in git or on this machine", "no local Ollama generator; preflight requires it"]},
+    "E0_bm25": {"status": "NOT RUN", "reasons": ["corpus_v1 labels and the E0 config exist only in root commit b18c795; preflight rejects that dataset as not frozen", "index R2_late was never committed and cannot be built without the uncommitted source documents", "no local Ollama generator; preflight requires it"]},
     "E1_faiss": {"status": "NOT RUN", "reasons": ["as E0", "bge-m3 not downloadable here"]},
     "E2_hybrid": {"status": "NOT RUN", "reasons": ["as E1"]},
     "E3_rerank": {"status": "NOT RUN", "reasons": ["as E1", "bge-reranker-v2-m3 not downloadable here"]},
