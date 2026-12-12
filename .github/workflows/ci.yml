@@ -26,8 +26,10 @@ on:
 #   deploy_gate (only the current main SHA deploys).
 # - integ/modular-rag pushes: also one group per commit, so a quick second merge
 #   never cancels the run that is the CI evidence for the first merged SHA.
+#   The group is prefixed integ- so a commit that later lands on main
+#   (same SHA) never queues behind, or is cancelled by, its integ run.
 concurrency:
-  group: ${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || (github.event_name == 'push' && github.ref == 'refs/heads/integ/modular-rag')) && github.sha || github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || ((github.event_name == 'push' && github.ref == 'refs/heads/integ/modular-rag') && format('integ-{0}', github.sha) || github.ref) }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !(github.event_name == 'push' && github.ref == 'refs/heads/integ/modular-rag') }}
 
 permissions:

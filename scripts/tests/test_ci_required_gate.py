@@ -288,6 +288,14 @@ class IntegPushNeverDeploys(unittest.TestCase):
         self.assertIsNotNone(m, "ci.yml push trigger not found")
         self.assertEqual(json.loads(m.group(1)), ["main", "integ/modular-rag"])
 
+    def test_integ_concurrency_group_is_separate_from_main(self):
+        with open(os.path.join(ROOT, ".github", "workflows", "ci.yml"), encoding="utf-8") as f:
+            wf = f.read()
+        line = next(l for l in wf.splitlines() if l.strip().startswith("group:"))
+        # main keeps its pre-Round-3 group (CI-<sha>); integ pushes get CI-integ-<sha>.
+        self.assertIn("github.ref == 'refs/heads/main' && github.sha ||", line)
+        self.assertIn("format('integ-{0}', github.sha)", line)
+
     def test_deploy_workflow_triggers_on_main_only(self):
         with open(os.path.join(ROOT, ".github", "workflows", "deploy.yml"), encoding="utf-8") as fh:
             text = fh.read()
