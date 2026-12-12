@@ -71,11 +71,11 @@
     "why": 20
   },
   "candidate_artifact_document_count": 0,
-  "candidate_claim_count": 401,
+  "candidate_claim_count": 400,
   "candidate_contradiction_pair_count": 4,
-  "candidate_package_hash": "f2d665fc69df954a30646a56d3d46c21fbf923db5dcd02f1b3890c4b251afb02",
+  "candidate_package_hash": "ac08a207e73274330e624529f828d1b8c49dba1292105a48b7562378473ebe77",
   "candidate_query_count": 300,
-  "candidate_span_count": 435,
+  "candidate_span_count": 490,
   "dataset_id": "corpus_v2",
   "dataset_version": "corpus_v2-candidate.1",
   "document_distribution": {

@@ -1,6 +1,6 @@
 # Dataset v2 (`corpus_v2`): annotation guide and rubric for human reviewers
 
-- **Base SHA:** `08a088a1f0ebef2156d09d7facbc74018debcd6e` (`integ/modular-rag`) · **Branch:** `feat/mr-r3-dataset-v2` · **Date:** 2026-12-12
+- **Base SHA:** `08a088a1f0ebef2156d09d7facbc74018debcd6e` (`integ/modular-rag`) · **Branch:** `feat/mr-r3-dataset-v2` · **Date:** 2026-12-12 · **Revised:** after the PR #306 review (cross-document import, false-premise contract, claim support)
 - **Package:** `BE/evaluation/datasets/corpus_v2/` (built by `BE/evaluation/scripts/build_corpus_v2.py`)
 - **Status of every label:** AI-generated (`label_source = "ai"`). Nothing is human-validated yet. This guide is for the people who will review it.
 
@@ -12,6 +12,7 @@ Review order:
 
 1. **Priority batch first:** `review_priority_batch.csv` (156 items, `review_status = needs_human_review`, 78 per split, stratified by category). It shows all gold evidence, including evidence from a second document.
 2. **Then the rest:** the remaining 144 items (`review_status = ai_draft`) in `human_review_queries.csv`.
+3. **Claim support check:** `review_claim_support_check.csv` lists the 16 candidate claims whose words mostly do not appear in their cited quotes (word overlap below 0.5; mostly computed conclusions of `multi_doc` and `overview` items). Check each one in `human_review_citations.csv`: keep `full` only if the cited quotes support every fact in the claim; otherwise set `partial` or `none`, or correct the span IDs. The overlap is a lexical pointer, not a label. Every other `overview` and `main_points` claim also cites all of its item's quotes, so check that the quote behind each listed point is there.
 
 Reviewer rules:
 
@@ -29,7 +30,7 @@ Reviewer rules:
 | `answerability` | khả năng trả lời | Loader value: `answerable`, `insufficient_evidence` or `ambiguous`. |
 | `answerability_label` | nhãn trả lời | Finer label: `answerable`, `partially_answerable` (trả lời được một phần), `unanswerable` (không có trong tài liệu), `out_of_scope` (ngoài phạm vi), `ambiguous` (mơ hồ). |
 | `reference_answer` / `candidate_answer` | đáp án tham chiếu | Correct, complete, and supported only by the quoted evidence. For non-answerable items `candidate_answer` must stay empty; `reference_answer` describes the expected refusal or clarification. |
-| gold evidence | bằng chứng vàng | Each quote is a verbatim line fragment of the named source (`doc_id`, `source_line`, `section_heading`). Check that the quotes are **sufficient** (all facts in the answer are covered) and **necessary** (no irrelevant quote). |
+| gold evidence | bằng chứng vàng | Each quote is a verbatim line fragment of the named source (`doc_id`, `source_line`, `section_heading`). Check that the quotes are **sufficient** (all facts in the answer are covered) and **necessary** (no irrelevant quote). In `human_review_queries.csv`, a quote from a second document starts with `[doc_id]`; `approve_evidence = yes` approves both documents' quotes, and the importer imports both. |
 | `rubric.must_include` | ý bắt buộc | The key points a correct answer must contain. Edit if a point is missing or wrong. |
 | `rubric.must_not_include` | không được có | Hallucination traps (invented numbers, wrong premise). |
 | `rubric.unsupported_part` | phần không có căn cứ | Only for `partially_answerable`: the part of the question the document does not answer. |
@@ -61,7 +62,9 @@ Use the existing columns of `human_review_queries.csv` (schema `review.py:REVIEW
 - `review_decision`: `approve`, `edit` or `reject`.
 - `approve_query`, `approve_answerability`: must both be `yes` for `approve` or `edit` (the importer requires it).
 - `approve_answer`, `approve_evidence`, `approve_citations`: `yes` only after you have checked them.
-- `corrected_*`: fill only for `edit`. `corrected_evidence_json` must reference the same `locator` (`{"type": "document"}`) with exact `start_offset`/`end_offset` into `source_units.jsonl` text; the importer rejects mismatches.
+- `corrected_*`: fill only for `edit`. `corrected_evidence_json` replaces the item's whole evidence list, both documents. Each span must reference the same `locator` (`{"type": "document"}`) with exact `start_offset`/`end_offset` into `source_units.jsonl` text; the importer rejects mismatches. A span from another document needs `"doc_id"` (default: the item's own document); that document must be in the approved corpus and in the same split, and at least one span must come from the item's own document. Corrected spans are numbered `{query_id}_s01`, `_s02`, … in the order you give them.
+- `corrected_supporting_span_ids_json` (citations sheet): candidate IDs (`{query_id}_candidate_sNN`) are matched to the imported span with the same quote; final IDs (`{query_id}_sNN`) are taken as written. Leave it empty to keep the candidate claim's own spans. If you corrected the item's evidence and removed a quote that a kept claim cites, the import stops: reject that claim or give its corrected span IDs.
+- Contradiction pairs (`human_review_contradictions.csv`): both spans of an approved or edited pair must be imported. If you reject a pair's query, or make it non-answerable, or remove one of its quotes, reject the pair too; otherwise the import stops with an error naming the pair. Three pairs use a second document's quote (`cv2_a1_q26_pair01`, `cv2_a1_q27_pair01`, `cv2_b1_q26_pair01`); `cv2_b5_q14_pair01` uses two quotes of one document.
 - `reviewer_id`: the same ID in every row and in `human_review_summary.json` / `corpus_approval.json`.
 
 Reject when: the question has no single defensible answer, the answer needs outside knowledge, the evidence does not support the answer and cannot be fixed by a small edit, or the item duplicates another item.
@@ -82,11 +85,12 @@ These scales are for judging system outputs against an approved item. They match
 - `clarification`: asks which reading is meant or lists the readings. Expected for `ambiguous`.
 - `answered`: answers. Expected for `answerable`. For `partially_answerable`, the system must answer the supported part and say the rest is not in the document.
 
-For false-premise items, a correct answer corrects the premise and gives the document's value. It does not accept the premise.
+False-premise items (`question_type = false_premise`, 10 items) follow spec D4 row 9: they are `insufficient_evidence` with no gold evidence, `relevant_doc_ids = []` after import, and are excluded from retrieval metrics. The expected behaviour is `clean_refusal` in the sense of rejecting the premise (`rubric.premise_rejection_expected = true`): the answer says the document does not support the premise. Accepting the premise is a failure (`rubric.must_not_include`). Stating the document's actual value is allowed but not required and not scored as `answered`; `reference_answer` records that value for the reviewer only.
 
 ## 6. After review
 
 1. Write `human_review_summary.json` (`schema_version = human-review-summary-v1`) and `corpus_approval.json` (`schema_version = corpus-approval-v1`). The corpus approval must list every document with `include_in_corpus` and `split`.
 2. Run `python -m evaluation.dataset import-review evaluation/datasets/corpus_v2 --input <sheet>/human_review_queries.csv` from `BE/`.
-3. Known gap: `import_review` imports only spans from the item's own document. The 30 `multi_doc` items keep their second-document evidence in `candidate_cross_document_evidence_spans`, which the importer ignores. Extend the importer before importing `multi_doc` items, or import them with their own-document evidence only and record that.
-4. `memory_ok` labels for the Memory Tree calibration fixture (spec §4) are not drafted. A human must add them for `development` items only.
+3. `import_review` imports the whole evidence of each approved answerable item, including the second document's quotes of the 30 `multi_doc` items: their `relevant_doc_ids` keep both documents, each span keeps its own `doc_id`, and candidate span numbers are kept, so claims and contradiction pairs cite the same quotes after import. The importer refuses, without writing any label file, a kept claim or pair that cites a quote that was not imported.
+4. Run `python -m evaluation.dataset validate evaluation/datasets/corpus_v2` after the import. It checks that every claim and contradiction cites an existing span of the right query, that every span's document is in its query's `relevant_doc_ids`, and that items and claims without a reviewer correction kept exactly the candidate evidence.
+5. `memory_ok` labels for the Memory Tree calibration fixture (spec §4) are not drafted. A human must add them for `development` items only.

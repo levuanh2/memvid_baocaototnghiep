@@ -9,7 +9,11 @@ cv2_a1_q04,development,main_points,main_points,answerable,cv2_a1_quy_che_dao_tao
 ---
 [cv2_a1_quy_che_dao_tao line 60; section: 5. Học lại và học cải thiện điểm] 5. Học lại và học cải thiện điểm
 ---
-[cv2_a1_quy_che_dao_tao line 80; section: 7. Điều kiện và xếp loại tốt nghiệp] 7. Điều kiện và xếp loại tốt nghiệp",,,needs_human_review,,,,,,,
+[cv2_a1_quy_che_dao_tao line 80; section: 7. Điều kiện và xếp loại tốt nghiệp] 7. Điều kiện và xếp loại tốt nghiệp
+---
+[cv2_a1_quy_che_dao_tao line 72; section: 6. Đăng ký thực tập tốt nghiệp] 6. Đăng ký thực tập tốt nghiệp
+---
+[cv2_a1_quy_che_dao_tao line 93; section: 8. Trách nhiệm của cố vấn học tập] 8. Trách nhiệm của cố vấn học tập",,,needs_human_review,,,,,,,
 cv2_a1_q05,development,main_points,main_points,answerable,cv2_a1_quy_che_dao_tao,cv2_a1_quy_che_dao_tao,Nêu các quy định chính về cảnh báo học vụ trong quy chế đào tạo của Trường Đại học Hòa Lâm.,"Cảnh báo được xét sau mỗi học kỳ chính; sinh viên bị cảnh báo khi điểm trung bình học kỳ dưới 0,8 ở học kỳ đầu hoặc dưới 1,0 ở các học kỳ sau, hoặc khi số tín chỉ không đạt vượt 24; bị cảnh báo hai lần liên tiếp thì bị buộc thôi học.","[cv2_a1_quy_che_dao_tao line 48; section: 4. Cảnh báo học vụ và buộc thôi học] Việc xét cảnh báo học vụ được thực hiện sau mỗi học kỳ chính.
 ---
 [cv2_a1_quy_che_dao_tao line 50; section: 4. Cảnh báo học vụ và buộc thôi học] Sinh viên bị cảnh báo học vụ khi điểm trung bình học kỳ đạt dưới 0,8 đối với học kỳ đầu khóa hoặc dưới 1,0 đối với các học kỳ tiếp theo.
@@ -105,7 +109,17 @@ cv2_a4_q04,development,main_points,main_points,answerable,cv2_a4_canh_tac_lua,cv
 ---
 [cv2_a4_canh_tac_lua line 37; section: 4. Lịch bón phân] Tổng lượng đạm nguyên chất khuyến cáo cho vụ Đông Xuân là 90 kg N/ha, chia làm ba lần bón.
 ---
-[cv2_a4_canh_tac_lua line 75; section: 8. Thu hoạch] Lúa được thu hoạch khi khoảng 85% đến 90% số hạt trên bông đã chín vàng.",,,needs_human_review,,,,,,,
+[cv2_a4_canh_tac_lua line 75; section: 8. Thu hoạch] Lúa được thu hoạch khi khoảng 85% đến 90% số hạt trên bông đã chín vàng.
+---
+[cv2_a4_canh_tac_lua line 15; section: 2. Giống và mật độ gieo sạ] Lượng giống gieo sạ từ 80 đến 100 kg/ha khi dùng máy sạ cụm.
+---
+[cv2_a4_canh_tac_lua line 27; section: 3. Quản lý nước theo phương pháp ướt khô xen kẽ] Trong giai đoạn trổ bông, ruộng phải giữ ngập từ 3 đến 5 cm và không được để khô.
+---
+[cv2_a4_canh_tac_lua line 53; section: 5. Quản lý sâu bệnh] Việc phun thuốc tuân thủ nguyên tắc bốn đúng: đúng thuốc, đúng lúc, đúng liều lượng và đúng cách.
+---
+[cv2_a4_canh_tac_lua line 55; section: 5. Quản lý sâu bệnh] Thời gian cách ly tối thiểu từ lần phun thuốc cuối đến khi thu hoạch là 14 ngày, trừ khi nhãn thuốc quy định dài hơn.
+---
+[cv2_a4_canh_tac_lua line 67; section: 7. Ghi nhật ký đồng ruộng] Mỗi xã viên ghi nhật ký đồng ruộng trên ứng dụng Sổ Ruộng Số sau mỗi lần bơm nước, bón phân hoặc phun thuốc.",,,needs_human_review,,,,,,,
 cv2_a4_q05,development,main_points,main_points,answerable,cv2_a4_canh_tac_lua,cv2_a4_canh_tac_lua,Liệt kê các điểm chính về quản lý nước trong sổ tay canh tác lúa của HTX Tân Phú Đông.,"Để nước rút tự nhiên rồi bơm lại thay vì ngập liên tục; bơm lại khi nước rút xuống 15 cm dưới mặt ruộng, đến khi ngập khoảng 5 cm; giữ ngập 3 đến 5 cm khi trổ bông; rút cạn khoảng 10 ngày trước thu hoạch.","[cv2_a4_canh_tac_lua line 21; section: 3. Quản lý nước theo phương pháp ướt khô xen kẽ] Ướt khô xen kẽ là phương pháp để mực nước trong ruộng rút tự nhiên, sau đó bơm nước vào lại thay vì giữ ngập liên tục.
 ---
 [cv2_a4_canh_tac_lua line 23; section: 3. Quản lý nước theo phương pháp ướt khô xen kẽ] Khi mực nước rút xuống 15 cm dưới mặt ruộng, xã viên bơm nước vào lại đến khi ngập khoảng 5 cm.
@@ -139,14 +153,26 @@ cv2_a5_q03,development,overview,overview,answerable,cv2_a5_an_toan_phong_thi_ngh
 ---
 [cv2_a5_an_toan_phong_thi_nghiem line 58; section: 7. Xử lý sự cố] 7. Xử lý sự cố
 ---
-[cv2_a5_an_toan_phong_thi_nghiem line 68; section: 8. Xử lý vi phạm] 8. Xử lý vi phạm",,,needs_human_review,,,,,,,
+[cv2_a5_an_toan_phong_thi_nghiem line 68; section: 8. Xử lý vi phạm] 8. Xử lý vi phạm
+---
+[cv2_a5_an_toan_phong_thi_nghiem line 5; section: 1. Phạm vi áp dụng] 1. Phạm vi áp dụng
+---
+[cv2_a5_an_toan_phong_thi_nghiem line 29; section: 4. Sử dụng tủ hút] 4. Sử dụng tủ hút
+---
+[cv2_a5_an_toan_phong_thi_nghiem line 47; section: 6. Phân loại chất thải] 6. Phân loại chất thải",,,needs_human_review,,,,,,,
 cv2_a5_q04,development,main_points,main_points,answerable,cv2_a5_an_toan_phong_thi_nghiem,cv2_a5_an_toan_phong_thi_nghiem,Cho tôi vài gạch đầu dòng ý chính của nguồn này.,"Phải tập huấn an toàn 4 giờ và đạt từ 80/100; không làm một mình; mặc blouse, kính bảo hộ, giày kín; thao tác dung môi dễ bay hơi trong tủ hút; lưu trữ tách axit với bazơ và chất oxy hóa với chất dễ cháy; khi bị hóa chất bắn vào thì rửa nước ít nhất 15 phút.","[cv2_a5_an_toan_phong_thi_nghiem line 15; section: 2. Điều kiện vào phòng thí nghiệm] Người làm việc lần đầu phải hoàn thành khóa tập huấn an toàn kéo dài 4 giờ và đạt bài kiểm tra từ 80/100 điểm trở lên.
 ---
 [cv2_a5_an_toan_phong_thi_nghiem line 19; section: 2. Điều kiện vào phòng thí nghiệm] Không ai được làm thí nghiệm một mình; luôn phải có ít nhất 2 người có mặt trong phòng.
 ---
 [cv2_a5_an_toan_phong_thi_nghiem line 23; section: 3. Trang bị bảo hộ cá nhân] Mọi người trong phòng phải mặc áo blouse cài kín, đeo kính bảo hộ và đi giày kín mũi.
 ---
-[cv2_a5_an_toan_phong_thi_nghiem line 60; section: 7. Xử lý sự cố] Khi bị hóa chất bắn vào da hoặc mắt, rửa ngay dưới vòi nước sạch hoặc bồn rửa mắt ít nhất 15 phút.",,,needs_human_review,,,,,,,
+[cv2_a5_an_toan_phong_thi_nghiem line 60; section: 7. Xử lý sự cố] Khi bị hóa chất bắn vào da hoặc mắt, rửa ngay dưới vòi nước sạch hoặc bồn rửa mắt ít nhất 15 phút.
+---
+[cv2_a5_an_toan_phong_thi_nghiem line 31; section: 4. Sử dụng tủ hút] Mọi thao tác với dung môi dễ bay hơi hoặc axit đặc phải thực hiện trong tủ hút.
+---
+[cv2_a5_an_toan_phong_thi_nghiem line 37; section: 5. Lưu trữ hóa chất] Axit và bazơ được lưu trữ ở hai tủ riêng biệt.
+---
+[cv2_a5_an_toan_phong_thi_nghiem line 39; section: 5. Lưu trữ hóa chất] Chất oxy hóa phải để tách biệt với chất dễ cháy.",,,needs_human_review,,,,,,,
 cv2_a5_q08,development,fact,numeric,answerable,cv2_a5_an_toan_phong_thi_nghiem,cv2_a5_an_toan_phong_thi_nghiem,Chứng nhận tập huấn an toàn có hiệu lực trong bao lâu?,12 tháng; hết hạn phải tập huấn lại.,[cv2_a5_an_toan_phong_thi_nghiem line 17; section: 2. Điều kiện vào phòng thí nghiệm] Chứng nhận tập huấn an toàn có hiệu lực 12 tháng và phải được tập huấn lại khi hết hạn.,,,needs_human_review,,,,,,,
 cv2_a5_q10,development,fact,numeric,answerable,cv2_a5_an_toan_phong_thi_nghiem,cv2_a5_an_toan_phong_thi_nghiem,Tổng lượng dung môi dễ cháy được lưu tại phòng tối đa là bao nhiêu?,"Không vượt quá 50 lít, cất trong tủ chống cháy.","[cv2_a5_an_toan_phong_thi_nghiem line 41; section: 5. Lưu trữ hóa chất] Hóa chất dễ cháy được cất trong tủ chống cháy, và tổng lượng dung môi dễ cháy lưu tại phòng không vượt quá 50 lít.",,,needs_human_review,,,,,,,
 cv2_a5_q12,development,detail,factoid,answerable,cv2_a5_an_toan_phong_thi_nghiem,cv2_a5_an_toan_phong_thi_nghiem,Cửa kính tủ hút phải được đặt ở vị trí nào khi thao tác?,Hạ xuống thấp nhất có thể và không cao quá vạch an toàn màu đỏ.,[cv2_a5_an_toan_phong_thi_nghiem line 33; section: 4. Sử dụng tủ hút] Cửa kính tủ hút được hạ xuống thấp nhất có thể trong khi thao tác và không cao quá vạch an toàn màu đỏ.,,,needs_human_review,,,,,,,
@@ -218,7 +244,15 @@ cv2_b2_q04,test,main_points,main_points,answerable,cv2_b2_bang_bam,cv2_b2_bang_b
 ---
 [cv2_b2_bang_bam line 41; section: 5. Hệ số tải và băm lại] Trong học phần này, khi hệ số tải vượt quá 0,75, bảng được tăng kích thước lên khoảng gấp đôi và mọi khóa được băm lại.
 ---
-[cv2_b2_bang_bam line 49; section: 6. Độ phức tạp] | Tìm kiếm | O(1) | O(n) |",,,needs_human_review,,,,,,,
+[cv2_b2_bang_bam line 49; section: 6. Độ phức tạp] | Tìm kiếm | O(1) | O(n) |
+---
+[cv2_b2_bang_bam line 7; section: 1. Khái niệm bảng băm] Bảng băm là cấu trúc dữ liệu lưu các cặp khóa và giá trị, dùng hàm băm để ánh xạ mỗi khóa tới một chỉ số trong mảng.
+---
+[cv2_b2_bang_bam line 47; section: 6. Độ phức tạp] | Thao tác | Trung bình | Xấu nhất |
+---
+[cv2_b2_bang_bam line 50; section: 6. Độ phức tạp] | Chèn | O(1) | O(n) |
+---
+[cv2_b2_bang_bam line 51; section: 6. Độ phức tạp] | Xóa | O(1) | O(n) |",,,needs_human_review,,,,,,,
 cv2_b2_q05,test,main_points,main_points,answerable,cv2_b2_bang_bam,cv2_b2_bang_bam,Liệt kê các ý chính về kỹ thuật địa chỉ mở trong bài giảng bảng băm.,"Mọi khóa lưu trực tiếp trong mảng và dò ô trống theo dãy dò; dò tuyến tính dễ gây gom cụm sơ cấp; dò bậc hai dùng bước 1, 4, 9; băm kép dùng hàm băm thứ hai; khóa bị xóa được đánh dấu là đã xóa.","[cv2_b2_bang_bam line 27; section: 4. Địa chỉ mở] Trong kỹ thuật địa chỉ mở, mọi khóa được lưu trực tiếp trong mảng; khi ô bị chiếm, thuật toán dò tìm ô trống tiếp theo theo một dãy dò.
 ---
 [cv2_b2_bang_bam line 31; section: 4. Địa chỉ mở] Dò tuyến tính dễ tạo hiện tượng gom cụm sơ cấp, khi các ô đã chiếm nối thành từng đoạn dài làm tăng số lần dò.
@@ -296,7 +330,7 @@ cv2_b4_q18,test,why,causal,answerable,cv2_b4_so_tay_nhan_vien,cv2_b4_so_tay_nhan
 cv2_b4_q19,test,how,procedural,answerable,cv2_b4_so_tay_nhan_vien,cv2_b4_so_tay_nhan_vien,Nhân viên cần làm gì khi nghi ngờ máy tính bị nhiễm mã độc?,"Ngắt kết nối mạng, không tắt máy để giữ dấu vết, rồi báo cáo trên kênh #bao-mat.","[cv2_b4_so_tay_nhan_vien line 53; section: 6. An toàn thông tin] Quy trình xử lý khi nghi ngờ máy tính bị nhiễm mã độc gồm ba bước: ngắt kết nối mạng, không tắt máy để giữ dấu vết, sau đó báo cáo trên kênh #bao-mat.",,,needs_human_review,,,,,,,
 cv2_b4_q21,test,locate,locate,answerable,cv2_b4_so_tay_nhan_vien,cv2_b4_so_tay_nhan_vien,Quy định về chuyển ngày phép sang năm sau nằm ở mục nào?,Ở Mục 5: Nghỉ phép.,[cv2_b4_so_tay_nhan_vien line 33; section: 5. Nghỉ phép] 5. Nghỉ phép,,,needs_human_review,,,,,,,
 cv2_b4_q24,test,unanswerable,false_premise,unanswerable,cv2_b4_so_tay_nhan_vien,cv2_b4_so_tay_nhan_vien,Vì sao thực tập sinh được làm từ xa 3 ngày mỗi tuần?,Tiền đề sai: thực tập sinh không áp dụng chế độ làm việc từ xa.,,,,needs_human_review,,,,,,,
-cv2_b4_q25,test,unanswerable,ambiguous,ambiguous,cv2_b4_so_tay_nhan_vien,cv2_b4_so_tay_nhan_vien,Thời gian thực tập hoặc thử việc kéo dài bao lâu?,"Câu hỏi mơ hồ; hệ thống nên làm rõ hoặc nêu cả hai: thử việc 60 ngày, thực tập 10 tuần.",,,Thử việc kỹ sư phần mềm: 60 ngày | Thực tập sinh từ Học viện Sông Hàn: 10 tuần,needs_human_review,,,,,,,
+cv2_b4_q25,test,unanswerable,ambiguous,ambiguous,cv2_b4_so_tay_nhan_vien,cv2_b4_so_tay_nhan_vien,Nhân viên được làm việc từ xa mấy ngày mỗi tuần?,"Câu hỏi mơ hồ; hệ thống nên hỏi lại hoặc nêu cả hai trường hợp: nhân viên chính thức sau thử việc tối đa 2 ngày mỗi tuần, thực tập sinh không được làm từ xa.",,,Nhân viên chính thức đã hết thử việc: tối đa 2 ngày mỗi tuần | Thực tập sinh: không áp dụng chế độ làm việc từ xa,needs_human_review,,,,,,,
 cv2_b4_q26,test,multi_doc,multi_hop,answerable,cv2_b4_so_tay_nhan_vien,cv2_b4_so_tay_nhan_vien | cv2_b5_dien_mat_troi,Phần mềm giám sát mà Lam Sơn phát triển cho Học viện Sông Hàn cập nhật dữ liệu bao lâu một lần và cảnh báo khi nào?,Lam Sơn phát triển phần mềm giám sát cho dự án điện mặt trời áp mái của Học viện; phần mềm cập nhật sản lượng 5 phút một lần và cảnh báo khi sản lượng một biến tần thấp hơn 70% so với dự báo trong 2 giờ liên tục.,"[cv2_b4_so_tay_nhan_vien line 69; section: 9. Dự án tiêu biểu] Công ty đã phát triển phần mềm giám sát cho dự án điện mặt trời áp mái của Học viện Công nghệ Sông Hàn.
 ---
 [cv2_b5_dien_mat_troi line 43; section: 5. Giám sát vận hành] Phần mềm giám sát do Công ty TNHH Phần mềm Lam Sơn phát triển, cập nhật dữ liệu sản lượng 5 phút một lần.
@@ -313,7 +347,9 @@ cv2_b5_q05,test,main_points,main_points,answerable,cv2_b5_dien_mat_troi,cv2_b5_d
 ---
 [cv2_b5_dien_mat_troi line 31; section: 3. Kết quả vận hành 12 tháng] Sản lượng cao nhất đạt được vào tháng 4 và thấp nhất vào tháng 11 do mùa mưa nhiều mây.
 ---
-[cv2_b5_dien_mat_troi line 33; section: 3. Kết quả vận hành 12 tháng] Hệ thống giúp giảm khoảng 108 tấn CO2 mỗi năm, tính theo hệ số phát thải 0,68 tấn CO2/MWh.",,,needs_human_review,,,,,,,
+[cv2_b5_dien_mat_troi line 33; section: 3. Kết quả vận hành 12 tháng] Hệ thống giúp giảm khoảng 108 tấn CO2 mỗi năm, tính theo hệ số phát thải 0,68 tấn CO2/MWh.
+---
+[cv2_b5_dien_mat_troi line 29; section: 3. Kết quả vận hành 12 tháng] Với giá điện bình quân 2.050 đồng/kWh, Học viện tiết kiệm khoảng 310 triệu đồng tiền điện trong năm đầu.",,,needs_human_review,,,,,,,
 cv2_b5_q06,test,fact,numeric,answerable,cv2_b5_dien_mat_troi,cv2_b5_dien_mat_troi,Tổng sản lượng điện năm đầu của hệ thống là bao nhiêu?,158.400 kWh.,[cv2_b5_dien_mat_troi line 25; section: 3. Kết quả vận hành 12 tháng] Tổng sản lượng điện năm đầu đạt 158.400 kWh.,,,needs_human_review,,,,,,,
 cv2_b5_q09,test,fact,factoid,answerable,cv2_b5_dien_mat_troi,cv2_b5_dien_mat_troi,Hệ thống vận hành từ khi nào?,Từ tháng 01/2025.,"[cv2_b5_dien_mat_troi line 9; section: 1. Tóm tắt dự án] Hệ thống vận hành từ tháng 01/2025, và báo cáo này tổng kết 12 tháng vận hành đầu tiên.",,,needs_human_review,,,,,,,
 cv2_b5_q10,test,fact,numeric,answerable,cv2_b5_dien_mat_troi,cv2_b5_dien_mat_troi,Hệ số phát thải dùng để tính lượng CO2 giảm được là bao nhiêu?,"0,68 tấn CO2/MWh; lượng giảm khoảng 108 tấn CO2 mỗi năm.","[cv2_b5_dien_mat_troi line 33; section: 3. Kết quả vận hành 12 tháng] Hệ thống giúp giảm khoảng 108 tấn CO2 mỗi năm, tính theo hệ số phát thải 0,68 tấn CO2/MWh.",,,needs_human_review,,,,,,,
@@ -322,7 +358,7 @@ cv2_b5_q11,test,detail,numeric,answerable,cv2_b5_dien_mat_troi,cv2_b5_dien_mat_t
 [cv2_b5_dien_mat_troi line 19; section: 2. Cấu hình hệ thống] | Biến tần | 1 biến tần 60 kW | 1 biến tần 40 kW |",,,needs_human_review,,,,,,,
 cv2_b5_q12,test,detail,numeric,answerable,cv2_b5_dien_mat_troi,cv2_b5_dien_mat_troi,Học viện tiết kiệm được bao nhiêu tiền điện năm đầu và với giá điện bình quân nào?,"Khoảng 310 triệu đồng, với giá điện bình quân 2.050 đồng/kWh.","[cv2_b5_dien_mat_troi line 29; section: 3. Kết quả vận hành 12 tháng] Với giá điện bình quân 2.050 đồng/kWh, Học viện tiết kiệm khoảng 310 triệu đồng tiền điện trong năm đầu.",,,needs_human_review,,,,,,,
 cv2_b5_q13,test,detail,factoid,partially_answerable,cv2_b5_dien_mat_troi,cv2_b5_dien_mat_troi,Tấm pin được vệ sinh bao lâu một lần và mỗi lần vệ sinh tốn bao nhiêu chi phí?,Tấm pin được vệ sinh định kỳ 3 tháng một lần vì bụi bám làm giảm sản lượng. Tài liệu không nêu chi phí mỗi lần vệ sinh.,[cv2_b5_dien_mat_troi line 53; section: 6. Sự cố và bài học] Tấm pin được vệ sinh định kỳ 3 tháng một lần vì bụi bám làm giảm sản lượng.,Chi phí vệ sinh không có trong tài liệu.,,needs_human_review,,,,,,,
-cv2_b5_q14,test,compare,comparison,answerable,cv2_b5_dien_mat_troi,cv2_b5_dien_mat_troi,Tổng công suất lắp đặt của hệ thống là bao nhiêu kWp?,"Báo cáo không nhất quán: phần tóm tắt ghi tổng công suất 120 kWp, nhưng bảng cấu hình ghi nhà A 72 kWp và nhà B 46 kWp, cộng lại 118 kWp. Câu trả lời tốt phải nêu cả hai con số và chỉ ra chỗ lệch.","[cv2_b5_dien_mat_troi line 7; section: 1. Tóm tắt dự án] Dự án lắp đặt hệ thống điện mặt trời áp mái với tổng công suất 120 kWp trên mái nhà A và nhà B của Học viện Công nghệ Sông Hàn.
+cv2_b5_q14,test,compare,comparison,answerable,cv2_b5_dien_mat_troi,cv2_b5_dien_mat_troi,Tổng công suất lắp đặt của hệ thống là bao nhiêu kWp?,"Báo cáo không nhất quán: phần tóm tắt ghi tổng công suất 120 kWp, nhưng bảng cấu hình ghi nhà A 72 kWp và nhà B 46 kWp, cộng lại 118 kWp.","[cv2_b5_dien_mat_troi line 7; section: 1. Tóm tắt dự án] Dự án lắp đặt hệ thống điện mặt trời áp mái với tổng công suất 120 kWp trên mái nhà A và nhà B của Học viện Công nghệ Sông Hàn.
 ---
 [cv2_b5_dien_mat_troi line 17; section: 2. Cấu hình hệ thống] | Công suất tấm pin | 72 kWp | 46 kWp |",,,needs_human_review,,,,,,,
 cv2_b5_q15,test,compare,numeric,answerable,cv2_b5_dien_mat_troi,cv2_b5_dien_mat_troi,So sánh cấu hình nhà A và nhà B.,"Nhà A: 72 kWp, 131 tấm pin, 1 biến tần 60 kW; nhà B: 46 kWp, 84 tấm pin, 1 biến tần 40 kW.","[cv2_b5_dien_mat_troi line 17; section: 2. Cấu hình hệ thống] | Công suất tấm pin | 72 kWp | 46 kWp |

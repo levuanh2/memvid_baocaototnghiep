@@ -73,18 +73,18 @@
   },
   "candidate_package_file_hashes": {
     "candidate_artifact_annotations.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "candidate_canonical_evidence_spans.jsonl": "2798caba0a2a218d465149995fa0f0ebd72f66c4a1dace50030c31b3c3b56f82",
-    "candidate_citation_annotations.jsonl": "f470505e78a35453d81a8e31b89233f5a108bc0b27f2bb68eacfdbb962139c50",
+    "candidate_canonical_evidence_spans.jsonl": "d0826bc37db5691b87e2eed4f37ee7e91671079be9732649e78809312c0dca9f",
+    "candidate_citation_annotations.jsonl": "37057a6d24dc368d657414d767adaa765f2da90dec925b7e28453362b4214fe2",
     "candidate_contradictions.jsonl": "02208701c27fadf8dacc2866e2dcb1f2f86866b7a2ddee21075941090085b31a",
     "documents.jsonl": "6076df973fa929d7bdc28dc9008ea85f0df2f4b00e9db62bb3606916f3520112",
     "human_review_artifacts.csv": "49c14a75b15eaf06031c11b652f1c2727718758b325ca241cb516120d61d81fa",
-    "human_review_citations.csv": "7ee8ebb899b9ff1f8530606417811222cb83c5dc516323d5fff237283446fcd2",
+    "human_review_citations.csv": "7538a0e060e4d8a2aeeac921b3f58efc1fec315329e5260a70b7eeeb6aa3dc11",
     "human_review_contradictions.csv": "a506ff68499b3f4748ffccdd975f70a9cb6ee1cfefdb1583d77592ddd5c8be32",
-    "human_review_queries.csv": "ef935b7dfe797879078926b60711d5fb7253bbb4f0efd2ce3f3d09662e7a47ca",
-    "query_candidates.jsonl": "ec8d7be24135e0e862751acfe288b5222e78133c7bec3fae568374fa06cdcfe4",
+    "human_review_queries.csv": "8a188bbd43044a20fc67a0098f0d176e31e307e046cd50bd439c5c71893c9bac",
+    "query_candidates.jsonl": "aeed69db3ca29fb1525eb63d9951eb11bbb3b8496b8e59e9b57ec6851f08c56b",
     "source_units.jsonl": "98ade88e08950b8125f4ea4b709659185a15e6cc0f9b004eed77cddcd889a397"
   },
-  "candidate_package_hash": "f2d665fc69df954a30646a56d3d46c21fbf923db5dcd02f1b3890c4b251afb02",
+  "candidate_package_hash": "ac08a207e73274330e624529f828d1b8c49dba1292105a48b7562378473ebe77",
   "candidate_query_count": 300,
   "candidate_query_type_distribution": {
     "ambiguous": 10,
@@ -147,7 +147,6 @@
   "freeze_blockers": [
     "All 300 queries are AI-generated candidates; 0 are human-validated.",
     "No human has approved corpus membership or the document split (corpus_approval.json absent).",
-    "Cross-document evidence (multi_doc) lives in candidate_cross_document_evidence_spans, which review.import_review does not import yet.",
     "Artifact (summary/mind-map) annotations are not drafted; freeze_dataset requires them.",
     "R0/R1/R2 indexes and representation qrels are not built."
   ],

@@ -86,6 +86,10 @@ ANSWERABILITY = {  # definition ans -> (loader answerability, task answerability
     "oos": ("insufficient_evidence", "out_of_scope"),
 }
 FINAL_FILES = sorted(REQUIRED)
+FALSE_PREMISE_TRAP = "Chấp nhận tiền đề sai của câu hỏi như thể tài liệu xác nhận nó"
+# Claims whose word overlap with their cited quotes is below this share are listed in
+# review_claim_support_check.csv for a reviewer to check support (a lexical pointer, not a label).
+CLAIM_OVERLAP_CHECK = 0.5
 # Sentences that only say the source lacks something are not claims to support with evidence.
 ABSENCE = re.compile(r"\b(tài liệu|báo cáo|bài giảng|sổ tay|nội quy|quy chế|quy định|hướng dẫn) không (nêu|nói)", re.I)
 
@@ -221,13 +225,18 @@ def build(output: Path = DEFAULT_OUTPUT) -> dict:
             if not reference:
                 raise ValueError(f"{qid}: missing reference answer")
             answer_claims = [c for c in _claims(item["a"]) if not ABSENCE.search(c)] if item["a"] else []
+            false_premise = qt == "false_premise"
             rubric = {
                 "rubric_version": "cv2-rubric-v1",
                 "must_include": item.get("inc") or answer_claims,
                 "must_not_include": item.get("exc") or (
-                    ["Bất kỳ con số, tên hoặc chi tiết cụ thể nào không có trong tài liệu được chọn"]
+                    ([FALSE_PREMISE_TRAP] if false_premise else [])
+                    + ["Bất kỳ con số, tên hoặc chi tiết cụ thể nào không có trong tài liệu được chọn"]
                     if answerability != "answerable" else []),
+                # Spec D4 row 9: false-premise items are scored as a refusal (clean_refusal bucket);
+                # they carry no gold evidence and are excluded from retrieval metrics.
                 "abstention_expected": answerability == "insufficient_evidence",
+                "premise_rejection_expected": false_premise,
                 "clarification_expected": answerability == "ambiguous",
                 "partial_answer_expected": label == "partially_answerable",
                 "unsupported_part": item.get("missing", ""),
@@ -312,6 +321,7 @@ def build(output: Path = DEFAULT_OUTPUT) -> dict:
         (output / "dataset_manifest.json").write_text("{}\n", encoding="utf-8")
     export_review(output)
     _write_priority_sheet(output / "review_priority_batch.csv", candidates)
+    _write_claim_check_sheet(output / "review_claim_support_check.csv", candidates, spans, claims)
 
     def dist(field: str, rows=candidates) -> dict:
         return dict(sorted(Counter(r[field] for r in rows).items()))
@@ -403,7 +413,6 @@ def build(output: Path = DEFAULT_OUTPUT) -> dict:
         "freeze_blockers": [
             "All 300 queries are AI-generated candidates; 0 are human-validated.",
             "No human has approved corpus membership or the document split (corpus_approval.json absent).",
-            "Cross-document evidence (multi_doc) lives in candidate_cross_document_evidence_spans, which review.import_review does not import yet.",
             "Artifact (summary/mind-map) annotations are not drafted; freeze_dataset requires them.",
             "R0/R1/R2 indexes and representation qrels are not built.",
         ],
@@ -436,6 +445,36 @@ def _write_priority_sheet(path: Path, candidates: list[dict]) -> None:
                 "unsupported_part": c["rubric"]["unsupported_part"],
                 "acceptable_interpretations": " | ".join(c["acceptable_interpretations"]),
                 "reviewer_id": "", "review_decision": "",
+            })
+
+
+CLAIM_CHECK_FIELDS = ["query_id", "claim_id", "split", "benchmark_category", "claim", "supporting_span_ids",
+                      "lexical_overlap", "candidate_support_label"]
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", unicodedata.normalize("NFC", text).lower())
+
+
+def _write_claim_check_sheet(path: Path, candidates: list[dict], spans: list[dict], claims: list[dict]) -> None:
+    """List claims whose words are mostly absent from their quotes, for a human support check."""
+    span_words = {s["span_id"]: set(_words(s["evidence_text"])) for s in spans}
+    by_qid = {c["query_id"]: c for c in candidates}
+    with path.open("w", encoding="utf-8-sig", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=CLAIM_CHECK_FIELDS)
+        writer.writeheader()
+        for claim in claims:
+            quoted = set().union(*(span_words[i] for i in claim["supporting_span_ids"]))
+            words = _words(claim["claim"])
+            overlap = sum(w in quoted for w in words) / max(1, len(words))
+            if overlap >= CLAIM_OVERLAP_CHECK:
+                continue
+            item = by_qid[claim["query_id"]]
+            writer.writerow({
+                "query_id": claim["query_id"], "claim_id": claim["answer_or_claim_id"], "split": item["split"],
+                "benchmark_category": item["benchmark_category"], "claim": claim["claim"],
+                "supporting_span_ids": " | ".join(claim["supporting_span_ids"]),
+                "lexical_overlap": f"{overlap:.2f}", "candidate_support_label": claim["support_label"],
             })
 
 

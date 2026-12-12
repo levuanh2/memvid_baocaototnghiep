@@ -218,3 +218,26 @@ def test_builder_reproduces_committed_package(tmp_path):
     assert sorted(p.name for p in tmp_path.iterdir() if p.is_file()) == committed
     for name in committed:
         assert (tmp_path / name).read_bytes() == (ROOT / name).read_bytes(), name
+
+
+def test_false_premise_items_expect_premise_rejection(items):
+    # One contract (spec D4 row 9): the system rejects the premise; no gold evidence, no retrieval gold.
+    premise = [i for i in items if i["question_type"] == "false_premise"]
+    assert len(premise) == 10
+    for item in premise:
+        assert item["answerability"] == "insufficient_evidence" and item["answerability_label"] == "unanswerable"
+        assert item["rubric"]["premise_rejection_expected"] is True
+        assert item["rubric"]["abstention_expected"] is True
+        assert builder.FALSE_PREMISE_TRAP in item["rubric"]["must_not_include"]
+        assert not _all_spans(item) and not item["candidate_answer"]
+    assert not any(i["rubric"]["premise_rejection_expected"] for i in items if i["question_type"] != "false_premise")
+
+
+def test_claim_support_check_sheet_lists_low_overlap_claims():
+    with (ROOT / "review_claim_support_check.csv").open(encoding="utf-8-sig", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    claims = {c["answer_or_claim_id"]: c for c in load_jsonl(ROOT / "candidate_citation_annotations.jsonl")}
+    assert rows and all(r["claim_id"] in claims for r in rows)
+    assert all(float(r["lexical_overlap"]) < builder.CLAIM_OVERLAP_CHECK for r in rows)
+    # No candidate claim is a rubric note about what a good answer must contain.
+    assert not any(c["claim"].startswith("Câu trả lời tốt") for c in claims.values())
