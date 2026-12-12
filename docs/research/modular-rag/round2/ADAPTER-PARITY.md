@@ -27,3 +27,8 @@ The graph tests have a negative control that disables `HybridRetrieverAdapter.pr
 - Route wiring of `authorized_scope` (PR-4a).
 - Consumers of `evidence_set` (Round 3).
 - Production checkpoint migration (forbidden in this PR).
+
+## Known limits (from agy review at e0cacd21)
+
+- **Stage label when only NLI runs:** with `RERANK_ENABLED=0` and `NLI_ENABLED=1`, VerifyContext runs `LegacyRerankerAdapter`, so `evidence_set.stage` is `"rerank"` with `rerank_status=None`. This was accepted in the PR-3 spec. Telemetry that needs to tell rerank from NLI must check `rerank_status`.
+- **Test coverage gaps:** HITL is tested only for approve-resume on the retrieval-only path, not for edit or reject. The old-checkpoint test resumes at ReviewGate, where no projected node runs. The memory parity test covers `query_with_memory_tree`, not the PR-1c routing branch. These are Round 3 test items, not open defects.
