@@ -27,7 +27,7 @@
 that window**, not necessarily the best allowed node overall. A threshold calibrated on that value
 inherits the window rule. Using an exact subset search (as PR-R3-03) for Memory Tree would make the
 calibrated quantity exact. Round 4 candidate; must be decided before calibration, see
-`MEMORY-TREE-CALIBRATION.md` §3.
+`MEMORY-TREE-CALIBRATION.md` §4.1.3.
 
 ## 2. Evidence / provenance and citation grounding without an LLM
 
@@ -51,7 +51,7 @@ calibrated quantity exact. Round 4 candidate; must be decided before calibration
 |---|---|---|
 | Wald intervals have erratic coverage; for small n use Wilson or Jeffreys | [52] Statistical Science 16(2), 2001 (abstract; stored copy, date unknown) | The harness selects a threshold by the 95 % Wilson **lower** bound of precision. With all accepted items correct the bound is n/(n+3.84): 73 accepted items are needed for 0.95. corpus_v2 dev has 25 positives under rule v0, so a 0.95 bound is not reachable on it |
 | Learn then Test: pick a threshold on a calibration set as a multiple-testing problem, with finite-sample risk control, model-agnostic, no refit | [53] arXiv 2110.01052v4 (stored copy 2026-10-07). Assumptions (exchangeability of calibration and deployment data) **not verified** from the abstract | The principled upgrade over "lowest cut with precision ≥ t": test each candidate cut and control the probability of exceeding the false-memory rate. Requires calibration data drawn like real traffic; AI-drafted dev items are not that |
-| TRAQ (NAACL 2024): conformal prediction for RAG answers with an end-to-end correctness guarantee; the guarantee is on answer sets, not on retrieved passages | [54] | Shows the calibration-split discipline used in RAG; does not give a ready threshold for a summary-node gate |
+| TRAQ (NAACL 2024): conformal prediction applied to both the retriever and the generator. Retriever sets contain the most relevant passage with probability ≥ 1−α_Ret (§3.2, Eq. 3); per-passage LLM answer sets are built with budget α_LLM; their union over the retrieved passages (Eq. 4) carries an end-to-end guarantee Pr(correct answer in set) ≥ 1−α with α = α_Ret + α_LLM (Theorem 3, union bound / Bonferroni) | [54] (full text, ACL Anthology PDF, stored copy 2026-11-15) | Shows the calibration-split discipline used in RAG; does not give a ready threshold for a summary-node gate |
 | vCache (above): one global threshold across prompts is unreliable | [51] | Supports keeping the threshold per embedding identity and reporting the per-category behaviour, not one global number |
 
 ## 5. Round 4 decisions this informs

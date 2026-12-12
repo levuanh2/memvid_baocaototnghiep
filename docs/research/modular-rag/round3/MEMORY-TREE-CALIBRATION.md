@@ -7,7 +7,8 @@
 | Dataset read | `origin/feat/mr-r3-dataset-v2` at `1b8a2eb0dfb39625c5d02e9fcf823d8faff3c402` (PR #306), `BE/evaluation/datasets/corpus_v2/query_candidates.jsonl`, sha256 `aeed69db3ca29fb1525eb63d9951eb11bbb3b8496b8e59e9b57ec6851f08c56b`. Development rows only |
 | Verdict | **CALIBRATION NOT RUN.** No threshold is proposed. Production routing is unchanged (uncalibrated conservative gate) |
 | Delivered | Threshold inventory (§1), exact reasons (§2), an offline measurement of the current lexical gate on the dev split (§3), a calibration protocol (§4), an offline harness with tests (§5) |
-| Tests | `tests/test_mr_r3_memory_tree_calibration.py` + `tests/test_mr_pr1c_memory_tree_safety.py`: 68 passed. Full suite (`env3.sh`): **3709 passed, 102 skipped, 0 failed** |
+| Tests | First commit `1753e2e8`: `tests/test_mr_r3_memory_tree_calibration.py` + `tests/test_mr_pr1c_memory_tree_safety.py` 68 passed; full suite (`env3.sh`) **3709 passed, 102 skipped, 0 failed**. After the review fixes: the same two files **104 passed**; full suite (`env3.sh`) **3745 passed, 102 skipped, 0 failed** |
+| Review fixes (2026-12-12) | Independent review of PR #309, P2-3 to P2-6: path guard resolves symlinks and checks every directory (§5); partial score files refused; wider dimension-like identity check; `--lexical-baseline` stdout is pure JSON and the import skips `BE/.env`. Re-runs of the three `bench/` files after the fixes are identical to the committed files |
 
 Nothing in production was read, rebuilt or relabelled. The Memory Tree embedding identity of
 the production index stays **UNKNOWN**.
@@ -63,7 +64,7 @@ sufficient on its own.
    of a dev Memory Tree. FPT is a paid API; the budget is 0 and network calls to embedding
    providers are forbidden.
 2. **No local embedding model.** huggingface.co is blocked. The `models--BAAI--bge-m3` folders under
-   `/tmp/tmp*/` are 36–48 KB test fixtures (refs and config, no weights). No other sentence-transformers
+   `/tmp/tmp*/` are ≤ 48 KB test fixtures (refs and config, no weights). No other sentence-transformers
    model is on disk. A bge-m3 or MiniLM threshold would in any case not transfer to FPT (Round 2 rule),
    so a local run would calibrate only that local model.
 3. **Production Memory Tree identity is UNKNOWN** (1024-d vectors, MiniLM label, no triple). Even a
@@ -84,7 +85,9 @@ sufficient on its own.
 
 `python -m evaluation.scripts.memory_tree_calibration --items query_candidates.jsonl --lexical-baseline`
 (`SKIP_MODEL_LOAD=1`). It calls `_classify_query_type` and `_is_document_scoped` only. Raw output:
-`bench/memory-tree-lexical-gate-dev.json` (counts and ids, no question text).
+`bench/memory-tree-lexical-gate-dev.json` (counts and ids, no question text). Since the review fixes,
+stdout is exactly this JSON (the app's provider log goes to stderr); re-run on the dataset above with
+`SKIP_MODEL_LOAD` and `SKIP_DOTENV` unset, the stdout is byte-identical to the committed file.
 
 | Labels (rule v0, AI) | Routed to Memory Tree | Routed to hybrid |
 |---|---:|---:|
@@ -170,15 +173,24 @@ while the data support only ≥ 0.81.
 for `--lexical-baseline`). Exit codes: 0 calibrated, 2 uncalibrated, 3 refused with the reason on
 stderr.
 
+`--lexical-baseline` and the app: the import of `app.domains.memory.tree` would load `BE/.env`
+(`load_project_env`) and prints provider names on stdout (`llm_factory`). The harness sets
+`SKIP_DOTENV=1` and `SKIP_MODEL_LOAD=1` for the import unless they are already set (and restores
+them), and sends stdout to stderr during the import, so stdout is one JSON document and `BE/.env` is
+not loaded in a fresh process. If a caller has already imported the app in the same process, `.env`
+may already be loaded there. No env value is ever printed.
+
 | Guard | Behaviour |
 |---|---|
-| Split | `--split` other than `development` refused; file names like `test`, `heldout`, `holdout` refused; non-dev rows dropped after reading their `split` field; a row with no `split` refused; a score for a non-dev id refused |
-| Identity | must be a full `provider/model/strategy`; `unknown` and dimension-like parts (`1024`, `d1024`, `dim=1024`) refused; score rows of another identity refused |
+| Split (main guard) | non-dev rows dropped right after reading their row-level `split` field; a row with no `split` refused; `--split` other than `development` refused; a score for a non-dev id refused. This is what keeps test items out |
+| Split (path, best-effort extra) | `--items` and `--scores` refused when any component of the path as given **or** after resolving symlinks (file name and every parent directory) matches `test`, `tests`, `testing`, `heldout`/`held-out`/`held_out` or `holdout`/`hold-out`/`hold_out`, bounded by non-letters (so `latest`, `contest` pass). Catches `test.jsonl`, `tests/items.jsonl`, `held-out.jsonl`, a symlink `items.jsonl -> test.jsonl` and a symlinked `heldout/` directory. It cannot see content: a test file under a neutral name and path still passes this check, and is then stopped by the row `split` filter. A neutral file under a directory such as `/srv/test/` is refused (move it) |
+| Coverage | the scores file must have a row for every development item (`best_similarity: null` counts as scored); otherwise REFUSED, so a truncated or cherry-picked file can never give CALIBRATED or `deployable: true` |
+| Identity | must be a full `provider/model/strategy`; every `/`-segment (also inside the model name) is checked: `unknown` refused, and dimension-like segments refused: `1024`, `d1024`, `d_1024`, `dim1024`, `dim-1024`, `dim=1024`, `dims_1024`, `dimension=1024`, `1024d`, `1024-d`, `1024dim`, `1024-dim`, `1024_dims` (case-insensitive); score rows of another identity refused |
 | Similarity | `1/(1+squared L2)`; a test checks parity with `faiss.IndexFlatL2` |
 | Selection | Wilson lower bound by default; `--bound point` reproduces Round 2 `choose_threshold` (tested) |
 | Output | no question text; `deployable` only with human-validated labels **and** a real identity; synthetic identity `synthetic/gaussian-v0/numpy` is never deployable; no env lines |
 
-Tests: `BE/tests/test_mr_r3_memory_tree_calibration.py` (30 tests). The CLI refusal test asserts the
+Tests: `BE/tests/test_mr_r3_memory_tree_calibration.py` (66 tests; 30 at first commit, 36 added by the review fixes, including a fresh-process test that `--lexical-baseline` stdout parses as JSON). The CLI refusal test asserts the
 refusal text, not only the exit code (lessons-learned 2026-11-22).
 
 ## 6. Needs an owner decision

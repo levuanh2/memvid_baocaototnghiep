@@ -29,7 +29,8 @@ Synthetic vectors (harness self-check, no model):
     python -m evaluation.scripts.memory_tree_calibration --items ITEMS.jsonl --synthetic
 
 SCORES.jsonl rows: {"query_id": "...", "best_similarity": 0.42 | null, "identity": "..."}.
-`null` = no Memory Tree candidate (the question always goes to hybrid).
+`null` = no Memory Tree candidate (the question always goes to hybrid). The file must hold
+exactly one row for EVERY development item; a partial file is refused.
 
 Exit codes: 0 CALIBRATED, 2 UNCALIBRATED, 3 REFUSED (with the reason on stderr).
 """
@@ -37,9 +38,11 @@ Exit codes: 0 CALIBRATED, 2 UNCALIBRATED, 3 REFUSED (with the reason on stderr).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import math
+import os
 import re
 import sys
 from pathlib import Path
@@ -51,7 +54,13 @@ ALLOWED_SPLIT = "development"
 LABEL_RULE = "rule_v0_ai"          # AI-derived labels; see MEMORY-TREE-CALIBRATION.md §4
 SYNTHETIC_IDENTITY = "synthetic/gaussian-v0/numpy"
 _NON_REAL_PROVIDERS = {"synthetic", "fake", "unknown", "test"}
-_HELD_OUT_NAME = re.compile(r"(^|[^a-z])(test|held_?out|hold_?out)([^a-z]|$)")
+# Any path component (file or directory, as given or after resolving symlinks) named like a
+# held-out split: test, tests, testing, heldout, held-out, held_out, holdout, hold-out, hold_out.
+# Word-bounded by non-letters, so "latest" or "contest" do not match.
+_HELD_OUT_NAME = re.compile(r"(^|[^a-z])(test|tests|testing|held[-_]?out|hold[-_]?out)([^a-z]|$)")
+# A segment that is only a vector dimension: 1024, d1024, d_1024, dim1024, dim-1024, dim=1024,
+# dims_1024, dimension=1024, 1024d, 1024-d, 1024dim, 1024-dim, 1024_dims ...
+_DIMENSION_LIKE = re.compile(r"(d|dims?|dimensions?)?[-_=:]?\d+([-_]?(d|dims?|dimensions?))?")
 _Z95 = 1.959963984540054
 
 
@@ -65,17 +74,19 @@ def parse_identity(label: str) -> tuple[str, str, str]:
     """`provider/model/strategy` as `tree._identity_label()` writes it.
 
     The model name may contain '/', so provider = first segment, strategy = last segment.
-    Refuses an incomplete triple, an 'unknown' part, and anything that is only a dimension
-    ("1024", "d1024", "dim=1024"): a dimension does not identify a vector space.
+    Refuses an incomplete triple, an 'unknown' segment, and any '/'-segment that is only a
+    dimension (`_DIMENSION_LIKE`: "1024", "d1024", "d_1024", "dim-1024", "1024d", "1024-dim",
+    "dimension=1024", ...): a dimension does not identify a vector space.
     """
     parts = (label or "").strip().split("/")
     if len(parts) < 3 or not all(p.strip() for p in parts):
         raise Refused(f"identity must be provider/model/strategy, got {label!r}")
     provider, model, strategy = parts[0], "/".join(parts[1:-1]), parts[-1]
-    for p in (provider, model, strategy):
-        if p.strip().lower() == "unknown":
+    for p in parts:                       # every segment, including those inside the model name
+        seg = p.strip().lower()
+        if seg == "unknown":
             raise Refused("identity contains 'unknown': calibrate only a known vector space")
-        if re.fullmatch(r"(d|dim|dim=|dims?_?)?\d+", p.strip().lower()):
+        if _DIMENSION_LIKE.fullmatch(seg):
             raise Refused(f"identity part {p!r} looks like a dimension; never identify by dimension")
     return provider, model, strategy
 
@@ -87,8 +98,19 @@ def is_real_identity(label: str) -> bool:
 # ---- development split loader -------------------------------------------------------------
 
 def _refuse_held_out_path(path: Path) -> None:
-    if _HELD_OUT_NAME.search(path.name.lower()):
-        raise Refused(f"refusing a file named like a held-out split: {path.name}")
+    """Best-effort extra guard; the row-level `split` field is the real one.
+
+    Refuses when ANY component of the path as given, or of the path after resolving
+    symlinks (file name and every parent directory), is named like a held-out split
+    (`_HELD_OUT_NAME`). So `test.jsonl`, `tests/items.jsonl`, `held-out/x.jsonl` and a
+    symlink `items.jsonl -> test.jsonl` are all refused. A path whose parents happen to be
+    named like that (e.g. `/srv/test/...`) is refused too: move the file.
+    """
+    for candidate in (path, path.resolve()):
+        for part in candidate.parts:
+            if _HELD_OUT_NAME.search(part.lower()):
+                raise Refused(f"refusing a path with a component named like a held-out split: "
+                              f"{part!r} in {str(candidate)!r}")
 
 
 def load_dev_items(path: Path, split: str = ALLOWED_SPLIT) -> tuple[list[dict], int]:
@@ -225,15 +247,37 @@ def synthetic_scores(rows: list[dict], seed: int = 0, dim: int = 16) -> list[dic
     return out
 
 
+@contextlib.contextmanager
+def _quiet_app_import():
+    saved = {k: os.environ.get(k) for k in ("SKIP_DOTENV", "SKIP_MODEL_LOAD")}
+    for k in saved:
+        if saved[k] is None:
+            os.environ[k] = "1"
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            yield
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+
+
 # ---- uncalibrated lexical gate, measured on the dev split (no model) ----------------------
 
 def lexical_gate_baseline(dev_rows: list[dict]) -> dict:
     """Confusion counts of the CURRENT uncalibrated gate (overview/main_points AND
     document-scoped -> memory) against rule-v0 labels. Pure lexical: no embedding, no
-    network. Outputs counts and query ids only, never question text."""
+    network. Outputs counts and query ids only, never question text.
+
+    The app import prints provider names on stdout (`llm_factory`) and would load `BE/.env`.
+    During the import stdout goes to stderr, so the CLI's stdout stays one JSON document, and
+    `SKIP_DOTENV=1` / `SKIP_MODEL_LOAD=1` are set unless already set (restored afterwards).
+    If the app was already imported in this process, `.env` may already have been loaded.
+    """
     import logging
 
-    from app.domains.memory import tree
+    with _quiet_app_import():
+        from app.domains.memory import tree
 
     log = logging.getLogger(tree.__name__)
     old = log.level
@@ -302,6 +346,11 @@ def build_report(dev_rows: list[dict], skipped_non_dev: int, scores: list[dict],
                  items_sha256: str, *, target_precision: float = 0.95, min_support: int = 5,
                  bound: str = "wilson", labels_human_validated: bool = False) -> dict:
     j = join_scores(dev_rows, scores, identity)
+    if j["missing"]:
+        # A truncated or cherry-picked scores file would calibrate on a biased subset.
+        raise Refused(f"scores cover {len(dev_rows) - j['missing']} of {len(dev_rows)} development "
+                      f"items ({j['missing']} missing); score every development item "
+                      "(use best_similarity null for no candidate)")
     sel = choose_threshold(j["pairs"], target_precision, min_support, bound)
     per_cat = {}
     if sel["status"] == "CALIBRATED":
