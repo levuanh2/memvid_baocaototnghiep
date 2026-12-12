@@ -20,7 +20,7 @@ from app.graphs import query_graph as qg
 from evaluation import graph_adapter
 from evaluation.graph_adapter import GraphEvaluationAdapter
 from evaluation.trace import QueryTrace
-from tests._qg_build import StubChunk, StubRetriever, base_env, build, init_state, run
+from tests._qg_build import StubChunk, StubRetriever, base_env, build, init_state, run, user_state
 
 
 def _cfg():
@@ -206,30 +206,122 @@ def test_runs_are_serialized(tmp_path, monkeypatch):
     for t in ts:
         t.join(20)
     assert overlap["max"] == 1
-    assert graph_adapter._RUN_LOCK.locked() is False
+    assert graph_adapter._RUN_LOCK.acquire(blocking=False)
+    graph_adapter._RUN_LOCK.release()
+
+
+def _run_with_rebound_cache(monkeypatch):
+    """Build the graph with the default cache_facade, then rebind query_graph.llm_cache."""
+    base_env(monkeypatch)
+    g, _ = build(retriever_chunks=[])
+
+    class Fake:
+        METRICS: dict = {}
+        logger = llm_cache.logger
+
+        def __getattr__(self, name):
+            return getattr(llm_cache, name)
+
+    import collections
+    fake = Fake()
+    fake.METRICS = collections.Counter()
+    monkeypatch.setattr(qg, "llm_cache", fake)
+    # A no-evidence answer makes Finalize count write_skipped_no_evidence on the facade.
+    run(g, user_state("một câu hỏi độc lập rõ ràng", "u1"))
+    return fake
 
 
 def test_cache_facade_default_is_late_bound(monkeypatch):
-    base_env(monkeypatch)
-    g, _ = build()
-
-    class Metrics(dict):
-        def __missing__(self, k):
-            return 0
-
-    m = Metrics()
-    monkeypatch.setattr(llm_cache, "METRICS", m)
-    run(g, init_state("một câu hỏi độc lập rõ ràng", conversation_history=[{"role": "user", "content": "x"}]))
-    assert sum(m.values()) > 0  # the graph built earlier used the patched module attribute
+    fake = _run_with_rebound_cache(monkeypatch)
+    assert sum(fake.METRICS.values()) > 0  # the default resolved to the rebound name
 
 
 def test_negative_control_module_default_is_frozen(monkeypatch):
-    """A module-object default captured at build time ignores a later rebinding."""
-    captured = llm_cache
+    """With the old default (the module object captured at build), the rebind is missed."""
+    import inspect
+    sig = inspect.signature(qg.build_query_graph)
+    old = sig.replace(parameters=[
+        p.replace(default=llm_cache) if p.name == "cache_facade" else p
+        for p in sig.parameters.values()])
+    real = qg.build_query_graph
 
-    class Fake:
-        METRICS = {}
+    def old_style(*a, **k):
+        bound = old.bind_partial(*a, **k)
+        bound.apply_defaults()
+        return real(*bound.args, **bound.kwargs)
 
-    monkeypatch.setattr(qg, "llm_cache", Fake)
-    assert qg._LateBoundCacheFacade().METRICS is Fake.METRICS
-    assert captured.METRICS is not Fake.METRICS
+    import tests._qg_build as qb
+    monkeypatch.setattr(qb, "build_query_graph", old_style)
+    fake = _run_with_rebound_cache(monkeypatch)
+    assert sum(fake.METRICS.values()) == 0
+
+
+# ---- review P1-1 (PR #303): every index writer refuses under an override, before writing ----
+
+def _writer_calls(tmp_path):
+    from app.domains.vectorstore import dong_bo, persistence, rebuild
+    s = store
+    return {
+        "cleanup_old_backups": lambda: s.cleanup_old_backups(s.INDEX_DIR),
+        "save_index_with_backup": lambda: s.save_index_with_backup(object(), s.INDEX_DIR),
+        "_load_index": lambda: s._load_index(8),
+        "_backup_dir_before_write": lambda: s._backup_dir_before_write(s.INDEX_DIR),
+        "append_chunks_to_lc_index": lambda: s.append_chunks_to_lc_index(["x"], "doc"),
+        "rebuild_lc_index_from_meta": lambda: s.rebuild_lc_index_from_meta({}),
+        "remove_chunks_from_lc_index": lambda: s.remove_chunks_from_lc_index([1]),
+        "remove_chunks_from_raw_index": lambda: s.remove_chunks_from_raw_index([1]),
+        "_save_meta_with_updated_num_chunks": lambda: s._save_meta_with_updated_num_chunks({}),
+        "_save_meta": lambda: s._save_meta({}),
+        "append_to_index": lambda: s.append_to_index(["x"], "doc"),
+        "delete_source_from_index": lambda: s.delete_source_from_index("prod_doc"),
+        "delete_chunks_by_source": lambda: s.delete_chunks_by_source("prod_doc"),
+        "rebuild_chunk_index": lambda: s.rebuild_chunk_index({}),
+        "chunk_text_store.put_many": lambda: chunk_text_store.put_many([(9, "y")]),
+        "persistence.publish": lambda: persistence.publish(storage=object()),
+        "persistence.restore": lambda: persistence.restore(storage=object()),
+        "persistence.cong_bo_sau_ingest": lambda: persistence.cong_bo_sau_ingest(),
+        "persistence.publish_sau_rebuild": lambda: persistence.publish_sau_rebuild(),
+        "dong_bo.ghi_phien_ban_cuc_bo": lambda: dong_bo.ghi_phien_ban_cuc_bo("v1"),
+        "dong_bo.dong_bo": lambda: dong_bo.dong_bo(bat_buoc=True, storage=object()),
+        "dong_bo.dong_bo_truoc_khi_ghi": lambda: dong_bo.dong_bo_truoc_khi_ghi(storage=object()),
+        "rebuild.thang_cap": lambda: rebuild.thang_cap(tmp_path / "staging", s.INDEX_DIR),
+        "rebuild.rebuild_index_tu_postgres": lambda: rebuild.rebuild_index_tu_postgres(ban_ghi=[]),
+    }
+
+
+_WRITERS = sorted(_writer_calls(Path(".")))
+
+
+@pytest.mark.parametrize("name", _WRITERS)
+def test_every_index_writer_refuses_under_override(name, tmp_path, prod_index):
+    (prod_index / "index.faiss").write_bytes(b"faiss-bytes")
+    (prod_index / "index.pkl").write_bytes(b"pkl-bytes")
+    before = _snapshot(prod_index)
+    private = _write_index(tmp_path / "private", "private text")
+    siblings = sorted(p.name for p in prod_index.parent.iterdir())
+    call = _writer_calls(tmp_path)[name]
+    with store.read_only_index_override(private):
+        with pytest.raises(RuntimeError, match="override"):
+            call()
+    assert _snapshot(prod_index) == before
+    assert sorted(p.name for p in prod_index.parent.iterdir()) == siblings  # no backup dirs
+
+
+def test_readers_under_override_read_the_copy_and_write_nothing(tmp_path, prod_index):
+    private = _write_index(tmp_path / "private", "private text")
+    before = sorted(p.name for p in private.iterdir())
+    with store.read_only_index_override(private):
+        assert store._load_meta()["1"]["text"] == "private text"  # no migration write
+        assert store.load_vectorstore(use_cache=True) is None  # no index.faiss in the copy
+        assert chunk_text_store.get_text(1) == "private text"  # no chunks.sqlite: inline
+        assert list(chunk_text_store.iter_all()) == [(1, "private text")]
+    assert sorted(p.name for p in private.iterdir()) == before  # no sqlite, -wal or -shm
+    chunk_text_store.reset_cache(private)
+
+
+def test_no_override_writers_unchanged(prod_index):
+    """Without an override the guard is a no-op: production writes still work."""
+    store._save_meta({"1": {"text": "rewritten", "source_stem": "prod_doc"}})
+    chunk_text_store.put_many([(2, "two")])
+    assert store.load_meta()["1"]["text"] == "rewritten"
+    assert chunk_text_store.get_text(2) == "two"

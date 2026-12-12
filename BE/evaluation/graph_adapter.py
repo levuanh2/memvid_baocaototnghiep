@@ -23,7 +23,7 @@ from app.domains.auth.query_scope import build_query_scope
 # Round 3 PR-R3-04: os.environ and shared.config are process-wide. Two evaluations in
 # one process used to interleave their flag sets; they now run one at a time. Store paths
 # no longer need the lock: they are overridden per context (read_only_index_override).
-_RUN_LOCK = threading.Lock()
+_RUN_LOCK = threading.RLock()  # re-entrant: a callback may call run() on the same thread
 
 
 class GraphEvaluationAdapter:

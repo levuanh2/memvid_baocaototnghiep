@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import functools
 import json
 import logging
 import os
@@ -94,6 +95,24 @@ def read_only_index_override(index_dir):
         yield Path(index_dir)
     finally:
         _INDEX_DIR_OVERRIDE.reset(token)
+
+
+def refuse_writes(op: str) -> None:
+    """Raise before any index write while a read-only override is active.
+
+    Writers still target the module globals (production). Under an override the caller is
+    an evaluation reading a private copy, so a write would land in production, possibly
+    half-done. Every writer calls this as its FIRST statement (review P1-1, PR #303)."""
+    if index_override_active():
+        raise RuntimeError(f"store: {op} refused under a read-only index override")
+
+
+def _index_writer(fn):
+    @functools.wraps(fn)
+    def _guarded(*args, **kwargs):
+        refuse_writes(fn.__name__)
+        return fn(*args, **kwargs)
+    return _guarded
 os.makedirs(str(INDEX_DIR), exist_ok=True)
 MODEL_NAME = os.environ.get("EMBEDDING_MODEL_NAME", DEFAULT_EMBEDDING_MODEL_NAME)
 
@@ -113,6 +132,7 @@ def _use_lc_vector_store() -> bool:
     return (os.getenv("USE_LC_VECTOR_STORE", "0") or "").strip().lower() in ("1", "true", "yes", "on")
 
 
+@_index_writer
 def cleanup_old_backups(index_dir: Path, max_keep: int = 3) -> None:
     try:
         max_keep = int(max_keep)
@@ -138,6 +158,7 @@ def cleanup_old_backups(index_dir: Path, max_keep: int = 3) -> None:
             pass
 
 
+@_index_writer
 def save_index_with_backup(index: Any, index_dir: Path, keep: int = 3) -> None:
     index_dir = Path(index_dir).resolve()
     parent = index_dir.parent
@@ -179,6 +200,9 @@ def _require_embedding_model():
 
 
 def _load_meta() -> Dict[str, Dict]:
+    if index_override_active():
+        # Read the override copy, never production, and never write the migration.
+        return load_meta()
     if os.path.exists(META_PATH):
         with open(META_PATH, encoding="utf-8") as f:
             meta = json.load(f)
@@ -219,8 +243,7 @@ def load_meta() -> Dict[str, Dict]:
 
 
 def _save_meta(meta: dict) -> None:
-    if index_override_active():
-        raise RuntimeError("store: index.json write refused under a read-only index override")
+    refuse_writes("index.json write")
     os.makedirs(os.path.dirname(META_PATH), exist_ok=True)
     tmp_path = Path(META_PATH).with_suffix(".tmp")
     with open(tmp_path, "w", encoding="utf-8") as f:
@@ -326,6 +349,7 @@ def check_index_identity(meta: Optional[Dict[str, Any]] = None) -> Optional[str]
     return "; ".join(lech)
 
 
+@_index_writer
 def _load_index(dim: int):
     """
     Load hoặc tạo FAISS index với dimension validation.
@@ -367,6 +391,7 @@ def _load_index(dim: int):
 
 
 # ----- LC helpers -----
+@_index_writer
 def _backup_dir_before_write(index_dir: Path, keep: int = 3) -> None:
     index_dir = Path(index_dir).resolve()
     parent = index_dir.parent
@@ -416,6 +441,11 @@ def _vs_cache_key() -> Optional[tuple]:
 def load_vectorstore(use_cache: bool = False) -> Optional[FAISS]:
     if _skip_faiss_in_ci():
         return None
+    over = index_override_active()
+    if over:
+        # Under a read-only override: read the private copy, never sync from the remote
+        # store (that writes the local index) and never share the process cache.
+        use_cache = False
     if use_cache:
         # Đường ĐỌC (retrieval). Ở chế độ nhiều tiến trình, index được ghi bởi worker ở
         # container khác: đĩa cục bộ của web không bao giờ đổi, nên cache mtime+size bên
@@ -433,10 +463,11 @@ def load_vectorstore(use_cache: bool = False) -> Optional[FAISS]:
             _dong_bo.dong_bo()
         except Exception:
             pass
-    faiss_file = INDEX_DIR / "index.faiss"
+    vs_dir = active_index_dir() if over else INDEX_DIR
+    faiss_file = vs_dir / "index.faiss"
     if not faiss_file.exists():
         return None
-    pkl = INDEX_DIR / "index.pkl"
+    pkl = vs_dir / "index.pkl"
     if not pkl.exists():
         return None
     key = _vs_cache_key() if use_cache else None
@@ -452,7 +483,7 @@ def load_vectorstore(use_cache: bool = False) -> Optional[FAISS]:
         print(f"[INDEX] Từ chối nạp: không gian vector lệch ({lech}). Dựng lại index bằng cấu hình hiện tại rồi thử lại.", flush=True)
         return None
     try:
-        vs = FAISS.load_local(str(INDEX_DIR), get_embeddings(), allow_dangerous_deserialization=True)
+        vs = FAISS.load_local(str(vs_dir), get_embeddings(), allow_dangerous_deserialization=True)
     except Exception:
         return None
     if use_cache and key is not None and _vs_cache_key() == key:
@@ -462,6 +493,7 @@ def load_vectorstore(use_cache: bool = False) -> Optional[FAISS]:
     return vs
 
 
+@_index_writer
 def append_chunks_to_lc_index(
     chunks: List[str],
     source_name: str = "",
@@ -592,6 +624,7 @@ def append_chunks_to_lc_index(
     return ids
 
 
+@_index_writer
 def rebuild_lc_index_from_meta(meta: Dict[str, Any]) -> None:
     if _skip_faiss_in_ci():
         return
@@ -670,6 +703,7 @@ def similarity_search_lc(query: str, k: int = 5) -> List[str]:
     return [(d.page_content or "").strip() for d in docs if (d.page_content or "").strip()]
 
 
+@_index_writer
 def remove_chunks_from_lc_index(chunk_ids: list[int]) -> int:
     if _skip_faiss_in_ci():
         return 0
@@ -705,6 +739,7 @@ def remove_chunks_from_lc_index(chunk_ids: list[int]) -> int:
     return len(docstore_ids)
 
 
+@_index_writer
 def remove_chunks_from_raw_index(chunk_ids: list[int]) -> int:
     if _skip_faiss_in_ci():
         return 0
@@ -720,6 +755,7 @@ def remove_chunks_from_raw_index(chunk_ids: list[int]) -> int:
     return int(removed)
 
 
+@_index_writer
 def _save_meta_with_updated_num_chunks(meta: Dict[str, Dict]) -> None:
     meta_to_save = dict(meta)
     old_meta = meta.get("__meta__", {}) if isinstance(meta.get("__meta__"), dict) else {}
@@ -733,6 +769,7 @@ def _save_meta_with_updated_num_chunks(meta: Dict[str, Dict]) -> None:
 
 
 # ----- Public API (thay faiss_utils) -----
+@_index_writer
 def append_to_index(
     chunks: List[str],
     source_name: str = "",
@@ -916,6 +953,7 @@ def search_index(query: str, k: int = 5) -> List[str]:
     return results
 
 
+@_index_writer
 def delete_source_from_index(source_name: str):
     meta = _load_meta()
     chunk_ids: List[int] = []
@@ -944,6 +982,7 @@ def delete_source_from_index(source_name: str):
         rebuild_chunk_index(keep_meta)
 
 
+@_index_writer
 def delete_chunks_by_source(source_id: str) -> int:
     meta = _load_meta()
     if not meta:
@@ -982,6 +1021,7 @@ def delete_chunks_by_source(source_id: str) -> int:
     return deleted
 
 
+@_index_writer
 def rebuild_chunk_index(existing_meta: Dict[str, Dict] | None = None) -> None:
     if _skip_faiss_in_ci():
         print("[vector_store] Skipped rebuild_chunk_index (CI mode)")

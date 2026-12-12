@@ -29,3 +29,14 @@
   threads for the duration of a run (the lock only stops two evals overlapping). Do not
   run evaluation inside the serving process; the adapter is for the offline harness.
   FAISS index objects loaded by `HybridRetriever` are per-instance and already private.
+- **Review fix (independent review of PR #303, P1-1):** the first version guarded only
+  `_save_meta` and `chunk_text_store.put_many`. Every other index writer
+  (`save_index_with_backup`, `append_chunks_to_lc_index`, the rebuild/remove functions,
+  `append_to_index`, `_load_index`'s delete branches, `persistence.publish/restore`,
+  `dong_bo` and `rebuild` writers) still targeted the production globals and could
+  write production half-way before a guard raised. Each now calls
+  `store.refuse_writes()` as its first statement (`@_index_writer` in `store.py`).
+  `_load_meta`, `load_vectorstore` and `chunk_text_store` read the override copy under
+  an override, never sync from the remote store, and open sqlite read-only (no file,
+  WAL or table created). Test: `test_every_index_writer_refuses_under_override`
+  (24 writers; 23 fail with the guard disabled, `put_many` has its own guard).

@@ -288,6 +288,8 @@ def thang_cap(staging: Path, active: Path, *, keep: int = 3) -> Optional[Path]:
     được chỉ bị LOG, không bao giờ thay thế exception GỐC đang được xử lý — người gọi
     luôn thấy đúng lỗi đã kích hoạt rollback, không phải lỗi phụ xảy ra trong lúc dọn.
     """
+    from app.domains.vectorstore import store as _ro_store
+    _ro_store.refuse_writes("thang_cap")
     active = Path(active)
     staging = Path(staging)
     if not staging.exists():
@@ -415,6 +417,8 @@ def rebuild_index_tu_postgres(
     `allowlist=None` nghĩa là ĐỌC FILE THẬT và áp nó. Không có sentinel "bỏ qua kiểm
     tra": test phải khai tường minh tài liệu nào được phép, y như production.
     """
+    from app.domains.vectorstore import store as _ro_store
+    _ro_store.refuse_writes("rebuild_index_tu_postgres")
     from app.clients.llm_factory import embedding_identity
     from app.domains.vectorstore import allowlist as _al
     from app.domains.vectorstore import store as _store

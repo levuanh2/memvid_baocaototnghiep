@@ -23,11 +23,19 @@ def _db_path() -> str:
     return str(store.active_index_dir() / "chunks.sqlite")
 
 
-def _get_conn() -> sqlite3.Connection:
+def _get_conn() -> Optional[sqlite3.Connection]:
     path = _db_path()
     with _lock:
         conn = _conns.get(path)
         if conn is not None:
+            return conn
+        from app.domains.vectorstore import store
+        if store.index_override_active():
+            # Read-only override: never create the file, its WAL or the table (review P2-2).
+            if not os.path.exists(path):
+                return None
+            conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, check_same_thread=False)
+            _conns[path] = conn
             return conn
         os.makedirs(os.path.dirname(path), exist_ok=True)
         conn = sqlite3.connect(path, check_same_thread=False)
@@ -36,6 +44,11 @@ def _get_conn() -> sqlite3.Connection:
         conn.commit()
         _conns[path] = conn
         return conn
+
+
+def store_override_active() -> bool:
+    from app.domains.vectorstore import store
+    return store.index_override_active()
 
 
 def open_paths() -> list[str]:
@@ -79,7 +92,14 @@ def put_many(items: list[tuple[int, str]]) -> None:
 def _from_sqlite(chunk_id: int) -> Optional[str]:
     with _lock:
         conn = _get_conn()
-        row = conn.execute("SELECT text FROM chunks WHERE chunk_id=?", (int(chunk_id),)).fetchone()
+        if conn is None:
+            return None
+        try:
+            row = conn.execute("SELECT text FROM chunks WHERE chunk_id=?", (int(chunk_id),)).fetchone()
+        except sqlite3.OperationalError:
+            if not store_override_active():
+                raise
+            return None  # read-only copy without a chunks table: fall back to index.json
     return row[0] if row else None
 
 
@@ -111,7 +131,12 @@ def get_texts(ids: Iterable[int]) -> dict[int, str]:
 def iter_all() -> Iterable[tuple[int, str]]:
     with _lock:
         conn = _get_conn()
-        rows = conn.execute("SELECT chunk_id, text FROM chunks").fetchall()
+        try:
+            rows = conn.execute("SELECT chunk_id, text FROM chunks").fetchall() if conn is not None else []
+        except sqlite3.OperationalError:
+            if not store_override_active():
+                raise
+            rows = []
     if rows:
         for cid, t in rows:
             yield int(cid), t or ""
