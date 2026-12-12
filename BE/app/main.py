@@ -4802,9 +4802,21 @@ def query():
     if not (q or "").strip():
         return jsonify({'error': 'Missing query'}), 400
 
+    raw_selected_sources = list(selected_sources) if isinstance(selected_sources, (list, tuple)) else []
     selected_sources, src_err = _resolve_owned_query_sources(selected_sources, q_uid)
     if src_err:
         return src_err
+    # Round 3 PR-R3-02: the ONE place a query scope is built, after authentication,
+    # ownership and the requested-vs-owned check above. The graph only checks against it.
+    try:
+        from app.domains.auth.query_scope import build_query_scope
+        query_scope = build_query_scope(
+            user_id=q_uid if _auth_protect_enabled() else None,
+            raw_sources=raw_selected_sources, resolved_sources=selected_sources,
+            auth_protected=_auth_protect_enabled())
+    except (TypeError, ValueError) as exc:
+        logging.warning("[QUERY_SCOPE] refused exception=%s", type(exc).__name__)
+        return jsonify({"error": "forbidden_source"}), 403
 
     # Phase 4: ingress rate limit (off by default; fail-open). Structured 429.
     allowed, retry_after = _rate_limit_check(_rl_scope_id(session_id))
@@ -5045,6 +5057,8 @@ def query():
                 # when the flag is off → shared cache unchanged). Replaces the Phase C
                 # auth_no_cache bypass.
                 "cache_scope": cache_scope,
+                # PR-R3-02: route-built scope; never derived from selected_sources in the graph.
+                "authorized_scope": query_scope.to_dict(),
                 "usage_context": usage_context.to_dict() if usage_context else None,
                 "retrieved_chunks": [],
                 "retrieved_sources": [],
@@ -5184,6 +5198,24 @@ def query_status(job_id: str):
         }), 200
 
 
+def _query_resume_scope_error(thread_id: str, user_id: Optional[str]) -> Optional[str]:
+    """Reason code if a paused query may not resume for `user_id`, else None.
+
+    Reads the checkpoint head only (no write). With auth on, a checkpoint that cannot
+    be read fails closed; with auth off it keeps the pre-Round-3 behaviour."""
+    from app.domains.auth.query_scope import SCOPE_INVALID, recheck_scope_for_resume
+    protect = _auth_protect_enabled()
+    try:
+        values = QUERY_GRAPH.get_state({"configurable": {"thread_id": thread_id}}).values or {}
+    except Exception:
+        return SCOPE_INVALID if protect else None
+    return recheck_scope_for_resume(
+        values.get("authorized_scope"), user_id=user_id,
+        owned=owned_stems(user_id) if protect else (),
+        evidence_stems=list(values.get("retrieved_stems") or []) + list(values.get("retrieved_sources") or []),
+        auth_protected=protect, runtime_path=values.get("runtime_path"))
+
+
 @app.post('/query-resume/<job_id>')
 def query_resume(job_id: str):
     """HITL: tiếp tục một job đang chờ duyệt (status='interrupted').
@@ -5215,6 +5247,18 @@ def query_resume(job_id: str):
         from app.domains.usage import UsageReservationContext
         resume_usage_context = UsageReservationContext.from_dict(job.get("usage_context"))
         job["status"] = "running"
+
+    # Round 3 PR-R3-02: the scope stored in the checkpoint must still be the caller's.
+    # A source deleted, soft-deleted or re-owned since the question was asked means the
+    # paused answer may cite evidence the caller can no longer read: refuse, keep the job
+    # interrupted, and let the user ask again.
+    scope_err = _query_resume_scope_error(tid, uid)
+    if scope_err:
+        with query_jobs_lock:
+            if job_id in query_jobs:
+                query_jobs[job_id]["status"] = "interrupted"
+        logging.warning("[QUERY_RESUME] scope refused job_id=%s reason=%s", job_id, scope_err)
+        return jsonify({"error": "scope_revoked", "reason": scope_err}), 409
 
     acquired = _query_semaphore.acquire(blocking=False)
     if not acquired:

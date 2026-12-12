@@ -15,7 +15,7 @@ from typing import Any, Callable
 from langgraph.checkpoint.memory import MemorySaver
 
 from evaluation.trace import QueryTrace
-from shared.interfaces.rag import AuthorizedScope
+from app.domains.auth.query_scope import build_query_scope
 
 
 class GraphEvaluationAdapter:
@@ -116,8 +116,10 @@ class GraphEvaluationAdapter:
                 token_sink=lambda *args: self.tokens.append(args),
             )
             sources = list(query.get("selected_sources") or [])
-            scope = AuthorizedScope.from_authorized(None, sources, all_sources=not sources,
-                                                   auth_protected=False).to_dict()
+            # Same factory as the /query route (PR-R3-02). Evaluation has no user, so
+            # the scope is public; it is still built once here, never inside the graph.
+            scope = build_query_scope(user_id=None, raw_sources=sources, resolved_sources=sources,
+                                      auth_protected=False).to_dict()
             state = {
                 "job_id": uuid.uuid4().hex, "session_id": "", "conversation_history": [],
                 "q": query["query"], "selected_sources": sources,

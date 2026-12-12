@@ -1,0 +1,171 @@
+"""Round 3 PR-R3-02 — one construction point for the query's AuthorizedScope.
+
+The /query route resolves the caller's sources first (`_resolve_owned_query_sources`:
+authentication, ownership, requested-vs-owned check). Only then does it call
+`build_query_scope`, and the graph receives the result in `state["authorized_scope"]`.
+
+Nothing in the graph builds a scope from `selected_sources`. The graph only checks that
+what it is about to search stays inside the scope it was handed (`check_state_scope`),
+and the resume route re-checks the scope against current ownership
+(`recheck_scope_for_resume`). All three are pure functions: no Flask, no registry I/O.
+
+Scope shapes (see docs/research/modular-rag/round3/AUTHORIZED-SCOPE-INTEGRATION.md):
+
+| route input                         | auth on                                 | auth off                         |
+|-------------------------------------|-----------------------------------------|----------------------------------|
+| sources picked, all owned           | stems=picked, all_sources=False         | stems=picked, all_sources=False  |
+| nothing picked, user owns stems     | stems=owned, all_sources=True           | stems=registry, all_sources=True |
+| nothing picked, user owns nothing   | stems=(), all_sources=False (empty)     | stems=(), all_sources=True       |
+
+An empty scope allows nothing; protected all_sources allows only the listed owned stems;
+public all_sources (auth off) allows the corpus, as it did before Round 3.
+"""
+from __future__ import annotations
+
+from typing import Any, Iterable, Mapping, Optional, Sequence
+
+from shared.interfaces.rag import AuthorizedScope
+from shared.source_id import canonical_source_stem
+
+# Same value as app.main._NO_OWNED_SOURCES: a stem that matches no chunk, so an enforced
+# query with zero owned sources retrieves nothing instead of the global corpus.
+NO_OWNED_SOURCES_SENTINEL = "\x00__no_owned_sources__"
+
+# Stable reason codes. The graph and the resume route return these, never free text.
+SCOPE_MISSING = "scope_missing"
+SCOPE_INVALID = "scope_invalid"
+SCOPE_NOT_PROTECTED = "scope_not_protected"
+SCOPE_SOURCE_OUTSIDE = "scope_source_outside"
+SCOPE_EXPANDED_TO_CORPUS = "scope_expanded_to_corpus"
+SCOPE_USER_MISMATCH = "scope_user_mismatch"
+SCOPE_REVOKED = "scope_revoked"
+
+
+def _is_sentinel_list(sources: Sequence[Any]) -> bool:
+    return list(sources) == [NO_OWNED_SOURCES_SENTINEL]
+
+
+def build_query_scope(*, user_id: Optional[str], raw_sources: Sequence[Any] | None,
+                      resolved_sources: Sequence[str], auth_protected: bool) -> AuthorizedScope:
+    """Build the scope from what the route has ALREADY verified.
+
+    `resolved_sources` is the output of the route's ownership check, never the client
+    list. `raw_sources` only tells "nothing picked" apart from "these picked"; its
+    values are not used. Raises ValueError for inputs the route should never produce
+    (auth on without a user, the sentinel mixed with real stems).
+    """
+    if type(auth_protected) is not bool:
+        raise TypeError("auth_protected must be a bool")
+    picked = [s for s in (raw_sources or []) if s]
+    resolved = list(resolved_sources or [])
+    if NO_OWNED_SOURCES_SENTINEL in resolved and not _is_sentinel_list(resolved):
+        raise ValueError("no-owned sentinel mixed with real stems")
+    if auth_protected:
+        if not user_id:
+            raise ValueError("protected query scope requires an authenticated user")
+        if _is_sentinel_list(resolved):
+            return AuthorizedScope.from_authorized(user_id, [], all_sources=False,
+                                                   auth_protected=True)
+        if not resolved:
+            raise ValueError("protected scope resolved to no stems and no sentinel")
+        return AuthorizedScope.from_authorized(user_id, resolved, all_sources=not picked,
+                                               auth_protected=True)
+    # Auth off: the cache scope stays "public", as the route already does. The client
+    # list is not ownership-checked here, so keep the query running as before Round 3
+    # for odd entries ("", null, names that canonicalize to nothing): they are dropped
+    # from the scope object, which is informational for a public corpus.
+    valid = [s for s in resolved if isinstance(s, str) and canonical_source_stem(s)]
+    return AuthorizedScope.from_authorized(None, valid, all_sources=not picked,
+                                           auth_protected=False)
+
+
+def scope_is_empty(scope: AuthorizedScope) -> bool:
+    return not scope.source_stems and not (scope.all_sources and not scope.auth_protected)
+
+
+def scope_is_corpus(scope: AuthorizedScope) -> bool:
+    """Public all_sources: the only shape that may search with no source filter."""
+    return scope.all_sources and not scope.auth_protected
+
+
+def check_state_scope(state: Mapping[str, Any], *, auth_required: bool
+                      ) -> tuple[Optional[AuthorizedScope], Optional[str]]:
+    """Graph-side check before any retrieval. Returns (scope, None) or (None, reason).
+
+    `auth_required` is True when the deployment enforces auth, or when the route
+    keyed the request to a user (`cache_scope` != "public"). Then a missing or public
+    scope fails closed. Without a scope and without auth (unit tests, legacy callers)
+    the graph keeps its old behaviour and returns (None, None).
+    """
+    raw = state.get("authorized_scope")
+    cache_scope = state.get("cache_scope") or "public"
+    must = auth_required or cache_scope != "public"
+    if raw is None:
+        return (None, SCOPE_MISSING) if must else (None, None)
+    try:
+        scope = AuthorizedScope.from_json(raw)
+    except (TypeError, ValueError):
+        return None, SCOPE_INVALID
+    if must and not scope.auth_protected:
+        return None, SCOPE_NOT_PROTECTED
+    if scope.cache_scope != cache_scope:
+        # The answer cache would be keyed to one user while retrieval is scoped to another.
+        return None, SCOPE_USER_MISMATCH
+    if not must:
+        # Auth off and a public scope: the corpus is public, so there is nothing to leak
+        # and the selection keeps its pre-Round-3 meaning (review P2-1 on #299).
+        return scope, None
+    selected = [s for s in (state.get("selected_sources") or []) if s]
+    if _is_sentinel_list(selected):
+        return (scope, None) if scope_is_empty(scope) else (None, SCOPE_INVALID)
+    if not selected:
+        # An empty filter means "whole corpus" to every retriever in this codebase.
+        return (scope, None) if scope_is_corpus(scope) else (None, SCOPE_EXPANDED_TO_CORPUS)
+    if any(not isinstance(s, str) or not scope.allows(s) for s in selected):
+        return None, SCOPE_SOURCE_OUTSIDE
+    return scope, None
+
+
+def recheck_scope_for_resume(scope_raw: Any, *, user_id: Optional[str],
+                             owned: Iterable[str], evidence_stems: Iterable[Any],
+                             auth_protected: bool,
+                             runtime_path: Optional[str] = None) -> Optional[str]:
+    """Policy for HITL resume: the checkpoint's scope must still be the caller's.
+
+    Fail closed when auth is on and:
+      - the checkpoint's scope belongs to another user or is not protected;
+      - any scoped stem, or any evidence stem in the paused state, is no longer owned
+        (deleted, soft-deleted, or ownership changed since the question was asked).
+    Auth off: only a malformed scope fails. Returns a reason code or None.
+    """
+    owned_set = {canonical_source_stem(s) for s in owned if isinstance(s, str)}
+    if scope_raw is None:
+        # Checkpoint written before Round 3 (no scope in state). Keep it resumable, but
+        # never weaker than the invariant that matters: every evidence stem is still
+        # owned. A legacy pause with no evidence carries nothing to leak.
+        if not auth_protected:
+            return None
+        for stem in evidence_stems or []:
+            if not isinstance(stem, str) or canonical_source_stem(stem) not in owned_set:
+                return SCOPE_REVOKED
+        return None
+    try:
+        scope = AuthorizedScope.from_json(scope_raw)
+    except (TypeError, ValueError):
+        return SCOPE_INVALID
+    if not auth_protected:
+        return None
+    if not scope.auth_protected or scope.user_id != user_id:
+        return SCOPE_USER_MISMATCH
+    # Explicit picks must all still be owned. For a "nothing picked" scope (all owned
+    # stems at question time) only the evidence matters: deleting an unrelated source of
+    # one's own must not block the review forever (review P2-3 on #299). A Memory Tree
+    # answer is the exception: its prompt also used node summaries that the evidence
+    # lists do not name, so it keeps the full check (delta review P2-A on #299).
+    strict = (not scope.all_sources) or runtime_path == "memory_tree"
+    if strict and any(stem not in owned_set for stem in scope.source_stems):
+        return SCOPE_REVOKED
+    for stem in evidence_stems or []:
+        if not isinstance(stem, str) or canonical_source_stem(stem) not in owned_set:
+            return SCOPE_REVOKED
+    return None
