@@ -1,0 +1,424 @@
+"""Round 3 PR-R3-07: cache generation / epoch for the answer (L1 + Redis L2) and
+retrieval caches.
+
+Each test that guards a fix says so in its docstring ("Guards"). Those fail on the base
+commit (checked by reverting app/ to the base and re-running; see
+docs/research/modular-rag/round3/CACHE-CONSISTENCY.md).
+
+"Redis on" uses the local Redis named by REDIS_URL (db 5 in env5.sh) under a random
+namespace, and is skipped when that Redis is not reachable. "Redis off" runs with no
+Redis client at all. Redis stays disabled in production config; nothing here enables it.
+"""
+from __future__ import annotations
+
+import json
+import os
+import threading
+import uuid
+
+import numpy as np
+import pytest
+
+from app.clients import redis_client
+from app.domains.cache import llm_cache
+from tests._qg_build import StubRetriever, base_env, build, run, user_state
+
+def _chunk(text, stem="doc", cid=1):
+    """A real RetrievedChunk: the Redis retrieval cache serialises dataclasses (a stub
+    object makes retrieval_put raise and mark Redis unavailable, hiding the L2 path)."""
+    from app.domains.retrieval.hybrid import RetrievedChunk
+    return RetrievedChunk(chunk_id=cid, text=text, video_stem=stem)
+
+
+_VAL = {"payload": {"answer": "answer from doc"}, "status": 200,
+        "evaluation_provenance": {"chunk_ids": [1]}}
+
+
+def _local_redis():
+    url = (os.getenv("REDIS_URL") or "").strip()
+    if not url.startswith("redis://localhost") and not url.startswith("redis://127.0.0.1"):
+        return None
+    try:
+        import redis
+        c = redis.from_url(url, socket_connect_timeout=0.5, socket_timeout=0.5,
+                           decode_responses=True)
+        c.ping()
+        return c
+    except Exception:
+        return None
+
+
+@pytest.fixture(params=["redis_off", "redis_on"])
+def backend(request, monkeypatch, tmp_path):
+    """Isolated index files, empty L1, fresh epochs, and Redis on or off."""
+    import app.main as main
+
+    idx, mem = tmp_path / "index", tmp_path / "memory"
+    idx.mkdir()
+    mem.mkdir()
+    (idx / "index.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("INDEX_DIR", str(idx))
+    monkeypatch.setenv("MEMORY_DIR", str(mem))
+    monkeypatch.setattr(llm_cache, "encode_query_cached",
+                        lambda q: np.ones(8, dtype=np.float32))
+    monkeypatch.setattr(llm_cache, "_NS", f"r3t{uuid.uuid4().hex[:10]}")
+    # raising=False: the same fixture runs against the base commit for the guard check.
+    monkeypatch.setattr(llm_cache, "_local_global_epoch", 0, raising=False)
+    monkeypatch.setattr(llm_cache, "_local_scope_epochs", {}, raising=False)
+    monkeypatch.setattr(llm_cache, "_local_busy", 0, raising=False)
+    client = None
+    if request.param == "redis_on":
+        client = _local_redis()
+        if client is None:
+            pytest.skip("local Redis (REDIS_URL) not reachable")
+        redis_client.reset_for_tests(client)
+    else:
+        monkeypatch.setenv("REDIS_URL", "")
+        redis_client.reset_for_tests(None)
+    main._query_cache.clear()
+    yield main, client
+    main._query_cache.clear()
+    if client is not None:
+        for k in client.scan_iter(match=f"{llm_cache._NS}:*"):
+            client.delete(k)
+    redis_client.reset_for_tests(None)
+
+
+def _key(main, q="what is in the doc", scope="public", sources=("doc",)):
+    return main._make_query_cache_key(q, list(sources), False, None, scope)
+
+
+def _GLOBAL_EPOCH():
+    # Spelled out (not llm_cache._epoch_global_key) so the guard test also runs on the
+    # base commit, where the key simply does not exist.
+    return f"{llm_cache._NS}:{llm_cache._ENV}:epoch:global"
+
+
+def _l2_entries(client):
+    return [k for k in client.scan_iter(match=f"{llm_cache._NS}:*:sc:*:e:*")]
+
+
+def _ret_entries(client):
+    return [k for k in client.scan_iter(match=f"{llm_cache._NS}:*:ret:*")]
+
+
+# --------------------------------------------------------------------- epoch API
+def test_epoch_moves_on_bump_and_is_none_inside_a_change_window(backend):
+    main, client = backend
+    e0 = llm_cache.read_epoch("public")
+    assert e0 and e0.startswith("r" if client else "l")
+    llm_cache.bump_epoch()
+    e1 = llm_cache.read_epoch("public")
+    assert e1 != e0
+    llm_cache.begin_invalidation()
+    try:
+        assert llm_cache.read_epoch("public") is None
+        assert llm_cache.data_version("public") is None
+        assert json.loads(_key(main))["epoch"] is None
+    finally:
+        llm_cache.end_invalidation()
+    assert llm_cache.read_epoch("public") not in (None, e0, e1)
+
+
+@pytest.mark.parametrize("backend", ["redis_on"], indirect=True)
+def test_invalidate_all_never_resets_an_epoch(backend):
+    """Guards: a reset counter would make a token read before the bump current again."""
+    main, client = backend
+    main.invalidate_query_caches("test")
+    before = llm_cache.read_epoch("public")
+    assert before == "r1.0"
+    llm_cache.invalidate_all()
+    assert llm_cache.read_epoch("public") == before
+
+
+# ----------------------------------------------------- invalidation by epoch alone
+def test_epoch_bump_alone_invalidates_answer_and_retrieval_caches(backend, monkeypatch):
+    """Guards: the Redis bucket and retrieval key had no generation, so an entry written
+    before a soft delete stayed reachable whenever the key scan did not remove it."""
+    main, client = backend
+    key = _key(main)
+    main._set_cached_query(key, _VAL)
+    from app.domains.retrieval.hybrid import RetrievedChunk
+    chunks = [RetrievedChunk(chunk_id=1, text="text of doc", video_stem="doc")]
+    llm_cache.retrieval_put("what", ["doc"], 4, None, None, chunks, "public")
+    assert main._get_cached_query(key) is not None
+    if client is not None:
+        assert _l2_entries(client) and _ret_entries(client)
+        assert llm_cache.retrieval_get("what", ["doc"], 4, None, None, "public") == chunks
+
+    monkeypatch.setattr(llm_cache, "invalidate_all", lambda: 0)   # no key scan
+    main.invalidate_query_caches("document_soft_delete")
+
+    fresh = _key(main)
+    assert fresh != key
+    assert main._get_cached_query(fresh) is None
+    assert main._get_cached_query(key) is None
+    assert llm_cache.semantic_lookup(fresh) is None
+    assert llm_cache.retrieval_get("what", ["doc"], 4, None, None, "public") is None
+
+
+@pytest.mark.parametrize("backend", ["redis_on"], indirect=True)
+def test_l2_write_that_races_an_invalidation_is_never_served(backend, monkeypatch):
+    """Guards (Round 2 ceiling): `_set_cached_query` checked the generation, then a delete
+    ran, then `semantic_store` wrote the pre-delete answer into the live bucket."""
+    main, client = backend
+    monkeypatch.setattr(llm_cache, "invalidate_all", lambda: 0)
+    fired = []
+
+    def encode_then_delete(q):
+        # semantic_store embeds right before writing: the delete lands in between.
+        if not fired:
+            fired.append(1)
+            main.invalidate_query_caches("document_soft_delete")
+        return np.ones(8, dtype=np.float32)
+
+    monkeypatch.setattr(llm_cache, "encode_query_cached", encode_then_delete)
+    key = _key(main)
+    main._set_cached_query(key, _VAL)
+    assert fired
+    assert llm_cache.semantic_lookup(_key(main)) is None
+    assert _l2_entries(client) == []
+
+
+@pytest.mark.parametrize("backend", ["redis_on"], indirect=True)
+def test_delete_in_another_worker_invalidates_this_workers_l1(backend):
+    """Guards: the generation was per process; with Redis on, another worker's delete
+    bumps the shared epoch, so this worker's L1 entry and in-flight write are stale."""
+    main, client = backend
+    done = _key(main, "done question")
+    main._set_cached_query(done, _VAL)
+    in_flight = _key(main, "running question")
+    assert main._get_cached_query(done) is not None
+
+    client.incr(_GLOBAL_EPOCH())        # worker B: invalidate_query_caches
+
+    assert main._get_cached_query(done) is None
+    main._set_cached_query(in_flight, _VAL)
+    assert in_flight not in main._query_cache
+    assert llm_cache.semantic_lookup(_key(main, "running question")) is None
+
+
+@pytest.mark.parametrize("backend", ["redis_off"], indirect=True)
+def test_checkpoint_key_from_before_a_restart_is_not_current(backend, monkeypatch):
+    """Guards: after a restart the process generation is 0 again, so a paused job's key
+    (gen 0, same index files after a soft delete) looked current and could be written."""
+    main, client = backend
+    monkeypatch.setattr(main, "_query_cache_gen", 0)
+    old = _key(main)
+    main.invalidate_query_caches("document_soft_delete")
+    # restart: new process, generation and local counters back at 0
+    monkeypatch.setattr(main, "_query_cache_gen", 0)
+    monkeypatch.setattr(llm_cache, "_local_global_epoch", 0, raising=False)
+    monkeypatch.setattr(llm_cache, "_EPOCH_BOOT", "newboot1", raising=False)
+    assert not main._cache_key_is_current(old)
+    main._set_cached_query(old, _VAL)
+    assert old not in main._query_cache
+
+
+def test_cross_user_isolation_still_holds(backend):
+    main, client = backend
+    ka, kb = _key(main, scope="user-A"), _key(main, scope="user-B")
+    assert ka != kb
+    main._set_cached_query(ka, _VAL)
+    assert main._get_cached_query(ka) is not None
+    assert main._get_cached_query(kb) is None
+    assert llm_cache.semantic_lookup(kb) is None
+    main._set_cached_query(kb, {**_VAL, "payload": {"answer": "B's answer"}})
+
+    assert main._get_cached_query(ka) == _VAL      # B's write did not touch A's entry
+    assert main._get_cached_query(kb)["payload"]["answer"] == "B's answer"
+
+
+def test_scope_epoch_bump_invalidates_both_scopes_through_the_corpus_epoch(backend):
+    main, _client = backend
+    main._set_cached_query(_key(main, scope="user-A"), _VAL)
+    main._set_cached_query(_key(main, scope="user-B"), _VAL)
+    tb = llm_cache.read_epoch("user-B")
+    llm_cache.bump_epoch("user-A")      # a change in A's scope; the corpus epoch moves too
+    assert llm_cache.read_epoch("user-A") != llm_cache.read_epoch("user-B")
+    assert llm_cache.read_epoch("user-B") != tb
+    assert main._get_cached_query(_key(main, scope="user-A")) is None
+    assert main._get_cached_query(_key(main, scope="user-B")) is None
+    assert _key(main, scope="user-A") != _key(main, scope="user-B")
+
+
+def test_scope_epoch_differs_between_users(backend):
+    main, _client = backend
+    llm_cache.bump_epoch("user-A")
+    a, b = llm_cache.read_epoch("user-A"), llm_cache.read_epoch("user-B")
+    assert a.rsplit(".", 1)[1] == "1" and b.rsplit(".", 1)[1] == "0"
+
+
+@pytest.mark.parametrize("backend", ["redis_on"], indirect=True)
+def test_retrieval_put_with_a_version_from_before_a_delete_is_refused(backend):
+    main, client = backend
+    from app.domains.retrieval.hybrid import RetrievedChunk
+    chunks = [RetrievedChunk(chunk_id=1, text="deleted text", video_stem="doc")]
+    ver = llm_cache.data_version("public")          # retrieval starts
+    main.invalidate_query_caches("document_soft_delete")
+    llm_cache.retrieval_put("what", ["doc"], 4, None, None, chunks, "public", ver)
+    assert _ret_entries(client) == []
+    llm_cache.retrieval_put("what", ["doc"], 4, None, None, chunks, "public", None)
+    assert _ret_entries(client) == []
+
+
+# ------------------------------------------------- the graph: a job that started earlier
+def _graph(monkeypatch, main, retriever=None, summarize=None):
+    base_env(monkeypatch)
+    g, _ = build(
+        make_cache_key=main._make_query_cache_key,
+        get_cached=main._get_cached_query,
+        set_cached=main._set_cached_query,
+        retriever=retriever or StubRetriever([_chunk("text of doc")]),
+        summarize=summarize,
+    )
+    return g
+
+
+@pytest.mark.parametrize("backend", ["redis_on"], indirect=True)
+def test_slow_retrieval_started_before_a_delete_cannot_fill_the_retrieval_cache(backend, monkeypatch):
+    """Guards: retrieval_put used the live index version, so chunks retrieved before a
+    soft delete were cached under the post-delete key."""
+    main, client = backend
+
+    class DeleteWhileRetrieving(StubRetriever):
+        def retrieve(self, q, **kwargs):
+            out = super().retrieve(q, **kwargs)
+            main.invalidate_query_caches("document_soft_delete")
+            return out
+
+    g = _graph(monkeypatch, main, retriever=DeleteWhileRetrieving([_chunk("text")]))
+    run(g, user_state("slow retrieval question", "user-A", "doc"), thread_id="ret-slow")
+    assert redis_client.get_redis() is not None      # the L2 path stayed live
+    assert _ret_entries(client) == []
+    assert _l2_entries(client) == []
+    assert main._query_cache == {}
+    # Control: the same question without a concurrent delete fills both caches.
+    g2 = _graph(monkeypatch, main)
+    run(g2, user_state("slow retrieval question", "user-A", "doc", job_id="j2"), thread_id="ret-ok")
+    assert len(_ret_entries(client)) == 1 and len(_l2_entries(client)) == 1
+
+
+def test_generation_that_spans_a_soft_delete_cannot_write_its_answer(client, backend, monkeypatch):
+    """A job generates while DELETE /api/documents/<id> runs (event in the generator):
+    its answer used the deleted document, so Finalize must not cache it, in L1 or L2."""
+    main, rc = backend
+    from app.domains.documents import repository as docs_repo
+    monkeypatch.setattr(main, "_owned_document", lambda did, uid: ({"id": did}, None))
+    monkeypatch.setattr(docs_repo, "soft_delete", lambda *a, **k: 1)
+    in_generation, deleted = threading.Event(), threading.Event()
+
+    def summarize(*a, **k):
+        in_generation.set()
+        assert deleted.wait(5)
+        return "answer citing the deleted doc"
+
+    g = _graph(monkeypatch, main, summarize=summarize)
+    out = {}
+    t = threading.Thread(target=lambda: out.update(
+        run(g, user_state("spanning question", "user-A", "doc"), thread_id="gen-span")))
+    t.start()
+    assert in_generation.wait(5)
+    assert client.delete("/api/documents/d1").status_code == 200
+    deleted.set()
+    t.join(10)
+    assert out["payload"]["answer"] == "answer citing the deleted doc"
+    assert main._query_cache == {}
+    if rc is not None:
+        assert redis_client.get_redis() is not None and _l2_entries(rc) == []
+    g2 = _graph(monkeypatch, main)
+    again = run(g2, user_state("spanning question", "user-A", "doc", job_id="j2"), thread_id="gen-2")
+    assert again.get("runtime_path") != "cache"
+    # Control: that second run (no delete during it) is cached.
+    assert len(main._query_cache) == 1
+    if rc is not None:
+        assert len(_l2_entries(rc)) == 1
+
+
+@pytest.mark.parametrize("backend", ["redis_on"], indirect=True)
+def test_generation_spanning_a_delete_in_another_worker_cannot_write(backend, monkeypatch):
+    """Guards: same as above, but the delete runs in another worker (Redis epoch only)."""
+    main, client = backend
+
+    def summarize(*a, **k):
+        client.incr(_GLOBAL_EPOCH())
+        return "answer citing the deleted doc"
+
+    g = _graph(monkeypatch, main, summarize=summarize)
+    run(g, user_state("other worker question", "user-A", "doc"), thread_id="gen-w")
+    assert redis_client.get_redis() is not None
+    assert main._query_cache == {}
+    assert _l2_entries(client) == []
+
+
+# ------------------------------------------------------- L1 soft-delete micro-window
+@pytest.fixture
+def delete_route(client, monkeypatch, tmp_path):
+    import app.main as main
+    idx = tmp_path / "index"
+    idx.mkdir()
+    (idx / "index.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("INDEX_DIR", str(idx))
+    monkeypatch.setenv("MEMORY_DIR", str(tmp_path / "memory"))
+    monkeypatch.setenv("REDIS_URL", "")
+    redis_client.reset_for_tests(None)
+    monkeypatch.setattr(main, "_owned_document", lambda did, uid: ({"id": did}, None))
+    main._query_cache.clear()
+    yield main, client
+    main._query_cache.clear()
+
+
+@pytest.mark.parametrize("bulk", [False, True])
+def test_read_between_soft_delete_commit_and_purge_serves_nothing(delete_route, monkeypatch, bulk):
+    """Guards: between `_docs.soft_delete()` and `invalidate_query_caches()` an L1 hit
+    still served the deleted document's answer."""
+    main, client = delete_route
+    from app.domains.documents import repository as docs_repo
+    key = _key(main, "question about the doc")
+    main._set_cached_query(key, _VAL)
+    assert main._get_cached_query(key) is not None
+    seen = []
+
+    def soft_delete(*a, **k):
+        # A concurrent /query reads the cache right after the row flipped to deleted.
+        seen.append(main._get_cached_query(key))
+        seen.append(main._get_cached_query(_key(main, "question about the doc")))
+        return 1
+
+    monkeypatch.setattr(docs_repo, "soft_delete", soft_delete)
+    monkeypatch.setattr(docs_repo, "bulk_soft_delete", soft_delete)
+    if bulk:
+        r = client.post("/api/documents/bulk", json={"document_ids": ["d1"], "action": "delete"})
+    else:
+        r = client.delete("/api/documents/d1")
+    assert r.status_code == 200, r.get_data(as_text=True)
+    assert seen == [None, None]
+    assert main._get_cached_query(_key(main, "question about the doc")) is None
+    # The window closed: new answers are cacheable again.
+    fresh = _key(main, "question about the doc")
+    main._set_cached_query(fresh, _VAL)
+    assert main._get_cached_query(fresh) is not None
+
+
+def test_failed_soft_delete_still_closes_the_window(delete_route, monkeypatch):
+    main, client = delete_route
+    from app.domains.documents import repository as docs_repo
+
+    def boom(*a, **k):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(docs_repo, "soft_delete", boom)
+    monkeypatch.setitem(main.app.config, "PROPAGATE_EXCEPTIONS", False)   # restored after
+    r = client.delete("/api/documents/d1")
+    assert r.status_code == 500
+    k = _key(main, "after failure")
+    main._set_cached_query(k, _VAL)
+    assert main._get_cached_query(k) is not None
+
+
+def test_redis_off_behaviour_is_unchanged_for_a_plain_hit(backend):
+    """No delete: the same key hits, as before the change (Redis on or off)."""
+    main, _client = backend
+    k = _key(main)
+    main._set_cached_query(k, _VAL)
+    assert main._get_cached_query(_key(main)) == _VAL
