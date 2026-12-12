@@ -1,0 +1,60 @@
+{
+  "schema": "round3-baseline-attempt-v1",
+  "recorded_at_utc": "2026-12-12T20:30:40Z",
+  "base_sha": "d65762cf5ce781c977301d2f4cc41c05facaf243",
+  "branch": "feat/mr-r3-baseline",
+  "environment": {
+    "python": "3.11.18",
+    "machine": "x86_64, 4 vCPU, no GPU (torch.cuda.is_available() == False)",
+    "torch": "2.5.1+cu124",
+    "transformers": "5.18.0",
+    "sentence_transformers": "6.3.0",
+    "huggingface_hub": "2.7.0 (already installed; nothing installed)",
+    "hf_xet": "1.8.2",
+    "safetensors": "0.8.0",
+    "ram": {"MemTotal_kB": 16473220, "free -h": "15Gi total, 15Gi available, no swap"},
+    "disk_root": {"size_bytes": 270553174016, "used_bytes": 22372368384, "avail_bytes": 50212884480, "df -h": "252G size, 47G avail"},
+    "ollama": "not installed; nothing listening on localhost:11434"
+  },
+  "model_download": {
+    "status": "NOT RUN",
+    "step": "HfApi().model_info(repo, revision=<pin>, files_metadata=True) before any file download",
+    "host": "huggingface.co:443",
+    "error": "httpx2.ProxyError: 403 Forbidden (agent proxy: no rule or network setting allows this host)",
+    "proxy_note": "huggingface.co:443 - connect_rejected, HTTP 403 (this session's network settings don't allow this host) x2",
+    "mirrors_tried": "none (forbidden by the brief)",
+    "bytes_downloaded": 0,
+    "pins": {
+      "BAAI/bge-m3": "5617a9f61b028005a4858fdac845db406aefb181",
+      "BAAI/bge-reranker-v2-m3": "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e"
+    }
+  },
+  "hash_verification": {"status": "NOT RUN", "reason": "no listing from HF and no files on disk"},
+  "if_models_were_present": "only verify_model_snapshot.py, the model loads and the unit suite would run; every E0-E3 arm still stops at the dataset, index and generator blockers",
+  "dataset": {
+    "status": "NOT RUNNABLE",
+    "expected_path": "reports/evaluation/datasets/corpus_v1",
+    "facts": [
+      "reports/ is gitignored (.gitignore line 105)",
+      "corrected after review of 48b6151: the first record said no commit touches reports/evaluation; the authoring clone was shallow. After git fetch --unshallow, root commit b18c795de598c748683dce4a3e43f8c8cde50ab0 (2026-08-20) holds 77 paths under reports/evaluation/, removed by f3d34fe9d0dcae8b01c52840fbdeb13e97ec3932 (2026-08-24)",
+      "b18c795 configs: 13 YAML (E0-E7, R0-R2, source_tags_on/off); E0-E3 all use index_dir reports/evaluation/indexes/R2_late, split test, seed 20260811, generator qwen2.5:7b-instruct",
+      "b18c795 corpus_v1: 42 files; queries.jsonl 55 rows (30 test, 25 development); canonical_evidence_spans 89; citation_annotations 77; representation_qrels.jsonl empty; extracted corpus text in canonical_documents.jsonl (3 docs) and source_units.jsonl (172 units)",
+      "label provenance contradictory: rows say annotation_status human_validated, reviewer R1; human_validation_status.json says not_started with 0 human-validated queries; not verified in Round 3",
+      "never committed in any of 477 remote refs: data/input_docs (the 2 PDF and 1 DOCX sources) and reports/evaluation/indexes (no *.faiss anywhere)",
+      "restored copy (scratch dir outside the repo, not committed): preflight.check_dataset_hashes -> PreflightError INVALID 'research dataset is not frozen' (manifest status corpus_frozen_annotation_in_progress, freeze_blocked true, dataset_hash null); validate_dataset passes",
+      "index_builder.build needs the source files (sha256-checked) and bge-m3 for late chunking; it does not index canonical_text directly",
+      "find / -name 'corpus_v1*' or 'representation_qrels.jsonl' or 'E0_bm25.yaml' finds nothing outside pytest temp dirs and the scratch restore"
+    ]
+  },
+  "experiments": {
+    "E0_bm25": {"status": "NOT RUN", "reasons": ["corpus_v1 labels and the E0 config exist only in root commit b18c795; preflight rejects that dataset as not frozen", "index R2_late was never committed and cannot be built without the uncommitted source documents", "no local Ollama generator; preflight requires it"]},
+    "E1_faiss": {"status": "NOT RUN", "reasons": ["as E0", "bge-m3 not downloadable here"]},
+    "E2_hybrid": {"status": "NOT RUN", "reasons": ["as E1"]},
+    "E3_rerank": {"status": "NOT RUN", "reasons": ["as E1", "bge-reranker-v2-m3 not downloadable here"]},
+    "production_equivalent": {"status": "NOT RUN", "reasons": ["no production index or verified embedding identity for the research corpus", "FPT embedding, FPT rerank and gpt-oss-120b are paid APIs (budget 0)"]}
+  },
+  "advisories_checked": [
+    {"id": "CVE-2025-32434 / GHSA-53q9-r3pm-6pq6", "summary": "torch.load with weights_only=True leads to remote code execution", "affected": "< 2.6.0", "fixed": "2.6.0", "source": "https://api.osv.dev/v1/vulns/GHSA-53q9-r3pm-6pq6"},
+    {"id": "CVE-2026-24747 / GHSA-63cw-57p8-fm3p", "summary": "weights_only unpickler memory corruption via crafted checkpoint, possible RCE", "affected": "< 2.10.0", "fixed": "2.10.0", "source": "https://advisories.gitlab.com/pypi/torch/CVE-2026-24747/"}
+  ]
+}

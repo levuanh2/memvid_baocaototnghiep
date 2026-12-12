@@ -5009,6 +5009,9 @@ def query():
             except Exception:
                 _sf = {"served": False, "lock": None}  # single-flight must never break the answer path
             if _sf.get("served"):
+                # PR-R3-10: no-op unless RAG_LOCAL_TRACE is on (served before the graph).
+                from app.graphs.local_trace import record_pre_graph
+                record_pre_graph(jid, "single_flight_cache")
                 if usage_context is not None:
                     from app.domains.usage import commit_reservation
                     commit_reservation(
