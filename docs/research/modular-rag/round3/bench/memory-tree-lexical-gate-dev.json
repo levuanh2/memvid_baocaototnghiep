@@ -1,0 +1,13 @@
+{
+  "tp": 10,
+  "fp": 0,
+  "fn": 15,
+  "tn": 103,
+  "precision": 1.0,
+  "recall": 0.4,
+  "false_positive_ids": [],
+  "label_rule": "rule_v0_ai",
+  "split": "development",
+  "n_dev_items": 150,
+  "items_sha256": "aeed69db3ca29fb1525eb63d9951eb11bbb3b8496b8e59e9b57ec6851f08c56b"
+}
