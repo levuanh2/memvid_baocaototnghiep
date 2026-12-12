@@ -6,7 +6,7 @@ Verdict: **Round 3 can start on the contracts and adapters, but not on productio
 
 | # | Precondition | State | Owner of next step |
 |---|---|---|---|
-| R1 | Round 2 PRs merged into `integ/modular-rag` with green CI on the latest SHA | done: #285–#293 merged (integ `18a6b662`) | — |
+| R1 | Round 2 PRs merged into `integ/modular-rag` with green CI on the latest SHA | done: #285–#296 merged (integ `658b40b0`) | — |
 | R2 | Contracts (PR-2) reviewed, frozen for Round 3 | APPROVE (agy, `acf57eaa`) | — |
 | R3 | Adapters project legacy state behind `RAG_EVIDENCE_SET`, parity-tested incl. checkpoint + HITL | #291 merged, agy delta APPROVE | — |
 | R4 | Real graph can be evaluated without touching production stores | #292 merged, agy delta APPROVE (`cache_facade` default still bound to the module object: known limit) | — |
