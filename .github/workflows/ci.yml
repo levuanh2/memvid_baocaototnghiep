@@ -2,7 +2,11 @@ name: CI
 
 on:
   push:
-    branches: ["main"]
+    # Round 3 PR-R3-01: a push to the integration branch (every PR merge) runs the
+    # full suite on the exact merged SHA. Deploy stays main-only: deploy.yml's
+    # workflow_run trigger is `branches: [main]`, and scripts/deploy_gate.sh
+    # rejects any run whose event is not a push to main.
+    branches: ["main", "integ/modular-rag"]
   # V9.3 PROC-2: PRs into the integration branch get their own run against that
   # base. `edited` re-runs CI when a PR is retargeted, so checks from a run
   # against the old base are never the latest evidence (it also re-runs on a
@@ -20,9 +24,11 @@ on:
 #   the frontend before CI ran (2026-11-03: 2d283aa and e83f1f3, merged within
 #   a minute). EC2 deploys stay serialized by deploy.yml's own concurrency and
 #   deploy_gate (only the current main SHA deploys).
+# - integ/modular-rag pushes: also one group per commit, so a quick second merge
+#   never cancels the run that is the CI evidence for the first merged SHA.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || (github.event_name == 'push' && github.ref == 'refs/heads/integ/modular-rag')) && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !(github.event_name == 'push' && github.ref == 'refs/heads/integ/modular-rag') }}
 
 permissions:
   contents: read
@@ -120,6 +126,7 @@ jobs:
     needs: detect-changes
     if: >
       github.ref == 'refs/heads/main' ||
+      github.ref == 'refs/heads/integ/modular-rag' ||
       needs.detect-changes.outputs.frontend == 'true' ||
       needs.detect-changes.outputs.shared == 'true'
     defaults:
@@ -162,6 +169,7 @@ jobs:
     needs: [detect-changes, frontend-tests]
     if: >
       github.ref == 'refs/heads/main' ||
+      github.ref == 'refs/heads/integ/modular-rag' ||
       needs.detect-changes.outputs.frontend == 'true' ||
       needs.detect-changes.outputs.shared == 'true'
     defaults:
@@ -217,6 +225,7 @@ jobs:
     needs: detect-changes
     if: >
       github.ref == 'refs/heads/main' ||
+      github.ref == 'refs/heads/integ/modular-rag' ||
       needs.detect-changes.outputs.frontend == 'true' ||
       needs.detect-changes.outputs.shared == 'true'
     defaults:
@@ -273,6 +282,7 @@ jobs:
     needs: detect-changes
     if: >
       github.ref == 'refs/heads/main' ||
+      github.ref == 'refs/heads/integ/modular-rag' ||
       needs.detect-changes.outputs.frontend == 'true' ||
       needs.detect-changes.outputs.shared == 'true'
     defaults:
@@ -332,6 +342,7 @@ jobs:
     needs: detect-changes
     if: >
       github.ref == 'refs/heads/main' ||
+      github.ref == 'refs/heads/integ/modular-rag' ||
       needs.detect-changes.outputs.frontend == 'true' ||
       needs.detect-changes.outputs.shared == 'true'
     defaults:
@@ -388,6 +399,7 @@ jobs:
     needs: detect-changes
     if: >
       github.ref == 'refs/heads/main' ||
+      github.ref == 'refs/heads/integ/modular-rag' ||
       needs.detect-changes.outputs.backend == 'true' ||
       needs.detect-changes.outputs.shared == 'true'
     defaults:
@@ -448,6 +460,7 @@ jobs:
     needs: [detect-changes, backend-contracts-and-unit]
     if: >
       github.ref == 'refs/heads/main' ||
+      github.ref == 'refs/heads/integ/modular-rag' ||
       needs.detect-changes.outputs.backend == 'true' ||
       needs.detect-changes.outputs.shared == 'true'
 
@@ -648,6 +661,7 @@ jobs:
     needs: [detect-changes]
     if: >
       github.ref == 'refs/heads/main' ||
+      github.ref == 'refs/heads/integ/modular-rag' ||
       needs.detect-changes.outputs.frontend == 'true' ||
       needs.detect-changes.outputs.backend == 'true' ||
       needs.detect-changes.outputs.shared == 'true'
@@ -790,6 +804,7 @@ jobs:
     needs: detect-changes
     if: >
       github.ref == 'refs/heads/main' ||
+      github.ref == 'refs/heads/integ/modular-rag' ||
       needs.detect-changes.outputs.shared == 'true'
 
     env:
