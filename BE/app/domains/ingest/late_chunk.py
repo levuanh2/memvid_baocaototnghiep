@@ -186,9 +186,12 @@ class LateChunkEncoder:
                 backend = self._shared_backends.get(key)
                 if backend is None:
                     tokenizer = AutoTokenizer.from_pretrained(self.model_name)
-                    # use_safetensors=True: torch 2.5.x (pin của repo) + transformers chặn
+                    # Mặc định use_safetensors: torch 2.5.x (pin của repo) + transformers chặn
                     # torch.load file .bin (CVE-2025-32434) → buộc nạp .safetensors.
-                    model = AutoModel.from_pretrained(self.model_name, use_safetensors=True)
+                    # Default True; eval-only relaxation in shared.device.use_safetensors_flag.
+                    from shared.device import use_safetensors_flag
+                    model = AutoModel.from_pretrained(self.model_name,
+                                                      use_safetensors=use_safetensors_flag())
                     model.eval()
                     if self.device:
                         model.to(self.device)

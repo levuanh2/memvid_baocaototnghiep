@@ -63,3 +63,27 @@ def mo_ta() -> str:
         return f"{d} (torch {torch.__version__}, CUDA build {build}, GPU {ten})"
     except Exception:
         return d
+
+
+def use_safetensors_flag() -> bool | None:
+    """`use_safetensors` value for the two embedding loaders.
+
+    Production and every default path: True (unchanged). `.bin` is refused, because
+    `torch.load` on torch < 2.6 is CVE-2025-32434.
+
+    Evaluation only: `EVAL_ALLOW_BIN_WEIGHTS=1` returns None, which lets transformers
+    pick the checkpoint. This is needed because the pinned BAAI/bge-m3 commit ships
+    only `pytorch_model.bin`. Even then, None is returned only when torch >= 2.6
+    (transformers then loads `.bin` with `weights_only=True`). Otherwise the flag is
+    ignored and True stays. Preflight does NOT check model weights: verify the pinned
+    revision and the `pytorch_model.bin` sha256 from LOCAL-BASELINE-RESULTS before a run.
+    Never set this flag in production `.env`.
+    """
+    if os.getenv("EVAL_ALLOW_BIN_WEIGHTS", "0").strip() != "1":
+        return True
+    try:
+        import torch
+        major, minor = (int(x) for x in torch.__version__.split("+")[0].split(".")[:2])
+    except Exception:
+        return True
+    return None if (major, minor) >= (2, 6) else True
