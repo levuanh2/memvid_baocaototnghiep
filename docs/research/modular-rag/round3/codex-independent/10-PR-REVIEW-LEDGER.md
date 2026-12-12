@@ -8,6 +8,7 @@ Base for every reviewed head below: `62673b2d1c5c4196e164e45b7d53291328bc8e33`.
 |---|---|---|---|
 | #298 | `30709b51ad00842a735a4c9586434248342269c5` | APPROVE code; exact integrated push CI remains unobserved | [6314698936](https://github.com/levuanh2/memvid_baocaototnghiep/pull/298#pullrequestreview-6314698936) |
 | #299 | `bf997b6a4bfdb4aaa9ccc6c39ed6f7ea0bb07326` | REQUEST_CHANGES, PR299-EVAL-AUTH | [6314736859](https://github.com/levuanh2/memvid_baocaototnghiep/pull/299#pullrequestreview-6314736859) |
+| #299 | `c7ea9be3fe8fa4291b6fc51ad7d727474fa80023` | REQUEST_CHANGES, auth-ON / graph403 unresolved;20 scope cases pass,3 negative controls pass2 reproductions fail | [6314803395](https://github.com/levuanh2/memvid_baocaototnghiep/pull/299#pullrequestreview-6314803395) |
 | #300 | `f421d5b2` (historical; full SHA in raw benchmark) | REQUEST_CHANGES, PR300-MAPPING-01 | [6314693623](https://github.com/levuanh2/memvid_baocaototnghiep/pull/300#pullrequestreview-6314693623) |
 | #300 | `3e083b0356bddccb35020af299e6685983e2ab2f` | APPROVE, mapping fix reproduced; 69 tests | [6314736507](https://github.com/levuanh2/memvid_baocaototnghiep/pull/300#pullrequestreview-6314736507) |
 | #301 | continuation on Codex QA branch | Draft, independent reviewer required | No self approval |
