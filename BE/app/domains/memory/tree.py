@@ -792,11 +792,7 @@ def _classify_query_type(query: str) -> str:
     q_lower = q.lower()
 
     # UI phổ biến
-    # "nói về gì" là câu tổng quan phổ biến nhất; trước PR-1c nó rơi vào "fact". Từ khi
-    # cổng Memory Tree chưa hiệu chỉnh chỉ cho overview/main_points đi cây, phân loại sai
-    # ở đây đẩy đúng câu hỏi cây trả lời tốt nhất sang hybrid.
-    if ("file này là gì" in q_lower or "tài liệu này là gì" in q_lower
-            or re.search(r"nói về (gì|cái gì|điều gì|vấn đề gì|chủ đề gì)", q_lower)):
+    if "file này là gì" in q_lower or "tài liệu này là gì" in q_lower:
         out = "overview"
         logger.info("[classify_query_type] %s q=%r", out, q[:120])
         return out
@@ -817,7 +813,14 @@ def _classify_query_type(query: str) -> str:
     compare_kw = ["so sánh", "khác nhau", "compare", "versus", "đối chiếu", "khác biệt"]
     why_kw = ["tại sao", "vì sao", "why ", "why?", "lý do", "nguyên nhân", "explain why"]
 
-    if any(kw in q_lower for kw in overview_kw):
+    # "nói về gì" là câu tổng quan phổ biến nhất; trước PR-1c nó rơi vào "fact". Chỉ coi là
+    # overview khi KHÔNG có ý định cụ thể hơn: "So sánh A nói về gì và B nói về gì" vẫn là
+    # compare, "Phân tích chi tiết phần A nói về gì" vẫn là detail (review Codex P2).
+    _task_kw = detail_kw + locate_kw + how_kw + compare_kw + why_kw
+    if (re.search(r"nói về (gì|cái gì|điều gì|vấn đề gì|chủ đề gì)", q_lower)
+            and not any(kw in q_lower for kw in _task_kw)):
+        out = "overview"
+    elif any(kw in q_lower for kw in overview_kw):
         out = "overview"
     elif any(kw in q_lower for kw in main_kw):
         out = "main_points"
@@ -998,7 +1001,31 @@ def _identity_label(ident: Optional[Dict[str, Any]] = None) -> str:
                     ("embedding_provider", "embedding_model_name", "embedding_strategy"))
 
 
-def memory_route_decision(query_type: str, best_similarity: float) -> Tuple[str, str]:
+# Câu tóm tắt chỉ an toàn cho cây khi nó hỏi về CHÍNH tài liệu đang chọn. "Tóm tắt thủ
+# đô của Pháp" cũng là overview, nhưng hỏi về một chủ đề: FAISS vẫn trả node gần nhất
+# của tài liệu Python và cây sẽ trả lời từ đó (review Codex P1).
+_DOC_REFERENCE = re.compile(
+    r"\b(tài liệu|file|tệp|văn bản|bài (này|viết|giảng|học)|video|giáo trình|slide|chương|"
+    r"nội dung (này|đó|trên)|document|this (doc|file|video|text))\b")
+_SUMMARY_FILLER = {
+    "tóm", "tắt", "tổng", "quan", "khái", "giới", "thiệu", "nội", "dung", "chính", "ý",
+    "điểm", "các", "những", "cho", "tôi", "mình", "giúp", "hãy", "xin", "là", "gì", "về",
+    "của", "này", "đó", "nói", "cái", "điều", "vấn", "đề", "chủ", "được", "không", "ơi",
+    "summary", "summarize", "overview", "main", "points", "the", "of", "please",
+}
+
+
+def _is_document_scoped(query: str) -> bool:
+    """True khi câu tóm tắt nhắm vào tài liệu đang chọn: có từ chỉ tài liệu, hoặc ngoài từ
+    tóm tắt/đệm ra không còn chủ đề nào ("Tóm tắt", "Các ý chính là gì?")."""
+    q = (query or "").lower()
+    if _DOC_REFERENCE.search(q):
+        return True
+    words = re.findall(r"\w+", q)
+    return all(w in _SUMMARY_FILLER for w in words)
+
+
+def memory_route_decision(query_type: str, best_similarity: float, query: str = "") -> Tuple[str, str]:
     """("memory" | "hybrid", lý do). Không gọi mạng.
 
     - `MEMORY_TREE_ROUTE_POLICY=legacy`: hành vi cũ (mọi node tìm được đều trả lời) —
@@ -1022,7 +1049,7 @@ def memory_route_decision(query_type: str, best_similarity: float) -> Tuple[str,
             if best_similarity >= thr:
                 return "memory", "calibrated_above_threshold"
             return "hybrid", "calibrated_below_threshold"
-    if query_type in _UNCALIBRATED_MEMORY_TYPES:
+    if query_type in _UNCALIBRATED_MEMORY_TYPES and _is_document_scoped(query):
         return "memory", "uncalibrated_summary_question"
     return "hybrid", "uncalibrated_conservative"
 
@@ -1153,7 +1180,7 @@ def find_memory_candidates(
 
     primary_intent = (node_map.get(top_nodes[0]["memory_id"]) or {}).get("intent_type")
     best = float(top_nodes[0]["score"])
-    route, reason = memory_route_decision(query_type, best)
+    route, reason = memory_route_decision(query_type, best, q)
     return {
         "query_type": query_type,
         "top_nodes": top_nodes,
@@ -1182,7 +1209,9 @@ def answer_from_memory_candidates(
         evidence_max_len = 5000
     elif query_type == "overview":
         evidence_max_len = 3000
-    human_context = build_human_context(cand["top_nodes"], cand["evidence_chunks"], max_len=evidence_max_len)
+    used: List[Dict[str, Any]] = []
+    human_context = build_human_context(cand["top_nodes"], cand["evidence_chunks"],
+                                        max_len=evidence_max_len, used_chunks=used)
     answer = generate_notebooklm_style_answer(
         query,
         human_context,
@@ -1192,7 +1221,9 @@ def answer_from_memory_candidates(
     )
     from app.domains.vectorstore import chunk_text_store
     evidence = []
-    for c in cand["evidence_chunks"]:
+    # Bằng chứng hiển thị = ĐÚNG các đoạn đã vào prompt, không phải mọi chunk_refs của
+    # node (review Codex P2: node 6+ refs từng hiện đoạn 6–12 mà model chưa thấy).
+    for c in used:
         text = ""
         try:
             text = (chunk_text_store.get_text(int(c["chunk_id"])) or "").strip()
@@ -1206,7 +1237,7 @@ def answer_from_memory_candidates(
     return {
         "answer": answer,
         "memory_nodes": cand["top_nodes"],
-        "evidence_chunk_ids": cand["evidence_chunk_ids"],
+        "evidence_chunk_ids": [e["chunk_id"] for e in evidence],
         "evidence": evidence,
         "query_type": query_type,
         "route_reason": cand.get("route_reason"),
@@ -1230,7 +1261,8 @@ def query_with_memory_tree(
         query, cand, usage_context=usage_context, usage_attempt_id=usage_attempt_id)
 
 
-def build_human_context(top_nodes: List[Dict[str, Any]], evidence_chunks: List[Dict[str, Any]], max_len: int = 4000) -> str:
+def build_human_context(top_nodes: List[Dict[str, Any]], evidence_chunks: List[Dict[str, Any]], max_len: int = 4000,
+                        used_chunks: Optional[List[Dict[str, Any]]] = None) -> str:
     """
     Làm sạch context gửi vào LLM: ý chính + trích đoạn ngắn, không lộ metadata kỹ thuật.
     """
@@ -1255,6 +1287,8 @@ def build_human_context(top_nodes: List[Dict[str, Any]], evidence_chunks: List[D
         if total + len(snippet) > max_len and snippets:
             break
         snippets.append(snippet)
+        if used_chunks is not None and len(snippets) <= 5:
+            used_chunks.append(c)  # cùng giới hạn snippets[:5] bên dưới
         total += len(snippet)
 
     parts: List[str] = []

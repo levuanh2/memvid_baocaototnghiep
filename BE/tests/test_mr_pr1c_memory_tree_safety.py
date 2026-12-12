@@ -201,3 +201,47 @@ def test_choose_threshold_refuses_without_support():
     from scripts.calibrate_memory_threshold import choose_threshold
     r = choose_threshold([(0.9, True), (0.2, False)], min_support=5)
     assert r["status"] == "UNCALIBRATED" and "threshold" not in r
+
+
+# ---- review Codex (338abee1) ---------------------------------------------------
+
+def test_topic_summary_question_is_not_answered_from_an_unrelated_tree(corpus):
+    """P1: "Tóm tắt thủ đô của Pháp" is overview-shaped but asks about a topic, not the
+    selected document; uncalibrated, it must go to hybrid."""
+    _qv, calls = corpus
+    assert tree._classify_query_type("Tóm tắt thủ đô của Pháp") == "overview"
+    cand = tree.find_memory_candidates("Tóm tắt thủ đô của Pháp", ["doc_alpha"])
+    assert cand["route"] == "hybrid"
+    assert tree.query_with_memory_tree("Tóm tắt thủ đô của Pháp", ["doc_alpha"]) is None
+    assert calls["llm"] == 0
+
+
+@pytest.mark.parametrize("q", ["Tóm tắt", "Các ý chính của tài liệu là gì?", "Nội dung chính là gì?",
+                               "Tóm tắt bài giảng này", "Video này nói về gì?"])
+def test_document_scoped_summaries_still_use_the_tree(corpus, q):
+    cand = tree.find_memory_candidates(q, ["doc_alpha"])
+    assert cand["route"] == "memory", q
+
+
+@pytest.mark.parametrize("q,expected", [
+    ("So sánh A nói về gì và B nói về gì", "compare"),
+    ("Phân tích chi tiết phần A nói về gì", "detail"),
+    ("Tại sao chương 2 nói về điều gì", "why"),
+    ("Tài liệu này nói về gì?", "overview"),
+])
+def test_noi_ve_gi_does_not_override_task_intent(q, expected):
+    """P2: the "nói về gì" overview rule must not win over compare/detail/why."""
+    assert tree._classify_query_type(q) == expected
+
+
+def test_evidence_shown_is_exactly_what_the_prompt_used(corpus, monkeypatch):
+    """P2: a node with 7 chunk refs puts at most 5 snippets in the prompt; the evidence
+    returned (and shown in the FE) must be those 5, not all 7."""
+    many = {str(i): {"source_stem": "doc_alpha", "text": f"alpha {i}"} for i in range(100, 107)}
+    trees = [{"nodes": [{"memory_id": "a-doc", "type": "document", "title": "A", "summary": "s",
+                         "chunk_refs": list(range(100, 107))}]}]
+    monkeypatch.setattr(tree, "_load_memory_trees", lambda: trees)
+    monkeypatch.setattr(tree, "_load_index_meta", lambda: many)
+    out = tree.query_with_memory_tree("Tài liệu này nói về gì?", ["doc_alpha"])
+    assert [e["chunk_id"] for e in out["evidence"]] == ["100", "101", "102", "103", "104"]
+    assert out["evidence_chunk_ids"] == ["100", "101", "102", "103", "104"]
