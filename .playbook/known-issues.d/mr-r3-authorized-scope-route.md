@@ -28,3 +28,11 @@
   policy). `tests/test_mr_pr3_adapters.py` fixtures now pass a route-shaped state.
 - **Prevention:** a module that needs the scope reads `state["authorized_scope"]`; it never
   rebuilds one from `selected_sources`.
+- **Review fixes (independent review, 2026-12-12):** auth off keeps the pre-Round-3
+  behaviour for odd `sources` entries (no 403; the public scope is not enforced); a
+  "nothing picked" scope re-checks only evidence on resume, so deleting an unrelated own
+  source no longer blocks review; an empty scope answers "not found" in CheckSources
+  without calling any retriever. Known limits kept: the single-flight cache serve in
+  `main.py` runs before the graph check and is safe only because its key carries the
+  same user scope as the graph's; a revoked resume leaves the job interrupted (reject
+  also refused, since a rejected payload still lists sources).

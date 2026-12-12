@@ -70,8 +70,12 @@ def build_query_scope(*, user_id: Optional[str], raw_sources: Sequence[Any] | No
             raise ValueError("protected scope resolved to no stems and no sentinel")
         return AuthorizedScope.from_authorized(user_id, resolved, all_sources=not picked,
                                                auth_protected=True)
-    # Auth off: the cache scope stays "public", as the route already does.
-    return AuthorizedScope.from_authorized(None, resolved, all_sources=not picked,
+    # Auth off: the cache scope stays "public", as the route already does. The client
+    # list is not ownership-checked here, so keep the query running as before Round 3
+    # for odd entries ("", null, names that canonicalize to nothing): they are dropped
+    # from the scope object, which is informational for a public corpus.
+    valid = [s for s in resolved if isinstance(s, str) and canonical_source_stem(s)]
+    return AuthorizedScope.from_authorized(None, valid, all_sources=not picked,
                                            auth_protected=False)
 
 
@@ -107,6 +111,10 @@ def check_state_scope(state: Mapping[str, Any], *, auth_required: bool
     if scope.cache_scope != cache_scope:
         # The answer cache would be keyed to one user while retrieval is scoped to another.
         return None, SCOPE_USER_MISMATCH
+    if not must:
+        # Auth off and a public scope: the corpus is public, so there is nothing to leak
+        # and the selection keeps its pre-Round-3 meaning (review P2-1 on #299).
+        return scope, None
     selected = [s for s in (state.get("selected_sources") or []) if s]
     if _is_sentinel_list(selected):
         return (scope, None) if scope_is_empty(scope) else (None, SCOPE_INVALID)
@@ -148,7 +156,10 @@ def recheck_scope_for_resume(scope_raw: Any, *, user_id: Optional[str],
         return None
     if not scope.auth_protected or scope.user_id != user_id:
         return SCOPE_USER_MISMATCH
-    if any(stem not in owned_set for stem in scope.source_stems):
+    # Explicit picks must all still be owned. For a "nothing picked" scope (all owned
+    # stems at question time) only the evidence matters: deleting an unrelated source of
+    # one's own must not block the review forever (review P2-3 on #299).
+    if not scope.all_sources and any(stem not in owned_set for stem in scope.source_stems):
         return SCOPE_REVOKED
     for stem in evidence_stems or []:
         if not isinstance(stem, str) or canonical_source_stem(stem) not in owned_set:

@@ -159,8 +159,9 @@ def test_graph_empty_scope_answers_not_found_without_corpus(monkeypatch):
     g, rec, _ = _graph(monkeypatch, [qb.StubChunk("global secret", "doc_other", 1)])
     out = qb.run(g, qb.init_state("q", authorized_scope=_scope("A"), cache_scope="A",
                                   selected_sources=[SENTINEL]), thread_id="empty")
-    assert rec.calls == [[SENTINEL]] and not out.get("retrieved_chunks")
-    assert out.get("status_code") != 403
+    # Short-circuited in CheckSources: no retriever call at all, not even with the sentinel.
+    assert rec.calls == [] and not out.get("retrieved_chunks")
+    assert out.get("status_code") == 200 and out.get("runtime_path") == "empty_scope"
 
 
 def test_graph_two_sources_same_user_both_reachable(monkeypatch):
@@ -293,3 +294,29 @@ def test_route_user_with_no_sources_gets_empty_scope(client, monkeypatch):
     sc = AuthorizedScope.from_json(st["authorized_scope"])
     assert sc.source_stems == () and not sc.all_sources
     assert st["selected_sources"] == [SENTINEL]
+
+
+# ---- review fixes (independent review of #299) ----------------------------------------
+
+def test_resume_all_sources_scope_ignores_unrelated_deleted_source():
+    r = qs.recheck_scope_for_resume
+    allsc = _scope("A", "doc_a1", "doc_a2", all_sources=True)
+    # doc_a2 deleted, the answer only used doc_a1: still resumable
+    assert r(allsc, user_id="A", owned={"doc_a1"}, evidence_stems=["doc_a1"], auth_protected=True) is None
+    # ... but not when the evidence came from the deleted source
+    assert r(allsc, user_id="A", owned={"doc_a1"}, evidence_stems=["doc_a2"],
+             auth_protected=True) == qs.SCOPE_REVOKED
+
+
+@pytest.mark.parametrize("sources", [["a.pdf", ""], ["..."], [None, "a.pdf"], [3]])
+def test_route_auth_off_odd_sources_run_as_before(client, monkeypatch, sources):
+    import app.main as be
+    monkeypatch.setattr(be, "_auth_protect_enabled", lambda: False)
+    graph = _CaptureGraph()
+    monkeypatch.setattr(be, "QUERY_GRAPH", graph)
+    monkeypatch.setattr(be, "_reserve_usage_context", lambda *a, **k: None)
+    r = client.post("/query", json={"q": "x", "sources": sources, "use_memory_tree": False})
+    assert r.status_code == 202
+    st = _wait(graph, 1)
+    sc, err = qs.check_state_scope(st, auth_required=False)
+    assert err is None and not sc.auth_protected

@@ -277,6 +277,15 @@ def build_query_graph(
                         "cache_write_allowed": False, "runtime_path": "invalid_scope",
                         "retrieved_chunks": [], "retrieved_chunk_ids": [], "retrieved_stems": [],
                         "retrieved_sources": [], "progress": 2, "current_node": "CheckSources"}
+            if _scope is not None and _query_scope.scope_is_empty(_scope):
+                # The user owns no sources: answer "not found" here instead of sending the
+                # sentinel stem down to every retriever (review P2-4 on #299).
+                log_sink(state["job_id"], "CheckSources", "ok", t.ms(), {"status": "empty_scope"})
+                payload = {"answer": "Không tìm thấy dữ liệu phù hợp trong file đã chọn."}
+                return {**state, "payload": payload, "status_code": 200, "done": True,
+                        "cache_write_allowed": False, "runtime_path": "empty_scope",
+                        "retrieved_chunks": [], "retrieved_chunk_ids": [], "retrieved_stems": [],
+                        "retrieved_sources": [], "progress": 2, "current_node": "CheckSources"}
             selected_sources = state.get("selected_sources") or []
             processing_message = None
 
