@@ -62,10 +62,10 @@ Check inside `memvid_backend` (where active `/app/checkpoints.sqlite-wal` is vis
 ls -lh /opt/memvid/data/memory/checkpoints.sqlite* 2>&1
 docker exec memvid_backend ls -lh /app/checkpoints.sqlite* 2>&1
 
-# 2. Run read-only report + --plan dry-run on EC2 via stdin (writes zero files inside the container):
+# 2. Run read-only report + --plan dry-run on EC2 via stdin (writes nothing beside the DB; with a live -wal it uses a temp copy in the container's /tmp):
 docker exec -i memvid_backend python - /app/checkpoints.sqlite --plan --keep-latest-days 7 --delete-after-days 7 < BE/scripts/checkpoint_lifecycle_report.py
 ```
-*(Because `/app/checkpoints.sqlite` is opened with `mode=ro` + `PRAGMA query_only=ON`, running against `/app/checkpoints.sqlite` inside `memvid_backend` safely reads live `/app/checkpoints.sqlite-wal` frames when present without creating sidecars or writing any file inside the container; alternatively run directly on the host against `/opt/memvid/data/memory/checkpoints.sqlite` if the stack is stopped.)*
+*(With no live `-wal`, the source is opened `mode=ro&immutable=1`, which creates no file. With a non-empty `-wal`, even `mode=ro` can create or update `-shm` beside the source (review Codex P1, reproduced locally). The script therefore copies the DB and its `-wal` into a private temp dir and inspects the copy, so nothing is written next to `/app/checkpoints.sqlite`. The temp copy lives inside the container's `/tmp` and is removed at exit. On a busy DB the copy is a point-in-time snapshot, so counts are approximate.)*
 
 ---
 
