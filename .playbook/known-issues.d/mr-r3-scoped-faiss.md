@@ -16,3 +16,8 @@
   `docs/research/modular-rag/round3/SCOPED-RETRIEVAL-BENCHMARK.md`.
 - **Prevention:** never filter a vector search by scope after a fixed top-K. Search inside
   the scope, then re-check the scope on the mapped result.
+- **Review fixes (independent review, 2026-12-12):** the LangChain path now also
+  re-checks the `index.json` record it emits (stale meta could name another source);
+  tests and benchmark compare against an independent full scan; the allowed-set cost
+  is measured with the production predicate (1.6 ms at 459 chunks, 176 ms at 50 000), so
+  a per-snapshot cache is required before the corpus grows past a few thousand chunks.

@@ -12,7 +12,8 @@ Strategies (see app/domains/retrieval/scoped_faiss.py):
   C subset   IDSelectorBatch over the allowed ids (production default)
   D exact    brute force over the allowed vectors (oracle)
 
-Metrics per (corpus, scope, strategy): Recall@K and Precision@K against D,
+Metrics per (corpus, scope, strategy): Recall@K and Precision@K against a full-scan
+ground truth that does not use scoped_faiss,
 fill rate (returned / min(K, |allowed|)), p50/p95 latency, mean candidates,
 peak traced memory of one search, scope violations.
 """
@@ -90,9 +91,17 @@ def scopes(doc_of, rng):
     return out
 
 
-def run_case(index, queries, allowed, strategies, fetch_k):
+def full_scan_truth(vecs, ids, q, allowed):
+    """Ground truth independent of scoped_faiss: score all vectors, filter, sort."""
+    dist = ((vecs - q[0]) ** 2).sum(1)
+    order = np.argsort(dist, kind="stable")
+    return [int(ids[j]) for j in order if int(ids[j]) in allowed][:K]
+
+
+def run_case(index, queries, allowed, strategies, fetch_k, vecs, ids=None):
     res = {}
-    oracle = [[i for _, i in sf.scoped_search(index, q, K, allowed, strategy="exact")] for q in queries]
+    ids = np.arange(len(vecs)) if ids is None else ids
+    oracle = [full_scan_truth(vecs, ids, q, allowed) for q in queries]
     for strat in strategies:
         lat, cand, rec, prec, fill, viol = [], [], [], [], [], 0
         for qi, q in enumerate(queries):
@@ -126,12 +135,16 @@ def run_case(index, queries, allowed, strategies, fetch_k):
 
 
 def lc_allowed_set_cost(n: int, rng):
-    """Time to build the allowed position set from a LangChain docstore of n docs."""
+    """Time to build the allowed position set from a LangChain docstore of n docs,
+    with the predicate production uses (canonical stem + timestamp alias)."""
+    from app.domains.retrieval.hybrid import _chunk_visible_for_sources, _norm_stem, _selected_stem_aliases
     from langchain_community.docstore.in_memory import InMemoryDocstore
     from langchain_core.documents import Document
 
-    store = InMemoryDocstore({f"d{i}": Document(page_content="x", metadata={"chunk_id": i, "source_stem": f"s{i % 50}"})
-                              for i in range(n)})
+    store = InMemoryDocstore({f"d{i}": Document(page_content="x", metadata={
+        "chunk_id": i, "source_stem": f"Bai giang so {i % 50}_pdf_20261201_0{i % 7}0000"})
+        for i in range(n)})
+    norms, bases = _selected_stem_aliases(["Bai giang so 7.pdf", "Bai giang so 8.pdf"])
 
     class VS:
         docstore = store
@@ -140,7 +153,7 @@ def lc_allowed_set_cost(n: int, rng):
     lat = []
     for _ in range(20):
         t0 = time.perf_counter()
-        sf.lc_allowed_positions(VS, lambda s: s == "s7")
+        sf.lc_allowed_positions(VS, lambda s: _chunk_visible_for_sources(_norm_stem(s), norms, bases))
         lat.append((time.perf_counter() - t0) * 1000)
     return {"n": n, "p50_ms": round(float(np.percentile(lat, 50)), 3),
             "p95_ms": round(float(np.percentile(lat, 95)), 3)}
@@ -180,7 +193,7 @@ def main(argv=None):
                 qs.append(_norm((base + 0.05 * rng.standard_normal(args.dim).astype("float32")).reshape(1, -1)))
             report["cases"].append({"corpus": n, "docs": int(doc_of.max() + 1), "scope": name,
                                     "allowed": len(allowed),
-                                    "results": run_case(index, qs, allowed, strategies, fetch_k)})
+                                    "results": run_case(index, qs, allowed, strategies, fetch_k, vecs)})
         report["lc_allowed_set"].append(lc_allowed_set_cost(n, rng))
     # Required adversarial case: Doc A 1 chunk, Doc B n_b closer chunks. The windows
     # the old code used are 30 (LangChain path, top_k=6), 12 (legacy, top_k=6) and 10
@@ -196,7 +209,20 @@ def main(argv=None):
             report["cases"].append({"corpus": len(vecs), "docs": int(doc_of.max() + 1),
                                     "scope": f"adversarial_docA_vs_{n_b}_docB_fetchk{fk}",
                                     "allowed": len(allowed),
-                                    "results": run_case(index, qs, allowed, strategies, fk)})
+                                    "results": run_case(index, qs, allowed, strategies, fk, vecs)})
+    # Legacy layout: IndexIDMap with non-positional chunk ids, 5 000 chunks.
+    vecs, doc_of, _ = build_corpus(5000, args.dim, rng)
+    ids = (100 + 3 * np.arange(len(vecs)) + rng.integers(0, 2, len(vecs)).cumsum()).astype("int64")
+    index = faiss.IndexIDMap(faiss.IndexFlatL2(args.dim))
+    index.add_with_ids(vecs, ids)
+    docs = scopes(doc_of, rng)["three_docs"]
+    allowed = {int(ids[i]) for i in np.flatnonzero(np.isin(doc_of, docs))}
+    pos = np.flatnonzero(np.isin(doc_of, docs))
+    qs = [_norm((vecs[rng.choice(pos)] + 0.05 * rng.standard_normal(args.dim).astype("float32")).reshape(1, -1))
+          for _ in range(args.queries)]
+    report["cases"].append({"corpus": len(vecs), "docs": int(doc_of.max() + 1), "scope": "idmap_sparse_ids_three_docs",
+                            "allowed": len(allowed),
+                            "results": run_case(index, qs, allowed, strategies, fetch_k, vecs, ids)})
     txt = json.dumps(report, indent=2, ensure_ascii=False)
     if args.out:
         args.out.write_text(txt, encoding="utf-8")

@@ -448,6 +448,11 @@ class HybridRetriever:
                         sc = float(dist)
                         if cid in by_id:
                             base = by_id[cid]
+                            # index.json may disagree with the docstore about the source
+                            # (stale meta, re-ingest). Under a scope the emitted record's
+                            # own source must pass too (review P2-6 on #300).
+                            if norms and not _chunk_visible_for_sources(base.video_stem, norms, bases):
+                                continue
                             out.append(
                                 RetrievedChunk(
                                     chunk_id=base.chunk_id,

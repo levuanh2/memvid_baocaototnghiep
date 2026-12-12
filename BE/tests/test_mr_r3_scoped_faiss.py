@@ -316,3 +316,69 @@ def test_legacy_idmap_doc_a_returned(monkeypatch, tmp_path):
     assert [c.chunk_id for c in out] == [A_ID]
     scored = r.retrieve_scored("chunk", selected_sources=["doc_a.pdf"], top_k=6)
     assert {c.video_stem for c, _ in scored} == {"doc_a_pdf"}
+
+
+# ---- independent review fixes (#300) -------------------------------------------
+
+def _full_scan_oracle(vecs, ids, q, k, allowed, ip=False):
+    """Ground truth that does not use scoped_faiss: score every vector, filter, sort."""
+    if ip:
+        s = vecs @ q[0]
+        order = np.argsort(-s, kind="stable")
+    else:
+        s = ((vecs - q[0]) ** 2).sum(1)
+        order = np.argsort(s, kind="stable")
+    return [int(ids[j]) for j in order if int(ids[j]) in allowed][:k]
+
+
+@pytest.mark.parametrize("kind", ["flat_l2", "flat_ip", "idmap_sparse"])
+def test_strategies_match_independent_full_scan(kind):
+    rng = np.random.default_rng(11)
+    for _ in range(15):
+        n, d = int(rng.integers(50, 400)), 16
+        vecs = rng.standard_normal((n, d)).astype("float32")
+        if kind == "flat_ip":
+            idx = faiss.IndexFlatIP(d)
+            idx.add(vecs)
+            ids = np.arange(n)
+        elif kind == "idmap_sparse":
+            ids = (7 + 3 * np.arange(n) + rng.integers(0, 2, n).cumsum()).astype("int64")
+            idx = faiss.IndexIDMap(faiss.IndexFlatL2(d))
+            idx.add_with_ids(vecs, ids)
+        else:
+            idx = faiss.IndexFlatL2(d)
+            idx.add(vecs)
+            ids = np.arange(n)
+        allowed = set(int(x) for x in rng.choice(ids, size=int(rng.integers(1, n)), replace=False))
+        q = rng.standard_normal((1, d)).astype("float32")
+        truth = _full_scan_oracle(vecs, ids, q, 8, allowed, ip=(kind == "flat_ip"))
+        for strat in ("adaptive", "subset", "exact"):
+            got = [i for _, i in sf.scoped_search(idx, q, 8, allowed, strategy=strat, fetch_k=10)]
+            assert got == truth, (kind, strat)
+
+
+def test_lc_stale_index_json_source_is_rechecked(lc_env, tmp_path):
+    """Docstore says Doc A, index.json says Doc B for the same chunk id: not emitted."""
+    vecs, stems = _corpus()
+    r, _ = lc_env(vecs, stems)
+    meta = json.loads(r.meta_path.read_text(encoding="utf-8"))
+    meta[str(A_ID)]["source_stem"] = "doc_b_pdf"
+    r.meta_path.write_text(json.dumps(meta), encoding="utf-8")
+    assert r.retrieve_faiss_only("the query", selected_sources=["doc_a.pdf"], top_k=6) == []
+
+
+def test_legacy_idmap_non_positional_chunk_ids(monkeypatch, tmp_path):
+    monkeypatch.delenv("SKIP_MODEL_LOAD", raising=False)
+    monkeypatch.setattr(hybrid, "_use_lc_vector_store", lambda: False)
+    vecs, stems = _corpus()
+    ids = (100 + 3 * np.arange(len(vecs))).astype("int64")
+    idx = faiss.IndexIDMap(faiss.IndexFlatL2(DIM))
+    idx.add_with_ids(vecs, ids)
+    faiss.write_index(idx, str(tmp_path / "index.faiss"))
+    meta = {str(int(ids[i])): {"text": f"chunk {i} of {s}", "source_stem": s} for i, s in enumerate(stems)}
+    meta["__meta__"] = {"version": "1.1", "num_chunks": len(stems)}
+    (tmp_path / "index.json").write_text(json.dumps(meta), encoding="utf-8")
+    monkeypatch.setattr(hybrid, "encode_query_cached", lambda q, m: QUERY.copy())
+    r = HybridRetriever(index_path=tmp_path / "index.faiss", meta_path=tmp_path / "index.json")
+    out = r.retrieve_faiss_only("the query", selected_sources=["doc_a.pdf"], top_k=6)
+    assert [c.chunk_id for c in out] == [int(ids[A_ID])]
