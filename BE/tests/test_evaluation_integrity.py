@@ -198,3 +198,87 @@ def test_results_aggregator_excludes_invalid_run(tmp_path, monkeypatch):
     results = aggregate(reports)
     assert "invalid" not in json.loads((results / "aggregate_metrics.json").read_text())
     assert "q1" not in (results / "retrieval_results.csv").read_text()
+
+
+# ---- review agy (97787042) -----------------------------------------------------
+
+@pytest.mark.parametrize("env", [
+    {"COHERE_API_KEY": "dummy"},
+    {"RERANK_BACKEND": "fpt"},
+    {"RERANK_BACKEND": "cohere"},
+    {"LLM_GATEWAY_ADDR": "localhost:50051"},
+])
+def test_paid_rerank_and_gateway_refused(env):
+    """P2-1a: no chat key, but production code would still call a paid reranker or
+    route through the gateway."""
+    from evaluation.preflight import PreflightError, check_provider
+
+    with pytest.raises(PreflightError) as exc:
+        check_provider(env, generator_model="qwen2.5:7b", allow_paid_provider=False)
+    assert exc.value.status == "NOT_RUN"
+
+
+def test_rerank_backend_pinned_to_local_cross_encoder(monkeypatch):
+    from evaluation import runner
+
+    monkeypatch.setenv("RERANK_BACKEND", "cohere")
+    cfg = {"cache": {"semantic_answer": False}, "index_dir": ".", "rerank": {"enabled": True}}
+    monkeypatch.setattr(runner.EvaluationControls, "apply_before_production_imports", lambda self: None)
+    runner._set_yaml_environment(cfg)
+    import os
+    assert os.environ["RERANK_BACKEND"] == "cross_encoder"
+
+
+def test_provider_checked_before_index_identity(tmp_path, monkeypatch):
+    """P2-1b: a paid key must surface as NOT_RUN before the identity check imports
+    production code (which would report a misleading INVALID)."""
+    from evaluation import preflight
+
+    order = []
+    monkeypatch.setattr(preflight, "check_dependencies", lambda: None)
+    monkeypatch.setattr(preflight, "check_python_version", lambda: None)
+    monkeypatch.setattr(preflight, "check_dataset_hashes", lambda d: {})
+    monkeypatch.setattr(preflight, "validate_dataset", lambda d: None)
+    monkeypatch.setattr(preflight, "check_local_models", lambda c, i: None)
+    monkeypatch.setattr(preflight, "check_index_identity", lambda *a: order.append("identity"))
+    def provider(*a, **k):
+        order.append("provider")
+        raise preflight.PreflightError("NOT_RUN", "paid")
+    monkeypatch.setattr(preflight, "check_provider", provider)
+    (tmp_path / "evaluation_index_manifest.json").write_text('{"representation": {}}', encoding="utf-8")
+    with pytest.raises(preflight.PreflightError) as exc:
+        preflight.check_preflight({}, tmp_path, tmp_path)
+    assert exc.value.status == "NOT_RUN" and order == ["provider"]
+
+
+def test_interruption_keeps_earlier_error_count(tmp_path, monkeypatch):
+    """P2-2: q1 errors, q2 completes, q3 is interrupted: status must not say 0 errors."""
+    runner, config, dataset, reports = _fixture(tmp_path, monkeypatch, fail=False)
+    qs = [{"query_id": f"q{i}", "query": "safe question", "split": "test",
+           "gold_evidence_chunk_ids": [1]} for i in (1, 2, 3)]
+    (dataset / "queries.jsonl").write_text("".join(json.dumps(q) + "\n" for q in qs), encoding="utf-8")
+
+    class Pipeline:
+        def __init__(self, adapter):
+            pass
+
+        def run(self, query, cfg, trace):
+            if trace.query_id == "q1":
+                raise RuntimeError("boom")
+            if trace.query_id == "q3":
+                raise KeyboardInterrupt
+            trace.final_evidence_ids = []
+            trace.system_answer = "ok"
+            return trace
+
+    sys.modules["evaluation.adapters"].EvaluationPipeline = Pipeline
+    try:
+        runner.main(["run", "--config", str(config), "--dataset", str(dataset),
+                     "--reports-root", str(reports), "--run-id", "intr"])
+    except KeyboardInterrupt:
+        pass
+    run = reports / "runs" / "intr"
+    status = json.loads((run / "run_status.json").read_text())
+    assert status["status"] in ("PARTIAL", "INVALID") and status["n_errors"] == 1
+    assert json.loads((run / "error_summary.json").read_text())["n_errors"] == 1
+    assert not (run / "aggregate.json").exists()

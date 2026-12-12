@@ -51,6 +51,10 @@ def _set_yaml_environment(cfg: dict) -> EvaluationControls:
         os.environ["LATE_CHUNKING"] = "1" if rep.get("late_chunking") else "0"
     os.environ["NLI_ENABLED"] = "1" if cfg.get("nli", {}).get("enabled") else "0"
     os.environ["RERANK_ENABLED"] = "1" if cfg.get("rerank", {}).get("enabled") else "0"
+    if cfg.get("rerank", {}).get("enabled"):
+        # The research arm is the local cross-encoder; a host RERANK_BACKEND must not
+        # swap it for a paid API or silently disable it (review agy P2-1a).
+        os.environ["RERANK_BACKEND"] = "cross_encoder"
     if cfg.get("nli", {}).get("model"):
         os.environ["NLI_MODEL"] = str(cfg["nli"]["model"])
     if cfg.get("rerank", {}).get("model"):
@@ -75,6 +79,7 @@ def run(config_path: Path, dataset_dir: Path, reports_root: Path, *, run_id: str
     write_status(run_dir, RunStatus.NOT_RUN, reason="preflight pending")
     rows: list[dict] = []
     questions: list[dict] = []
+    errors: list[dict] = []
     try:
         controls = _set_yaml_environment(cfg)
         # Keep the evaluated flags explicit in run() for the existing source-order gate.
@@ -105,7 +110,6 @@ def run(config_path: Path, dataset_dir: Path, reports_root: Path, *, run_id: str
                 qrels_by_query.setdefault(qrel["query_id"], set()).add(int(qrel["chunk_id"]))
         questions = [q for q in load_jsonl(Path(dataset_dir) / "queries.jsonl")
                      if q.get("split") == cfg.get("split", "test")]
-        errors: list[dict] = []
         for q in questions:
             trace = QueryTrace(cfg["experiment_id"], rid, q["query_id"], q["query"],
                                chunking_mode=cfg.get("representation_id", "canonical"))
@@ -156,8 +160,14 @@ def run(config_path: Path, dataset_dir: Path, reports_root: Path, *, run_id: str
         raise
     except BaseException as exc:
         status = RunStatus.PARTIAL if rows else RunStatus.FAILED
+        n_errors = len(errors)
+        if n_errors:
+            # Errors recorded before the interruption must not vanish (review agy P2-2).
+            (run_dir / "error_summary.json").write_text(json.dumps({
+                "n_questions": len(questions), "n_errors": n_errors, "errors": errors,
+            }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         write_status(run_dir, status, n_questions=len(questions), n_completed=len(rows),
-                     reason=f"runner interruption: {type(exc).__name__}")
+                     n_errors=n_errors, reason=f"runner interruption: {type(exc).__name__}")
         raise
 
 

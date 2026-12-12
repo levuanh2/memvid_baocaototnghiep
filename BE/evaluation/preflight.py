@@ -54,10 +54,17 @@ def check_provider(env: Mapping[str, str], *, generator_model: str | None,
                    local_models: Callable[[str], set[str]] | None = None) -> dict:
     """Mirror provider priority without importing the production factory or making paid calls."""
     keys = {name: str(env.get(name) or "").strip() for name in
-            ("FPT_AI_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "OLLAMA_HOST")}
+            ("FPT_AI_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "COHERE_API_KEY", "OLLAMA_HOST")}
     if not allow_paid_provider and any(keys[name] for name in
-                                       ("FPT_AI_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY")):
+                                       ("FPT_AI_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "COHERE_API_KEY")):
         raise PreflightError("NOT_RUN", "paid provider key configured; pass --allow-paid-provider explicitly")
+    # A paid reranker or the gRPC gateway would be called by production code even with
+    # every chat key absent (review agy P2-1a).
+    backend = str(env.get("RERANK_BACKEND") or "").strip().lower()
+    if not allow_paid_provider and backend in ("fpt", "cohere", "llm"):
+        raise PreflightError("NOT_RUN", f"paid rerank backend {backend} refused; pass --allow-paid-provider explicitly")
+    if str(env.get("LLM_GATEWAY_ADDR") or "").strip():
+        raise PreflightError("NOT_RUN", "LLM_GATEWAY_ADDR is set; evaluation must not route through the gateway")
     if keys["FPT_AI_API_KEY"]:
         provider, configured_model = "fpt", env.get("FPT_AI_CHAT_MODEL")
     elif keys["OLLAMA_HOST"] or not any(keys[name] for name in
@@ -195,11 +202,19 @@ def check_preflight(cfg: dict, dataset_dir: Path, index_dir: Path, *,
         raise PreflightError("INVALID", f"index manifest unreadable: {type(exc).__name__}") from exc
     identity = {"embedding_provider": "local", "embedding_model_name": rep.get("embedding_model")}
     check_local_models(cfg, identity)
+    # Production imports load BE/.env (override=False). Load it NOW, then check providers,
+    # so a key that only lives in .env is refused as NOT_RUN before any production import,
+    # instead of surfacing later as an identity mismatch (review agy P2-1b).
+    try:
+        from shared.env_loader import load_project_env
+        load_project_env(override=False)
+    except ImportError:
+        pass
+    provider = check_provider(os.environ, generator_model=cfg.get("generator_model"),
+                              allow_paid_provider=allow_paid_provider)
     # Production embedding_identity may instantiate a local model. It must remain offline.
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
     index = check_index_identity(index_dir, manifest, cfg)
-    provider = check_provider(os.environ, generator_model=cfg.get("generator_model"),
-                              allow_paid_provider=allow_paid_provider)
     return {"ok": True, "provider": provider["provider"],
             "embedding_identity": {k: index["representation"].get(k) for k in ("embedding_model", "late_chunking")}}
