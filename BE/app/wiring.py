@@ -42,6 +42,8 @@ def build_graphs(
     summarize_results: Callable[..., Any],
     query_with_memory_tree: Callable[..., Any],
     query_da_huy: Callable[[str], bool] | None = None,
+    find_memory_candidates: Callable[..., Any] | None = None,
+    answer_from_memory: Callable[..., Any] | None = None,
     # mindmap deps
     collect_mindmap_input: Callable[..., dict],
     mindmap_pipeline: Any,
@@ -82,6 +84,8 @@ def build_graphs(
             query_with_memory_tree=query_with_memory_tree,
             retriever=retriever,
             da_huy=query_da_huy,
+            find_memory_candidates=find_memory_candidates,
+            answer_from_memory=answer_from_memory,
         )
     except Exception as exc:
         g.query_build_error = repr(exc)
