@@ -19,6 +19,7 @@ from app.clients.llm_factory import (
     fpt_embedding_enabled,
     get_embedding_model,
 )
+from app.domains.retrieval import scoped_faiss
 from app.domains.vectorstore.store import _use_lc_vector_store
 from shared.source_id import canonical_source_stem
 logger = logging.getLogger(__name__)
@@ -217,6 +218,65 @@ class HybridRetriever:
             if _chunk_visible_for_sources(c.video_stem, norms, bases)
         ]
 
+    def _scoped_legacy_hits(self, idx, qv, k: int, selected_sources) -> list[tuple[float, int]]:
+        """Legacy IndexIDMap search restricted to the selected sources (RET-01).
+        Returns ``(distance, chunk_id)`` for chunks still visible in ``_by_id``."""
+        norms, bases = _selected_stem_aliases(selected_sources)
+        allowed = {
+            c.chunk_id for c in self._chunks
+            if _chunk_visible_for_sources(c.video_stem, norms, bases)
+        }
+        if not allowed:
+            return []
+        hits = scoped_faiss.scoped_search(idx, qv, k, allowed, fetch_k=max(10, k * 2))
+        out: list[tuple[float, int]] = []
+        for dist, cid in hits:
+            found = self._by_id.get(cid)
+            if found and _chunk_visible_for_sources(found.video_stem, norms, bases):
+                out.append((dist, cid))
+        return out
+
+    @staticmethod
+    def _scoped_lc_pairs(vs, query: str, k: int, norms: set[str], bases: set[str]):
+        """LangChain store search restricted to the selected sources (RET-01).
+
+        Returns ``(Document, distance)`` like ``similarity_search_with_score`` but only
+        for documents whose ``source_stem`` is in scope, or ``None`` when the store does
+        not expose what the scoped search needs (then the caller keeps the old path).
+        """
+        index = getattr(vs, "index", None)
+        if index is None or not hasattr(vs, "index_to_docstore_id") or not hasattr(vs, "_embed_query"):
+            return None
+
+        def visible(stem: str) -> bool:
+            return _chunk_visible_for_sources(_norm_stem(stem), norms, bases)
+
+        allowed = scoped_faiss.lc_allowed_positions(vs, visible)
+        if not allowed:
+            return []
+        import numpy as np
+        qv = np.array([vs._embed_query(query)], dtype="float32")
+        if getattr(vs, "_normalize_L2", False):
+            faiss.normalize_L2(qv)
+        hits = scoped_faiss.scoped_search(index, qv, k, allowed.keys(), fetch_k=max(30, k * 5))
+        mapping = vs.index_to_docstore_id
+        pairs = []
+        for dist, pos in hits:
+            doc = allowed.get(pos)
+            # Same snapshot check: the position must still point at the document we
+            # filtered, and that document must still be in scope.
+            if doc is None or mapping.get(pos) is None:
+                continue
+            try:
+                now = vs.docstore.search(mapping[pos])
+            except Exception:
+                continue
+            meta = getattr(now, "metadata", None) or {}
+            if meta.get("chunk_id") != doc.metadata.get("chunk_id") or not visible(meta.get("source_stem") or ""):
+                continue
+            pairs.append((now, dist))
+        return pairs
+
     def retrieve(
         self,
         query: str,
@@ -289,20 +349,12 @@ class HybridRetriever:
             if qv is not None:
                 try:
                     idx = self._load_faiss_index(expected_dim=int(qv.shape[1]))
-                    _, I = idx.search(qv, 10)
-                    # PR#7: aliases tính MỘT lần ngoài vòng hit; lookup qua _by_id
-                    # thay next()-scan O(n) mỗi hit. Kết quả y hệt.
-                    norms, bases = _selected_stem_aliases(selected_sources) if selected_sources else (set(), set())
-                    for iid in I[0].tolist():
-                        if iid == -1:
-                            continue
-                        cid = int(iid)
-                        if selected_sources:
-                            found = self._by_id.get(cid)
-                            if found and _chunk_visible_for_sources(found.video_stem, norms, bases):
-                                faiss_ids.append(cid)
-                        else:
-                            faiss_ids.append(cid)
+                    if selected_sources:
+                        # RET-01: search inside the scope, not a global top-10 then filter.
+                        faiss_ids = [cid for _, cid in self._scoped_legacy_hits(idx, qv, 10, selected_sources)]
+                    else:
+                        _, I = idx.search(qv, 10)
+                        faiss_ids = [int(iid) for iid in I[0].tolist() if iid != -1]
                 except Exception as exc:
                     logger.warning("HybridRetriever.retrieve: legacy FAISS search failed: %s", exc)
 
@@ -372,8 +424,17 @@ class HybridRetriever:
                 vs = load_vectorstore(use_cache=True)
                 if vs is not None:
                     fetch_k = max(30, top_k * 5)
-                    pairs = vs.similarity_search_with_score(query, k=fetch_k)
                     norms, bases = _selected_stem_aliases(selected_sources) if selected_sources else (set(), set())
+                    pairs = None
+                    if norms:
+                        # RET-01: rank only the in-scope vectors. A fixed global window
+                        # lets out-of-scope neighbours crowd the user's own chunks out.
+                        pairs = self._scoped_lc_pairs(vs, query, top_k, norms, bases)
+                        if pairs is None:
+                            logger.warning("retrieve_faiss_only: LC store lacks index access; "
+                                           "global window + post-filter (RET-01 not mitigated)")
+                    if pairs is None:
+                        pairs = vs.similarity_search_with_score(query, k=fetch_k)
                     by_id = self._by_id
                     out: list[RetrievedChunk] = []
                     for d, dist in pairs:
@@ -387,6 +448,11 @@ class HybridRetriever:
                         sc = float(dist)
                         if cid in by_id:
                             base = by_id[cid]
+                            # index.json may disagree with the docstore about the source
+                            # (stale meta, re-ingest). Under a scope the emitted record's
+                            # own source must pass too (review P2-6 on #300).
+                            if norms and not _chunk_visible_for_sources(base.video_stem, norms, bases):
+                                continue
                             out.append(
                                 RetrievedChunk(
                                     chunk_id=base.chunk_id,
@@ -427,24 +493,15 @@ class HybridRetriever:
 
         try:
             idx = self._load_faiss_index(expected_dim=int(qv.shape[1]))
-            D, I = idx.search(qv, max(10, top_k * 2))
+            if selected_sources:
+                # RET-01: rank inside the scope (see scoped_faiss).
+                raw = self._scoped_legacy_hits(idx, qv, top_k, selected_sources)
+            else:
+                D, I = idx.search(qv, max(10, top_k * 2))
+                raw = [(float(d), int(i)) for d, i in zip(D[0].tolist(), I[0].tolist()) if i != -1]
         except Exception as exc:
             logger.warning("HybridRetriever.retrieve_faiss_only: legacy FAISS read/search failed: %s", exc)
             return []
-
-        # PR#7: aliases một lần + _by_id lookup thay next()-scan — kết quả y hệt.
-        norms, bases = _selected_stem_aliases(selected_sources) if selected_sources else (set(), set())
-        raw: list[tuple[float, int]] = []
-        for dist, iid in zip(D[0].tolist(), I[0].tolist()):
-            if iid == -1:
-                continue
-            cid = int(iid)
-            if selected_sources:
-                found = self._by_id.get(cid)
-                if found and _chunk_visible_for_sources(found.video_stem, norms, bases):
-                    raw.append((float(dist), cid))
-            else:
-                raw.append((float(dist), cid))
 
         out_legacy: list[RetrievedChunk] = []
         for dist, cid in raw:
