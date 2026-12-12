@@ -1225,6 +1225,11 @@ def find_memory_candidates(
     if not filtered_indices:
         return None
 
+    try:  # PR-R3-10 local trace counter; no-op unless a traced query job is running
+        from app.graphs.local_trace import note_provider_call
+        note_provider_call("embedding")
+    except Exception:
+        pass
     qv = _require_mem_model().encode([q], convert_to_numpy=True).astype("float32")
     # Bề rộng theo TỈ LỆ node được phép (audit vòng 8): lọc chủ sở hữu chạy sau search.
     search_k = _be_rong_tim(strategy_top_k, len(nodes_meta), len(filtered_indices))
