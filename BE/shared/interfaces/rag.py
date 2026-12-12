@@ -17,9 +17,14 @@ _TRUSTED = object()
 _RERANK_STATUSES = frozenset({"applied", "skipped", "fallback", "failed"})
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class AuthorizedScope:
-    """Scope already approved at the route; auth all_sources means listed owned stems."""
+    """Scope already approved at the route; auth all_sources means listed owned stems.
+
+    slots: no instance __dict__ to mutate. No subclasses. copy/pickle rebuild through
+    from_json, so the factory checks run again (review agy P2-1). object.__setattr__ can
+    still bypass any pure-Python guard; this type is a contract, not a sandbox.
+    """
 
     user_id: str | None
     source_stems: tuple[str, ...]
@@ -31,6 +36,12 @@ class AuthorizedScope:
     def __post_init__(self, _token: object) -> None:
         if _token is not _TRUSTED:
             raise ValueError("AuthorizedScope must be built by from_authorized")
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        raise TypeError("AuthorizedScope cannot be subclassed")
+
+    def __reduce__(self):
+        return (AuthorizedScope.from_json, (self.to_dict(),))
 
     @classmethod
     def from_authorized(
@@ -44,6 +55,9 @@ class AuthorizedScope:
             raise ValueError("user_id must be a non-empty string or None")
         if auth_protected and user_id is None:
             raise ValueError("auth_protected scope requires user_id")
+        if user_id is not None and user_id.strip().lower() == "public":
+            # "public" is the anonymous cache scope; a user with that id would share it.
+            raise ValueError("user_id 'public' collides with the public cache scope")
         if isinstance(stems, (str, bytes)) or not isinstance(stems, (tuple, list)):
             raise TypeError("stems must be a list or tuple of strings")
         normalized: list[str] = []
@@ -62,6 +76,8 @@ class AuthorizedScope:
                    expected_cache_scope, _token=_TRUSTED)
 
     def allows(self, stem: str) -> bool:
+        if not isinstance(stem, str):
+            return False
         canonical = canonical_source_stem(stem)
         if not canonical:
             return False
@@ -93,7 +109,7 @@ class AuthorizedScope:
                                    cache_scope=data["cache_scope"])
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class EvidenceItem:
     chunk_id: str
     source_stem: str
@@ -126,13 +142,17 @@ class EvidenceItem:
         if type(self.rank) is not int or self.rank < 0:
             raise ValueError("rank must be a non-negative int")
 
+    def __reduce__(self):
+        return (EvidenceItem, (self.chunk_id, self.source_stem, self.text, self.retrieval_score,
+                               self.rerank_score, self.legacy_embedding_id, self.rank))
+
     def to_dict(self) -> dict[str, str | float | int | None]:
         return {"chunk_id": self.chunk_id, "source_stem": self.source_stem, "text": self.text,
                 "retrieval_score": self.retrieval_score, "rerank_score": self.rerank_score,
                 "legacy_embedding_id": self.legacy_embedding_id, "rank": self.rank}
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class EvidenceSet:
     scope: AuthorizedScope
     items: tuple[EvidenceItem, ...]
@@ -149,6 +169,7 @@ class EvidenceSet:
         if self.rerank_status is not None and self.rerank_status not in _RERANK_STATUSES:
             raise ValueError("unknown rerank_status")
         ids: set[str] = set()
+        legacy_ids: set[int] = set()
         scored_count = 0
         for item in self.items:
             if not self.scope.allows(item.source_stem):
@@ -156,11 +177,22 @@ class EvidenceSet:
             if item.chunk_id in ids:
                 raise ValueError("duplicate evidence chunk_id")
             ids.add(item.chunk_id)
+            if item.legacy_embedding_id is not None:
+                if item.legacy_embedding_id in legacy_ids:
+                    raise ValueError("duplicate legacy_embedding_id")
+                legacy_ids.add(item.legacy_embedding_id)
             if item.rerank_score is not None and self.rerank_status != "applied":
                 raise ValueError("rerank scores require applied status")
             scored_count += item.rerank_score is not None
         if 0 < scored_count < len(self.items):
             raise ValueError("rerank scores must cover all items or none")
+        if self.rerank_status == "applied" and self.items and scored_count == 0:
+            # An applied rerank always yields scores; "applied" without them would project
+            # rerank_scores=[] under status applied (review agy P2-3a).
+            raise ValueError("applied rerank requires scores on every item")
+
+    def __reduce__(self):
+        return (EvidenceSet, (self.scope, self.items, self.stage, self.rerank_status))
 
     def _indices(self, new_order: Sequence[int]) -> None:
         if not isinstance(new_order, (list, tuple)):
@@ -185,6 +217,8 @@ class EvidenceSet:
         self._indices(new_order)
         if status not in _RERANK_STATUSES:
             raise ValueError("unknown rerank status")
+        if scores is not None and not isinstance(scores, (list, tuple)):
+            raise TypeError("scores must be a list or tuple")
         if scores is not None and len(scores) > 0 and status != "applied":
             raise ValueError("scores are allowed only when rerank was applied")
         if scores is not None and len(scores) != len(new_order):
@@ -198,7 +232,7 @@ class EvidenceSet:
         return {"scope": self.scope.to_dict(), "items": [x.to_dict() for x in self.items],
                 "stage": self.stage, "rerank_status": self.rerank_status}
 
-    def to_legacy_lists(self) -> dict[str, list[Any]]:
+    def to_legacy_lists(self) -> dict[str, Any]:
         """Project into the graph's existing keys; sources are unique first appearances."""
         stems = [x.source_stem for x in self.items]
         sources = list(dict.fromkeys(stems))
@@ -208,7 +242,7 @@ class EvidenceSet:
                 "retrieved_chunk_ids": [x.legacy_embedding_id if x.legacy_embedding_id is not None else x.chunk_id
                                         for x in self.items],
                 "retrieved_stems": stems, "rerank_scores": scores,
-                "retrieved_sources": sources}
+                "retrieved_sources": sources, "rerank_status": self.rerank_status}
 
     @classmethod
     def from_legacy_lists(cls, scope: AuthorizedScope, state_dict: Mapping[str, Any]) -> EvidenceSet:
