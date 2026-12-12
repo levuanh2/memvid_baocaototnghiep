@@ -185,3 +185,63 @@ def test_default_sinks_are_late_bound(monkeypatch):
     monkeypatch.setattr(llm_cache, "retrieval_get", lambda *a, **k: calls.__setitem__("get", calls["get"] + 1))
     run(g, init_state("q"))
     assert calls["log"] > 0
+
+
+# ---- review agy (46377e19) -----------------------------------------------------
+
+def test_store_paths_env_and_chunk_handle_are_restored(tmp_path, monkeypatch):
+    """P2-1: INDEX_PATH, USE_LC_VECTOR_STORE and the chunk_text_store handle must not
+    leak from an eval run into the process."""
+    import os
+    from app.domains.vectorstore import chunk_text_store, store
+    base_env(monkeypatch)
+    monkeypatch.setenv("USE_LC_VECTOR_STORE", "1")
+    before = (store.INDEX_DIR, store.META_PATH, store.INDEX_PATH)
+    index = tmp_path / "frozen-index"
+    index.mkdir()
+    (index / "index.json").write_text("{}", encoding="utf-8")
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    seen = {}
+
+    def gen(*a, **k):
+        seen["vs"] = os.environ.get("USE_LC_VECTOR_STORE")
+        seen["path"] = store.INDEX_PATH
+        return "answer"
+
+    GraphEvaluationAdapter(index, run_dir, generator=gen).run(
+        {"query": "q", "selected_sources": []}, _cfg(), _trace())
+    assert (store.INDEX_DIR, store.META_PATH, store.INDEX_PATH) == before
+    assert os.environ["USE_LC_VECTOR_STORE"] == "1"
+    assert chunk_text_store._conn is None
+    if seen:  # generator runs only when retrieval found something
+        assert seen["vs"] == "0" and str(run_dir) in seen["path"]
+
+
+def test_non_hybrid_mode_is_refused_and_thresholds_forwarded(tmp_path, monkeypatch):
+    """P2-2a: a bm25/faiss arm must not silently run hybrid; arm thresholds win."""
+    import os
+    base_env(monkeypatch)
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    adapter = GraphEvaluationAdapter(tmp_path, run_dir, retriever=StubRetriever([StubChunk("s", "doc", 1)]),
+                                     generator=lambda *a, **k: os.environ["NLI_MAX_PAIRS"])
+    cfg = _cfg()
+    cfg["retrieval"] = {**cfg.get("retrieval", {}), "mode": "bm25"}
+    with pytest.raises(ValueError):
+        adapter.run({"query": "q", "selected_sources": ["doc"]}, cfg, _trace())
+    cfg["retrieval"]["mode"] = "hybrid"
+    cfg["nli"] = {**cfg.get("nli", {}), "max_pairs": 7}
+    trace = adapter.run({"query": "q", "selected_sources": ["doc"]}, cfg, _trace())
+    assert trace.system_answer == "7"
+
+
+def test_non_numeric_evidence_ids_do_not_crash(tmp_path, monkeypatch):
+    """P2-2b."""
+    base_env(monkeypatch)
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    adapter = GraphEvaluationAdapter(tmp_path, run_dir, retriever=StubRetriever([StubChunk("s", "doc", "legacy:x")]),
+                                     generator=lambda *a, **k: "a")
+    trace = adapter.run({"query": "q", "selected_sources": ["doc"]}, _cfg(), _trace())
+    assert trace.final_evidence_ids in ([], ["legacy:x"])

@@ -12,3 +12,14 @@ Preflight must finish before the graph adapter is constructed. An eval run with 
 - **Why it matters beyond tests:** in that state the isolation test's forbidden monkeypatch of `llm_cache.retrieval_get` could never fire, so isolation was not really proven.
 - **Fix:** defaults are `None` and resolve to small wrappers that look up the global at call time, which is what the code did before the seam. Test: `test_default_sinks_are_late_bound`.
 - **Rule:** a DI seam that must stay byte-identical to production defaults to `None` plus late lookup, never to a function object.
+
+## Review fixes (agy on 46377e19)
+
+- **P1-1:** import-time default binding. Fixed in `dc49bd00`, see above.
+- **P2-1:** the adapter left `USE_LC_VECTOR_STORE` to the host env (CLI runs load `.env`, which turns it on, and its cache holds production paths). It did not swap `store.INDEX_PATH` and never closed `chunk_text_store`'s handle on the private copy. Now: `USE_LC_VECTOR_STORE=0`, all three store paths are swapped and restored, and `reset_cache()` runs in `finally`.
+- **P2-2:**
+  - a non-hybrid `retrieval.mode` is refused, because the graph only does hybrid;
+  - NLI and CRAG thresholds come from the arm config;
+  - non-numeric evidence ids no longer crash.
+- **Nit-1:** the env update moved inside `try`.
+- **Known and accepted:** `note_llm_call` still increments the in-process LLM counter. It writes nothing persistent while `REDIS_URL` is empty, and preflight refuses a gateway.

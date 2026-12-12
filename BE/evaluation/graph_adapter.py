@@ -37,6 +37,11 @@ class GraphEvaluationAdapter:
 
         if cfg.get("memory_tree", {}).get("enabled") and self.memory_answer is None:
             raise ValueError("graph evaluation requires an isolated memory_answer callback")
+        mode = cfg.get("retrieval", {}).get("mode", "hybrid")
+        if mode != "hybrid":
+            # The production graph only does hybrid retrieval; a bm25/faiss arm through it
+            # would silently measure hybrid (review agy P2-2a).
+            raise ValueError(f"graph pipeline supports retrieval.mode=hybrid only, got {mode}")
         generator = self.generator
         if generator is None:
             from app.clients.llm_factory import summarize_results
@@ -44,6 +49,9 @@ class GraphEvaluationAdapter:
 
         flags = {
             "USE_LC_QA_CHAIN": "0", "USE_LC_ENSEMBLE": "0", "QUERY_STREAM_TOKENS": "0",
+            # CLI runs load BE/.env, which turns the LangChain vector store on; it keeps a
+            # process-wide cache of production paths (review agy P2-1a).
+            "USE_LC_VECTOR_STORE": "0",
             "EVAL_ENABLED": "false", "RAG_EVIDENCE_SET": "1",
             "HITL_ENABLED": "1" if cfg.get("hitl", {}).get("enabled") else "0",
             "CRAG_ENABLED": "1" if cfg.get("crag", {}).get("enabled") else "0",
@@ -52,13 +60,19 @@ class GraphEvaluationAdapter:
             "INCLUDE_CHUNK_SOURCE_TAGS": "1" if cfg.get("source_tags", False) else "0",
             "HYBRID_TOP_K": str(cfg.get("retrieval", {}).get("top_k", 4)),
             "RERANK_TOP_N": str(cfg.get("rerank", {}).get("top_n", 4)),
+            # Forward the arm's thresholds, not whatever the host env has (review agy P2-2a).
+            "NLI_CONTRADICTION_THRESHOLD": str(cfg.get("nli", {}).get("threshold", 0.6)),
+            "NLI_MAX_PAIRS": str(cfg.get("nli", {}).get("max_pairs", 3)),
+            "CRAG_RELEVANCE_THRESHOLD": str(cfg.get("crag", {}).get("correct_threshold", 0.25)),
+            "CRAG_WRONG_FLOOR": str(cfg.get("crag", {}).get("wrong_floor", 0.1)),
+            "CRAG_REWRITE_MAX": str(cfg.get("crag", {}).get("rewrite_max", 2)),
             "SKIP_MODEL_LOAD": "1" if self.retriever is not None else os.getenv("SKIP_MODEL_LOAD", "0"),
         }
         old = {key: os.environ.get(key) for key in flags}
-        os.environ.update(flags)
-        shared_config.reload()
         old_store_paths = None
         try:
+            os.environ.update(flags)  # inside try: always restored (review agy Nit-1)
+            shared_config.reload()
             data_dir = Path(tempfile.mkdtemp(prefix="graph-eval-", dir=self.run_dir))
             retriever = self.retriever
             if retriever is None:
@@ -72,9 +86,10 @@ class GraphEvaluationAdapter:
                     if src.is_file():
                         shutil.copyfile(src, private_index / name)
                 from app.domains.vectorstore import store
-                old_store_paths = (store.INDEX_DIR, store.META_PATH)
+                old_store_paths = (store.INDEX_DIR, store.META_PATH, store.INDEX_PATH)
                 store.INDEX_DIR = private_index
                 store.META_PATH = str(private_index / "index.json")
+                store.INDEX_PATH = str(private_index / "index.faiss")
                 from app.domains.retrieval.hybrid import HybridRetriever
                 retriever = HybridRetriever(index_path=private_index / "index.faiss",
                                             meta_path=private_index / "index.json")
@@ -123,7 +138,8 @@ class GraphEvaluationAdapter:
             trace.selected_sources = sources
             trace.runtime_path = out.get("runtime_path") or "full_retrieval"
             ids = list(out.get("retrieved_chunk_ids") or [])
-            trace.final_evidence_ids = [int(cid) for cid in ids]
+            # Memory answers may carry non-numeric ids; keep them rather than crash (P2-2b).
+            trace.final_evidence_ids = [int(cid) if str(cid).isdigit() else cid for cid in ids]
             trace.context_ids = list(trace.final_evidence_ids)
             trace.source_ids = list(out.get("retrieved_sources") or [])
             trace.system_answer = str((out.get("payload") or {}).get("answer") or "")
@@ -132,8 +148,9 @@ class GraphEvaluationAdapter:
             return trace
         finally:
             if old_store_paths is not None:
-                from app.domains.vectorstore import store
-                store.INDEX_DIR, store.META_PATH = old_store_paths
+                from app.domains.vectorstore import chunk_text_store, store
+                chunk_text_store.reset_cache()  # close the handle on the private copy (P2-1b)
+                store.INDEX_DIR, store.META_PATH, store.INDEX_PATH = old_store_paths
             for key, value in old.items():
                 if value is None:
                     os.environ.pop(key, None)
