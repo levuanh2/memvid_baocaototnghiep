@@ -15,6 +15,7 @@ from langgraph.graph import END, StateGraph
 
 from app.graphs.logger import _Timer, ctx_submit, log_node_event
 from app.graphs.rag_adapters import HybridRetrieverAdapter, LegacyRerankerAdapter, LegacyMemoryAnswer
+from app.domains.auth import query_scope as _query_scope
 from app.graphs.sqlite_checkpointer import sqlite_saver_from_path
 from app.graphs.state import QueryState
 from app.domains.cache import llm_cache
@@ -254,10 +255,28 @@ def build_query_graph(
         except Exception:
             pass
 
+    def _auth_required() -> bool:
+        return (os.getenv("AUTH_PROTECT_APP_APIS", "false") or "").strip().lower() in (
+            "1", "true", "yes", "on")
+
     def check_sources_node(state: dict) -> dict:
         t = _Timer()
         try:
             _set_job(state["job_id"], status="running", progress=1, current_node="CheckSources")
+            # Round 3 PR-R3-02: retrieval may only search inside the route-built scope.
+            # Fail closed BEFORE the cache, Memory Tree or FAISS run; no fallback to a
+            # wider source set. The reason is a fixed code, never document text.
+            _scope, _scope_err = _query_scope.check_state_scope(state, auth_required=_auth_required())
+            if _scope_err:
+                log_sink(state["job_id"], "CheckSources", "error", t.ms(),
+                         {"status": "invalid_scope", "reason": _scope_err})
+                logging.getLogger(__name__).warning("query_scope_rejected reason=%s", _scope_err)
+                payload = {"error": "Không thể xác minh phạm vi tài liệu cho câu hỏi này.",
+                           "answer": None, "scope_status": "INVALID_SCOPE"}
+                return {**state, "payload": payload, "status_code": 403, "done": True,
+                        "cache_write_allowed": False, "runtime_path": "invalid_scope",
+                        "retrieved_chunks": [], "retrieved_chunk_ids": [], "retrieved_stems": [],
+                        "retrieved_sources": [], "progress": 2, "current_node": "CheckSources"}
             selected_sources = state.get("selected_sources") or []
             processing_message = None
 
