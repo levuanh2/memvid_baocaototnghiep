@@ -106,7 +106,9 @@ def _project_parallel(state: dict, idxs: list[int]) -> dict:
         s = (s or "").strip()
         if s and s not in sources:
             sources.append(s)
-    if stems:
+    # Ghi cả khi phép chiếu làm rỗng stems (lệch độ dài, hoặc lọc hết): nếu không, nguồn
+    # CŨ chưa lọc của state còn nguyên và lọt vào payload.sources (review agy P2-3).
+    if stems or state.get("retrieved_stems"):
         out["retrieved_sources"] = sources
     return out
 

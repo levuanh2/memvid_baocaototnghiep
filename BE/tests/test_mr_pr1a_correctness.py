@@ -292,6 +292,9 @@ def test_delete_routes_call_invalidation():
         (main.delete_source_v2, "delete_source_v2"),
         (main.delete_source, "delete_source"),
         (main.api_documents_delete, "document_soft_delete"),
+        (main.api_documents_bulk, "document_bulk_soft_delete"),
+        (main.delete_source_v2, "delete_source_v2_failed"),
+        (main.delete_source_v2, "delete_source_v2_rollback_done"),
     ]:
         assert f'invalidate_query_caches("{reason}")' in inspect.getsource(fn), fn.__name__
 
@@ -444,3 +447,29 @@ def test_dimension_is_measured_once_per_identity(mem_index, monkeypatch):
     assert tree._get_current_embedding_dim() == 8
     assert tree._get_current_embedding_dim() == 8
     assert calls["encode"] == 1
+
+
+def test_projection_that_empties_stems_also_resets_sources():
+    """Review agy P2-3: a projection that leaves no stems must not keep the stale,
+    unfiltered `retrieved_sources` of the incoming state."""
+    from app.graphs.query_graph import _project_parallel
+
+    state = {"retrieved_chunks": ["a", "b"], "retrieved_chunk_ids": [1, 2],
+             "retrieved_stems": ["doc_alpha", "doc_beta"], "retrieved_sources": ["doc_alpha", "doc_beta"]}
+    assert _project_parallel(state, [])["retrieved_sources"] == []
+    misaligned = {**state, "retrieved_stems": ["doc_alpha"]}          # wrong length -> unknown
+    assert _project_parallel(misaligned, [1])["retrieved_sources"] == []
+
+
+def test_cross_encoder_function_activation_is_probability():
+    """Review agy Nit-1: `activation_fn=torch.sigmoid` is a function, not a module."""
+    import math
+
+    ce = rk.CrossEncoderReranker.__new__(rk.CrossEncoderReranker)
+
+    class _M:
+        activation_fn = staticmethod(lambda x: 1 / (1 + math.exp(-x)))
+
+    _M.activation_fn.__name__ = "sigmoid"
+    ce._model = _M()
+    assert rk.score_kind_of(ce) == rk.SCORE_PROBABILITY

@@ -6985,7 +6985,10 @@ def delete_source_v2(source_id: str):
                     print(f"🔄 [Delete] Đã rollback: {orig.name}")
             except Exception as rb_err:
                 print(f"⚠️ [Delete] Rollback error cho {orig}: {rb_err}")
-        
+        # Lần nữa SAU khi khôi phục .bak: query chạy giữa lúc gỡ dở và lúc khôi phục có
+        # thể đã ghi câu trả lời của trạng thái lai (review agy P2-1b).
+        invalidate_query_caches("delete_source_v2_rollback_done")
+
         return jsonify({"error": f"Delete failed: {str(e)}"}), 500
 @app.get('/memory-tree/<source_stem>')
 def get_memory_tree(source_stem: str):

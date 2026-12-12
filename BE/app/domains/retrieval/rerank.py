@@ -348,7 +348,8 @@ def score_kind_of(reranker) -> str:
         act = None
         if model is not None:
             act = getattr(model, "activation_fn", None) or getattr(model, "default_activation_function", None)
-        name = type(act).__name__.lower() if act is not None else ""
+        # nn.Sigmoid() là module (tên ở type), torch.sigmoid là hàm (tên ở __name__).
+        name = f"{type(act).__name__} {getattr(act, '__name__', '')}".lower() if act is not None else ""
         return SCORE_PROBABILITY if "sigmoid" in name else SCORE_LOGIT
     return SCORE_LOGIT
 

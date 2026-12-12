@@ -43,7 +43,8 @@ Regression tests: `BE/tests/test_mr_pr1a_correctness.py`.
   - `_set_cached_query` refuses a key whose generation or index version is no longer current. The check runs inside the L1 lock, so a query that started before the change cannot write back.
 - **Known ceiling:**
   - the generation is per-process. Production runs one gunicorn process by design; adding workers means moving it to Redis;
-  - one small window remains between the L1 write and the Redis write (no Redis in production).
+  - **Redis L2 is not safe to enable yet** (review agy P2-1a). The semantic bucket uses the live `index_version()` but not the generation, and the stale check runs before `semantic_store` instead of inside it. A soft delete leaves `index.json` unchanged, so a query paused across `invalidate_all()` can write a pre-delete answer into L2 for up to its TTL. Production runs without Redis. Before setting `REDIS_URL`, add the generation (or a Redis-side epoch) to `_bucket_id` and `_retrieval_key`, and re-check the version inside `semantic_store`;
+  - a soft delete has a micro-window between `_docs.soft_delete()` and `invalidate_query_caches()` in which an L1 hit can still be served.
 - **Side effect:** any upload changes `index.json`, so every L1 entry is orphaned on upload. L2 buckets already behaved this way.
 
 ## SEC-06 — conversation history failed open
