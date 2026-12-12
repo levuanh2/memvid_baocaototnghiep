@@ -1,0 +1,3 @@
+# review.export_review writes CSV with CRLF row ends (csv module default). Keep the bytes
+# exactly as written: candidate_package_file_hashes and review.import_review check them.
+*.csv -text -whitespace

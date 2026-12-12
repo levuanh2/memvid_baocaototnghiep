@@ -1,0 +1,218 @@
+{
+  "ai_draft_count": 144,
+  "annotation_hash": null,
+  "builder": "BE/evaluation/scripts/build_corpus_v2.py",
+  "candidate_answerability_distribution": {
+    "ambiguous": 10,
+    "answerable": 250,
+    "insufficient_evidence": 40
+  },
+  "candidate_answerability_label_by_split": {
+    "development": {
+      "ambiguous": 5,
+      "answerable": 118,
+      "out_of_scope": 10,
+      "partially_answerable": 7,
+      "unanswerable": 10
+    },
+    "test": {
+      "ambiguous": 5,
+      "answerable": 119,
+      "out_of_scope": 10,
+      "partially_answerable": 6,
+      "unanswerable": 10
+    }
+  },
+  "candidate_answerability_label_distribution": {
+    "ambiguous": 10,
+    "answerable": 237,
+    "out_of_scope": 20,
+    "partially_answerable": 13,
+    "unanswerable": 20
+  },
+  "candidate_benchmark_category_by_split": {
+    "development": {
+      "compare": 15,
+      "detail": 15,
+      "fact": 25,
+      "how": 10,
+      "locate": 10,
+      "main_points": 10,
+      "multi_doc": 15,
+      "out_of_scope_topic_summary": 10,
+      "overview": 15,
+      "unanswerable": 15,
+      "why": 10
+    },
+    "test": {
+      "compare": 15,
+      "detail": 15,
+      "fact": 25,
+      "how": 10,
+      "locate": 10,
+      "main_points": 10,
+      "multi_doc": 15,
+      "out_of_scope_topic_summary": 10,
+      "overview": 15,
+      "unanswerable": 15,
+      "why": 10
+    }
+  },
+  "candidate_benchmark_category_distribution": {
+    "compare": 30,
+    "detail": 30,
+    "fact": 50,
+    "how": 20,
+    "locate": 20,
+    "main_points": 20,
+    "multi_doc": 30,
+    "out_of_scope_topic_summary": 20,
+    "overview": 30,
+    "unanswerable": 30,
+    "why": 20
+  },
+  "candidate_package_file_hashes": {
+    "candidate_artifact_annotations.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "candidate_canonical_evidence_spans.jsonl": "2798caba0a2a218d465149995fa0f0ebd72f66c4a1dace50030c31b3c3b56f82",
+    "candidate_citation_annotations.jsonl": "f470505e78a35453d81a8e31b89233f5a108bc0b27f2bb68eacfdbb962139c50",
+    "candidate_contradictions.jsonl": "02208701c27fadf8dacc2866e2dcb1f2f86866b7a2ddee21075941090085b31a",
+    "documents.jsonl": "6076df973fa929d7bdc28dc9008ea85f0df2f4b00e9db62bb3606916f3520112",
+    "human_review_artifacts.csv": "49c14a75b15eaf06031c11b652f1c2727718758b325ca241cb516120d61d81fa",
+    "human_review_citations.csv": "7ee8ebb899b9ff1f8530606417811222cb83c5dc516323d5fff237283446fcd2",
+    "human_review_contradictions.csv": "a506ff68499b3f4748ffccdd975f70a9cb6ee1cfefdb1583d77592ddd5c8be32",
+    "human_review_queries.csv": "ef935b7dfe797879078926b60711d5fb7253bbb4f0efd2ce3f3d09662e7a47ca",
+    "query_candidates.jsonl": "ec8d7be24135e0e862751acfe288b5222e78133c7bec3fae568374fa06cdcfe4",
+    "source_units.jsonl": "98ade88e08950b8125f4ea4b709659185a15e6cc0f9b004eed77cddcd889a397"
+  },
+  "candidate_package_hash": "f2d665fc69df954a30646a56d3d46c21fbf923db5dcd02f1b3890c4b251afb02",
+  "candidate_query_count": 300,
+  "candidate_query_type_distribution": {
+    "ambiguous": 10,
+    "citation-sensitive": 20,
+    "compare": 29,
+    "contradictory evidence": 4,
+    "cross-section": 27,
+    "exact-term factual": 50,
+    "how/why": 40,
+    "insufficient evidence": 40,
+    "main-points": 20,
+    "overview": 30,
+    "paraphrase factual": 30
+  },
+  "candidate_question_type_distribution": {
+    "adversarial_scope_violation": 20,
+    "ambiguous": 10,
+    "causal": 20,
+    "comparison": 28,
+    "definition": 7,
+    "factoid": 34,
+    "false_premise": 10,
+    "locate": 20,
+    "main_points": 20,
+    "multi_hop": 16,
+    "numeric": 57,
+    "overview": 28,
+    "procedural": 20,
+    "unanswerable_absent_fact": 10
+  },
+  "candidate_split_distribution": {
+    "development": 150,
+    "test": 150
+  },
+  "corpus": {
+    "corpus_hash": "7f286693bfe4c59390b7d4e4f76f8831cd8f691a2f406a549a2f417bc5a38942",
+    "corpus_hash_algorithm": "sha256 of sorted 'doc_id:split:sha256\\n' (same as dataset.freeze_corpus)",
+    "excluded": "corpus_v1 (reports/, git-ignored, third-party slides) is not used and not merged.",
+    "files": {
+      "evaluation/datasets/corpus_v2/sources/cv2_a1_quy_che_dao_tao.md": "146625142b87d6bb32f8eb75ef133ed380d64ef09efd0d2a123900500ea18fdf",
+      "evaluation/datasets/corpus_v2/sources/cv2_a2_huong_dan_thuc_tap.md": "b8f3a17c44450a8d17a9cea43fc031c013a3ae95deb9405c3de720af53329780",
+      "evaluation/datasets/corpus_v2/sources/cv2_a3_tang_giao_van.md": "4e357acc306226acf2fcd29c96f7efead1c4efc158e14dd6c60aba8a7975479b",
+      "evaluation/datasets/corpus_v2/sources/cv2_a4_canh_tac_lua.md": "ef71205bd1e1a633b3bd13c5d538b7264bc317323b52bfb61481034fb0cd04b9",
+      "evaluation/datasets/corpus_v2/sources/cv2_a5_an_toan_phong_thi_nghiem.md": "5479f166120d774635945f9deeece0408abd032eeb816806c1410fc696cb6059",
+      "evaluation/datasets/corpus_v2/sources/cv2_b1_quy_dinh_thu_vien.md": "57e5096a997a8aeaf8df7ac30baa0a2616fee0d6c9bbd75edc775acb96cc0e40",
+      "evaluation/datasets/corpus_v2/sources/cv2_b2_bang_bam.md": "3150fc019562bf6b97d2d4948fd44aba2312949dda259fd27fd2e3e93e7d36e1",
+      "evaluation/datasets/corpus_v2/sources/cv2_b3_kho_lanh.md": "7b4a1a706e5bc46c7722cc2d89e4b7c3c97a59fb5bba351f75372b3b6a9c3fcc",
+      "evaluation/datasets/corpus_v2/sources/cv2_b4_so_tay_nhan_vien.md": "547e9c10092591e7c06a92a4a9be78f98da1bcede02014e68fbb87c13d578888",
+      "evaluation/datasets/corpus_v2/sources/cv2_b5_dien_mat_troi.md": "e4a492dc2b910988e6dccd7e1f39125cad37cfa86d30e68f8e98d7b415a71c31"
+    },
+    "license": "Author-Original",
+    "origin": "synthetic, AI-written for this repository; no production, user-uploaded or third-party text",
+    "source_dir": "evaluation/datasets/corpus_v2/sources"
+  },
+  "corpus_version": "corpus_v2-candidate.1",
+  "dataset_hash": null,
+  "dataset_id": "corpus_v2",
+  "dataset_version": "corpus_v2-candidate.1",
+  "freeze_blocked": true,
+  "freeze_blockers": [
+    "All 300 queries are AI-generated candidates; 0 are human-validated.",
+    "No human has approved corpus membership or the document split (corpus_approval.json absent).",
+    "Cross-document evidence (multi_doc) lives in candidate_cross_document_evidence_spans, which review.import_review does not import yet.",
+    "Artifact (summary/mind-map) annotations are not drafted; freeze_dataset requires them.",
+    "R0/R1/R2 indexes and representation qrels are not built."
+  ],
+  "generated_on": "2026-12-12",
+  "generator": "AI model Claude Opus 5.5 (Anthropic), Round 3 helper agent, 2026-12-12",
+  "human_validated_count": 0,
+  "label_source": "ai",
+  "pending_human_review_count": 156,
+  "provenance_counts": {
+    "ai_generated": 144,
+    "pending_human_review": 156
+  },
+  "query_count": 0,
+  "query_count_note": "queries.jsonl holds human-imported records only; it is empty until a human review is imported.",
+  "results_policy": "Any number computed on this package is on AI-labelled candidates and must be reported as candidate_unverified, never as a human-validated benchmark result.",
+  "review_policy": {
+    "ai_draft_maps_to": {
+      "annotation_status": "candidate",
+      "label_provenance": "ai_generated"
+    },
+    "guide": "docs/research/modular-rag/round3/DATASET-V2-ANNOTATION-GUIDE.md",
+    "needs_human_review_maps_to": {
+      "annotation_status": "candidate",
+      "label_provenance": "pending_human_review"
+    },
+    "priority_sheet": "review_priority_batch.csv",
+    "rule": "per (split, benchmark_category) cell, a seeded sample of ceil(n/2) items is needs_human_review",
+    "seed": 20261213
+  },
+  "review_status_by_split": {
+    "development": {
+      "ai_draft": 72,
+      "needs_human_review": 78
+    },
+    "test": {
+      "ai_draft": 72,
+      "needs_human_review": 78
+    }
+  },
+  "schema_version": "memvid-research-dataset-v1",
+  "split_hash": null,
+  "split_policy": {
+    "assignment": {
+      "A": "development",
+      "B": "test"
+    },
+    "development_documents": [
+      "cv2_a1_quy_che_dao_tao",
+      "cv2_a2_huong_dan_thuc_tap",
+      "cv2_a3_tang_giao_van",
+      "cv2_a4_canh_tac_lua",
+      "cv2_a5_an_toan_phong_thi_nghiem"
+    ],
+    "rule": "random.Random(seed).random() < 0.5 -> cluster A is development, else test",
+    "seed": 20261212,
+    "test_documents": [
+      "cv2_b1_quy_dinh_thu_vien",
+      "cv2_b2_bang_bam",
+      "cv2_b3_kho_lanh",
+      "cv2_b4_so_tay_nhan_vien",
+      "cv2_b5_dien_mat_troi"
+    ],
+    "test_is_held_out": true,
+    "test_use_policy": "The test split is held out. Do not use it for threshold selection, prompt or rule tuning, or per-item inspection while developing; use development only. Report final numbers on test once, after tuning is frozen.",
+    "unit": "document cluster (no document, duplicate_group or evidence span crosses splits)"
+  },
+  "status": "human_validation_package_ready"
+}

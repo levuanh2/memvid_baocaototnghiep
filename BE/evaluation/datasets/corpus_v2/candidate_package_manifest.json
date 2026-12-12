@@ -1,0 +1,149 @@
+{
+  "annotation_status": "candidate",
+  "annotator_count": 0,
+  "answerability_distribution": {
+    "ambiguous": 10,
+    "answerable": 250,
+    "insufficient_evidence": 40
+  },
+  "answerability_label_by_split": {
+    "development": {
+      "ambiguous": 5,
+      "answerable": 118,
+      "out_of_scope": 10,
+      "partially_answerable": 7,
+      "unanswerable": 10
+    },
+    "test": {
+      "ambiguous": 5,
+      "answerable": 119,
+      "out_of_scope": 10,
+      "partially_answerable": 6,
+      "unanswerable": 10
+    }
+  },
+  "answerability_label_distribution": {
+    "ambiguous": 10,
+    "answerable": 237,
+    "out_of_scope": 20,
+    "partially_answerable": 13,
+    "unanswerable": 20
+  },
+  "benchmark_category_by_split": {
+    "development": {
+      "compare": 15,
+      "detail": 15,
+      "fact": 25,
+      "how": 10,
+      "locate": 10,
+      "main_points": 10,
+      "multi_doc": 15,
+      "out_of_scope_topic_summary": 10,
+      "overview": 15,
+      "unanswerable": 15,
+      "why": 10
+    },
+    "test": {
+      "compare": 15,
+      "detail": 15,
+      "fact": 25,
+      "how": 10,
+      "locate": 10,
+      "main_points": 10,
+      "multi_doc": 15,
+      "out_of_scope_topic_summary": 10,
+      "overview": 15,
+      "unanswerable": 15,
+      "why": 10
+    }
+  },
+  "benchmark_category_distribution": {
+    "compare": 30,
+    "detail": 30,
+    "fact": 50,
+    "how": 20,
+    "locate": 20,
+    "main_points": 20,
+    "multi_doc": 30,
+    "out_of_scope_topic_summary": 20,
+    "overview": 30,
+    "unanswerable": 30,
+    "why": 20
+  },
+  "candidate_artifact_document_count": 0,
+  "candidate_claim_count": 401,
+  "candidate_contradiction_pair_count": 4,
+  "candidate_package_hash": "f2d665fc69df954a30646a56d3d46c21fbf923db5dcd02f1b3890c4b251afb02",
+  "candidate_query_count": 300,
+  "candidate_span_count": 435,
+  "dataset_id": "corpus_v2",
+  "dataset_version": "corpus_v2-candidate.1",
+  "document_distribution": {
+    "cv2_a1_quy_che_dao_tao": 30,
+    "cv2_a2_huong_dan_thuc_tap": 30,
+    "cv2_a3_tang_giao_van": 30,
+    "cv2_a4_canh_tac_lua": 30,
+    "cv2_a5_an_toan_phong_thi_nghiem": 30,
+    "cv2_b1_quy_dinh_thu_vien": 30,
+    "cv2_b2_bang_bam": 30,
+    "cv2_b3_kho_lanh": 30,
+    "cv2_b4_so_tay_nhan_vien": 30,
+    "cv2_b5_dien_mat_troi": 30
+  },
+  "generated_on": "2026-12-12",
+  "generator": "AI model Claude Opus 5.5 (Anthropic), Round 3 helper agent, 2026-12-12",
+  "inter_annotator_agreement": "not applicable / not measured",
+  "label_provenance_distribution": {
+    "ai_generated": 144,
+    "pending_human_review": 156
+  },
+  "label_source": "ai",
+  "query_type_distribution": {
+    "ambiguous": 10,
+    "citation-sensitive": 20,
+    "compare": 29,
+    "contradictory evidence": 4,
+    "cross-section": 27,
+    "exact-term factual": 50,
+    "how/why": 40,
+    "insufficient evidence": 40,
+    "main-points": 20,
+    "overview": 30,
+    "paraphrase factual": 30
+  },
+  "question_type_distribution": {
+    "adversarial_scope_violation": 20,
+    "ambiguous": 10,
+    "causal": 20,
+    "comparison": 28,
+    "definition": 7,
+    "factoid": 34,
+    "false_premise": 10,
+    "locate": 20,
+    "main_points": 20,
+    "multi_hop": 16,
+    "numeric": 57,
+    "overview": 28,
+    "procedural": 20,
+    "unanswerable_absent_fact": 10
+  },
+  "review_status_by_split": {
+    "development": {
+      "ai_draft": 72,
+      "needs_human_review": 78
+    },
+    "test": {
+      "ai_draft": 72,
+      "needs_human_review": 78
+    }
+  },
+  "review_status_distribution": {
+    "ai_draft": 144,
+    "needs_human_review": 156
+  },
+  "split_distribution": {
+    "development": 150,
+    "test": 150
+  },
+  "warning": "AI-generated candidates only. Nothing here is human-validated or adjudicated."
+}

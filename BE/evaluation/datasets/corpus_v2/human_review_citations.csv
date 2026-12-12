@@ -1,0 +1,1392 @@
+﻿query_id,claim_id,claim,supporting_span_ids,candidate_support_label,supporting_evidence,reviewer_id,review_decision,corrected_claim,corrected_supporting_span_ids_json,corrected_support_label,reviewer_notes
+cv2_a1_q01,cv2_a1_q01_c01,"Tài liệu là Quy chế đào tạo đại học theo tín chỉ của Trường Đại học Hòa Lâm, quy định khối lượng học tập, đánh giá và thang điểm, cảnh báo học vụ, học lại, điều kiện thực tập và xếp loại tốt nghiệp","[""cv2_a1_q01_candidate_s01"", ""cv2_a1_q01_candidate_s02""]",full,"Quy chế đào tạo trình độ đại học theo hệ thống tín chỉ - Trường Đại học Hòa Lâm
+---
+Quy chế này quy định việc tổ chức đào tạo trình độ đại học chính quy theo hệ thống tín chỉ tại Trường Đại học Hòa Lâm.",,,,,,
+cv2_a1_q02,cv2_a1_q02_c01,"Quy chế áp dụng cho sinh viên chính quy, giảng viên, cố vấn học tập và các đơn vị quản lý đào tạo của Trường","[""cv2_a1_q02_candidate_s01""]",full,"Quy chế áp dụng đối với sinh viên chính quy, giảng viên, cố vấn học tập và các đơn vị quản lý đào tạo của Trường.",,,,,,
+cv2_a1_q03,cv2_a1_q03_c01,Quy chế áp dụng từ năm học 2025-2026 và thay thế Quy chế đào tạo ban hành năm 2021,"[""cv2_a1_q03_candidate_s01""]",full,Quy chế được áp dụng từ năm học 2025-2026 và thay thế Quy chế đào tạo ban hành năm 2021.,,,,,,
+cv2_a1_q04,cv2_a1_q04_c01,Các ý chính gồm: tín chỉ và khối lượng học tập,"[""cv2_a1_q04_candidate_s01"", ""cv2_a1_q04_candidate_s02"", ""cv2_a1_q04_candidate_s03"", ""cv2_a1_q04_candidate_s04"", ""cv2_a1_q04_candidate_s05""]",full,"2. Tín chỉ và khối lượng học tập
+---
+3. Đánh giá học phần và thang điểm
+---
+4. Cảnh báo học vụ và buộc thôi học
+---
+5. Học lại và học cải thiện điểm
+---
+7. Điều kiện và xếp loại tốt nghiệp",,,,,,
+cv2_a1_q04,cv2_a1_q04_c02,đánh giá học phần và thang điểm,"[""cv2_a1_q04_candidate_s01"", ""cv2_a1_q04_candidate_s02"", ""cv2_a1_q04_candidate_s03"", ""cv2_a1_q04_candidate_s04"", ""cv2_a1_q04_candidate_s05""]",full,"2. Tín chỉ và khối lượng học tập
+---
+3. Đánh giá học phần và thang điểm
+---
+4. Cảnh báo học vụ và buộc thôi học
+---
+5. Học lại và học cải thiện điểm
+---
+7. Điều kiện và xếp loại tốt nghiệp",,,,,,
+cv2_a1_q04,cv2_a1_q04_c03,cảnh báo học vụ và buộc thôi học,"[""cv2_a1_q04_candidate_s01"", ""cv2_a1_q04_candidate_s02"", ""cv2_a1_q04_candidate_s03"", ""cv2_a1_q04_candidate_s04"", ""cv2_a1_q04_candidate_s05""]",full,"2. Tín chỉ và khối lượng học tập
+---
+3. Đánh giá học phần và thang điểm
+---
+4. Cảnh báo học vụ và buộc thôi học
+---
+5. Học lại và học cải thiện điểm
+---
+7. Điều kiện và xếp loại tốt nghiệp",,,,,,
+cv2_a1_q04,cv2_a1_q04_c04,học lại và cải thiện điểm,"[""cv2_a1_q04_candidate_s01"", ""cv2_a1_q04_candidate_s02"", ""cv2_a1_q04_candidate_s03"", ""cv2_a1_q04_candidate_s04"", ""cv2_a1_q04_candidate_s05""]",full,"2. Tín chỉ và khối lượng học tập
+---
+3. Đánh giá học phần và thang điểm
+---
+4. Cảnh báo học vụ và buộc thôi học
+---
+5. Học lại và học cải thiện điểm
+---
+7. Điều kiện và xếp loại tốt nghiệp",,,,,,
+cv2_a1_q04,cv2_a1_q04_c05,đăng ký thực tập tốt nghiệp,"[""cv2_a1_q04_candidate_s01"", ""cv2_a1_q04_candidate_s02"", ""cv2_a1_q04_candidate_s03"", ""cv2_a1_q04_candidate_s04"", ""cv2_a1_q04_candidate_s05""]",full,"2. Tín chỉ và khối lượng học tập
+---
+3. Đánh giá học phần và thang điểm
+---
+4. Cảnh báo học vụ và buộc thôi học
+---
+5. Học lại và học cải thiện điểm
+---
+7. Điều kiện và xếp loại tốt nghiệp",,,,,,
+cv2_a1_q04,cv2_a1_q04_c06,điều kiện và xếp loại tốt nghiệp,"[""cv2_a1_q04_candidate_s01"", ""cv2_a1_q04_candidate_s02"", ""cv2_a1_q04_candidate_s03"", ""cv2_a1_q04_candidate_s04"", ""cv2_a1_q04_candidate_s05""]",full,"2. Tín chỉ và khối lượng học tập
+---
+3. Đánh giá học phần và thang điểm
+---
+4. Cảnh báo học vụ và buộc thôi học
+---
+5. Học lại và học cải thiện điểm
+---
+7. Điều kiện và xếp loại tốt nghiệp",,,,,,
+cv2_a1_q04,cv2_a1_q04_c07,trách nhiệm của cố vấn học tập,"[""cv2_a1_q04_candidate_s01"", ""cv2_a1_q04_candidate_s02"", ""cv2_a1_q04_candidate_s03"", ""cv2_a1_q04_candidate_s04"", ""cv2_a1_q04_candidate_s05""]",full,"2. Tín chỉ và khối lượng học tập
+---
+3. Đánh giá học phần và thang điểm
+---
+4. Cảnh báo học vụ và buộc thôi học
+---
+5. Học lại và học cải thiện điểm
+---
+7. Điều kiện và xếp loại tốt nghiệp",,,,,,
+cv2_a1_q05,cv2_a1_q05_c01,Cảnh báo được xét sau mỗi học kỳ chính,"[""cv2_a1_q05_candidate_s01"", ""cv2_a1_q05_candidate_s02"", ""cv2_a1_q05_candidate_s03"", ""cv2_a1_q05_candidate_s04""]",full,"Việc xét cảnh báo học vụ được thực hiện sau mỗi học kỳ chính.
+---
+Sinh viên bị cảnh báo học vụ khi điểm trung bình học kỳ đạt dưới 0,8 đối với học kỳ đầu khóa hoặc dưới 1,0 đối với các học kỳ tiếp theo.
+---
+Sinh viên cũng bị cảnh báo học vụ khi tổng số tín chỉ không đạt tính từ đầu khóa vượt quá 24 tín chỉ.
+---
+Sinh viên bị buộc thôi học nếu bị cảnh báo học vụ hai lần liên tiếp hoặc vượt quá thời gian học tối đa.",,,,,,
+cv2_a1_q05,cv2_a1_q05_c02,"sinh viên bị cảnh báo khi điểm trung bình học kỳ dưới 0,8 ở học kỳ đầu hoặc dưới 1,0 ở các học kỳ sau, hoặc khi số tín chỉ không đạt vượt 24","[""cv2_a1_q05_candidate_s01"", ""cv2_a1_q05_candidate_s02"", ""cv2_a1_q05_candidate_s03"", ""cv2_a1_q05_candidate_s04""]",full,"Việc xét cảnh báo học vụ được thực hiện sau mỗi học kỳ chính.
+---
+Sinh viên bị cảnh báo học vụ khi điểm trung bình học kỳ đạt dưới 0,8 đối với học kỳ đầu khóa hoặc dưới 1,0 đối với các học kỳ tiếp theo.
+---
+Sinh viên cũng bị cảnh báo học vụ khi tổng số tín chỉ không đạt tính từ đầu khóa vượt quá 24 tín chỉ.
+---
+Sinh viên bị buộc thôi học nếu bị cảnh báo học vụ hai lần liên tiếp hoặc vượt quá thời gian học tối đa.",,,,,,
+cv2_a1_q05,cv2_a1_q05_c03,bị cảnh báo hai lần liên tiếp thì bị buộc thôi học,"[""cv2_a1_q05_candidate_s01"", ""cv2_a1_q05_candidate_s02"", ""cv2_a1_q05_candidate_s03"", ""cv2_a1_q05_candidate_s04""]",full,"Việc xét cảnh báo học vụ được thực hiện sau mỗi học kỳ chính.
+---
+Sinh viên bị cảnh báo học vụ khi điểm trung bình học kỳ đạt dưới 0,8 đối với học kỳ đầu khóa hoặc dưới 1,0 đối với các học kỳ tiếp theo.
+---
+Sinh viên cũng bị cảnh báo học vụ khi tổng số tín chỉ không đạt tính từ đầu khóa vượt quá 24 tín chỉ.
+---
+Sinh viên bị buộc thôi học nếu bị cảnh báo học vụ hai lần liên tiếp hoặc vượt quá thời gian học tối đa.",,,,,,
+cv2_a1_q06,cv2_a1_q06_c01,"Một tín chỉ tương đương 15 tiết lý thuyết (hoặc 30 tiết thực hành, thí nghiệm)","[""cv2_a1_q06_candidate_s01""]",full,"Một tín chỉ tương đương 15 tiết học lý thuyết hoặc 30 tiết thực hành, thí nghiệm.",,,,,,
+cv2_a1_q07,cv2_a1_q07_c01,Chương trình kỹ sư có 150 tín chỉ,"[""cv2_a1_q07_candidate_s01""]",full,Chương trình cử nhân có khối lượng 130 tín chỉ; chương trình kỹ sư có khối lượng 150 tín chỉ.,,,,,,
+cv2_a1_q08,cv2_a1_q08_c01,"Điểm 8,2 thuộc khoảng 8,0 đến 8,4, quy đổi thành B+ (3,5 theo thang điểm 4)","[""cv2_a1_q08_candidate_s01""]",full,"| Từ 8,0 đến 8,4 | B+ | 3,5 |",,,,,,
+cv2_a1_q09,cv2_a1_q09_c01,Học phần đạt điểm D trở lên được xem là đạt,"[""cv2_a1_q09_candidate_s01""]",full,Học phần đạt điểm D trở lên được xem là đạt; học phần điểm F là không đạt và không được tích lũy.,,,,,,
+cv2_a1_q09,cv2_a1_q09_c02,điểm F là không đạt và không được tích lũy,"[""cv2_a1_q09_candidate_s01""]",full,Học phần đạt điểm D trở lên được xem là đạt; học phần điểm F là không đạt và không được tích lũy.,,,,,,
+cv2_a1_q10,cv2_a1_q10_c01,"Học phí học lại và học cải thiện bằng 1,2 lần học phí chuẩn của học phần","[""cv2_a1_q10_candidate_s01""]",full,"Học phí học lại và học cải thiện bằng 1,2 lần học phí chuẩn của học phần.",,,,,,
+cv2_a1_q11,cv2_a1_q11_c01,Sinh viên đang bị cảnh báo học vụ chỉ được đăng ký tối đa 16 tín chỉ trong học kỳ chính kế tiếp,"[""cv2_a1_q11_candidate_s01""]",full,Sinh viên đang bị cảnh báo học vụ chỉ được đăng ký tối đa 16 tín chỉ trong học kỳ chính kế tiếp.,,,,,,
+cv2_a1_q12,cv2_a1_q12_c01,"Sinh viên cần chứng chỉ ngoại ngữ đạt bậc 3/6 và chứng chỉ giáo dục quốc phòng và an ninh, cùng với đủ tín chỉ và điểm trung bình tích lũy từ 2,00","[""cv2_a1_q12_candidate_s01""]",full,"Sinh viên được xét tốt nghiệp khi tích lũy đủ số tín chỉ của chương trình, điểm trung bình tích lũy từ 2,00 trở lên, có chứng chỉ ngoại ngữ đạt bậc 3/6 và chứng chỉ giáo dục quốc phòng và an ninh.",,,,,,
+cv2_a1_q13,cv2_a1_q13_c01,"Mỗi học phần được học cải thiện tối đa hai lần, với học phí bằng 1,2 lần học phí chuẩn","[""cv2_a1_q13_candidate_s01"", ""cv2_a1_q13_candidate_s02""]",full,"Mỗi học phần được học cải thiện tối đa hai lần.
+---
+Học phí học lại và học cải thiện bằng 1,2 lần học phí chuẩn của học phần.",,,,,,
+cv2_a1_q14,cv2_a1_q14_c01,"Học kỳ chính tối đa 25 tín chỉ (tối thiểu 14), còn học kỳ hè không bắt buộc và tối đa 9 tín chỉ","[""cv2_a1_q14_candidate_s01"", ""cv2_a1_q14_candidate_s02""]",full,"Trong mỗi học kỳ chính, sinh viên phải đăng ký tối thiểu 14 tín chỉ và tối đa 25 tín chỉ.
+---
+Học kỳ hè không bắt buộc; mỗi sinh viên được đăng ký tối đa 9 tín chỉ trong học kỳ hè.",,,,,,
+cv2_a1_q15,cv2_a1_q15_c01,Học phần bắt buộc bị F phải học lại,"[""cv2_a1_q15_candidate_s01"", ""cv2_a1_q15_candidate_s02""]",full,"Sinh viên có học phần bắt buộc bị điểm F phải đăng ký học lại học phần đó.
+---
+Sinh viên có học phần đạt điểm D hoặc D+ được đăng ký học cải thiện điểm; điểm cao nhất trong các lần học được dùng để tính điểm trung bình tích lũy.",,,,,,
+cv2_a1_q15,cv2_a1_q15_c02,học phần đạt D hoặc D+ được phép (không bắt buộc) học cải thiện và lấy điểm cao nhất,"[""cv2_a1_q15_candidate_s01"", ""cv2_a1_q15_candidate_s02""]",full,"Sinh viên có học phần bắt buộc bị điểm F phải đăng ký học lại học phần đó.
+---
+Sinh viên có học phần đạt điểm D hoặc D+ được đăng ký học cải thiện điểm; điểm cao nhất trong các lần học được dùng để tính điểm trung bình tích lũy.",,,,,,
+cv2_a1_q16,cv2_a1_q16_c01,"Xuất sắc ứng với điểm trung bình tích lũy từ 3,60 đến 4,00","[""cv2_a1_q16_candidate_s01"", ""cv2_a1_q16_candidate_s02""]",full,"| Từ 3,60 đến 4,00 | Xuất sắc |
+---
+| Từ 3,20 đến 3,59 | Giỏi |",,,,,,
+cv2_a1_q16,cv2_a1_q16_c02,"Giỏi từ 3,20 đến 3,59","[""cv2_a1_q16_candidate_s01"", ""cv2_a1_q16_candidate_s02""]",full,"| Từ 3,60 đến 4,00 | Xuất sắc |
+---
+| Từ 3,20 đến 3,59 | Giỏi |",,,,,,
+cv2_a1_q17,cv2_a1_q17_c01,"Để sinh viên có kết quả yếu kéo dài được định hướng lại kế hoạch học tập kịp thời, tránh kéo dài thời gian và chi phí mà không có khả năng tốt nghiệp","[""cv2_a1_q17_candidate_s01""]",full,"Lý do của quy định buộc thôi học là để sinh viên có kết quả yếu kéo dài được định hướng lại kế hoạch học tập kịp thời, tránh kéo dài thời gian và chi phí mà không có khả năng tốt nghiệp.",,,,,,
+cv2_a1_q18,cv2_a1_q18_c01,Vì hạng Xuất sắc hoặc Giỏi bị giảm một mức nếu khối lượng học phần phải học lại vượt quá 5% tổng số tín chỉ của chương trình,"[""cv2_a1_q18_candidate_s01""]",full,Hạng tốt nghiệp của sinh viên loại Xuất sắc hoặc Giỏi bị giảm một mức nếu khối lượng học phần phải học lại vượt quá 5% tổng số tín chỉ của chương trình.,,,,,,
+cv2_a1_q19,cv2_a1_q19_c01,"Gồm ba bước: chọn lớp học lại trên cổng đào tạo trong tuần đăng ký, nộp học phí trong vòng 10 ngày, rồi kiểm tra lịch học chính thức do Phòng Đào tạo công bố","[""cv2_a1_q19_candidate_s01""]",full,"Quy trình đăng ký học lại gồm ba bước: sinh viên chọn lớp học lại trên cổng đào tạo trong tuần đăng ký, nộp học phí trong vòng 10 ngày, sau đó kiểm tra lịch học chính thức do Phòng Đào tạo công bố.",,,,,,
+cv2_a1_q20,cv2_a1_q20_c01,Cố vấn học tập phải liên hệ với sinh viên trong vòng 15 ngày kể từ ngày có quyết định cảnh báo,"[""cv2_a1_q20_candidate_s01"", ""cv2_a1_q20_candidate_s02""]",full,"Cố vấn học tập phải liên hệ với sinh viên bị cảnh báo học vụ trong vòng 15 ngày kể từ ngày có quyết định cảnh báo.
+---
+Cố vấn học tập gặp sinh viên ít nhất hai lần mỗi học kỳ để rà soát kế hoạch học tập.",,,,,,
+cv2_a1_q20,cv2_a1_q20_c02,ngoài ra cố vấn gặp sinh viên ít nhất hai lần mỗi học kỳ,"[""cv2_a1_q20_candidate_s01"", ""cv2_a1_q20_candidate_s02""]",full,"Cố vấn học tập phải liên hệ với sinh viên bị cảnh báo học vụ trong vòng 15 ngày kể từ ngày có quyết định cảnh báo.
+---
+Cố vấn học tập gặp sinh viên ít nhất hai lần mỗi học kỳ để rà soát kế hoạch học tập.",,,,,,
+cv2_a1_q21,cv2_a1_q21_c01,Nằm ở Mục 5: Học lại và học cải thiện điểm,"[""cv2_a1_q21_candidate_s01""]",full,5. Học lại và học cải thiện điểm,,,,,,
+cv2_a1_q22,cv2_a1_q22_c01,Nằm ở Mục 3: Đánh giá học phần và thang điểm,"[""cv2_a1_q22_candidate_s01"", ""cv2_a1_q22_candidate_s02""]",full,"3. Đánh giá học phần và thang điểm
+---
+Điểm học phần được chấm theo thang điểm 10, làm tròn đến một chữ số thập phân, sau đó quy đổi sang điểm chữ và thang điểm 4 theo bảng sau.",,,,,,
+cv2_a1_q26,cv2_a1_q26_c01,Chưa được,"[""cv2_a1_q26_candidate_s01"", ""cv2_a1_q26_candidate_s02"", ""cv2_a1_q26_candidate_s03""]",full,"Sinh viên đã tích lũy ít nhất 100 tín chỉ được đăng ký thực tập tốt nghiệp.
+---
+Các khoa có thể quy định điều kiện cao hơn mức chung của Trường, nhưng phải công bố trước ít nhất một học kỳ.
+---
+Sinh viên Khoa Công nghệ Thông tin phải tích lũy ít nhất 105 tín chỉ mới được đăng ký thực tập tốt nghiệp.",,,,,,
+cv2_a1_q26,cv2_a1_q26_c02,Quy chế chung của Trường cho phép từ 100 tín chỉ và cho khoa quy định cao hơn,"[""cv2_a1_q26_candidate_s01"", ""cv2_a1_q26_candidate_s02"", ""cv2_a1_q26_candidate_s03""]",full,"Sinh viên đã tích lũy ít nhất 100 tín chỉ được đăng ký thực tập tốt nghiệp.
+---
+Các khoa có thể quy định điều kiện cao hơn mức chung của Trường, nhưng phải công bố trước ít nhất một học kỳ.
+---
+Sinh viên Khoa Công nghệ Thông tin phải tích lũy ít nhất 105 tín chỉ mới được đăng ký thực tập tốt nghiệp.",,,,,,
+cv2_a1_q26,cv2_a1_q26_c03,Khoa Công nghệ Thông tin yêu cầu ít nhất 105 tín chỉ,"[""cv2_a1_q26_candidate_s01"", ""cv2_a1_q26_candidate_s02"", ""cv2_a1_q26_candidate_s03""]",full,"Sinh viên đã tích lũy ít nhất 100 tín chỉ được đăng ký thực tập tốt nghiệp.
+---
+Các khoa có thể quy định điều kiện cao hơn mức chung của Trường, nhưng phải công bố trước ít nhất một học kỳ.
+---
+Sinh viên Khoa Công nghệ Thông tin phải tích lũy ít nhất 105 tín chỉ mới được đăng ký thực tập tốt nghiệp.",,,,,,
+cv2_a1_q27,cv2_a1_q27_c01,Không,"[""cv2_a1_q27_candidate_s01"", ""cv2_a1_q27_candidate_s02"", ""cv2_a1_q27_candidate_s03""]",full,"Học phần đạt điểm D trở lên được xem là đạt; học phần điểm F là không đạt và không được tích lũy.
+---
+| Từ 4,0 đến 4,9 | D | 1,0 |
+---
+Sinh viên có điểm thực tập dưới 5,0 theo thang điểm 10 phải đăng ký thực tập lại vào học kỳ kế tiếp.",,,,,,
+cv2_a1_q27,cv2_a1_q27_c02,"Theo quy chế, 4,5 là điểm D và đạt với học phần thông thường, nhưng hướng dẫn thực tập của Khoa Công nghệ Thông tin yêu cầu điểm thực tập từ 5,0","[""cv2_a1_q27_candidate_s01"", ""cv2_a1_q27_candidate_s02"", ""cv2_a1_q27_candidate_s03""]",full,"Học phần đạt điểm D trở lên được xem là đạt; học phần điểm F là không đạt và không được tích lũy.
+---
+| Từ 4,0 đến 4,9 | D | 1,0 |
+---
+Sinh viên có điểm thực tập dưới 5,0 theo thang điểm 10 phải đăng ký thực tập lại vào học kỳ kế tiếp.",,,,,,
+cv2_a1_q27,cv2_a1_q27_c03,"dưới 5,0 phải thực tập lại vào học kỳ kế tiếp","[""cv2_a1_q27_candidate_s01"", ""cv2_a1_q27_candidate_s02"", ""cv2_a1_q27_candidate_s03""]",full,"Học phần đạt điểm D trở lên được xem là đạt; học phần điểm F là không đạt và không được tích lũy.
+---
+| Từ 4,0 đến 4,9 | D | 1,0 |
+---
+Sinh viên có điểm thực tập dưới 5,0 theo thang điểm 10 phải đăng ký thực tập lại vào học kỳ kế tiếp.",,,,,,
+cv2_a1_q28,cv2_a1_q28_c01,"Cả hai đều dùng mốc 2,00 theo thang điểm 4: quy chế dùng để xét tốt nghiệp, hướng dẫn thực tập dùng để đăng ký thực tập","[""cv2_a1_q28_candidate_s01"", ""cv2_a1_q28_candidate_s02""]",full,"Sinh viên được xét tốt nghiệp khi tích lũy đủ số tín chỉ của chương trình, điểm trung bình tích lũy từ 2,00 trở lên, có chứng chỉ ngoại ngữ đạt bậc 3/6 và chứng chỉ giáo dục quốc phòng và an ninh.
+---
+Điểm trung bình tích lũy của sinh viên phải đạt từ 2,00 trở lên theo thang điểm 4.",,,,,,
+cv2_a2_q01,cv2_a2_q01_c01,"Tài liệu là hướng dẫn thực tập tốt nghiệp năm học 2025-2026 của Khoa Công nghệ Thông tin, Trường Đại học Hòa Lâm: mục tiêu, thời lượng, điều kiện đăng ký, đơn vị thực tập, mốc thời gian, báo cáo, đánh giá và kỷ luật","[""cv2_a2_q01_candidate_s01"", ""cv2_a2_q01_candidate_s02""]",full,"Hướng dẫn thực tập tốt nghiệp năm học 2025-2026 - Khoa Công nghệ Thông tin, Trường Đại học Hòa Lâm
+---
+Thực tập tốt nghiệp giúp sinh viên vận dụng kiến thức chuyên ngành vào một môi trường làm việc thực tế và rèn luyện kỹ năng làm việc nhóm, giao tiếp và quản lý thời gian.",,,,,,
+cv2_a2_q02,cv2_a2_q02_c01,"Giúp sinh viên vận dụng kiến thức chuyên ngành vào môi trường làm việc thực tế, rèn kỹ năng làm việc nhóm, giao tiếp, quản lý thời gian","[""cv2_a2_q02_candidate_s01"", ""cv2_a2_q02_candidate_s02""]",full,"Thực tập tốt nghiệp giúp sinh viên vận dụng kiến thức chuyên ngành vào một môi trường làm việc thực tế và rèn luyện kỹ năng làm việc nhóm, giao tiếp và quản lý thời gian.
+---
+Sau đợt thực tập, sinh viên phải mô tả được quy trình phát triển phần mềm tại đơn vị và hoàn thành ít nhất một nhiệm vụ kỹ thuật có sản phẩm kiểm chứng được.",,,,,,
+cv2_a2_q02,cv2_a2_q02_c02,sau đợt thực tập phải mô tả được quy trình phát triển phần mềm tại đơn vị và hoàn thành ít nhất một nhiệm vụ kỹ thuật có sản phẩm kiểm chứng được,"[""cv2_a2_q02_candidate_s01"", ""cv2_a2_q02_candidate_s02""]",full,"Thực tập tốt nghiệp giúp sinh viên vận dụng kiến thức chuyên ngành vào một môi trường làm việc thực tế và rèn luyện kỹ năng làm việc nhóm, giao tiếp và quản lý thời gian.
+---
+Sau đợt thực tập, sinh viên phải mô tả được quy trình phát triển phần mềm tại đơn vị và hoàn thành ít nhất một nhiệm vụ kỹ thuật có sản phẩm kiểm chứng được.",,,,,,
+cv2_a2_q03,cv2_a2_q03_c01,"Gồm mục tiêu, thời lượng và khối lượng, điều kiện đăng ký, đơn vị thực tập, các mốc thời gian, báo cáo thực tập, đánh giá kết quả, kỷ luật thực tập và quy trình xử lý khi đơn vị dừng tiếp nhận","[""cv2_a2_q03_candidate_s01"", ""cv2_a2_q03_candidate_s02"", ""cv2_a2_q03_candidate_s03"", ""cv2_a2_q03_candidate_s04"", ""cv2_a2_q03_candidate_s05""]",full,"1. Mục tiêu của thực tập tốt nghiệp
+---
+3. Điều kiện đăng ký
+---
+5. Các mốc thời gian
+---
+7. Đánh giá kết quả
+---
+9. Quy trình xử lý khi đơn vị dừng tiếp nhận",,,,,,
+cv2_a2_q04,cv2_a2_q04_c01,Thực tập 4 tín chỉ trong 8 tuần (tối thiểu 320 giờ),"[""cv2_a2_q04_candidate_s01"", ""cv2_a2_q04_candidate_s02"", ""cv2_a2_q04_candidate_s03"", ""cv2_a2_q04_candidate_s04""]",full,"Thời gian thực tập là 8 tuần liên tục, với tổng thời lượng tối thiểu 320 giờ làm việc tại đơn vị.
+---
+Sinh viên Khoa Công nghệ Thông tin phải tích lũy ít nhất 105 tín chỉ mới được đăng ký thực tập tốt nghiệp.
+---
+Hạn đăng ký thực tập là ngày 15/01/2026.
+---
+Điểm thực tập gồm ba thành phần: đánh giá của đơn vị thực tập chiếm 40%, đánh giá của giảng viên hướng dẫn chiếm 30% và điểm bảo vệ trước hội đồng chiếm 30%.",,,,,,
+cv2_a2_q04,cv2_a2_q04_c02,"điều kiện đăng ký là ít nhất 105 tín chỉ và điểm trung bình tích lũy từ 2,00","[""cv2_a2_q04_candidate_s01"", ""cv2_a2_q04_candidate_s02"", ""cv2_a2_q04_candidate_s03"", ""cv2_a2_q04_candidate_s04""]",full,"Thời gian thực tập là 8 tuần liên tục, với tổng thời lượng tối thiểu 320 giờ làm việc tại đơn vị.
+---
+Sinh viên Khoa Công nghệ Thông tin phải tích lũy ít nhất 105 tín chỉ mới được đăng ký thực tập tốt nghiệp.
+---
+Hạn đăng ký thực tập là ngày 15/01/2026.
+---
+Điểm thực tập gồm ba thành phần: đánh giá của đơn vị thực tập chiếm 40%, đánh giá của giảng viên hướng dẫn chiếm 30% và điểm bảo vệ trước hội đồng chiếm 30%.",,,,,,
+cv2_a2_q04,cv2_a2_q04_c03,"hạn đăng ký 15/01/2026, bắt đầu 02/03/2026","[""cv2_a2_q04_candidate_s01"", ""cv2_a2_q04_candidate_s02"", ""cv2_a2_q04_candidate_s03"", ""cv2_a2_q04_candidate_s04""]",full,"Thời gian thực tập là 8 tuần liên tục, với tổng thời lượng tối thiểu 320 giờ làm việc tại đơn vị.
+---
+Sinh viên Khoa Công nghệ Thông tin phải tích lũy ít nhất 105 tín chỉ mới được đăng ký thực tập tốt nghiệp.
+---
+Hạn đăng ký thực tập là ngày 15/01/2026.
+---
+Điểm thực tập gồm ba thành phần: đánh giá của đơn vị thực tập chiếm 40%, đánh giá của giảng viên hướng dẫn chiếm 30% và điểm bảo vệ trước hội đồng chiếm 30%.",,,,,,
+cv2_a2_q04,cv2_a2_q04_c04,"điểm gồm đơn vị 40%, giảng viên 30%, hội đồng 30%","[""cv2_a2_q04_candidate_s01"", ""cv2_a2_q04_candidate_s02"", ""cv2_a2_q04_candidate_s03"", ""cv2_a2_q04_candidate_s04""]",full,"Thời gian thực tập là 8 tuần liên tục, với tổng thời lượng tối thiểu 320 giờ làm việc tại đơn vị.
+---
+Sinh viên Khoa Công nghệ Thông tin phải tích lũy ít nhất 105 tín chỉ mới được đăng ký thực tập tốt nghiệp.
+---
+Hạn đăng ký thực tập là ngày 15/01/2026.
+---
+Điểm thực tập gồm ba thành phần: đánh giá của đơn vị thực tập chiếm 40%, đánh giá của giảng viên hướng dẫn chiếm 30% và điểm bảo vệ trước hội đồng chiếm 30%.",,,,,,
+cv2_a2_q04,cv2_a2_q04_c05,"dưới 5,0 phải thực tập lại","[""cv2_a2_q04_candidate_s01"", ""cv2_a2_q04_candidate_s02"", ""cv2_a2_q04_candidate_s03"", ""cv2_a2_q04_candidate_s04""]",full,"Thời gian thực tập là 8 tuần liên tục, với tổng thời lượng tối thiểu 320 giờ làm việc tại đơn vị.
+---
+Sinh viên Khoa Công nghệ Thông tin phải tích lũy ít nhất 105 tín chỉ mới được đăng ký thực tập tốt nghiệp.
+---
+Hạn đăng ký thực tập là ngày 15/01/2026.
+---
+Điểm thực tập gồm ba thành phần: đánh giá của đơn vị thực tập chiếm 40%, đánh giá của giảng viên hướng dẫn chiếm 30% và điểm bảo vệ trước hội đồng chiếm 30%.",,,,,,
+cv2_a2_q05,cv2_a2_q05_c01,Phải tích lũy ít nhất 105 tín chỉ,"[""cv2_a2_q05_candidate_s01"", ""cv2_a2_q05_candidate_s02"", ""cv2_a2_q05_candidate_s03"", ""cv2_a2_q05_candidate_s04""]",full,"Sinh viên Khoa Công nghệ Thông tin phải tích lũy ít nhất 105 tín chỉ mới được đăng ký thực tập tốt nghiệp.
+---
+Sinh viên không được nợ quá hai học phần bắt buộc thuộc khối kiến thức chuyên ngành tại thời điểm đăng ký.
+---
+Điểm trung bình tích lũy của sinh viên phải đạt từ 2,00 trở lên theo thang điểm 4.
+---
+Sinh viên thực tập tại Phòng thí nghiệm Hóa phân tích phải hoàn thành khóa tập huấn an toàn phòng thí nghiệm trước ngày bắt đầu thực tập.",,,,,,
+cv2_a2_q05,cv2_a2_q05_c02,không nợ quá hai học phần bắt buộc chuyên ngành,"[""cv2_a2_q05_candidate_s01"", ""cv2_a2_q05_candidate_s02"", ""cv2_a2_q05_candidate_s03"", ""cv2_a2_q05_candidate_s04""]",full,"Sinh viên Khoa Công nghệ Thông tin phải tích lũy ít nhất 105 tín chỉ mới được đăng ký thực tập tốt nghiệp.
+---
+Sinh viên không được nợ quá hai học phần bắt buộc thuộc khối kiến thức chuyên ngành tại thời điểm đăng ký.
+---
+Điểm trung bình tích lũy của sinh viên phải đạt từ 2,00 trở lên theo thang điểm 4.
+---
+Sinh viên thực tập tại Phòng thí nghiệm Hóa phân tích phải hoàn thành khóa tập huấn an toàn phòng thí nghiệm trước ngày bắt đầu thực tập.",,,,,,
+cv2_a2_q05,cv2_a2_q05_c03,"điểm trung bình tích lũy từ 2,00 trở lên","[""cv2_a2_q05_candidate_s01"", ""cv2_a2_q05_candidate_s02"", ""cv2_a2_q05_candidate_s03"", ""cv2_a2_q05_candidate_s04""]",full,"Sinh viên Khoa Công nghệ Thông tin phải tích lũy ít nhất 105 tín chỉ mới được đăng ký thực tập tốt nghiệp.
+---
+Sinh viên không được nợ quá hai học phần bắt buộc thuộc khối kiến thức chuyên ngành tại thời điểm đăng ký.
+---
+Điểm trung bình tích lũy của sinh viên phải đạt từ 2,00 trở lên theo thang điểm 4.
+---
+Sinh viên thực tập tại Phòng thí nghiệm Hóa phân tích phải hoàn thành khóa tập huấn an toàn phòng thí nghiệm trước ngày bắt đầu thực tập.",,,,,,
+cv2_a2_q05,cv2_a2_q05_c04,ai thực tập tại Phòng thí nghiệm Hóa phân tích phải hoàn thành tập huấn an toàn trước khi bắt đầu,"[""cv2_a2_q05_candidate_s01"", ""cv2_a2_q05_candidate_s02"", ""cv2_a2_q05_candidate_s03"", ""cv2_a2_q05_candidate_s04""]",full,"Sinh viên Khoa Công nghệ Thông tin phải tích lũy ít nhất 105 tín chỉ mới được đăng ký thực tập tốt nghiệp.
+---
+Sinh viên không được nợ quá hai học phần bắt buộc thuộc khối kiến thức chuyên ngành tại thời điểm đăng ký.
+---
+Điểm trung bình tích lũy của sinh viên phải đạt từ 2,00 trở lên theo thang điểm 4.
+---
+Sinh viên thực tập tại Phòng thí nghiệm Hóa phân tích phải hoàn thành khóa tập huấn an toàn phòng thí nghiệm trước ngày bắt đầu thực tập.",,,,,,
+cv2_a2_q06,cv2_a2_q06_c01,Học phần Thực tập tốt nghiệp có 4 tín chỉ,"[""cv2_a2_q06_candidate_s01""]",full,Học phần Thực tập tốt nghiệp có khối lượng 4 tín chỉ.,,,,,,
+cv2_a2_q07,cv2_a2_q07_c01,Hạn đăng ký thực tập là ngày 15/01/2026,"[""cv2_a2_q07_candidate_s01""]",full,Hạn đăng ký thực tập là ngày 15/01/2026.,,,,,,
+cv2_a2_q08,cv2_a2_q08_c01,Trước 17h00 ngày 08/05/2026,"[""cv2_a2_q08_candidate_s01""]",full,Báo cáo thực tập cuối kỳ phải nộp trước 17h00 ngày 08/05/2026.,,,,,,
+cv2_a2_q09,cv2_a2_q09_c01,"Nhận 8 sinh viên, mảng phát triển ứng dụng web","[""cv2_a2_q09_candidate_s01""]",full,| Công ty TNHH Giải pháp Số Bình An | 8 | Phát triển ứng dụng web |,,,,,,
+cv2_a2_q10,cv2_a2_q10_c01,"Phông Times New Roman cỡ 13, độ dài 25 đến 40 trang","[""cv2_a2_q10_candidate_s01""]",full,"Báo cáo thực tập dài từ 25 đến 40 trang, trình bày bằng phông chữ Times New Roman cỡ 13.",,,,,,
+cv2_a2_q11,cv2_a2_q11_c01,Tối thiểu 320 giờ trong 8 tuần liên tục,"[""cv2_a2_q11_candidate_s01""]",full,"Thời gian thực tập là 8 tuần liên tục, với tổng thời lượng tối thiểu 320 giờ làm việc tại đơn vị.",,,,,,
+cv2_a2_q12,cv2_a2_q12_c01,"Năm phần: giới thiệu đơn vị, nhiệm vụ được giao, giải pháp kỹ thuật, kết quả đạt được và tự đánh giá","[""cv2_a2_q12_candidate_s01""]",full,"Báo cáo gồm năm phần: giới thiệu đơn vị, nhiệm vụ được giao, giải pháp kỹ thuật, kết quả đạt được và tự đánh giá.",,,,,,
+cv2_a2_q13,cv2_a2_q13_c01,Các buổi bảo vệ diễn ra từ 18/05/2026 đến 22/05/2026,"[""cv2_a2_q13_candidate_s01""]",full,Các buổi bảo vệ trước hội đồng diễn ra từ ngày 18/05/2026 đến ngày 22/05/2026.,,,,,,
+cv2_a2_q14,cv2_a2_q14_c01,"Đơn vị thực tập chiếm 40%, cao hơn giảng viên hướng dẫn (30%)","[""cv2_a2_q14_candidate_s01""]",full,"Điểm thực tập gồm ba thành phần: đánh giá của đơn vị thực tập chiếm 40%, đánh giá của giảng viên hướng dẫn chiếm 30% và điểm bảo vệ trước hội đồng chiếm 30%.",,,,,,
+cv2_a2_q14,cv2_a2_q14_c02,điểm bảo vệ trước hội đồng cũng chiếm 30%,"[""cv2_a2_q14_candidate_s01""]",full,"Điểm thực tập gồm ba thành phần: đánh giá của đơn vị thực tập chiếm 40%, đánh giá của giảng viên hướng dẫn chiếm 30% và điểm bảo vệ trước hội đồng chiếm 30%.",,,,,,
+cv2_a2_q15,cv2_a2_q15_c01,Đơn vị do sinh viên tự liên hệ phải gửi giấy tiếp nhận có xác nhận của người đại diện trước hạn đăng ký,"[""cv2_a2_q15_candidate_s01"", ""cv2_a2_q15_candidate_s02""]",full,"Sinh viên có thể tự liên hệ đơn vị thực tập hoặc chọn trong danh sách đơn vị do Khoa giới thiệu.
+---
+Đơn vị do sinh viên tự liên hệ phải gửi giấy tiếp nhận có xác nhận của người đại diện trước hạn đăng ký.",,,,,,
+cv2_a2_q15,cv2_a2_q15_c02,đơn vị trong danh sách đã được Khoa giới thiệu,"[""cv2_a2_q15_candidate_s01"", ""cv2_a2_q15_candidate_s02""]",full,"Sinh viên có thể tự liên hệ đơn vị thực tập hoặc chọn trong danh sách đơn vị do Khoa giới thiệu.
+---
+Đơn vị do sinh viên tự liên hệ phải gửi giấy tiếp nhận có xác nhận của người đại diện trước hạn đăng ký.",,,,,,
+cv2_a2_q16,cv2_a2_q16_c01,Trung tâm Dữ liệu tỉnh Bình An có 5 chỗ (vận hành hạ tầng và sao lưu dữ liệu),"[""cv2_a2_q16_candidate_s01"", ""cv2_a2_q16_candidate_s02""]",full,"| Trung tâm Dữ liệu tỉnh Bình An | 5 | Vận hành hạ tầng và sao lưu dữ liệu |
+---
+| HTX Nông nghiệp Tân Phú Đông | 3 | Bảo trì ứng dụng nhật ký đồng ruộng Sổ Ruộng Số |",,,,,,
+cv2_a2_q16,cv2_a2_q16_c02,HTX Nông nghiệp Tân Phú Đông có 3 chỗ (bảo trì ứng dụng Sổ Ruộng Số),"[""cv2_a2_q16_candidate_s01"", ""cv2_a2_q16_candidate_s02""]",full,"| Trung tâm Dữ liệu tỉnh Bình An | 5 | Vận hành hạ tầng và sao lưu dữ liệu |
+---
+| HTX Nông nghiệp Tân Phú Đông | 3 | Bảo trì ứng dụng nhật ký đồng ruộng Sổ Ruộng Số |",,,,,,
+cv2_a2_q17,cv2_a2_q17_c01,"Vì thực tập là học phần đánh giá năng lực nghề nghiệp trực tiếp trước khi tốt nghiệp, nên Khoa đặt ngưỡng cao hơn ngưỡng đạt chung","[""cv2_a2_q17_candidate_s01""]",full,"Khoa đặt ngưỡng 5,0 cao hơn ngưỡng đạt chung vì thực tập là học phần đánh giá năng lực nghề nghiệp trực tiếp trước khi tốt nghiệp.",,,,,,
+cv2_a2_q18,cv2_a2_q18_c01,Tài liệu quy định không được đưa mã nguồn hoặc dữ liệu của đơn vị lên kho mã công khai khi chưa có văn bản đồng ý của đơn vị,"[""cv2_a2_q18_candidate_s01""]",full,Sinh viên không được đưa mã nguồn hoặc dữ liệu của đơn vị thực tập lên kho mã công khai khi chưa có văn bản đồng ý của đơn vị.,,,,,,
+cv2_a2_q19,cv2_a2_q19_c01,Báo cho giảng viên hướng dẫn trong vòng 2 ngày làm việc,"[""cv2_a2_q19_candidate_s01"", ""cv2_a2_q19_candidate_s02""]",full,"Nếu đơn vị thực tập dừng tiếp nhận giữa đợt, sinh viên báo cho giảng viên hướng dẫn trong vòng 2 ngày làm việc.
+---
+Khoa sẽ bố trí đơn vị thay thế trong vòng 7 ngày và số giờ đã thực tập tại đơn vị cũ vẫn được tính nếu có xác nhận.",,,,,,
+cv2_a2_q19,cv2_a2_q19_c02,Khoa bố trí đơn vị thay thế trong vòng 7 ngày và số giờ đã thực tập vẫn được tính nếu có xác nhận,"[""cv2_a2_q19_candidate_s01"", ""cv2_a2_q19_candidate_s02""]",full,"Nếu đơn vị thực tập dừng tiếp nhận giữa đợt, sinh viên báo cho giảng viên hướng dẫn trong vòng 2 ngày làm việc.
+---
+Khoa sẽ bố trí đơn vị thay thế trong vòng 7 ngày và số giờ đã thực tập tại đơn vị cũ vẫn được tính nếu có xác nhận.",,,,,,
+cv2_a2_q20,cv2_a2_q20_c01,Báo cho người hướng dẫn tại đơn vị và giảng viên hướng dẫn trước ít nhất một ngày làm việc,"[""cv2_a2_q20_candidate_s01""]",full,"Khi cần nghỉ có phép, sinh viên báo cho người hướng dẫn tại đơn vị và giảng viên hướng dẫn trước ít nhất một ngày làm việc.",,,,,,
+cv2_a2_q21,cv2_a2_q21_c01,Nằm ở Mục 4: Đơn vị thực tập,"[""cv2_a2_q21_candidate_s01""]",full,4. Đơn vị thực tập,,,,,,
+cv2_a2_q22,cv2_a2_q22_c01,Ở Mục 8: Kỷ luật thực tập,"[""cv2_a2_q22_candidate_s01"", ""cv2_a2_q22_candidate_s02""]",full,"8. Kỷ luật thực tập
+---
+Sinh viên nghỉ quá 5 ngày làm việc không có phép sẽ bị đình chỉ thực tập.",,,,,,
+cv2_a2_q26,cv2_a2_q26_c01,HTX nhận 3 sinh viên bảo trì ứng dụng Sổ Ruộng Số,"[""cv2_a2_q26_candidate_s01"", ""cv2_a2_q26_candidate_s02""]",full,"| HTX Nông nghiệp Tân Phú Đông | 3 | Bảo trì ứng dụng nhật ký đồng ruộng Sổ Ruộng Số |
+---
+Mỗi xã viên ghi nhật ký đồng ruộng trên ứng dụng Sổ Ruộng Số sau mỗi lần bơm nước, bón phân hoặc phun thuốc.",,,,,,
+cv2_a2_q26,cv2_a2_q26_c02,"xã viên dùng ứng dụng này để ghi nhật ký đồng ruộng sau mỗi lần bơm nước, bón phân hoặc phun thuốc","[""cv2_a2_q26_candidate_s01"", ""cv2_a2_q26_candidate_s02""]",full,"| HTX Nông nghiệp Tân Phú Đông | 3 | Bảo trì ứng dụng nhật ký đồng ruộng Sổ Ruộng Số |
+---
+Mỗi xã viên ghi nhật ký đồng ruộng trên ứng dụng Sổ Ruộng Số sau mỗi lần bơm nước, bón phân hoặc phun thuốc.",,,,,,
+cv2_a2_q27,cv2_a2_q27_c01,Phòng thí nghiệm Hóa phân tích nhận 2 sinh viên xây dựng phần mềm quản lý kho hóa chất,"[""cv2_a2_q27_candidate_s01"", ""cv2_a2_q27_candidate_s02""]",full,"| Phòng thí nghiệm Hóa phân tích, Trường Đại học Hòa Lâm | 2 | Xây dựng phần mềm quản lý kho hóa chất |
+---
+Mỗi chai hóa chất phải dán nhãn ghi tên hóa chất, nồng độ, ngày pha và tên người pha.",,,,,,
+cv2_a2_q27,cv2_a2_q27_c02,"theo nội quy, mỗi chai phải dán nhãn ghi tên hóa chất, nồng độ, ngày pha và tên người pha","[""cv2_a2_q27_candidate_s01"", ""cv2_a2_q27_candidate_s02""]",full,"| Phòng thí nghiệm Hóa phân tích, Trường Đại học Hòa Lâm | 2 | Xây dựng phần mềm quản lý kho hóa chất |
+---
+Mỗi chai hóa chất phải dán nhãn ghi tên hóa chất, nồng độ, ngày pha và tên người pha.",,,,,,
+cv2_a2_q28,cv2_a2_q28_c01,Hướng dẫn dùng thang điểm 10,"[""cv2_a2_q28_candidate_s01"", ""cv2_a2_q28_candidate_s02"", ""cv2_a2_q28_candidate_s03""]",full,"Sinh viên có điểm thực tập dưới 5,0 theo thang điểm 10 phải đăng ký thực tập lại vào học kỳ kế tiếp.
+---
+Kết quả thực tập tốt nghiệp được quy đổi theo thang điểm quy định tại Mục 3 của Quy chế này.
+---
+| Từ 8,0 đến 8,4 | B+ | 3,5 |",,,,,,
+cv2_a2_q28,cv2_a2_q28_c02,"theo bảng quy đổi của quy chế Trường, 8,3 thuộc khoảng 8,0 đến 8,4, tức B+ và 3,5","[""cv2_a2_q28_candidate_s01"", ""cv2_a2_q28_candidate_s02"", ""cv2_a2_q28_candidate_s03""]",full,"Sinh viên có điểm thực tập dưới 5,0 theo thang điểm 10 phải đăng ký thực tập lại vào học kỳ kế tiếp.
+---
+Kết quả thực tập tốt nghiệp được quy đổi theo thang điểm quy định tại Mục 3 của Quy chế này.
+---
+| Từ 8,0 đến 8,4 | B+ | 3,5 |",,,,,,
+cv2_a3_q01,cv2_a3_q01_c01,"Đây là bài giảng Mạng máy tính, Chương 3 về tầng giao vận: vai trò tầng giao vận, cổng và ghép kênh, UDP, TCP, kiểm soát luồng, kiểm soát tắc nghẽn, so sánh TCP với UDP, bài thực hành và cách đánh giá học phần","[""cv2_a3_q01_candidate_s01"", ""cv2_a3_q01_candidate_s02""]",full,"Bài giảng Mạng máy tính - Chương 3: Tầng giao vận (TCP và UDP)
+---
+Tầng giao vận cung cấp kênh truyền logic giữa các tiến trình chạy trên hai máy khác nhau, trong khi tầng mạng chỉ chuyển gói tin giữa các máy.",,,,,,
+cv2_a3_q02,cv2_a3_q02_c01,Chương 3 đề cập hai giao thức giao vận phổ biến nhất trên Internet là TCP và UDP,"[""cv2_a3_q02_candidate_s01""]",full,Hai giao thức giao vận phổ biến nhất trên Internet là TCP và UDP.,,,,,,
+cv2_a3_q03,cv2_a3_q03_c01,"Gồm vai trò của tầng giao vận, cổng và ghép kênh, giao thức UDP, giao thức TCP, kiểm soát luồng, kiểm soát tắc nghẽn, so sánh TCP và UDP, bài thực hành và đánh giá học phần","[""cv2_a3_q03_candidate_s01"", ""cv2_a3_q03_candidate_s02"", ""cv2_a3_q03_candidate_s03"", ""cv2_a3_q03_candidate_s04"", ""cv2_a3_q03_candidate_s05""]",full,"1. Vai trò của tầng giao vận
+---
+2. Cổng và ghép kênh
+---
+5. Kiểm soát luồng
+---
+6. Kiểm soát tắc nghẽn
+---
+8. Bài thực hành",,,,,,
+cv2_a3_q04,cv2_a3_q04_c01,"UDP không kết nối, phần đầu 8 byte","[""cv2_a3_q04_candidate_s01"", ""cv2_a3_q04_candidate_s02"", ""cv2_a3_q04_candidate_s03""]",full,"UDP là giao thức không hướng kết nối, không bảo đảm thứ tự và không truyền lại gói bị mất.
+---
+TCP là giao thức hướng kết nối, cung cấp truyền dữ liệu tin cậy, đúng thứ tự và có kiểm soát luồng.
+---
+Kiểm soát tắc nghẽn bảo vệ mạng khỏi quá tải, khác với kiểm soát luồng vốn chỉ bảo vệ máy nhận.",,,,,,
+cv2_a3_q04,cv2_a3_q04_c02,"TCP hướng kết nối, tin cậy, phần đầu tối thiểu 20 byte và dùng bắt tay ba bước","[""cv2_a3_q04_candidate_s01"", ""cv2_a3_q04_candidate_s02"", ""cv2_a3_q04_candidate_s03""]",full,"UDP là giao thức không hướng kết nối, không bảo đảm thứ tự và không truyền lại gói bị mất.
+---
+TCP là giao thức hướng kết nối, cung cấp truyền dữ liệu tin cậy, đúng thứ tự và có kiểm soát luồng.
+---
+Kiểm soát tắc nghẽn bảo vệ mạng khỏi quá tải, khác với kiểm soát luồng vốn chỉ bảo vệ máy nhận.",,,,,,
+cv2_a3_q04,cv2_a3_q04_c03,kiểm soát luồng bảo vệ máy nhận còn kiểm soát tắc nghẽn bảo vệ mạng,"[""cv2_a3_q04_candidate_s01"", ""cv2_a3_q04_candidate_s02"", ""cv2_a3_q04_candidate_s03""]",full,"UDP là giao thức không hướng kết nối, không bảo đảm thứ tự và không truyền lại gói bị mất.
+---
+TCP là giao thức hướng kết nối, cung cấp truyền dữ liệu tin cậy, đúng thứ tự và có kiểm soát luồng.
+---
+Kiểm soát tắc nghẽn bảo vệ mạng khỏi quá tải, khác với kiểm soát luồng vốn chỉ bảo vệ máy nhận.",,,,,,
+cv2_a3_q04,cv2_a3_q04_c04,"khởi động chậm, tránh tắc nghẽn và truyền lại nhanh","[""cv2_a3_q04_candidate_s01"", ""cv2_a3_q04_candidate_s02"", ""cv2_a3_q04_candidate_s03""]",full,"UDP là giao thức không hướng kết nối, không bảo đảm thứ tự và không truyền lại gói bị mất.
+---
+TCP là giao thức hướng kết nối, cung cấp truyền dữ liệu tin cậy, đúng thứ tự và có kiểm soát luồng.
+---
+Kiểm soát tắc nghẽn bảo vệ mạng khỏi quá tải, khác với kiểm soát luồng vốn chỉ bảo vệ máy nhận.",,,,,,
+cv2_a3_q05,cv2_a3_q05_c01,Kiểm soát tắc nghẽn bảo vệ mạng khỏi quá tải,"[""cv2_a3_q05_candidate_s01"", ""cv2_a3_q05_candidate_s02"", ""cv2_a3_q05_candidate_s03"", ""cv2_a3_q05_candidate_s04""]",full,"Kiểm soát tắc nghẽn bảo vệ mạng khỏi quá tải, khác với kiểm soát luồng vốn chỉ bảo vệ máy nhận.
+---
+Trong giai đoạn khởi động chậm, cửa sổ tắc nghẽn tăng gấp đôi sau mỗi thời gian khứ hồi cho đến khi chạm ngưỡng ssthresh.
+---
+Sau khi vượt ngưỡng ssthresh, TCP chuyển sang giai đoạn tránh tắc nghẽn và chỉ tăng cửa sổ thêm khoảng một MSS sau mỗi thời gian khứ hồi.
+---
+Khi nhận được ba ACK trùng lặp, máy gửi truyền lại ngay đoạn bị nghi mất mà không chờ hết thời gian chờ; cơ chế này gọi là truyền lại nhanh.",,,,,,
+cv2_a3_q05,cv2_a3_q05_c02,khởi động chậm tăng gấp đôi cửa sổ mỗi RTT đến ngưỡng ssthresh,"[""cv2_a3_q05_candidate_s01"", ""cv2_a3_q05_candidate_s02"", ""cv2_a3_q05_candidate_s03"", ""cv2_a3_q05_candidate_s04""]",full,"Kiểm soát tắc nghẽn bảo vệ mạng khỏi quá tải, khác với kiểm soát luồng vốn chỉ bảo vệ máy nhận.
+---
+Trong giai đoạn khởi động chậm, cửa sổ tắc nghẽn tăng gấp đôi sau mỗi thời gian khứ hồi cho đến khi chạm ngưỡng ssthresh.
+---
+Sau khi vượt ngưỡng ssthresh, TCP chuyển sang giai đoạn tránh tắc nghẽn và chỉ tăng cửa sổ thêm khoảng một MSS sau mỗi thời gian khứ hồi.
+---
+Khi nhận được ba ACK trùng lặp, máy gửi truyền lại ngay đoạn bị nghi mất mà không chờ hết thời gian chờ; cơ chế này gọi là truyền lại nhanh.",,,,,,
+cv2_a3_q05,cv2_a3_q05_c03,tránh tắc nghẽn tăng khoảng một MSS mỗi RTT,"[""cv2_a3_q05_candidate_s01"", ""cv2_a3_q05_candidate_s02"", ""cv2_a3_q05_candidate_s03"", ""cv2_a3_q05_candidate_s04""]",full,"Kiểm soát tắc nghẽn bảo vệ mạng khỏi quá tải, khác với kiểm soát luồng vốn chỉ bảo vệ máy nhận.
+---
+Trong giai đoạn khởi động chậm, cửa sổ tắc nghẽn tăng gấp đôi sau mỗi thời gian khứ hồi cho đến khi chạm ngưỡng ssthresh.
+---
+Sau khi vượt ngưỡng ssthresh, TCP chuyển sang giai đoạn tránh tắc nghẽn và chỉ tăng cửa sổ thêm khoảng một MSS sau mỗi thời gian khứ hồi.
+---
+Khi nhận được ba ACK trùng lặp, máy gửi truyền lại ngay đoạn bị nghi mất mà không chờ hết thời gian chờ; cơ chế này gọi là truyền lại nhanh.",,,,,,
+cv2_a3_q05,cv2_a3_q05_c04,ba ACK trùng lặp kích hoạt truyền lại nhanh,"[""cv2_a3_q05_candidate_s01"", ""cv2_a3_q05_candidate_s02"", ""cv2_a3_q05_candidate_s03"", ""cv2_a3_q05_candidate_s04""]",full,"Kiểm soát tắc nghẽn bảo vệ mạng khỏi quá tải, khác với kiểm soát luồng vốn chỉ bảo vệ máy nhận.
+---
+Trong giai đoạn khởi động chậm, cửa sổ tắc nghẽn tăng gấp đôi sau mỗi thời gian khứ hồi cho đến khi chạm ngưỡng ssthresh.
+---
+Sau khi vượt ngưỡng ssthresh, TCP chuyển sang giai đoạn tránh tắc nghẽn và chỉ tăng cửa sổ thêm khoảng một MSS sau mỗi thời gian khứ hồi.
+---
+Khi nhận được ba ACK trùng lặp, máy gửi truyền lại ngay đoạn bị nghi mất mà không chờ hết thời gian chờ; cơ chế này gọi là truyền lại nhanh.",,,,,,
+cv2_a3_q06,cv2_a3_q06_c01,"16 bit, giá trị từ 0 đến 65535","[""cv2_a3_q06_candidate_s01""]",full,"Số hiệu cổng là một số nguyên 16 bit, có giá trị từ 0 đến 65535.",,,,,,
+cv2_a3_q07,cv2_a3_q07_c01,DNS dùng UDP cổng 53,"[""cv2_a3_q07_candidate_s01""]",full,"Một số ví dụ: DNS dùng UDP cổng 53, HTTP dùng TCP cổng 80, HTTPS dùng TCP cổng 443 và SSH dùng TCP cổng 22.",,,,,,
+cv2_a3_q08,cv2_a3_q08_c01,"8 byte, gồm cổng nguồn, cổng đích, độ dài và giá trị kiểm tra","[""cv2_a3_q08_candidate_s01""]",full,"Phần đầu UDP chỉ dài 8 byte, gồm cổng nguồn, cổng đích, độ dài và giá trị kiểm tra.",,,,,,
+cv2_a3_q09,cv2_a3_q09_c01,"Là cơ chế máy gửi truyền lại ngay đoạn bị nghi mất khi nhận được ba ACK trùng lặp, không chờ hết thời gian chờ","[""cv2_a3_q09_candidate_s01""]",full,"Khi nhận được ba ACK trùng lặp, máy gửi truyền lại ngay đoạn bị nghi mất mà không chờ hết thời gian chờ; cơ chế này gọi là truyền lại nhanh.",,,,,,
+cv2_a3_q10,cv2_a3_q10_c01,Các cổng từ 0 đến 1023,"[""cv2_a3_q10_candidate_s01""]",full,Các cổng từ 0 đến 1023 được gọi là cổng thông dụng và thường dành cho các dịch vụ chuẩn.,,,,,,
+cv2_a3_q11,cv2_a3_q11_c01,Dựa trên số hiệu cổng,"[""cv2_a3_q11_candidate_s01""]",full,Ghép kênh là việc gom dữ liệu từ nhiều socket ở máy gửi; phân kênh là việc chuyển đoạn dữ liệu nhận được đến đúng socket dựa trên số hiệu cổng.,,,,,,
+cv2_a3_q12,cv2_a3_q12_c01,"Máy nhận thông báo kích thước cửa sổ nhận trong mỗi ACK, và máy gửi không gửi lượng dữ liệu chưa xác nhận vượt quá cửa sổ này (kiểm soát luồng)","[""cv2_a3_q12_candidate_s01""]",full,"Máy nhận thông báo kích thước cửa sổ nhận trong mỗi đoạn ACK, và máy gửi không được gửi lượng dữ liệu chưa xác nhận vượt quá cửa sổ này.",,,,,,
+cv2_a3_q13,cv2_a3_q13_c01,Phần đầu TCP dài tối thiểu 20 byte khi không có trường tùy chọn,"[""cv2_a3_q13_candidate_s01""]",full,Phần đầu TCP dài tối thiểu 20 byte khi không có trường tùy chọn.,,,,,,
+cv2_a3_q14,cv2_a3_q14_c01,Kiểm soát luồng ngăn máy gửi làm tràn bộ đệm của máy nhận (bảo vệ máy nhận),"[""cv2_a3_q14_candidate_s01"", ""cv2_a3_q14_candidate_s02""]",full,"Kiểm soát luồng ngăn máy gửi làm tràn bộ đệm của máy nhận.
+---
+Kiểm soát tắc nghẽn bảo vệ mạng khỏi quá tải, khác với kiểm soát luồng vốn chỉ bảo vệ máy nhận.",,,,,,
+cv2_a3_q14,cv2_a3_q14_c02,kiểm soát tắc nghẽn bảo vệ mạng khỏi quá tải,"[""cv2_a3_q14_candidate_s01"", ""cv2_a3_q14_candidate_s02""]",full,"Kiểm soát luồng ngăn máy gửi làm tràn bộ đệm của máy nhận.
+---
+Kiểm soát tắc nghẽn bảo vệ mạng khỏi quá tải, khác với kiểm soát luồng vốn chỉ bảo vệ máy nhận.",,,,,,
+cv2_a3_q15,cv2_a3_q15_c01,Khởi động chậm: cửa sổ tăng gấp đôi sau mỗi thời gian khứ hồi đến ngưỡng ssthresh,"[""cv2_a3_q15_candidate_s01"", ""cv2_a3_q15_candidate_s02""]",full,"Trong giai đoạn khởi động chậm, cửa sổ tắc nghẽn tăng gấp đôi sau mỗi thời gian khứ hồi cho đến khi chạm ngưỡng ssthresh.
+---
+Sau khi vượt ngưỡng ssthresh, TCP chuyển sang giai đoạn tránh tắc nghẽn và chỉ tăng cửa sổ thêm khoảng một MSS sau mỗi thời gian khứ hồi.",,,,,,
+cv2_a3_q15,cv2_a3_q15_c02,tránh tắc nghẽn: chỉ tăng thêm khoảng một MSS sau mỗi thời gian khứ hồi,"[""cv2_a3_q15_candidate_s01"", ""cv2_a3_q15_candidate_s02""]",full,"Trong giai đoạn khởi động chậm, cửa sổ tắc nghẽn tăng gấp đôi sau mỗi thời gian khứ hồi cho đến khi chạm ngưỡng ssthresh.
+---
+Sau khi vượt ngưỡng ssthresh, TCP chuyển sang giai đoạn tránh tắc nghẽn và chỉ tăng cửa sổ thêm khoảng một MSS sau mỗi thời gian khứ hồi.",,,,,,
+cv2_a3_q16,cv2_a3_q16_c01,"TCP có xác nhận và truyền lại, bảo đảm đúng thứ tự","[""cv2_a3_q16_candidate_s01"", ""cv2_a3_q16_candidate_s02""]",full,"| Độ tin cậy | Có xác nhận và truyền lại | Không bảo đảm |
+---
+| Thứ tự | Bảo đảm đúng thứ tự | Không bảo đảm |",,,,,,
+cv2_a3_q16,cv2_a3_q16_c02,UDP không bảo đảm độ tin cậy và không bảo đảm thứ tự,"[""cv2_a3_q16_candidate_s01"", ""cv2_a3_q16_candidate_s02""]",full,"| Độ tin cậy | Có xác nhận và truyền lại | Không bảo đảm |
+---
+| Thứ tự | Bảo đảm đúng thứ tự | Không bảo đảm |",,,,,,
+cv2_a3_q17,cv2_a3_q17_c01,Để hai bên thống nhất số thứ tự ban đầu và xác nhận rằng cả hai chiều truyền đều hoạt động,"[""cv2_a3_q17_candidate_s01""]",full,Bắt tay ba bước giúp hai bên thống nhất số thứ tự ban đầu và xác nhận rằng cả hai chiều truyền đều hoạt động.,,,,,,
+cv2_a3_q18,cv2_a3_q18_c01,Vì mỗi chiều truyền được đóng độc lập bằng một cặp FIN và ACK,"[""cv2_a3_q18_candidate_s01""]",full,"Đóng kết nối TCP thường gồm bốn bước, vì mỗi chiều truyền được đóng độc lập bằng một cặp FIN và ACK.",,,,,,
+cv2_a3_q19,cv2_a3_q19_c01,"Máy khách gửi SYN, máy chủ trả lời SYN-ACK, sau đó máy khách gửi ACK","[""cv2_a3_q19_candidate_s01""]",full,"Thiết lập kết nối TCP dùng bắt tay ba bước: máy khách gửi SYN, máy chủ trả lời SYN-ACK, sau đó máy khách gửi ACK.",,,,,,
+cv2_a3_q20,cv2_a3_q20_c01,"Mở Wireshark và chọn giao diện mạng, đặt bộ lọc tcp.port == 80, truy cập trang web thử nghiệm, rồi dừng bắt gói và đánh dấu các gói SYN, SYN-ACK, ACK","[""cv2_a3_q20_candidate_s01""]",full,"Quy trình thực hành gồm bốn bước: mở Wireshark và chọn giao diện mạng, đặt bộ lọc tcp.port == 80, truy cập trang web thử nghiệm, sau đó dừng bắt gói và đánh dấu các gói SYN, SYN-ACK, ACK.",,,,,,
+cv2_a3_q21,cv2_a3_q21_c01,Ở Mục 2: Cổng và ghép kênh,"[""cv2_a3_q21_candidate_s01""]",full,2. Cổng và ghép kênh,,,,,,
+cv2_a3_q22,cv2_a3_q22_c01,Ở Mục 7: So sánh TCP và UDP,"[""cv2_a3_q22_candidate_s01""]",full,7. So sánh TCP và UDP,,,,,,
+cv2_a3_q26,cv2_a3_q26_c01,"Điểm học phần = 10×10% + 8×20% + 7×20% + 6×50% = 7,0","[""cv2_a3_q26_candidate_s01"", ""cv2_a3_q26_candidate_s02""]",full,"Điểm học phần Mạng máy tính gồm chuyên cần 10%, bài thực hành 20%, kiểm tra giữa kỳ 20% và thi cuối kỳ 50%.
+---
+| Từ 7,0 đến 7,9 | B | 3,0 |",,,,,,
+cv2_a3_q26,cv2_a3_q26_c02,"theo bảng quy đổi của quy chế, 7,0 là điểm B (3,0)","[""cv2_a3_q26_candidate_s01"", ""cv2_a3_q26_candidate_s02""]",full,"Điểm học phần Mạng máy tính gồm chuyên cần 10%, bài thực hành 20%, kiểm tra giữa kỳ 20% và thi cuối kỳ 50%.
+---
+| Từ 7,0 đến 7,9 | B | 3,0 |",,,,,,
+cv2_a3_q27,cv2_a3_q27_c01,Có,"[""cv2_a3_q27_candidate_s01"", ""cv2_a3_q27_candidate_s02""]",full,"Điểm học phần Mạng máy tính gồm chuyên cần 10%, bài thực hành 20%, kiểm tra giữa kỳ 20% và thi cuối kỳ 50%.
+---
+Điểm học phần được tính từ điểm quá trình và điểm thi cuối kỳ, trong đó điểm thi cuối kỳ có trọng số không dưới 50%.",,,,,,
+cv2_a3_q27,cv2_a3_q27_c02,"Thi cuối kỳ Mạng máy tính chiếm 50%, đúng mức tối thiểu 'không dưới 50%' mà quy chế đặt ra","[""cv2_a3_q27_candidate_s01"", ""cv2_a3_q27_candidate_s02""]",full,"Điểm học phần Mạng máy tính gồm chuyên cần 10%, bài thực hành 20%, kiểm tra giữa kỳ 20% và thi cuối kỳ 50%.
+---
+Điểm học phần được tính từ điểm quá trình và điểm thi cuối kỳ, trong đó điểm thi cuối kỳ có trọng số không dưới 50%.",,,,,,
+cv2_a3_q28,cv2_a3_q28_c01,Cả hai đều nộp trên hệ thống học tập trực tuyến,"[""cv2_a3_q28_candidate_s01"", ""cv2_a3_q28_candidate_s02""]",full,"Báo cáo thực hành nộp trên hệ thống học tập trực tuyến trong vòng 7 ngày sau buổi thực hành.
+---
+Sinh viên nộp nhật ký thực tập hằng tuần trên hệ thống học tập trực tuyến vào thứ Sáu của mỗi tuần.",,,,,,
+cv2_a3_q28,cv2_a3_q28_c02,"báo cáo thực hành nộp trong vòng 7 ngày sau buổi thực hành, còn nhật ký thực tập nộp vào thứ Sáu hằng tuần","[""cv2_a3_q28_candidate_s01"", ""cv2_a3_q28_candidate_s02""]",full,"Báo cáo thực hành nộp trên hệ thống học tập trực tuyến trong vòng 7 ngày sau buổi thực hành.
+---
+Sinh viên nộp nhật ký thực tập hằng tuần trên hệ thống học tập trực tuyến vào thứ Sáu của mỗi tuần.",,,,,,
+cv2_a4_q01,cv2_a4_q01_c01,"Đây là sổ tay kỹ thuật canh tác lúa vụ Đông Xuân 2025-2026 của HTX Nông nghiệp Tân Phú Đông, hướng dẫn quy trình tiết kiệm nước và giảm chi phí đầu vào: giống, gieo sạ, quản lý nước ướt khô xen kẽ, bón phân, sâu bệnh, bảo quản thuốc, nhật ký đồng ruộng và thu hoạch","[""cv2_a4_q01_candidate_s01"", ""cv2_a4_q01_candidate_s02""]",full,"Sổ tay kỹ thuật canh tác lúa vụ Đông Xuân 2025-2026 - HTX Nông nghiệp Tân Phú Đông
+---
+Sổ tay này hướng dẫn xã viên HTX Nông nghiệp Tân Phú Đông áp dụng quy trình canh tác lúa tiết kiệm nước và giảm chi phí đầu vào trong vụ Đông Xuân 2025-2026.",,,,,,
+cv2_a4_q02,cv2_a4_q02_c01,"Áp dụng cho toàn bộ 420 ha lúa của HTX, chia thành 6 tổ sản xuất","[""cv2_a4_q02_candidate_s01""]",full,"Quy trình áp dụng cho toàn bộ 420 ha lúa của HTX, chia thành 6 tổ sản xuất.",,,,,,
+cv2_a4_q03,cv2_a4_q03_c01,Hướng dẫn xã viên áp dụng quy trình canh tác lúa tiết kiệm nước và giảm chi phí đầu vào,"[""cv2_a4_q03_candidate_s01""]",full,Sổ tay này hướng dẫn xã viên HTX Nông nghiệp Tân Phú Đông áp dụng quy trình canh tác lúa tiết kiệm nước và giảm chi phí đầu vào trong vụ Đông Xuân 2025-2026.,,,,,,
+cv2_a4_q04,cv2_a4_q04_c01,"Dùng giống OM 18 và Đài Thơm 8, sạ 80 đến 100 kg/ha","[""cv2_a4_q04_candidate_s01"", ""cv2_a4_q04_candidate_s02"", ""cv2_a4_q04_candidate_s03"", ""cv2_a4_q04_candidate_s04""]",full,"HTX khuyến cáo sử dụng hai giống lúa OM 18 và Đài Thơm 8 với hạt giống xác nhận.
+---
+Khi mực nước rút xuống 15 cm dưới mặt ruộng, xã viên bơm nước vào lại đến khi ngập khoảng 5 cm.
+---
+Tổng lượng đạm nguyên chất khuyến cáo cho vụ Đông Xuân là 90 kg N/ha, chia làm ba lần bón.
+---
+Lúa được thu hoạch khi khoảng 85% đến 90% số hạt trên bông đã chín vàng.",,,,,,
+cv2_a4_q04,cv2_a4_q04_c02,"tưới ướt khô xen kẽ (bơm lại khi nước rút 15 cm, giữ ngập khi trổ bông)","[""cv2_a4_q04_candidate_s01"", ""cv2_a4_q04_candidate_s02"", ""cv2_a4_q04_candidate_s03"", ""cv2_a4_q04_candidate_s04""]",full,"HTX khuyến cáo sử dụng hai giống lúa OM 18 và Đài Thơm 8 với hạt giống xác nhận.
+---
+Khi mực nước rút xuống 15 cm dưới mặt ruộng, xã viên bơm nước vào lại đến khi ngập khoảng 5 cm.
+---
+Tổng lượng đạm nguyên chất khuyến cáo cho vụ Đông Xuân là 90 kg N/ha, chia làm ba lần bón.
+---
+Lúa được thu hoạch khi khoảng 85% đến 90% số hạt trên bông đã chín vàng.",,,,,,
+cv2_a4_q04,cv2_a4_q04_c03,tổng 90 kg N/ha chia ba lần,"[""cv2_a4_q04_candidate_s01"", ""cv2_a4_q04_candidate_s02"", ""cv2_a4_q04_candidate_s03"", ""cv2_a4_q04_candidate_s04""]",full,"HTX khuyến cáo sử dụng hai giống lúa OM 18 và Đài Thơm 8 với hạt giống xác nhận.
+---
+Khi mực nước rút xuống 15 cm dưới mặt ruộng, xã viên bơm nước vào lại đến khi ngập khoảng 5 cm.
+---
+Tổng lượng đạm nguyên chất khuyến cáo cho vụ Đông Xuân là 90 kg N/ha, chia làm ba lần bón.
+---
+Lúa được thu hoạch khi khoảng 85% đến 90% số hạt trên bông đã chín vàng.",,,,,,
+cv2_a4_q04,cv2_a4_q04_c04,phun thuốc theo nguyên tắc bốn đúng và cách ly 14 ngày,"[""cv2_a4_q04_candidate_s01"", ""cv2_a4_q04_candidate_s02"", ""cv2_a4_q04_candidate_s03"", ""cv2_a4_q04_candidate_s04""]",full,"HTX khuyến cáo sử dụng hai giống lúa OM 18 và Đài Thơm 8 với hạt giống xác nhận.
+---
+Khi mực nước rút xuống 15 cm dưới mặt ruộng, xã viên bơm nước vào lại đến khi ngập khoảng 5 cm.
+---
+Tổng lượng đạm nguyên chất khuyến cáo cho vụ Đông Xuân là 90 kg N/ha, chia làm ba lần bón.
+---
+Lúa được thu hoạch khi khoảng 85% đến 90% số hạt trên bông đã chín vàng.",,,,,,
+cv2_a4_q04,cv2_a4_q04_c05,ghi nhật ký trên Sổ Ruộng Số,"[""cv2_a4_q04_candidate_s01"", ""cv2_a4_q04_candidate_s02"", ""cv2_a4_q04_candidate_s03"", ""cv2_a4_q04_candidate_s04""]",full,"HTX khuyến cáo sử dụng hai giống lúa OM 18 và Đài Thơm 8 với hạt giống xác nhận.
+---
+Khi mực nước rút xuống 15 cm dưới mặt ruộng, xã viên bơm nước vào lại đến khi ngập khoảng 5 cm.
+---
+Tổng lượng đạm nguyên chất khuyến cáo cho vụ Đông Xuân là 90 kg N/ha, chia làm ba lần bón.
+---
+Lúa được thu hoạch khi khoảng 85% đến 90% số hạt trên bông đã chín vàng.",,,,,,
+cv2_a4_q04,cv2_a4_q04_c06,thu hoạch khi 85% đến 90% hạt chín,"[""cv2_a4_q04_candidate_s01"", ""cv2_a4_q04_candidate_s02"", ""cv2_a4_q04_candidate_s03"", ""cv2_a4_q04_candidate_s04""]",full,"HTX khuyến cáo sử dụng hai giống lúa OM 18 và Đài Thơm 8 với hạt giống xác nhận.
+---
+Khi mực nước rút xuống 15 cm dưới mặt ruộng, xã viên bơm nước vào lại đến khi ngập khoảng 5 cm.
+---
+Tổng lượng đạm nguyên chất khuyến cáo cho vụ Đông Xuân là 90 kg N/ha, chia làm ba lần bón.
+---
+Lúa được thu hoạch khi khoảng 85% đến 90% số hạt trên bông đã chín vàng.",,,,,,
+cv2_a4_q05,cv2_a4_q05_c01,Để nước rút tự nhiên rồi bơm lại thay vì ngập liên tục,"[""cv2_a4_q05_candidate_s01"", ""cv2_a4_q05_candidate_s02"", ""cv2_a4_q05_candidate_s03"", ""cv2_a4_q05_candidate_s04""]",full,"Ướt khô xen kẽ là phương pháp để mực nước trong ruộng rút tự nhiên, sau đó bơm nước vào lại thay vì giữ ngập liên tục.
+---
+Khi mực nước rút xuống 15 cm dưới mặt ruộng, xã viên bơm nước vào lại đến khi ngập khoảng 5 cm.
+---
+Trong giai đoạn trổ bông, ruộng phải giữ ngập từ 3 đến 5 cm và không được để khô.
+---
+Ruộng được rút cạn nước khoảng 10 ngày trước khi thu hoạch.",,,,,,
+cv2_a4_q05,cv2_a4_q05_c02,"bơm lại khi nước rút xuống 15 cm dưới mặt ruộng, đến khi ngập khoảng 5 cm","[""cv2_a4_q05_candidate_s01"", ""cv2_a4_q05_candidate_s02"", ""cv2_a4_q05_candidate_s03"", ""cv2_a4_q05_candidate_s04""]",full,"Ướt khô xen kẽ là phương pháp để mực nước trong ruộng rút tự nhiên, sau đó bơm nước vào lại thay vì giữ ngập liên tục.
+---
+Khi mực nước rút xuống 15 cm dưới mặt ruộng, xã viên bơm nước vào lại đến khi ngập khoảng 5 cm.
+---
+Trong giai đoạn trổ bông, ruộng phải giữ ngập từ 3 đến 5 cm và không được để khô.
+---
+Ruộng được rút cạn nước khoảng 10 ngày trước khi thu hoạch.",,,,,,
+cv2_a4_q05,cv2_a4_q05_c03,giữ ngập 3 đến 5 cm khi trổ bông,"[""cv2_a4_q05_candidate_s01"", ""cv2_a4_q05_candidate_s02"", ""cv2_a4_q05_candidate_s03"", ""cv2_a4_q05_candidate_s04""]",full,"Ướt khô xen kẽ là phương pháp để mực nước trong ruộng rút tự nhiên, sau đó bơm nước vào lại thay vì giữ ngập liên tục.
+---
+Khi mực nước rút xuống 15 cm dưới mặt ruộng, xã viên bơm nước vào lại đến khi ngập khoảng 5 cm.
+---
+Trong giai đoạn trổ bông, ruộng phải giữ ngập từ 3 đến 5 cm và không được để khô.
+---
+Ruộng được rút cạn nước khoảng 10 ngày trước khi thu hoạch.",,,,,,
+cv2_a4_q05,cv2_a4_q05_c04,rút cạn khoảng 10 ngày trước thu hoạch,"[""cv2_a4_q05_candidate_s01"", ""cv2_a4_q05_candidate_s02"", ""cv2_a4_q05_candidate_s03"", ""cv2_a4_q05_candidate_s04""]",full,"Ướt khô xen kẽ là phương pháp để mực nước trong ruộng rút tự nhiên, sau đó bơm nước vào lại thay vì giữ ngập liên tục.
+---
+Khi mực nước rút xuống 15 cm dưới mặt ruộng, xã viên bơm nước vào lại đến khi ngập khoảng 5 cm.
+---
+Trong giai đoạn trổ bông, ruộng phải giữ ngập từ 3 đến 5 cm và không được để khô.
+---
+Ruộng được rút cạn nước khoảng 10 ngày trước khi thu hoạch.",,,,,,
+cv2_a4_q06,cv2_a4_q06_c01,Hai giống OM 18 và Đài Thơm 8 với hạt giống xác nhận,"[""cv2_a4_q06_candidate_s01""]",full,HTX khuyến cáo sử dụng hai giống lúa OM 18 và Đài Thơm 8 với hạt giống xác nhận.,,,,,,
+cv2_a4_q07,cv2_a4_q07_c01,Từ 80 đến 100 kg/ha,"[""cv2_a4_q07_candidate_s01""]",full,Lượng giống gieo sạ từ 80 đến 100 kg/ha khi dùng máy sạ cụm.,,,,,,
+cv2_a4_q08,cv2_a4_q08_c01,"90 kg N/ha, chia làm ba lần bón","[""cv2_a4_q08_candidate_s01""]",full,"Tổng lượng đạm nguyên chất khuyến cáo cho vụ Đông Xuân là 90 kg N/ha, chia làm ba lần bón.",,,,,,
+cv2_a4_q09,cv2_a4_q09_c01,"Là phương pháp để mực nước trong ruộng rút tự nhiên rồi bơm nước vào lại, thay vì giữ ngập liên tục","[""cv2_a4_q09_candidate_s01""]",full,"Ướt khô xen kẽ là phương pháp để mực nước trong ruộng rút tự nhiên, sau đó bơm nước vào lại thay vì giữ ngập liên tục.",,,,,,
+cv2_a4_q10,cv2_a4_q10_c01,"Tối thiểu 14 ngày, trừ khi nhãn thuốc quy định dài hơn","[""cv2_a4_q10_candidate_s01""]",full,"Thời gian cách ly tối thiểu từ lần phun thuốc cuối đến khi thu hoạch là 14 ngày, trừ khi nhãn thuốc quy định dài hơn.",,,,,,
+cv2_a4_q11,cv2_a4_q11_c01,"Lần 2 bón 18 đến 22 ngày sau sạ, chiếm 40% lượng đạm, bón khi ruộng có nước","[""cv2_a4_q11_candidate_s01""]",full,| Lần 2 | 18 đến 22 ngày sau sạ | 40% | Bón khi ruộng có nước |,,,,,,
+cv2_a4_q12,cv2_a4_q12_c01,"Bằng ống nhựa đục lỗ đường kính 10 cm, cắm sâu 20 cm xuống đất ruộng","[""cv2_a4_q12_candidate_s01""]",full,"Mực nước được theo dõi bằng ống nhựa đục lỗ đường kính 10 cm, cắm sâu 20 cm xuống đất ruộng.",,,,,,
+cv2_a4_q13,cv2_a4_q13_c01,Ruộng thử nghiệm giảm 27% lượng nước bơm so với ruộng ngập liên tục,"[""cv2_a4_q13_candidate_s01""]",full,"Trong vụ Hè Thu 2025, ruộng thử nghiệm của HTX áp dụng ướt khô xen kẽ giảm 27% lượng nước bơm so với ruộng ngập liên tục.",,,,,,
+cv2_a4_q14,cv2_a4_q14_c01,"Lần 1 (7 đến 10 ngày sau sạ) 30%, lần 2 (18 đến 22 ngày) 40%, lần 3 (40 đến 45 ngày, đón đòng) 30%","[""cv2_a4_q14_candidate_s01"", ""cv2_a4_q14_candidate_s02"", ""cv2_a4_q14_candidate_s03""]",full,"| Lần 1 | 7 đến 10 ngày sau sạ | 30% | Kết hợp lân |
+---
+| Lần 2 | 18 đến 22 ngày sau sạ | 40% | Bón khi ruộng có nước |
+---
+| Lần 3 | 40 đến 45 ngày sau sạ | 30% | Bón đón đòng, kết hợp kali |",,,,,,
+cv2_a4_q14,cv2_a4_q14_c02,lần 2 chiếm tỷ lệ cao nhất,"[""cv2_a4_q14_candidate_s01"", ""cv2_a4_q14_candidate_s02"", ""cv2_a4_q14_candidate_s03""]",full,"| Lần 1 | 7 đến 10 ngày sau sạ | 30% | Kết hợp lân |
+---
+| Lần 2 | 18 đến 22 ngày sau sạ | 40% | Bón khi ruộng có nước |
+---
+| Lần 3 | 40 đến 45 ngày sau sạ | 30% | Bón đón đòng, kết hợp kali |",,,,,,
+cv2_a4_q15,cv2_a4_q15_c01,"Ở các giai đoạn ướt khô xen kẽ, nước được để rút đến 15 cm dưới mặt ruộng rồi mới bơm lại","[""cv2_a4_q15_candidate_s01"", ""cv2_a4_q15_candidate_s02""]",full,"Khi mực nước rút xuống 15 cm dưới mặt ruộng, xã viên bơm nước vào lại đến khi ngập khoảng 5 cm.
+---
+Trong giai đoạn trổ bông, ruộng phải giữ ngập từ 3 đến 5 cm và không được để khô.",,,,,,
+cv2_a4_q15,cv2_a4_q15_c02,trong giai đoạn trổ bông ruộng phải giữ ngập 3 đến 5 cm và không được để khô,"[""cv2_a4_q15_candidate_s01"", ""cv2_a4_q15_candidate_s02""]",full,"Khi mực nước rút xuống 15 cm dưới mặt ruộng, xã viên bơm nước vào lại đến khi ngập khoảng 5 cm.
+---
+Trong giai đoạn trổ bông, ruộng phải giữ ngập từ 3 đến 5 cm và không được để khô.",,,,,,
+cv2_a4_q16,cv2_a4_q16_c01,Cả hai là đối tượng gây hại chính của vụ Đông Xuân,"[""cv2_a4_q16_candidate_s01"", ""cv2_a4_q16_candidate_s02"", ""cv2_a4_q16_candidate_s03""]",full,"Hai đối tượng gây hại chính trong vụ Đông Xuân là bệnh đạo ôn và rầy nâu.
+---
+Xã viên thăm đồng ít nhất hai lần mỗi tuần và chỉ phun thuốc khi mật độ rầy nâu vượt 3.000 con trên mỗi mét vuông.
+---
+Không gieo sạ quá 120 kg/ha vì mật độ dày làm ruộng kém thông thoáng và tăng nguy cơ bệnh đạo ôn.",,,,,,
+cv2_a4_q16,cv2_a4_q16_c02,"sổ tay nêu ngưỡng phun cụ thể cho rầy nâu (trên 3.000 con/m²) và liên hệ đạo ôn với mật độ sạ dày, nhưng không nêu ngưỡng phun cho đạo ôn","[""cv2_a4_q16_candidate_s01"", ""cv2_a4_q16_candidate_s02"", ""cv2_a4_q16_candidate_s03""]",full,"Hai đối tượng gây hại chính trong vụ Đông Xuân là bệnh đạo ôn và rầy nâu.
+---
+Xã viên thăm đồng ít nhất hai lần mỗi tuần và chỉ phun thuốc khi mật độ rầy nâu vượt 3.000 con trên mỗi mét vuông.
+---
+Không gieo sạ quá 120 kg/ha vì mật độ dày làm ruộng kém thông thoáng và tăng nguy cơ bệnh đạo ôn.",,,,,,
+cv2_a4_q17,cv2_a4_q17_c01,Vì mật độ dày làm ruộng kém thông thoáng và tăng nguy cơ bệnh đạo ôn,"[""cv2_a4_q17_candidate_s01""]",full,Không gieo sạ quá 120 kg/ha vì mật độ dày làm ruộng kém thông thoáng và tăng nguy cơ bệnh đạo ôn.,,,,,,
+cv2_a4_q18,cv2_a4_q18_c01,"Vì khi mặt ruộng khô, đất được thông khí và vi khuẩn sinh mê-tan hoạt động kém hơn","[""cv2_a4_q18_candidate_s01""]",full,"Ướt khô xen kẽ giảm phát thải khí mê-tan vì khi mặt ruộng khô, đất được thông khí và vi khuẩn sinh mê-tan hoạt động kém hơn.",,,,,,
+cv2_a4_q19,cv2_a4_q19_c01,Nếu lá đạt mức màu 4 trở lên thì giảm một nửa lượng đạm của lần bón thứ ba,"[""cv2_a4_q19_candidate_s01""]",full,Xã viên dùng bảng so màu lá trước lần bón thứ ba; nếu lá đạt mức màu 4 trở lên thì giảm một nửa lượng đạm của lần bón này.,,,,,,
+cv2_a4_q20,cv2_a4_q20_c01,Lúa cần được sấy hoặc phơi trong vòng 24 giờ để tránh hạt bị nảy mầm và giảm chất lượng,"[""cv2_a4_q20_candidate_s01""]",full,Lúa sau thu hoạch cần được sấy hoặc phơi trong vòng 24 giờ để tránh hạt bị nảy mầm và giảm chất lượng.,,,,,,
+cv2_a4_q21,cv2_a4_q21_c01,Ở Mục 6: Bảo quản thuốc bảo vệ thực vật,"[""cv2_a4_q21_candidate_s01""]",full,6. Bảo quản thuốc bảo vệ thực vật,,,,,,
+cv2_a4_q22,cv2_a4_q22_c01,Ở Mục 4: Lịch bón phân,"[""cv2_a4_q22_candidate_s01""]",full,4. Lịch bón phân,,,,,,
+cv2_a4_q26,cv2_a4_q26_c01,"Cả hai đều yêu cầu nơi cất có khóa: thuốc bảo vệ thực vật cất trong tủ hoặc kho có khóa, cách nguồn nước sinh hoạt ít nhất 20 m","[""cv2_a4_q26_candidate_s01"", ""cv2_a4_q26_candidate_s02""]",full,"Thuốc bảo vệ thực vật phải cất trong tủ hoặc kho có khóa, đặt cách nguồn nước sinh hoạt ít nhất 20 m.
+---
+Tủ chứa hóa chất độc phải có khóa và sổ theo dõi xuất nhập do kỹ thuật viên quản lý.",,,,,,
+cv2_a4_q26,cv2_a4_q26_c02,tủ hóa chất độc trong phòng thí nghiệm phải có khóa và sổ theo dõi xuất nhập,"[""cv2_a4_q26_candidate_s01"", ""cv2_a4_q26_candidate_s02""]",full,"Thuốc bảo vệ thực vật phải cất trong tủ hoặc kho có khóa, đặt cách nguồn nước sinh hoạt ít nhất 20 m.
+---
+Tủ chứa hóa chất độc phải có khóa và sổ theo dõi xuất nhập do kỹ thuật viên quản lý.",,,,,,
+cv2_a4_q27,cv2_a4_q27_c01,"Ứng dụng do HTX phối hợp với Khoa Công nghệ Thông tin, Trường Đại học Hòa Lâm phát triển và bảo trì","[""cv2_a4_q27_candidate_s01"", ""cv2_a4_q27_candidate_s02""]",full,"Ứng dụng Sổ Ruộng Số do HTX phối hợp với Khoa Công nghệ Thông tin, Trường Đại học Hòa Lâm phát triển và bảo trì.
+---
+| HTX Nông nghiệp Tân Phú Đông | 3 | Bảo trì ứng dụng nhật ký đồng ruộng Sổ Ruộng Số |",,,,,,
+cv2_a4_q27,cv2_a4_q27_c02,Khoa nhận 3 chỗ thực tập tại HTX để bảo trì ứng dụng,"[""cv2_a4_q27_candidate_s01"", ""cv2_a4_q27_candidate_s02""]",full,"Ứng dụng Sổ Ruộng Số do HTX phối hợp với Khoa Công nghệ Thông tin, Trường Đại học Hòa Lâm phát triển và bảo trì.
+---
+| HTX Nông nghiệp Tân Phú Đông | 3 | Bảo trì ứng dụng nhật ký đồng ruộng Sổ Ruộng Số |",,,,,,
+cv2_a4_q28,cv2_a4_q28_c01,"Ở HTX, vỏ chai và bao bì thuốc được bỏ vào bể chứa bao bì đặt tại đầu mỗi tổ sản xuất","[""cv2_a4_q28_candidate_s01"", ""cv2_a4_q28_candidate_s02""]",full,"Vỏ chai và bao bì thuốc sau khi dùng được bỏ vào bể chứa bao bì đặt tại đầu mỗi tổ sản xuất.
+---
+| Trắng | Chất thải rắn nhiễm hóa chất |",,,,,,
+cv2_a4_q28,cv2_a4_q28_c02,"ở phòng thí nghiệm, chất thải được phân loại vào các can theo màu (ví dụ can trắng cho chất thải rắn nhiễm hóa chất)","[""cv2_a4_q28_candidate_s01"", ""cv2_a4_q28_candidate_s02""]",full,"Vỏ chai và bao bì thuốc sau khi dùng được bỏ vào bể chứa bao bì đặt tại đầu mỗi tổ sản xuất.
+---
+| Trắng | Chất thải rắn nhiễm hóa chất |",,,,,,
+cv2_a5_q01,cv2_a5_q01_c01,"Đây là nội quy an toàn Phòng thí nghiệm Hóa phân tích, Khoa Khoa học Tự nhiên, Trường Đại học Hòa Lâm, quy định giờ mở cửa, điều kiện vào phòng, bảo hộ cá nhân, tủ hút, lưu trữ hóa chất, phân loại chất thải, xử lý sự cố và xử lý vi phạm","[""cv2_a5_q01_candidate_s01"", ""cv2_a5_q01_candidate_s02""]",full,"Nội quy an toàn Phòng thí nghiệm Hóa phân tích - Khoa Khoa học Tự nhiên, Trường Đại học Hòa Lâm
+---
+Nội quy áp dụng cho sinh viên, học viên, giảng viên, kỹ thuật viên và khách làm việc tại Phòng thí nghiệm Hóa phân tích.",,,,,,
+cv2_a5_q02,cv2_a5_q02_c01,"Sinh viên, học viên, giảng viên, kỹ thuật viên và khách làm việc tại phòng thí nghiệm","[""cv2_a5_q02_candidate_s01""]",full,"Nội quy áp dụng cho sinh viên, học viên, giảng viên, kỹ thuật viên và khách làm việc tại Phòng thí nghiệm Hóa phân tích.",,,,,,
+cv2_a5_q03,cv2_a5_q03_c01,"Gồm phạm vi áp dụng, điều kiện vào phòng, trang bị bảo hộ cá nhân, sử dụng tủ hút, lưu trữ hóa chất, phân loại chất thải, xử lý sự cố và xử lý vi phạm","[""cv2_a5_q03_candidate_s01"", ""cv2_a5_q03_candidate_s02"", ""cv2_a5_q03_candidate_s03"", ""cv2_a5_q03_candidate_s04"", ""cv2_a5_q03_candidate_s05""]",full,"2. Điều kiện vào phòng thí nghiệm
+---
+3. Trang bị bảo hộ cá nhân
+---
+5. Lưu trữ hóa chất
+---
+7. Xử lý sự cố
+---
+8. Xử lý vi phạm",,,,,,
+cv2_a5_q04,cv2_a5_q04_c01,Phải tập huấn an toàn 4 giờ và đạt từ 80/100,"[""cv2_a5_q04_candidate_s01"", ""cv2_a5_q04_candidate_s02"", ""cv2_a5_q04_candidate_s03"", ""cv2_a5_q04_candidate_s04""]",full,"Người làm việc lần đầu phải hoàn thành khóa tập huấn an toàn kéo dài 4 giờ và đạt bài kiểm tra từ 80/100 điểm trở lên.
+---
+Không ai được làm thí nghiệm một mình; luôn phải có ít nhất 2 người có mặt trong phòng.
+---
+Mọi người trong phòng phải mặc áo blouse cài kín, đeo kính bảo hộ và đi giày kín mũi.
+---
+Khi bị hóa chất bắn vào da hoặc mắt, rửa ngay dưới vòi nước sạch hoặc bồn rửa mắt ít nhất 15 phút.",,,,,,
+cv2_a5_q04,cv2_a5_q04_c02,không làm một mình,"[""cv2_a5_q04_candidate_s01"", ""cv2_a5_q04_candidate_s02"", ""cv2_a5_q04_candidate_s03"", ""cv2_a5_q04_candidate_s04""]",full,"Người làm việc lần đầu phải hoàn thành khóa tập huấn an toàn kéo dài 4 giờ và đạt bài kiểm tra từ 80/100 điểm trở lên.
+---
+Không ai được làm thí nghiệm một mình; luôn phải có ít nhất 2 người có mặt trong phòng.
+---
+Mọi người trong phòng phải mặc áo blouse cài kín, đeo kính bảo hộ và đi giày kín mũi.
+---
+Khi bị hóa chất bắn vào da hoặc mắt, rửa ngay dưới vòi nước sạch hoặc bồn rửa mắt ít nhất 15 phút.",,,,,,
+cv2_a5_q04,cv2_a5_q04_c03,"mặc blouse, kính bảo hộ, giày kín","[""cv2_a5_q04_candidate_s01"", ""cv2_a5_q04_candidate_s02"", ""cv2_a5_q04_candidate_s03"", ""cv2_a5_q04_candidate_s04""]",full,"Người làm việc lần đầu phải hoàn thành khóa tập huấn an toàn kéo dài 4 giờ và đạt bài kiểm tra từ 80/100 điểm trở lên.
+---
+Không ai được làm thí nghiệm một mình; luôn phải có ít nhất 2 người có mặt trong phòng.
+---
+Mọi người trong phòng phải mặc áo blouse cài kín, đeo kính bảo hộ và đi giày kín mũi.
+---
+Khi bị hóa chất bắn vào da hoặc mắt, rửa ngay dưới vòi nước sạch hoặc bồn rửa mắt ít nhất 15 phút.",,,,,,
+cv2_a5_q04,cv2_a5_q04_c04,thao tác dung môi dễ bay hơi trong tủ hút,"[""cv2_a5_q04_candidate_s01"", ""cv2_a5_q04_candidate_s02"", ""cv2_a5_q04_candidate_s03"", ""cv2_a5_q04_candidate_s04""]",full,"Người làm việc lần đầu phải hoàn thành khóa tập huấn an toàn kéo dài 4 giờ và đạt bài kiểm tra từ 80/100 điểm trở lên.
+---
+Không ai được làm thí nghiệm một mình; luôn phải có ít nhất 2 người có mặt trong phòng.
+---
+Mọi người trong phòng phải mặc áo blouse cài kín, đeo kính bảo hộ và đi giày kín mũi.
+---
+Khi bị hóa chất bắn vào da hoặc mắt, rửa ngay dưới vòi nước sạch hoặc bồn rửa mắt ít nhất 15 phút.",,,,,,
+cv2_a5_q04,cv2_a5_q04_c05,lưu trữ tách axit với bazơ và chất oxy hóa với chất dễ cháy,"[""cv2_a5_q04_candidate_s01"", ""cv2_a5_q04_candidate_s02"", ""cv2_a5_q04_candidate_s03"", ""cv2_a5_q04_candidate_s04""]",full,"Người làm việc lần đầu phải hoàn thành khóa tập huấn an toàn kéo dài 4 giờ và đạt bài kiểm tra từ 80/100 điểm trở lên.
+---
+Không ai được làm thí nghiệm một mình; luôn phải có ít nhất 2 người có mặt trong phòng.
+---
+Mọi người trong phòng phải mặc áo blouse cài kín, đeo kính bảo hộ và đi giày kín mũi.
+---
+Khi bị hóa chất bắn vào da hoặc mắt, rửa ngay dưới vòi nước sạch hoặc bồn rửa mắt ít nhất 15 phút.",,,,,,
+cv2_a5_q04,cv2_a5_q04_c06,khi bị hóa chất bắn vào thì rửa nước ít nhất 15 phút,"[""cv2_a5_q04_candidate_s01"", ""cv2_a5_q04_candidate_s02"", ""cv2_a5_q04_candidate_s03"", ""cv2_a5_q04_candidate_s04""]",full,"Người làm việc lần đầu phải hoàn thành khóa tập huấn an toàn kéo dài 4 giờ và đạt bài kiểm tra từ 80/100 điểm trở lên.
+---
+Không ai được làm thí nghiệm một mình; luôn phải có ít nhất 2 người có mặt trong phòng.
+---
+Mọi người trong phòng phải mặc áo blouse cài kín, đeo kính bảo hộ và đi giày kín mũi.
+---
+Khi bị hóa chất bắn vào da hoặc mắt, rửa ngay dưới vòi nước sạch hoặc bồn rửa mắt ít nhất 15 phút.",,,,,,
+cv2_a5_q05,cv2_a5_q05_c01,Axit và bazơ để ở hai tủ riêng,"[""cv2_a5_q05_candidate_s01"", ""cv2_a5_q05_candidate_s02"", ""cv2_a5_q05_candidate_s03"", ""cv2_a5_q05_candidate_s04""]",full,"Axit và bazơ được lưu trữ ở hai tủ riêng biệt.
+---
+Chất oxy hóa phải để tách biệt với chất dễ cháy.
+---
+Hóa chất dễ cháy được cất trong tủ chống cháy, và tổng lượng dung môi dễ cháy lưu tại phòng không vượt quá 50 lít.
+---
+Tủ chứa hóa chất độc phải có khóa và sổ theo dõi xuất nhập do kỹ thuật viên quản lý.",,,,,,
+cv2_a5_q05,cv2_a5_q05_c02,chất oxy hóa tách khỏi chất dễ cháy,"[""cv2_a5_q05_candidate_s01"", ""cv2_a5_q05_candidate_s02"", ""cv2_a5_q05_candidate_s03"", ""cv2_a5_q05_candidate_s04""]",full,"Axit và bazơ được lưu trữ ở hai tủ riêng biệt.
+---
+Chất oxy hóa phải để tách biệt với chất dễ cháy.
+---
+Hóa chất dễ cháy được cất trong tủ chống cháy, và tổng lượng dung môi dễ cháy lưu tại phòng không vượt quá 50 lít.
+---
+Tủ chứa hóa chất độc phải có khóa và sổ theo dõi xuất nhập do kỹ thuật viên quản lý.",,,,,,
+cv2_a5_q05,cv2_a5_q05_c03,"hóa chất dễ cháy cất trong tủ chống cháy, tổng dung môi dễ cháy không quá 50 lít","[""cv2_a5_q05_candidate_s01"", ""cv2_a5_q05_candidate_s02"", ""cv2_a5_q05_candidate_s03"", ""cv2_a5_q05_candidate_s04""]",full,"Axit và bazơ được lưu trữ ở hai tủ riêng biệt.
+---
+Chất oxy hóa phải để tách biệt với chất dễ cháy.
+---
+Hóa chất dễ cháy được cất trong tủ chống cháy, và tổng lượng dung môi dễ cháy lưu tại phòng không vượt quá 50 lít.
+---
+Tủ chứa hóa chất độc phải có khóa và sổ theo dõi xuất nhập do kỹ thuật viên quản lý.",,,,,,
+cv2_a5_q05,cv2_a5_q05_c04,tủ hóa chất độc có khóa và sổ theo dõi,"[""cv2_a5_q05_candidate_s01"", ""cv2_a5_q05_candidate_s02"", ""cv2_a5_q05_candidate_s03"", ""cv2_a5_q05_candidate_s04""]",full,"Axit và bazơ được lưu trữ ở hai tủ riêng biệt.
+---
+Chất oxy hóa phải để tách biệt với chất dễ cháy.
+---
+Hóa chất dễ cháy được cất trong tủ chống cháy, và tổng lượng dung môi dễ cháy lưu tại phòng không vượt quá 50 lít.
+---
+Tủ chứa hóa chất độc phải có khóa và sổ theo dõi xuất nhập do kỹ thuật viên quản lý.",,,,,,
+cv2_a5_q05,cv2_a5_q05_c05,mỗi chai dán nhãn đầy đủ,"[""cv2_a5_q05_candidate_s01"", ""cv2_a5_q05_candidate_s02"", ""cv2_a5_q05_candidate_s03"", ""cv2_a5_q05_candidate_s04""]",full,"Axit và bazơ được lưu trữ ở hai tủ riêng biệt.
+---
+Chất oxy hóa phải để tách biệt với chất dễ cháy.
+---
+Hóa chất dễ cháy được cất trong tủ chống cháy, và tổng lượng dung môi dễ cháy lưu tại phòng không vượt quá 50 lít.
+---
+Tủ chứa hóa chất độc phải có khóa và sổ theo dõi xuất nhập do kỹ thuật viên quản lý.",,,,,,
+cv2_a5_q06,cv2_a5_q06_c01,"Từ 7h00 đến 17h00, từ thứ Hai đến thứ Sáu","[""cv2_a5_q06_candidate_s01""]",full,"Phòng thí nghiệm mở cửa từ 7h00 đến 17h00, từ thứ Hai đến thứ Sáu.",,,,,,
+cv2_a5_q07,cv2_a5_q07_c01,Số 2222,"[""cv2_a5_q07_candidate_s01""]",full,Số điện thoại nội bộ khẩn cấp của Khoa là 2222.,,,,,,
+cv2_a5_q08,cv2_a5_q08_c01,12 tháng,"[""cv2_a5_q08_candidate_s01""]",full,Chứng nhận tập huấn an toàn có hiệu lực 12 tháng và phải được tập huấn lại khi hết hạn.,,,,,,
+cv2_a5_q08,cv2_a5_q08_c02,hết hạn phải tập huấn lại,"[""cv2_a5_q08_candidate_s01""]",full,Chứng nhận tập huấn an toàn có hiệu lực 12 tháng và phải được tập huấn lại khi hết hạn.,,,,,,
+cv2_a5_q09,cv2_a5_q09_c01,Dung môi hữu cơ có halogen,"[""cv2_a5_q09_candidate_s01""]",full,| Đỏ | Dung môi hữu cơ có halogen |,,,,,,
+cv2_a5_q10,cv2_a5_q10_c01,"Không vượt quá 50 lít, cất trong tủ chống cháy","[""cv2_a5_q10_candidate_s01""]",full,"Hóa chất dễ cháy được cất trong tủ chống cháy, và tổng lượng dung môi dễ cháy lưu tại phòng không vượt quá 50 lít.",,,,,,
+cv2_a5_q11,cv2_a5_q11_c01,"Khi thao tác với axit, bazơ và dung môi hữu cơ","[""cv2_a5_q11_candidate_s01""]",full,"Găng tay nitrile được dùng khi thao tác với axit, bazơ và dung môi hữu cơ.",,,,,,
+cv2_a5_q12,cv2_a5_q12_c01,Hạ xuống thấp nhất có thể và không cao quá vạch an toàn màu đỏ,"[""cv2_a5_q12_candidate_s01""]",full,Cửa kính tủ hút được hạ xuống thấp nhất có thể trong khi thao tác và không cao quá vạch an toàn màu đỏ.,,,,,,
+cv2_a5_q13,cv2_a5_q13_c01,"Khóa tập huấn kéo dài 4 giờ, phải đạt bài kiểm tra từ 80/100 điểm","[""cv2_a5_q13_candidate_s01""]",full,Người làm việc lần đầu phải hoàn thành khóa tập huấn an toàn kéo dài 4 giờ và đạt bài kiểm tra từ 80/100 điểm trở lên.,,,,,,
+cv2_a5_q14,cv2_a5_q14_c01,Can vàng chứa dung môi hữu cơ không halogen,"[""cv2_a5_q14_candidate_s01"", ""cv2_a5_q14_candidate_s02""]",full,"| Vàng | Dung môi hữu cơ không halogen |
+---
+| Xanh lam | Dung dịch vô cơ chứa kim loại nặng |",,,,,,
+cv2_a5_q14,cv2_a5_q14_c02,can xanh lam chứa dung dịch vô cơ chứa kim loại nặng,"[""cv2_a5_q14_candidate_s01"", ""cv2_a5_q14_candidate_s02""]",full,"| Vàng | Dung môi hữu cơ không halogen |
+---
+| Xanh lam | Dung dịch vô cơ chứa kim loại nặng |",,,,,,
+cv2_a5_q15,cv2_a5_q15_c01,Lần thứ hai bị cấm vào phòng thí nghiệm 2 tuần,"[""cv2_a5_q15_candidate_s01"", ""cv2_a5_q15_candidate_s02""]",full,"Vi phạm lần thứ hai bị cấm vào phòng thí nghiệm trong 2 tuần.
+---
+Vi phạm lần thứ ba bị báo cáo lên Ban chủ nhiệm Khoa để xử lý kỷ luật.",,,,,,
+cv2_a5_q15,cv2_a5_q15_c02,lần thứ ba bị báo cáo lên Ban chủ nhiệm Khoa để xử lý kỷ luật,"[""cv2_a5_q15_candidate_s01"", ""cv2_a5_q15_candidate_s02""]",full,"Vi phạm lần thứ hai bị cấm vào phòng thí nghiệm trong 2 tuần.
+---
+Vi phạm lần thứ ba bị báo cáo lên Ban chủ nhiệm Khoa để xử lý kỷ luật.",,,,,,
+cv2_a5_q16,cv2_a5_q16_c01,"Trong giờ (7h00 đến 17h00, thứ Hai đến thứ Sáu) làm việc theo nội quy chung","[""cv2_a5_q16_candidate_s01"", ""cv2_a5_q16_candidate_s02""]",full,"Phòng thí nghiệm mở cửa từ 7h00 đến 17h00, từ thứ Hai đến thứ Sáu.
+---
+Làm việc ngoài giờ phải có phê duyệt bằng văn bản của trưởng phòng thí nghiệm.",,,,,,
+cv2_a5_q16,cv2_a5_q16_c02,ngoài giờ phải có phê duyệt bằng văn bản của trưởng phòng thí nghiệm,"[""cv2_a5_q16_candidate_s01"", ""cv2_a5_q16_candidate_s02""]",full,"Phòng thí nghiệm mở cửa từ 7h00 đến 17h00, từ thứ Hai đến thứ Sáu.
+---
+Làm việc ngoài giờ phải có phê duyệt bằng văn bản của trưởng phòng thí nghiệm.",,,,,,
+cv2_a5_q17,cv2_a5_q17_c01,Vì phần lớn tai nạn trong phòng thí nghiệm bắt nguồn từ việc lặp lại các vi phạm nhỏ,"[""cv2_a5_q17_candidate_s01""]",full,Nội quy đặt hình thức xử lý tăng dần vì phần lớn tai nạn trong phòng thí nghiệm bắt nguồn từ việc lặp lại các vi phạm nhỏ.,,,,,,
+cv2_a5_q18,cv2_a5_q18_c01,Nội quy cấm đổ dung môi hữu cơ hoặc dung dịch chứa kim loại nặng vào bồn rửa,"[""cv2_a5_q18_candidate_s01""]",full,Không đổ dung môi hữu cơ hoặc dung dịch chứa kim loại nặng vào bồn rửa.,,,,,,
+cv2_a5_q19,cv2_a5_q19_c01,"Năm bước: báo động cho người xung quanh, sơ tán khu vực nếu cần, mang trang bị bảo hộ, dùng bộ vật liệu thấm hút để khoanh vùng và thu gom, rồi báo cáo cho trưởng phòng","[""cv2_a5_q19_candidate_s01""]",full,"Quy trình xử lý tràn đổ hóa chất gồm năm bước: báo động cho người xung quanh, sơ tán khu vực nếu cần, mang trang bị bảo hộ, dùng bộ vật liệu thấm hút để khoanh vùng và thu gom, sau đó báo cáo cho trưởng phòng.",,,,,,
+cv2_a5_q20,cv2_a5_q20_c01,"Rửa ngay dưới vòi nước sạch hoặc bồn rửa mắt ít nhất 15 phút, sau đó ghi sự cố vào sổ sự cố trong ngày","[""cv2_a5_q20_candidate_s01"", ""cv2_a5_q20_candidate_s02""]",full,"Khi bị hóa chất bắn vào da hoặc mắt, rửa ngay dưới vòi nước sạch hoặc bồn rửa mắt ít nhất 15 phút.
+---
+Mọi sự cố, kể cả sự cố nhỏ không gây thương tích, phải được ghi vào sổ sự cố trong ngày.",,,,,,
+cv2_a5_q21,cv2_a5_q21_c01,Ở Mục 6: Phân loại chất thải,"[""cv2_a5_q21_candidate_s01""]",full,6. Phân loại chất thải,,,,,,
+cv2_a5_q22,cv2_a5_q22_c01,Ở Mục 4: Sử dụng tủ hút,"[""cv2_a5_q22_candidate_s01""]",full,4. Sử dụng tủ hút,,,,,,
+cv2_a5_q26,cv2_a5_q26_c01,Hướng dẫn thực tập yêu cầu hoàn thành khóa tập huấn an toàn trước ngày bắt đầu thực tập,"[""cv2_a5_q26_candidate_s01"", ""cv2_a5_q26_candidate_s02""]",full,"Người làm việc lần đầu phải hoàn thành khóa tập huấn an toàn kéo dài 4 giờ và đạt bài kiểm tra từ 80/100 điểm trở lên.
+---
+Sinh viên thực tập tại Phòng thí nghiệm Hóa phân tích phải hoàn thành khóa tập huấn an toàn phòng thí nghiệm trước ngày bắt đầu thực tập.",,,,,,
+cv2_a5_q26,cv2_a5_q26_c02,"theo nội quy, khóa này kéo dài 4 giờ và phải đạt bài kiểm tra từ 80/100 điểm","[""cv2_a5_q26_candidate_s01"", ""cv2_a5_q26_candidate_s02""]",full,"Người làm việc lần đầu phải hoàn thành khóa tập huấn an toàn kéo dài 4 giờ và đạt bài kiểm tra từ 80/100 điểm trở lên.
+---
+Sinh viên thực tập tại Phòng thí nghiệm Hóa phân tích phải hoàn thành khóa tập huấn an toàn phòng thí nghiệm trước ngày bắt đầu thực tập.",,,,,,
+cv2_a5_q27,cv2_a5_q27_c01,"Có thể. 320 giờ trong 8 tuần là 40 giờ mỗi tuần, trong khi phòng mở 10 giờ mỗi ngày (7h00 đến 17h00) trong 5 ngày, tức 50 giờ mỗi tuần","[""cv2_a5_q27_candidate_s01"", ""cv2_a5_q27_candidate_s02""]",full,"Phòng thí nghiệm mở cửa từ 7h00 đến 17h00, từ thứ Hai đến thứ Sáu.
+---
+Thời gian thực tập là 8 tuần liên tục, với tổng thời lượng tối thiểu 320 giờ làm việc tại đơn vị.",,,,,,
+cv2_a5_q28,cv2_a5_q28_c01,"Ở phòng thí nghiệm, chất oxy hóa phải để tách biệt với chất dễ cháy","[""cv2_a5_q28_candidate_s01"", ""cv2_a5_q28_candidate_s02""]",full,"Chất oxy hóa phải để tách biệt với chất dễ cháy.
+---
+Không để thuốc bảo vệ thực vật chung với lương thực, thức ăn chăn nuôi hoặc phân bón.",,,,,,
+cv2_a5_q28,cv2_a5_q28_c02,"ở HTX, thuốc bảo vệ thực vật không được để chung với lương thực, thức ăn chăn nuôi hoặc phân bón","[""cv2_a5_q28_candidate_s01"", ""cv2_a5_q28_candidate_s02""]",full,"Chất oxy hóa phải để tách biệt với chất dễ cháy.
+---
+Không để thuốc bảo vệ thực vật chung với lương thực, thức ăn chăn nuôi hoặc phân bón.",,,,,,
+cv2_b1_q01,cv2_b1_q01_c01,"Đây là quy định sử dụng Thư viện Trung tâm của Học viện Công nghệ Sông Hàn: đối tượng phục vụ, giờ phục vụ, mượn trả, phí trễ hạn và bồi thường, phòng học nhóm, tài nguyên điện tử, in ấn, nội quy chung và đăng ký thẻ cho sinh viên mới","[""cv2_b1_q01_candidate_s01"", ""cv2_b1_q01_candidate_s02""]",full,"Quy định sử dụng Thư viện Trung tâm - Học viện Công nghệ Sông Hàn
+---
+Thư viện Trung tâm phục vụ sinh viên, học viên cao học, giảng viên và cán bộ của Học viện Công nghệ Sông Hàn.",,,,,,
+cv2_b1_q02,cv2_b1_q02_c01,"Sinh viên, học viên cao học, giảng viên và cán bộ của Học viện","[""cv2_b1_q02_candidate_s01"", ""cv2_b1_q02_candidate_s02""]",full,"Thư viện Trung tâm phục vụ sinh viên, học viên cao học, giảng viên và cán bộ của Học viện Công nghệ Sông Hàn.
+---
+Bạn đọc ngoài Học viện được đọc tại chỗ khi có giấy giới thiệu và đóng phí 20.000 đồng mỗi ngày.",,,,,,
+cv2_b1_q02,cv2_b1_q02_c02,bạn đọc ngoài Học viện được đọc tại chỗ khi có giấy giới thiệu và đóng phí 20.000 đồng mỗi ngày,"[""cv2_b1_q02_candidate_s01"", ""cv2_b1_q02_candidate_s02""]",full,"Thư viện Trung tâm phục vụ sinh viên, học viên cao học, giảng viên và cán bộ của Học viện Công nghệ Sông Hàn.
+---
+Bạn đọc ngoài Học viện được đọc tại chỗ khi có giấy giới thiệu và đóng phí 20.000 đồng mỗi ngày.",,,,,,
+cv2_b1_q03,cv2_b1_q03_c01,"Đối tượng phục vụ, giờ phục vụ, mượn và trả tài liệu, phí trễ hạn và bồi thường, phòng học nhóm, tài nguyên điện tử, in ấn và sao chụp, nội quy chung, quy trình đăng ký thẻ cho sinh viên mới","[""cv2_b1_q03_candidate_s01"", ""cv2_b1_q03_candidate_s02"", ""cv2_b1_q03_candidate_s03"", ""cv2_b1_q03_candidate_s04"", ""cv2_b1_q03_candidate_s05""]",full,"2. Giờ phục vụ
+---
+3. Mượn và trả tài liệu
+---
+4. Phí trễ hạn và bồi thường
+---
+5. Phòng học nhóm
+---
+6. Tài nguyên điện tử",,,,,,
+cv2_b1_q04,cv2_b1_q04_c01,Thư viện mở 7h30 đến 21h00 các ngày thường và 8h00 đến 17h00 thứ Bảy,"[""cv2_b1_q04_candidate_s01"", ""cv2_b1_q04_candidate_s02"", ""cv2_b1_q04_candidate_s03"", ""cv2_b1_q04_candidate_s04"", ""cv2_b1_q04_candidate_s05""]",full,"Thư viện mở cửa từ 7h30 đến 21h00 từ thứ Hai đến thứ Sáu và từ 8h00 đến 17h00 vào thứ Bảy.
+---
+Sinh viên được mượn tối đa 5 cuốn sách trong thời hạn 14 ngày.
+---
+Tài liệu trả trễ hạn bị tính phí 2.000 đồng cho mỗi cuốn mỗi ngày, tổng phí không vượt quá giá bìa của tài liệu.
+---
+Phòng học nhóm dành cho nhóm từ 3 đến 8 người và phải đặt trước trên cổng thông tin thư viện.
+---
+Mỗi tài khoản được tải tối đa 30 bài báo khoa học mỗi ngày.",,,,,,
+cv2_b1_q04,cv2_b1_q04_c02,"sinh viên mượn tối đa 5 cuốn trong 14 ngày, gia hạn một lần 7 ngày","[""cv2_b1_q04_candidate_s01"", ""cv2_b1_q04_candidate_s02"", ""cv2_b1_q04_candidate_s03"", ""cv2_b1_q04_candidate_s04"", ""cv2_b1_q04_candidate_s05""]",full,"Thư viện mở cửa từ 7h30 đến 21h00 từ thứ Hai đến thứ Sáu và từ 8h00 đến 17h00 vào thứ Bảy.
+---
+Sinh viên được mượn tối đa 5 cuốn sách trong thời hạn 14 ngày.
+---
+Tài liệu trả trễ hạn bị tính phí 2.000 đồng cho mỗi cuốn mỗi ngày, tổng phí không vượt quá giá bìa của tài liệu.
+---
+Phòng học nhóm dành cho nhóm từ 3 đến 8 người và phải đặt trước trên cổng thông tin thư viện.
+---
+Mỗi tài khoản được tải tối đa 30 bài báo khoa học mỗi ngày.",,,,,,
+cv2_b1_q04,cv2_b1_q04_c03,phí trễ hạn 2.000 đồng mỗi cuốn mỗi ngày,"[""cv2_b1_q04_candidate_s01"", ""cv2_b1_q04_candidate_s02"", ""cv2_b1_q04_candidate_s03"", ""cv2_b1_q04_candidate_s04"", ""cv2_b1_q04_candidate_s05""]",full,"Thư viện mở cửa từ 7h30 đến 21h00 từ thứ Hai đến thứ Sáu và từ 8h00 đến 17h00 vào thứ Bảy.
+---
+Sinh viên được mượn tối đa 5 cuốn sách trong thời hạn 14 ngày.
+---
+Tài liệu trả trễ hạn bị tính phí 2.000 đồng cho mỗi cuốn mỗi ngày, tổng phí không vượt quá giá bìa của tài liệu.
+---
+Phòng học nhóm dành cho nhóm từ 3 đến 8 người và phải đặt trước trên cổng thông tin thư viện.
+---
+Mỗi tài khoản được tải tối đa 30 bài báo khoa học mỗi ngày.",,,,,,
+cv2_b1_q04,cv2_b1_q04_c04,"phòng học nhóm cho 3 đến 8 người, tối đa 3 giờ mỗi lượt","[""cv2_b1_q04_candidate_s01"", ""cv2_b1_q04_candidate_s02"", ""cv2_b1_q04_candidate_s03"", ""cv2_b1_q04_candidate_s04"", ""cv2_b1_q04_candidate_s05""]",full,"Thư viện mở cửa từ 7h30 đến 21h00 từ thứ Hai đến thứ Sáu và từ 8h00 đến 17h00 vào thứ Bảy.
+---
+Sinh viên được mượn tối đa 5 cuốn sách trong thời hạn 14 ngày.
+---
+Tài liệu trả trễ hạn bị tính phí 2.000 đồng cho mỗi cuốn mỗi ngày, tổng phí không vượt quá giá bìa của tài liệu.
+---
+Phòng học nhóm dành cho nhóm từ 3 đến 8 người và phải đặt trước trên cổng thông tin thư viện.
+---
+Mỗi tài khoản được tải tối đa 30 bài báo khoa học mỗi ngày.",,,,,,
+cv2_b1_q04,cv2_b1_q04_c05,tải tối đa 30 bài báo mỗi ngày,"[""cv2_b1_q04_candidate_s01"", ""cv2_b1_q04_candidate_s02"", ""cv2_b1_q04_candidate_s03"", ""cv2_b1_q04_candidate_s04"", ""cv2_b1_q04_candidate_s05""]",full,"Thư viện mở cửa từ 7h30 đến 21h00 từ thứ Hai đến thứ Sáu và từ 8h00 đến 17h00 vào thứ Bảy.
+---
+Sinh viên được mượn tối đa 5 cuốn sách trong thời hạn 14 ngày.
+---
+Tài liệu trả trễ hạn bị tính phí 2.000 đồng cho mỗi cuốn mỗi ngày, tổng phí không vượt quá giá bìa của tài liệu.
+---
+Phòng học nhóm dành cho nhóm từ 3 đến 8 người và phải đặt trước trên cổng thông tin thư viện.
+---
+Mỗi tài khoản được tải tối đa 30 bài báo khoa học mỗi ngày.",,,,,,
+cv2_b1_q05,cv2_b1_q05_c01,Sinh viên mượn tối đa 5 cuốn trong 14 ngày,"[""cv2_b1_q05_candidate_s01"", ""cv2_b1_q05_candidate_s02"", ""cv2_b1_q05_candidate_s03"", ""cv2_b1_q05_candidate_s04""]",full,"Sinh viên được mượn tối đa 5 cuốn sách trong thời hạn 14 ngày.
+---
+Học viên cao học được mượn tối đa 8 cuốn sách trong thời hạn 30 ngày.
+---
+Bạn đọc được gia hạn một lần thêm 7 ngày nếu tài liệu chưa có người đặt trước.
+---
+Sách thuộc kho Giáo trình dự trữ chỉ được mượn tối đa 3 ngày và không được gia hạn.",,,,,,
+cv2_b1_q05,cv2_b1_q05_c02,học viên cao học tối đa 8 cuốn trong 30 ngày,"[""cv2_b1_q05_candidate_s01"", ""cv2_b1_q05_candidate_s02"", ""cv2_b1_q05_candidate_s03"", ""cv2_b1_q05_candidate_s04""]",full,"Sinh viên được mượn tối đa 5 cuốn sách trong thời hạn 14 ngày.
+---
+Học viên cao học được mượn tối đa 8 cuốn sách trong thời hạn 30 ngày.
+---
+Bạn đọc được gia hạn một lần thêm 7 ngày nếu tài liệu chưa có người đặt trước.
+---
+Sách thuộc kho Giáo trình dự trữ chỉ được mượn tối đa 3 ngày và không được gia hạn.",,,,,,
+cv2_b1_q05,cv2_b1_q05_c03,được gia hạn một lần 7 ngày nếu chưa có người đặt trước,"[""cv2_b1_q05_candidate_s01"", ""cv2_b1_q05_candidate_s02"", ""cv2_b1_q05_candidate_s03"", ""cv2_b1_q05_candidate_s04""]",full,"Sinh viên được mượn tối đa 5 cuốn sách trong thời hạn 14 ngày.
+---
+Học viên cao học được mượn tối đa 8 cuốn sách trong thời hạn 30 ngày.
+---
+Bạn đọc được gia hạn một lần thêm 7 ngày nếu tài liệu chưa có người đặt trước.
+---
+Sách thuộc kho Giáo trình dự trữ chỉ được mượn tối đa 3 ngày và không được gia hạn.",,,,,,
+cv2_b1_q05,cv2_b1_q05_c04,"sách kho Giáo trình dự trữ chỉ mượn tối đa 3 ngày, không gia hạn","[""cv2_b1_q05_candidate_s01"", ""cv2_b1_q05_candidate_s02"", ""cv2_b1_q05_candidate_s03"", ""cv2_b1_q05_candidate_s04""]",full,"Sinh viên được mượn tối đa 5 cuốn sách trong thời hạn 14 ngày.
+---
+Học viên cao học được mượn tối đa 8 cuốn sách trong thời hạn 30 ngày.
+---
+Bạn đọc được gia hạn một lần thêm 7 ngày nếu tài liệu chưa có người đặt trước.
+---
+Sách thuộc kho Giáo trình dự trữ chỉ được mượn tối đa 3 ngày và không được gia hạn.",,,,,,
+cv2_b1_q05,cv2_b1_q05_c05,có thể trả tại quầy hoặc hộp trả sách tự động,"[""cv2_b1_q05_candidate_s01"", ""cv2_b1_q05_candidate_s02"", ""cv2_b1_q05_candidate_s03"", ""cv2_b1_q05_candidate_s04""]",full,"Sinh viên được mượn tối đa 5 cuốn sách trong thời hạn 14 ngày.
+---
+Học viên cao học được mượn tối đa 8 cuốn sách trong thời hạn 30 ngày.
+---
+Bạn đọc được gia hạn một lần thêm 7 ngày nếu tài liệu chưa có người đặt trước.
+---
+Sách thuộc kho Giáo trình dự trữ chỉ được mượn tối đa 3 ngày và không được gia hạn.",,,,,,
+cv2_b1_q06,cv2_b1_q06_c01,Đến 17h00 (mở từ 8h00),"[""cv2_b1_q06_candidate_s01""]",full,Thư viện mở cửa từ 7h30 đến 21h00 từ thứ Hai đến thứ Sáu và từ 8h00 đến 17h00 vào thứ Bảy.,,,,,,
+cv2_b1_q07,cv2_b1_q07_c01,"2.000 đồng cho mỗi cuốn mỗi ngày, tổng phí không vượt quá giá bìa","[""cv2_b1_q07_candidate_s01""]",full,"Tài liệu trả trễ hạn bị tính phí 2.000 đồng cho mỗi cuốn mỗi ngày, tổng phí không vượt quá giá bìa của tài liệu.",,,,,,
+cv2_b1_q08,cv2_b1_q08_c01,30 bài báo mỗi ngày,"[""cv2_b1_q08_candidate_s01""]",full,Mỗi tài khoản được tải tối đa 30 bài báo khoa học mỗi ngày.,,,,,,
+cv2_b1_q09,cv2_b1_q09_c01,3.000 đồng mỗi trang,"[""cv2_b1_q09_candidate_s01""]",full,"Dịch vụ in đen trắng khổ A4 có giá 500 đồng mỗi trang, in màu khổ A4 có giá 3.000 đồng mỗi trang.",,,,,,
+cv2_b1_q10,cv2_b1_q10_c01,"Khi còn nợ phí trên 100.000 đồng, cho đến khi thanh toán","[""cv2_b1_q10_candidate_s01""]",full,Bạn đọc còn nợ phí trên 100.000 đồng bị tạm khóa quyền mượn cho đến khi thanh toán.,,,,,,
+cv2_b1_q11,cv2_b1_q11_c01,Bồi thường 150% giá bìa và phí xử lý nghiệp vụ 50.000 đồng,"[""cv2_b1_q11_candidate_s01""]",full,Bạn đọc làm mất tài liệu phải bồi thường 150% giá bìa và phí xử lý nghiệp vụ 50.000 đồng.,,,,,,
+cv2_b1_q12,cv2_b1_q12_c01,"Tối đa 2 lượt mỗi tuần, mỗi lượt tối đa 3 giờ","[""cv2_b1_q12_candidate_s01""]",full,"Mỗi lượt đặt phòng học nhóm kéo dài tối đa 3 giờ, và mỗi nhóm được đặt tối đa 2 lượt trong một tuần.",,,,,,
+cv2_b1_q13,cv2_b1_q13_c01,"Trong ba tuần thi cuối học kỳ, khu tự học tầng 2 kéo dài giờ phục vụ đến 22h00","[""cv2_b1_q13_candidate_s01"", ""cv2_b1_q13_candidate_s02""]",full,"Trong ba tuần thi cuối học kỳ, khu tự học tầng 2 kéo dài giờ phục vụ đến 22h00.
+---
+Thư viện đóng cửa vào Chủ nhật và các ngày lễ.",,,,,,
+cv2_b1_q13,cv2_b1_q13_c02,quy định chung là thư viện đóng cửa Chủ nhật,"[""cv2_b1_q13_candidate_s01"", ""cv2_b1_q13_candidate_s02""]",full,"Trong ba tuần thi cuối học kỳ, khu tự học tầng 2 kéo dài giờ phục vụ đến 22h00.
+---
+Thư viện đóng cửa vào Chủ nhật và các ngày lễ.",,,,,,
+cv2_b1_q14,cv2_b1_q14_c01,Sinh viên mượn tối đa 5 cuốn trong 14 ngày,"[""cv2_b1_q14_candidate_s01"", ""cv2_b1_q14_candidate_s02""]",full,"Sinh viên được mượn tối đa 5 cuốn sách trong thời hạn 14 ngày.
+---
+Học viên cao học được mượn tối đa 8 cuốn sách trong thời hạn 30 ngày.",,,,,,
+cv2_b1_q14,cv2_b1_q14_c02,học viên cao học tối đa 8 cuốn trong 30 ngày,"[""cv2_b1_q14_candidate_s01"", ""cv2_b1_q14_candidate_s02""]",full,"Sinh viên được mượn tối đa 5 cuốn sách trong thời hạn 14 ngày.
+---
+Học viên cao học được mượn tối đa 8 cuốn sách trong thời hạn 30 ngày.",,,,,,
+cv2_b1_q15,cv2_b1_q15_c01,Sách thường được gia hạn một lần thêm 7 ngày nếu chưa có người đặt trước,"[""cv2_b1_q15_candidate_s01"", ""cv2_b1_q15_candidate_s02""]",full,"Bạn đọc được gia hạn một lần thêm 7 ngày nếu tài liệu chưa có người đặt trước.
+---
+Sách thuộc kho Giáo trình dự trữ chỉ được mượn tối đa 3 ngày và không được gia hạn.",,,,,,
+cv2_b1_q15,cv2_b1_q15_c02,sách kho Giáo trình dự trữ chỉ mượn tối đa 3 ngày và không được gia hạn,"[""cv2_b1_q15_candidate_s01"", ""cv2_b1_q15_candidate_s02""]",full,"Bạn đọc được gia hạn một lần thêm 7 ngày nếu tài liệu chưa có người đặt trước.
+---
+Sách thuộc kho Giáo trình dự trữ chỉ được mượn tối đa 3 ngày và không được gia hạn.",,,,,,
+cv2_b1_q16,cv2_b1_q16_c01,"In đen trắng 500 đồng mỗi trang, in màu 3.000 đồng mỗi trang, tức in màu đắt gấp 6 lần","[""cv2_b1_q16_candidate_s01""]",full,"Dịch vụ in đen trắng khổ A4 có giá 500 đồng mỗi trang, in màu khổ A4 có giá 3.000 đồng mỗi trang.",,,,,,
+cv2_b1_q17,cv2_b1_q17_c01,Để tuân thủ điều khoản bản quyền với nhà cung cấp cơ sở dữ liệu và tránh việc tài khoản bị khóa do tải hàng loạt,"[""cv2_b1_q17_candidate_s01""]",full,Giới hạn tải được đặt ra để tuân thủ điều khoản bản quyền với nhà cung cấp cơ sở dữ liệu và tránh việc tài khoản bị khóa do tải hàng loạt.,,,,,,
+cv2_b1_q18,cv2_b1_q18_c01,Vì nhóm đến trễ quá 15 phút so với giờ đặt,"[""cv2_b1_q18_candidate_s01""]",full,Nhóm đến trễ quá 15 phút so với giờ đặt sẽ bị hủy lượt đặt để nhường cho nhóm khác.,,,,,,
+cv2_b1_q18,cv2_b1_q18_c02,lượt đặt bị hủy để nhường cho nhóm khác,"[""cv2_b1_q18_candidate_s01""]",full,Nhóm đến trễ quá 15 phút so với giờ đặt sẽ bị hủy lượt đặt để nhường cho nhóm khác.,,,,,,
+cv2_b1_q19,cv2_b1_q19_c01,"Ba bước: kích hoạt tài khoản trên cổng thông tin, tham dự buổi hướng dẫn sử dụng thư viện 45 phút, rồi nhận thẻ tại quầy thủ thư tầng 1","[""cv2_b1_q19_candidate_s01""]",full,"Sinh viên mới đăng ký thẻ thư viện theo ba bước: kích hoạt tài khoản trên cổng thông tin, tham dự buổi hướng dẫn sử dụng thư viện 45 phút, sau đó nhận thẻ tại quầy thủ thư tầng 1.",,,,,,
+cv2_b1_q20,cv2_b1_q20_c01,Truy cập thông qua VPN của Học viện,"[""cv2_b1_q20_candidate_s01""]",full,Bạn đọc truy cập cơ sở dữ liệu điện tử từ bên ngoài Học viện thông qua VPN của Học viện.,,,,,,
+cv2_b1_q21,cv2_b1_q21_c01,Ở Mục 7: In ấn và sao chụp,"[""cv2_b1_q21_candidate_s01"", ""cv2_b1_q21_candidate_s02""]",full,"7. In ấn và sao chụp
+---
+Bạn đọc chỉ được sao chụp tối đa 10% nội dung của một cuốn sách còn bảo hộ bản quyền.",,,,,,
+cv2_b1_q22,cv2_b1_q22_c01,Ở Mục 3: Mượn và trả tài liệu,"[""cv2_b1_q22_candidate_s01"", ""cv2_b1_q22_candidate_s02""]",full,"3. Mượn và trả tài liệu
+---
+Bạn đọc có thể trả sách tại quầy hoặc bỏ vào hộp trả sách tự động đặt ở sảnh tầng 1.",,,,,,
+cv2_b1_q22,cv2_b1_q22_c02,hộp đặt ở sảnh tầng 1,"[""cv2_b1_q22_candidate_s01"", ""cv2_b1_q22_candidate_s02""]",full,"3. Mượn và trả tài liệu
+---
+Bạn đọc có thể trả sách tại quầy hoặc bỏ vào hộp trả sách tự động đặt ở sảnh tầng 1.",,,,,,
+cv2_b1_q26,cv2_b1_q26_c01,"Hai tài liệu không thống nhất: bài giảng nói giáo trình (mã 005.73 SH-CTDL) được mượn tối đa 7 ngày, còn quy định thư viện nói sách kho Giáo trình dự trữ chỉ được mượn tối đa 3 ngày","[""cv2_b1_q26_candidate_s01"", ""cv2_b1_q26_candidate_s02""]",full,"Sách thuộc kho Giáo trình dự trữ chỉ được mượn tối đa 3 ngày và không được gia hạn.
+---
+Sinh viên được mượn giáo trình này tối đa 7 ngày.",,,,,,
+cv2_b1_q26,cv2_b1_q26_c02,Cần xác minh giáo trình thuộc kho nào,"[""cv2_b1_q26_candidate_s01"", ""cv2_b1_q26_candidate_s02""]",full,"Sách thuộc kho Giáo trình dự trữ chỉ được mượn tối đa 3 ngày và không được gia hạn.
+---
+Sinh viên được mượn giáo trình này tối đa 7 ngày.",,,,,,
+cv2_b1_q26,cv2_b1_q26_c03,không nên khẳng định một con số,"[""cv2_b1_q26_candidate_s01"", ""cv2_b1_q26_candidate_s02""]",full,"Sách thuộc kho Giáo trình dự trữ chỉ được mượn tối đa 3 ngày và không được gia hạn.
+---
+Sinh viên được mượn giáo trình này tối đa 7 ngày.",,,,,,
+cv2_b1_q27,cv2_b1_q27_c01,Mã xếp giá 005.73 SH-CTDL tại Thư viện Trung tâm,"[""cv2_b1_q27_candidate_s01"", ""cv2_b1_q27_candidate_s02""]",full,"Sinh viên được mượn tối đa 5 cuốn sách trong thời hạn 14 ngày.
+---
+Giáo trình chính của chương là cuốn Cấu trúc dữ liệu và giải thuật, mã xếp giá 005.73 SH-CTDL tại Thư viện Trung tâm.",,,,,,
+cv2_b1_q27,cv2_b1_q27_c02,sinh viên được mượn tối đa 5 cuốn sách,"[""cv2_b1_q27_candidate_s01"", ""cv2_b1_q27_candidate_s02""]",full,"Sinh viên được mượn tối đa 5 cuốn sách trong thời hạn 14 ngày.
+---
+Giáo trình chính của chương là cuốn Cấu trúc dữ liệu và giải thuật, mã xếp giá 005.73 SH-CTDL tại Thư viện Trung tâm.",,,,,,
+cv2_b1_q28,cv2_b1_q28_c01,"Có, nếu còn là sinh viên Học viện: công ty nhận thực tập sinh từ Học viện Công nghệ Sông Hàn, và thư viện phục vụ sinh viên Học viện khi xuất trình thẻ sinh viên còn hiệu lực","[""cv2_b1_q28_candidate_s01"", ""cv2_b1_q28_candidate_s02"", ""cv2_b1_q28_candidate_s03""]",full,"Thư viện Trung tâm phục vụ sinh viên, học viên cao học, giảng viên và cán bộ của Học viện Công nghệ Sông Hàn.
+---
+Bạn đọc phải xuất trình thẻ sinh viên hoặc thẻ cán bộ còn hiệu lực khi vào thư viện.
+---
+Công ty nhận thực tập sinh từ Học viện Công nghệ Sông Hàn với thời gian thực tập 10 tuần.",,,,,,
+cv2_b2_q01,cv2_b2_q01_c01,"Đây là bài giảng Cấu trúc dữ liệu và giải thuật, Chương 4 về bảng băm: khái niệm và hàm băm, va chạm, nối chuỗi, địa chỉ mở, hệ số tải và băm lại, độ phức tạp, ví dụ minh họa, tài liệu học tập và đánh giá học phần","[""cv2_b2_q01_candidate_s01"", ""cv2_b2_q01_candidate_s02""]",full,"Bài giảng Cấu trúc dữ liệu và giải thuật - Chương 4: Bảng băm
+---
+Bảng băm là cấu trúc dữ liệu lưu các cặp khóa và giá trị, dùng hàm băm để ánh xạ mỗi khóa tới một chỉ số trong mảng.",,,,,,
+cv2_b2_q02,cv2_b2_q02_c01,"Về bảng băm: cấu trúc lưu cặp khóa và giá trị, dùng hàm băm ánh xạ khóa tới chỉ số trong mảng","[""cv2_b2_q02_candidate_s01""]",full,"Bảng băm là cấu trúc dữ liệu lưu các cặp khóa và giá trị, dùng hàm băm để ánh xạ mỗi khóa tới một chỉ số trong mảng.",,,,,,
+cv2_b2_q03,cv2_b2_q03_c01,"Khái niệm bảng băm, va chạm, nối chuỗi, địa chỉ mở, hệ số tải và băm lại, độ phức tạp, ví dụ minh họa, tài liệu học tập và đánh giá học phần","[""cv2_b2_q03_candidate_s01"", ""cv2_b2_q03_candidate_s02"", ""cv2_b2_q03_candidate_s03"", ""cv2_b2_q03_candidate_s04"", ""cv2_b2_q03_candidate_s05""]",full,"1. Khái niệm bảng băm
+---
+2. Va chạm
+---
+4. Địa chỉ mở
+---
+5. Hệ số tải và băm lại
+---
+7. Ví dụ minh họa",,,,,,
+cv2_b2_q04,cv2_b2_q04_c01,Bảng băm dùng hàm băm ánh xạ khóa vào ô,"[""cv2_b2_q04_candidate_s01"", ""cv2_b2_q04_candidate_s02"", ""cv2_b2_q04_candidate_s03"", ""cv2_b2_q04_candidate_s04""]",full,"Có hai nhóm kỹ thuật chính để xử lý va chạm: nối chuỗi và địa chỉ mở.
+---
+Hệ số tải được tính bằng α = n/m, trong đó n là số khóa đang lưu và m là số ô.
+---
+Trong học phần này, khi hệ số tải vượt quá 0,75, bảng được tăng kích thước lên khoảng gấp đôi và mọi khóa được băm lại.
+---
+| Tìm kiếm | O(1) | O(n) |",,,,,,
+cv2_b2_q04,cv2_b2_q04_c02,va chạm được xử lý bằng nối chuỗi hoặc địa chỉ mở,"[""cv2_b2_q04_candidate_s01"", ""cv2_b2_q04_candidate_s02"", ""cv2_b2_q04_candidate_s03"", ""cv2_b2_q04_candidate_s04""]",full,"Có hai nhóm kỹ thuật chính để xử lý va chạm: nối chuỗi và địa chỉ mở.
+---
+Hệ số tải được tính bằng α = n/m, trong đó n là số khóa đang lưu và m là số ô.
+---
+Trong học phần này, khi hệ số tải vượt quá 0,75, bảng được tăng kích thước lên khoảng gấp đôi và mọi khóa được băm lại.
+---
+| Tìm kiếm | O(1) | O(n) |",,,,,,
+cv2_b2_q04,cv2_b2_q04_c03,"hệ số tải α = n/m và bảng được băm lại khi α vượt 0,75","[""cv2_b2_q04_candidate_s01"", ""cv2_b2_q04_candidate_s02"", ""cv2_b2_q04_candidate_s03"", ""cv2_b2_q04_candidate_s04""]",full,"Có hai nhóm kỹ thuật chính để xử lý va chạm: nối chuỗi và địa chỉ mở.
+---
+Hệ số tải được tính bằng α = n/m, trong đó n là số khóa đang lưu và m là số ô.
+---
+Trong học phần này, khi hệ số tải vượt quá 0,75, bảng được tăng kích thước lên khoảng gấp đôi và mọi khóa được băm lại.
+---
+| Tìm kiếm | O(1) | O(n) |",,,,,,
+cv2_b2_q04,cv2_b2_q04_c04,"các thao tác trung bình O(1), xấu nhất O(n)","[""cv2_b2_q04_candidate_s01"", ""cv2_b2_q04_candidate_s02"", ""cv2_b2_q04_candidate_s03"", ""cv2_b2_q04_candidate_s04""]",full,"Có hai nhóm kỹ thuật chính để xử lý va chạm: nối chuỗi và địa chỉ mở.
+---
+Hệ số tải được tính bằng α = n/m, trong đó n là số khóa đang lưu và m là số ô.
+---
+Trong học phần này, khi hệ số tải vượt quá 0,75, bảng được tăng kích thước lên khoảng gấp đôi và mọi khóa được băm lại.
+---
+| Tìm kiếm | O(1) | O(n) |",,,,,,
+cv2_b2_q05,cv2_b2_q05_c01,Mọi khóa lưu trực tiếp trong mảng và dò ô trống theo dãy dò,"[""cv2_b2_q05_candidate_s01"", ""cv2_b2_q05_candidate_s02"", ""cv2_b2_q05_candidate_s03"", ""cv2_b2_q05_candidate_s04""]",full,"Trong kỹ thuật địa chỉ mở, mọi khóa được lưu trực tiếp trong mảng; khi ô bị chiếm, thuật toán dò tìm ô trống tiếp theo theo một dãy dò.
+---
+Dò tuyến tính dễ tạo hiện tượng gom cụm sơ cấp, khi các ô đã chiếm nối thành từng đoạn dài làm tăng số lần dò.
+---
+Dò bậc hai dùng các bước nhảy 1, 4, 9 để giảm gom cụm sơ cấp; băm kép dùng hàm băm thứ hai để tính bước nhảy.
+---
+Khi xóa khóa trong bảng địa chỉ mở, ô bị xóa được đánh dấu là đã xóa thay vì để trống, để không làm đứt dãy dò của các khóa khác.",,,,,,
+cv2_b2_q05,cv2_b2_q05_c02,dò tuyến tính dễ gây gom cụm sơ cấp,"[""cv2_b2_q05_candidate_s01"", ""cv2_b2_q05_candidate_s02"", ""cv2_b2_q05_candidate_s03"", ""cv2_b2_q05_candidate_s04""]",full,"Trong kỹ thuật địa chỉ mở, mọi khóa được lưu trực tiếp trong mảng; khi ô bị chiếm, thuật toán dò tìm ô trống tiếp theo theo một dãy dò.
+---
+Dò tuyến tính dễ tạo hiện tượng gom cụm sơ cấp, khi các ô đã chiếm nối thành từng đoạn dài làm tăng số lần dò.
+---
+Dò bậc hai dùng các bước nhảy 1, 4, 9 để giảm gom cụm sơ cấp; băm kép dùng hàm băm thứ hai để tính bước nhảy.
+---
+Khi xóa khóa trong bảng địa chỉ mở, ô bị xóa được đánh dấu là đã xóa thay vì để trống, để không làm đứt dãy dò của các khóa khác.",,,,,,
+cv2_b2_q05,cv2_b2_q05_c03,"dò bậc hai dùng bước 1, 4, 9","[""cv2_b2_q05_candidate_s01"", ""cv2_b2_q05_candidate_s02"", ""cv2_b2_q05_candidate_s03"", ""cv2_b2_q05_candidate_s04""]",full,"Trong kỹ thuật địa chỉ mở, mọi khóa được lưu trực tiếp trong mảng; khi ô bị chiếm, thuật toán dò tìm ô trống tiếp theo theo một dãy dò.
+---
+Dò tuyến tính dễ tạo hiện tượng gom cụm sơ cấp, khi các ô đã chiếm nối thành từng đoạn dài làm tăng số lần dò.
+---
+Dò bậc hai dùng các bước nhảy 1, 4, 9 để giảm gom cụm sơ cấp; băm kép dùng hàm băm thứ hai để tính bước nhảy.
+---
+Khi xóa khóa trong bảng địa chỉ mở, ô bị xóa được đánh dấu là đã xóa thay vì để trống, để không làm đứt dãy dò của các khóa khác.",,,,,,
+cv2_b2_q05,cv2_b2_q05_c04,băm kép dùng hàm băm thứ hai,"[""cv2_b2_q05_candidate_s01"", ""cv2_b2_q05_candidate_s02"", ""cv2_b2_q05_candidate_s03"", ""cv2_b2_q05_candidate_s04""]",full,"Trong kỹ thuật địa chỉ mở, mọi khóa được lưu trực tiếp trong mảng; khi ô bị chiếm, thuật toán dò tìm ô trống tiếp theo theo một dãy dò.
+---
+Dò tuyến tính dễ tạo hiện tượng gom cụm sơ cấp, khi các ô đã chiếm nối thành từng đoạn dài làm tăng số lần dò.
+---
+Dò bậc hai dùng các bước nhảy 1, 4, 9 để giảm gom cụm sơ cấp; băm kép dùng hàm băm thứ hai để tính bước nhảy.
+---
+Khi xóa khóa trong bảng địa chỉ mở, ô bị xóa được đánh dấu là đã xóa thay vì để trống, để không làm đứt dãy dò của các khóa khác.",,,,,,
+cv2_b2_q05,cv2_b2_q05_c05,khóa bị xóa được đánh dấu là đã xóa,"[""cv2_b2_q05_candidate_s01"", ""cv2_b2_q05_candidate_s02"", ""cv2_b2_q05_candidate_s03"", ""cv2_b2_q05_candidate_s04""]",full,"Trong kỹ thuật địa chỉ mở, mọi khóa được lưu trực tiếp trong mảng; khi ô bị chiếm, thuật toán dò tìm ô trống tiếp theo theo một dãy dò.
+---
+Dò tuyến tính dễ tạo hiện tượng gom cụm sơ cấp, khi các ô đã chiếm nối thành từng đoạn dài làm tăng số lần dò.
+---
+Dò bậc hai dùng các bước nhảy 1, 4, 9 để giảm gom cụm sơ cấp; băm kép dùng hàm băm thứ hai để tính bước nhảy.
+---
+Khi xóa khóa trong bảng địa chỉ mở, ô bị xóa được đánh dấu là đã xóa thay vì để trống, để không làm đứt dãy dò của các khóa khác.",,,,,,
+cv2_b2_q06,cv2_b2_q06_c01,Va chạm xảy ra khi hai khóa khác nhau được hàm băm ánh xạ vào cùng một ô,"[""cv2_b2_q06_candidate_s01""]",full,Va chạm xảy ra khi hai khóa khác nhau được hàm băm ánh xạ vào cùng một ô.,,,,,,
+cv2_b2_q07,cv2_b2_q07_c01,"α = n/m, với n là số khóa đang lưu và m là số ô","[""cv2_b2_q07_candidate_s01""]",full,"Hệ số tải được tính bằng α = n/m, trong đó n là số khóa đang lưu và m là số ô.",,,,,,
+cv2_b2_q08,cv2_b2_q08_c01,"Khi hệ số tải vượt quá 0,75","[""cv2_b2_q08_candidate_s01""]",full,"Trong học phần này, khi hệ số tải vượt quá 0,75, bảng được tăng kích thước lên khoảng gấp đôi và mọi khóa được băm lại.",,,,,,
+cv2_b2_q08,cv2_b2_q08_c02,bảng được tăng lên khoảng gấp đôi và mọi khóa được băm lại,"[""cv2_b2_q08_candidate_s01""]",full,"Trong học phần này, khi hệ số tải vượt quá 0,75, bảng được tăng kích thước lên khoảng gấp đôi và mọi khóa được băm lại.",,,,,,
+cv2_b2_q09,cv2_b2_q09_c01,"Trung bình O(1), xấu nhất O(n)","[""cv2_b2_q09_candidate_s01""]",full,| Tìm kiếm | O(1) | O(n) |,,,,,,
+cv2_b2_q10,cv2_b2_q10_c01,Ở ô 5,"[""cv2_b2_q10_candidate_s01""]",full,"Với dò tuyến tính, các khóa được đặt như sau: 22 ở ô 0, 1 ở ô 1, 13 ở ô 2, 11 ở ô 3, 24 ở ô 4 và 33 ở ô 5.",,,,,,
+cv2_b2_q11,cv2_b2_q11_c01,"Ô 0 chứa chuỗi 22, 11, 33","[""cv2_b2_q11_candidate_s01""]",full,"Với nối chuỗi, ô 0 chứa chuỗi 22, 11, 33; ô 1 chứa 1; ô 2 chứa 13, 24.",,,,,,
+cv2_b2_q12,cv2_b2_q12_c01,m là số ô của bảng và thường được chọn là số nguyên tố,"[""cv2_b2_q12_candidate_s01""]",full,"Một hàm băm đơn giản cho khóa nguyên là h(k) = k mod m, trong đó m là số ô của bảng và thường được chọn là số nguyên tố.",,,,,,
+cv2_b2_q13,cv2_b2_q13_c01,Nộp trên hệ thống chấm tự động SHcode trước 23h59 Chủ nhật tuần thứ 9,"[""cv2_b2_q13_candidate_s01"", ""cv2_b2_q13_candidate_s02""]",full,"Bài thực hành số 4 về bảng băm được nộp trên hệ thống chấm tự động SHcode trước 23h59 ngày thứ Chủ nhật của tuần thứ 9.
+---
+Điểm học phần gồm bài thực hành 30%, kiểm tra giữa kỳ 20% và thi cuối kỳ 50%.",,,,,,
+cv2_b2_q13,cv2_b2_q13_c02,toàn bộ phần bài thực hành chiếm 30% điểm học phần,"[""cv2_b2_q13_candidate_s01"", ""cv2_b2_q13_candidate_s02""]",full,"Bài thực hành số 4 về bảng băm được nộp trên hệ thống chấm tự động SHcode trước 23h59 ngày thứ Chủ nhật của tuần thứ 9.
+---
+Điểm học phần gồm bài thực hành 30%, kiểm tra giữa kỳ 20% và thi cuối kỳ 50%.",,,,,,
+cv2_b2_q14,cv2_b2_q14_c01,Nối chuỗi lưu các khóa cùng giá trị băm trong danh sách liên kết mà mỗi ô trỏ tới,"[""cv2_b2_q14_candidate_s01"", ""cv2_b2_q14_candidate_s02""]",full,"Trong kỹ thuật nối chuỗi, mỗi ô của bảng trỏ tới một danh sách liên kết chứa mọi khóa có cùng giá trị băm.
+---
+Trong kỹ thuật địa chỉ mở, mọi khóa được lưu trực tiếp trong mảng; khi ô bị chiếm, thuật toán dò tìm ô trống tiếp theo theo một dãy dò.",,,,,,
+cv2_b2_q14,cv2_b2_q14_c02,địa chỉ mở lưu mọi khóa trực tiếp trong mảng và dò ô trống khi ô bị chiếm,"[""cv2_b2_q14_candidate_s01"", ""cv2_b2_q14_candidate_s02""]",full,"Trong kỹ thuật nối chuỗi, mỗi ô của bảng trỏ tới một danh sách liên kết chứa mọi khóa có cùng giá trị băm.
+---
+Trong kỹ thuật địa chỉ mở, mọi khóa được lưu trực tiếp trong mảng; khi ô bị chiếm, thuật toán dò tìm ô trống tiếp theo theo một dãy dò.",,,,,,
+cv2_b2_q15,cv2_b2_q15_c01,"Dò tuyến tính thử lần lượt h(k), h(k)+1, h(k)+2 và dễ gây gom cụm sơ cấp","[""cv2_b2_q15_candidate_s01"", ""cv2_b2_q15_candidate_s02""]",full,"Dò tuyến tính thử lần lượt các ô h(k), h(k)+1, h(k)+2 theo modulo m.
+---
+Dò bậc hai dùng các bước nhảy 1, 4, 9 để giảm gom cụm sơ cấp; băm kép dùng hàm băm thứ hai để tính bước nhảy.",,,,,,
+cv2_b2_q15,cv2_b2_q15_c02,"dò bậc hai dùng bước nhảy 1, 4, 9 để giảm gom cụm sơ cấp","[""cv2_b2_q15_candidate_s01"", ""cv2_b2_q15_candidate_s02""]",full,"Dò tuyến tính thử lần lượt các ô h(k), h(k)+1, h(k)+2 theo modulo m.
+---
+Dò bậc hai dùng các bước nhảy 1, 4, 9 để giảm gom cụm sơ cấp; băm kép dùng hàm băm thứ hai để tính bước nhảy.",,,,,,
+cv2_b2_q16,cv2_b2_q16_c01,"Với nối chuỗi, 24 nằm trong chuỗi của ô 2 (cùng 13)","[""cv2_b2_q16_candidate_s01"", ""cv2_b2_q16_candidate_s02""]",full,"Với nối chuỗi, ô 0 chứa chuỗi 22, 11, 33; ô 1 chứa 1; ô 2 chứa 13, 24.
+---
+Với dò tuyến tính, các khóa được đặt như sau: 22 ở ô 0, 1 ở ô 1, 13 ở ô 2, 11 ở ô 3, 24 ở ô 4 và 33 ở ô 5.",,,,,,
+cv2_b2_q16,cv2_b2_q16_c02,"với dò tuyến tính, 24 được đặt ở ô 4","[""cv2_b2_q16_candidate_s01"", ""cv2_b2_q16_candidate_s02""]",full,"Với nối chuỗi, ô 0 chứa chuỗi 22, 11, 33; ô 1 chứa 1; ô 2 chứa 13, 24.
+---
+Với dò tuyến tính, các khóa được đặt như sau: 22 ở ô 0, 1 ở ô 1, 13 ở ô 2, 11 ở ô 3, 24 ở ô 4 và 33 ở ô 5.",,,,,,
+cv2_b2_q17,cv2_b2_q17_c01,Vì giá trị k mod m thay đổi khi m thay đổi,"[""cv2_b2_q17_candidate_s01""]",full,Phải băm lại toàn bộ khóa vì giá trị k mod m thay đổi khi m thay đổi.,,,,,,
+cv2_b2_q18,cv2_b2_q18_c01,Vì để trống sẽ làm đứt dãy dò của các khóa khác,"[""cv2_b2_q18_candidate_s01""]",full,"Khi xóa khóa trong bảng địa chỉ mở, ô bị xóa được đánh dấu là đã xóa thay vì để trống, để không làm đứt dãy dò của các khóa khác.",,,,,,
+cv2_b2_q18,cv2_b2_q18_c02,ô bị xóa được đánh dấu là đã xóa,"[""cv2_b2_q18_candidate_s01""]",full,"Khi xóa khóa trong bảng địa chỉ mở, ô bị xóa được đánh dấu là đã xóa thay vì để trống, để không làm đứt dãy dò của các khóa khác.",,,,,,
+cv2_b2_q19,cv2_b2_q19_c01,Tính chỉ số h(k),"[""cv2_b2_q19_candidate_s01""]",full,"Quy trình chèn một khóa bằng dò tuyến tính gồm ba bước: tính chỉ số h(k), nếu ô đang bị chiếm thì tăng chỉ số thêm 1 theo modulo m, lặp lại cho đến khi gặp ô trống rồi đặt khóa vào ô đó.",,,,,,
+cv2_b2_q19,cv2_b2_q19_c02,nếu ô đang bị chiếm thì tăng chỉ số thêm 1 theo modulo m,"[""cv2_b2_q19_candidate_s01""]",full,"Quy trình chèn một khóa bằng dò tuyến tính gồm ba bước: tính chỉ số h(k), nếu ô đang bị chiếm thì tăng chỉ số thêm 1 theo modulo m, lặp lại cho đến khi gặp ô trống rồi đặt khóa vào ô đó.",,,,,,
+cv2_b2_q19,cv2_b2_q19_c03,lặp lại đến khi gặp ô trống rồi đặt khóa vào ô đó,"[""cv2_b2_q19_candidate_s01""]",full,"Quy trình chèn một khóa bằng dò tuyến tính gồm ba bước: tính chỉ số h(k), nếu ô đang bị chiếm thì tăng chỉ số thêm 1 theo modulo m, lặp lại cho đến khi gặp ô trống rồi đặt khóa vào ô đó.",,,,,,
+cv2_b2_q20,cv2_b2_q20_c01,Băm kép dùng một hàm băm thứ hai để tính bước nhảy,"[""cv2_b2_q20_candidate_s01""]",full,"Dò bậc hai dùng các bước nhảy 1, 4, 9 để giảm gom cụm sơ cấp; băm kép dùng hàm băm thứ hai để tính bước nhảy.",,,,,,
+cv2_b2_q21,cv2_b2_q21_c01,Ở Mục 6: Độ phức tạp,"[""cv2_b2_q21_candidate_s01""]",full,6. Độ phức tạp,,,,,,
+cv2_b2_q22,cv2_b2_q22_c01,Ở Mục 7: Ví dụ minh họa,"[""cv2_b2_q22_candidate_s01"", ""cv2_b2_q22_candidate_s02""]",full,"7. Ví dụ minh họa
+---
+Cho bảng có m = 11 ô, hàm băm h(k) = k mod 11 và lần lượt chèn các khóa 22, 1, 13, 11, 24, 33.",,,,,,
+cv2_b2_q26,cv2_b2_q26_c01,Không,"[""cv2_b2_q26_candidate_s01"", ""cv2_b2_q26_candidate_s02""]",full,"Bài thực hành số 4 về bảng băm được nộp trên hệ thống chấm tự động SHcode trước 23h59 ngày thứ Chủ nhật của tuần thứ 9.
+---
+Thư viện đóng cửa vào Chủ nhật và các ngày lễ.",,,,,,
+cv2_b2_q26,cv2_b2_q26_c02,"Hạn nộp là 23h59 Chủ nhật tuần thứ 9, nhưng Thư viện Trung tâm đóng cửa vào Chủ nhật","[""cv2_b2_q26_candidate_s01"", ""cv2_b2_q26_candidate_s02""]",full,"Bài thực hành số 4 về bảng băm được nộp trên hệ thống chấm tự động SHcode trước 23h59 ngày thứ Chủ nhật của tuần thứ 9.
+---
+Thư viện đóng cửa vào Chủ nhật và các ngày lễ.",,,,,,
+cv2_b2_q27,cv2_b2_q27_c01,"Theo bài giảng, giáo trình được mượn tối đa 7 ngày","[""cv2_b2_q27_candidate_s01"", ""cv2_b2_q27_candidate_s02""]",full,"Sinh viên được mượn giáo trình này tối đa 7 ngày.
+---
+Tài liệu trả trễ hạn bị tính phí 2.000 đồng cho mỗi cuốn mỗi ngày, tổng phí không vượt quá giá bìa của tài liệu.",,,,,,
+cv2_b2_q27,cv2_b2_q27_c02,trả trễ 3 ngày chịu phí 3 × 2.000 = 6.000 đồng (không vượt quá giá bìa),"[""cv2_b2_q27_candidate_s01"", ""cv2_b2_q27_candidate_s02""]",full,"Sinh viên được mượn giáo trình này tối đa 7 ngày.
+---
+Tài liệu trả trễ hạn bị tính phí 2.000 đồng cho mỗi cuốn mỗi ngày, tổng phí không vượt quá giá bìa của tài liệu.",,,,,,
+cv2_b2_q27,cv2_b2_q27_c03,Lưu ý quy định thư viện cho kho Giáo trình dự trữ chỉ là 3 ngày,"[""cv2_b2_q27_candidate_s01"", ""cv2_b2_q27_candidate_s02""]",full,"Sinh viên được mượn giáo trình này tối đa 7 ngày.
+---
+Tài liệu trả trễ hạn bị tính phí 2.000 đồng cho mỗi cuốn mỗi ngày, tổng phí không vượt quá giá bìa của tài liệu.",,,,,,
+cv2_b2_q28,cv2_b2_q28_c01,Giáo trình có tại Thư viện Trung tâm (mã xếp giá 005.73 SH-CTDL),"[""cv2_b2_q28_candidate_s01"", ""cv2_b2_q28_candidate_s02""]",full,"Giáo trình chính của chương là cuốn Cấu trúc dữ liệu và giải thuật, mã xếp giá 005.73 SH-CTDL tại Thư viện Trung tâm.
+---
+Dịch vụ in đen trắng khổ A4 có giá 500 đồng mỗi trang, in màu khổ A4 có giá 3.000 đồng mỗi trang.",,,,,,
+cv2_b2_q28,cv2_b2_q28_c02,in 40 trang đen trắng khổ A4 tại thư viện hết 40 × 500 = 20.000 đồng,"[""cv2_b2_q28_candidate_s01"", ""cv2_b2_q28_candidate_s02""]",full,"Giáo trình chính của chương là cuốn Cấu trúc dữ liệu và giải thuật, mã xếp giá 005.73 SH-CTDL tại Thư viện Trung tâm.
+---
+Dịch vụ in đen trắng khổ A4 có giá 500 đồng mỗi trang, in màu khổ A4 có giá 3.000 đồng mỗi trang.",,,,,,
+cv2_b3_q01,cv2_b3_q01_c01,"Đây là quy trình vận hành kho lạnh của Công ty Cổ phần Thủy sản Minh Hải Xanh tại khu cảng cá Hải Vân: các buồng lạnh, theo dõi nhiệt độ, xếp dỡ hàng, an toàn lao động, xả đá và vệ sinh, xử lý mất điện, hồ sơ và sử dụng năng lượng","[""cv2_b3_q01_candidate_s01"", ""cv2_b3_q01_candidate_s02""]",full,"Quy trình vận hành kho lạnh - Công ty Cổ phần Thủy sản Minh Hải Xanh
+---
+Quy trình này quy định việc vận hành, theo dõi và xử lý sự cố tại hệ thống kho lạnh của Công ty Cổ phần Thủy sản Minh Hải Xanh đặt tại khu cảng cá Hải Vân.",,,,,,
+cv2_b3_q02,cv2_b3_q02_c01,"Nhân viên vận hành kho, nhân viên bốc xếp, tổ bảo trì và bộ phận kiểm soát chất lượng","[""cv2_b3_q02_candidate_s01""]",full,"Quy trình áp dụng cho nhân viên vận hành kho, nhân viên bốc xếp, tổ bảo trì và bộ phận kiểm soát chất lượng.",,,,,,
+cv2_b3_q03,cv2_b3_q03_c01,"Mục đích và phạm vi, các buồng lạnh, theo dõi nhiệt độ, xếp dỡ hàng, an toàn lao động trong buồng lạnh, xả đá và vệ sinh, xử lý mất điện, hồ sơ và lưu trữ, sử dụng năng lượng","[""cv2_b3_q03_candidate_s01"", ""cv2_b3_q03_candidate_s02"", ""cv2_b3_q03_candidate_s03"", ""cv2_b3_q03_candidate_s04"", ""cv2_b3_q03_candidate_s05""]",full,"2. Các buồng lạnh
+---
+3. Theo dõi nhiệt độ
+---
+4. Xếp dỡ hàng
+---
+5. An toàn lao động trong buồng lạnh
+---
+7. Xử lý mất điện",,,,,,
+cv2_b3_q04,cv2_b3_q04_c01,Thành phẩm bảo quản từ -18°C trở xuống,"[""cv2_b3_q04_candidate_s01"", ""cv2_b3_q04_candidate_s02"", ""cv2_b3_q04_candidate_s03"", ""cv2_b3_q04_candidate_s04""]",full,"Thành phẩm đông lạnh phải được bảo quản ở nhiệt độ tâm sản phẩm từ -18°C trở xuống.
+---
+Nhiệt độ mỗi buồng được hệ thống cảm biến ghi tự động 15 phút một lần.
+---
+Hàng được xuất kho theo nguyên tắc hết hạn trước xuất trước (FEFO).
+---
+Nhân viên làm việc trong buồng lạnh tối đa 45 phút liên tục, sau đó nghỉ ít nhất 15 phút tại phòng ấm.",,,,,,
+cv2_b3_q04,cv2_b3_q04_c02,"nhiệt độ ghi tự động 15 phút một lần, báo động mức 2 khi trên -15°C quá 30 phút","[""cv2_b3_q04_candidate_s01"", ""cv2_b3_q04_candidate_s02"", ""cv2_b3_q04_candidate_s03"", ""cv2_b3_q04_candidate_s04""]",full,"Thành phẩm đông lạnh phải được bảo quản ở nhiệt độ tâm sản phẩm từ -18°C trở xuống.
+---
+Nhiệt độ mỗi buồng được hệ thống cảm biến ghi tự động 15 phút một lần.
+---
+Hàng được xuất kho theo nguyên tắc hết hạn trước xuất trước (FEFO).
+---
+Nhân viên làm việc trong buồng lạnh tối đa 45 phút liên tục, sau đó nghỉ ít nhất 15 phút tại phòng ấm.",,,,,,
+cv2_b3_q04,cv2_b3_q04_c03,xuất hàng theo FEFO,"[""cv2_b3_q04_candidate_s01"", ""cv2_b3_q04_candidate_s02"", ""cv2_b3_q04_candidate_s03"", ""cv2_b3_q04_candidate_s04""]",full,"Thành phẩm đông lạnh phải được bảo quản ở nhiệt độ tâm sản phẩm từ -18°C trở xuống.
+---
+Nhiệt độ mỗi buồng được hệ thống cảm biến ghi tự động 15 phút một lần.
+---
+Hàng được xuất kho theo nguyên tắc hết hạn trước xuất trước (FEFO).
+---
+Nhân viên làm việc trong buồng lạnh tối đa 45 phút liên tục, sau đó nghỉ ít nhất 15 phút tại phòng ấm.",,,,,,
+cv2_b3_q04,cv2_b3_q04_c04,làm việc trong buồng tối đa 45 phút liên tục,"[""cv2_b3_q04_candidate_s01"", ""cv2_b3_q04_candidate_s02"", ""cv2_b3_q04_candidate_s03"", ""cv2_b3_q04_candidate_s04""]",full,"Thành phẩm đông lạnh phải được bảo quản ở nhiệt độ tâm sản phẩm từ -18°C trở xuống.
+---
+Nhiệt độ mỗi buồng được hệ thống cảm biến ghi tự động 15 phút một lần.
+---
+Hàng được xuất kho theo nguyên tắc hết hạn trước xuất trước (FEFO).
+---
+Nhân viên làm việc trong buồng lạnh tối đa 45 phút liên tục, sau đó nghỉ ít nhất 15 phút tại phòng ấm.",,,,,,
+cv2_b3_q04,cv2_b3_q04_c05,vệ sinh 2 tuần một lần,"[""cv2_b3_q04_candidate_s01"", ""cv2_b3_q04_candidate_s02"", ""cv2_b3_q04_candidate_s03"", ""cv2_b3_q04_candidate_s04""]",full,"Thành phẩm đông lạnh phải được bảo quản ở nhiệt độ tâm sản phẩm từ -18°C trở xuống.
+---
+Nhiệt độ mỗi buồng được hệ thống cảm biến ghi tự động 15 phút một lần.
+---
+Hàng được xuất kho theo nguyên tắc hết hạn trước xuất trước (FEFO).
+---
+Nhân viên làm việc trong buồng lạnh tối đa 45 phút liên tục, sau đó nghỉ ít nhất 15 phút tại phòng ấm.",,,,,,
+cv2_b3_q04,cv2_b3_q04_c06,máy phát dự phòng khởi động trong 2 phút,"[""cv2_b3_q04_candidate_s01"", ""cv2_b3_q04_candidate_s02"", ""cv2_b3_q04_candidate_s03"", ""cv2_b3_q04_candidate_s04""]",full,"Thành phẩm đông lạnh phải được bảo quản ở nhiệt độ tâm sản phẩm từ -18°C trở xuống.
+---
+Nhiệt độ mỗi buồng được hệ thống cảm biến ghi tự động 15 phút một lần.
+---
+Hàng được xuất kho theo nguyên tắc hết hạn trước xuất trước (FEFO).
+---
+Nhân viên làm việc trong buồng lạnh tối đa 45 phút liên tục, sau đó nghỉ ít nhất 15 phút tại phòng ấm.",,,,,,
+cv2_b3_q05,cv2_b3_q05_c01,Làm việc tối đa 45 phút liên tục rồi nghỉ ít nhất 15 phút ở phòng ấm,"[""cv2_b3_q05_candidate_s01"", ""cv2_b3_q05_candidate_s02"", ""cv2_b3_q05_candidate_s03"", ""cv2_b3_q05_candidate_s04""]",full,"Nhân viên làm việc trong buồng lạnh tối đa 45 phút liên tục, sau đó nghỉ ít nhất 15 phút tại phòng ấm.
+---
+Nhân viên phải mặc quần áo bảo hộ cách nhiệt, đội mũ trùm tai và đeo găng tay giữ nhiệt khi vào buồng.
+---
+Mỗi cửa buồng lạnh có nút mở khẩn cấp từ bên trong và chuông báo nối với phòng điều khiển.
+---
+Trước khi khóa buồng vào cuối ca, nhân viên vận hành phải kiểm tra bên trong để bảo đảm không còn ai trong buồng.",,,,,,
+cv2_b3_q05,cv2_b3_q05_c02,"mặc quần áo cách nhiệt, mũ trùm tai, găng giữ nhiệt","[""cv2_b3_q05_candidate_s01"", ""cv2_b3_q05_candidate_s02"", ""cv2_b3_q05_candidate_s03"", ""cv2_b3_q05_candidate_s04""]",full,"Nhân viên làm việc trong buồng lạnh tối đa 45 phút liên tục, sau đó nghỉ ít nhất 15 phút tại phòng ấm.
+---
+Nhân viên phải mặc quần áo bảo hộ cách nhiệt, đội mũ trùm tai và đeo găng tay giữ nhiệt khi vào buồng.
+---
+Mỗi cửa buồng lạnh có nút mở khẩn cấp từ bên trong và chuông báo nối với phòng điều khiển.
+---
+Trước khi khóa buồng vào cuối ca, nhân viên vận hành phải kiểm tra bên trong để bảo đảm không còn ai trong buồng.",,,,,,
+cv2_b3_q05,cv2_b3_q05_c03,mỗi cửa có nút mở khẩn cấp từ bên trong và chuông báo,"[""cv2_b3_q05_candidate_s01"", ""cv2_b3_q05_candidate_s02"", ""cv2_b3_q05_candidate_s03"", ""cv2_b3_q05_candidate_s04""]",full,"Nhân viên làm việc trong buồng lạnh tối đa 45 phút liên tục, sau đó nghỉ ít nhất 15 phút tại phòng ấm.
+---
+Nhân viên phải mặc quần áo bảo hộ cách nhiệt, đội mũ trùm tai và đeo găng tay giữ nhiệt khi vào buồng.
+---
+Mỗi cửa buồng lạnh có nút mở khẩn cấp từ bên trong và chuông báo nối với phòng điều khiển.
+---
+Trước khi khóa buồng vào cuối ca, nhân viên vận hành phải kiểm tra bên trong để bảo đảm không còn ai trong buồng.",,,,,,
+cv2_b3_q05,cv2_b3_q05_c04,kiểm tra không còn người trước khi khóa buồng,"[""cv2_b3_q05_candidate_s01"", ""cv2_b3_q05_candidate_s02"", ""cv2_b3_q05_candidate_s03"", ""cv2_b3_q05_candidate_s04""]",full,"Nhân viên làm việc trong buồng lạnh tối đa 45 phút liên tục, sau đó nghỉ ít nhất 15 phút tại phòng ấm.
+---
+Nhân viên phải mặc quần áo bảo hộ cách nhiệt, đội mũ trùm tai và đeo găng tay giữ nhiệt khi vào buồng.
+---
+Mỗi cửa buồng lạnh có nút mở khẩn cấp từ bên trong và chuông báo nối với phòng điều khiển.
+---
+Trước khi khóa buồng vào cuối ca, nhân viên vận hành phải kiểm tra bên trong để bảo đảm không còn ai trong buồng.",,,,,,
+cv2_b3_q06,cv2_b3_q06_c01,"400 tấn, nhiệt độ cài đặt -20°C","[""cv2_b3_q06_candidate_s01""]",full,| Buồng 1 | Thành phẩm đông lạnh | 400 tấn | -20°C |,,,,,,
+cv2_b3_q07,cv2_b3_q07_c01,Nhiệt độ tâm sản phẩm từ -18°C trở xuống,"[""cv2_b3_q07_candidate_s01""]",full,Thành phẩm đông lạnh phải được bảo quản ở nhiệt độ tâm sản phẩm từ -18°C trở xuống.,,,,,,
+cv2_b3_q08,cv2_b3_q08_c01,15 phút một lần,"[""cv2_b3_q08_candidate_s01""]",full,Nhiệt độ mỗi buồng được hệ thống cảm biến ghi tự động 15 phút một lần.,,,,,,
+cv2_b3_q09,cv2_b3_q09_c01,Hết hạn trước xuất trước: hàng hết hạn sớm hơn được xuất kho trước,"[""cv2_b3_q09_candidate_s01""]",full,Hàng được xuất kho theo nguyên tắc hết hạn trước xuất trước (FEFO).,,,,,,
+cv2_b3_q10,cv2_b3_q10_c01,Tối thiểu 2 năm,"[""cv2_b3_q10_candidate_s01""]",full,"Bảng ghi nhiệt độ, nhật ký xả đá và biên bản sự cố được lưu trữ tối thiểu 2 năm.",,,,,,
+cv2_b3_q11,cv2_b3_q11_c01,Cách tường ít nhất 30 cm và cách trần ít nhất 50 cm,"[""cv2_b3_q11_candidate_s01""]",full,Pallet hàng phải đặt cách tường ít nhất 30 cm và cách trần ít nhất 50 cm để không khí lạnh lưu thông đều.,,,,,,
+cv2_b3_q12,cv2_b3_q12_c01,Máy phát dự phòng 500 kVA phải khởi động trong vòng 2 phút,"[""cv2_b3_q12_candidate_s01""]",full,"Khi mất điện lưới, máy phát dự phòng 500 kVA phải khởi động trong vòng 2 phút.",,,,,,
+cv2_b3_q13,cv2_b3_q13_c01,Buồng IQF cấp đông 2 tấn mỗi giờ ở -35°C đến -40°C,"[""cv2_b3_q13_candidate_s01""]",full,| Buồng IQF | Cấp đông nhanh từng cá thể | 2 tấn mỗi giờ | -35°C đến -40°C |,,,,,,
+cv2_b3_q14,cv2_b3_q14_c01,Buồng 1 (thành phẩm đông lạnh) cài -20°C,"[""cv2_b3_q14_candidate_s01"", ""cv2_b3_q14_candidate_s02""]",full,"| Buồng 1 | Thành phẩm đông lạnh | 400 tấn | -20°C |
+---
+| Buồng 3 | Nguyên liệu chờ chế biến | 60 tấn | 0°C đến 4°C |",,,,,,
+cv2_b3_q14,cv2_b3_q14_c02,Buồng 3 (nguyên liệu chờ chế biến) cài 0°C đến 4°C,"[""cv2_b3_q14_candidate_s01"", ""cv2_b3_q14_candidate_s02""]",full,"| Buồng 1 | Thành phẩm đông lạnh | 400 tấn | -20°C |
+---
+| Buồng 3 | Nguyên liệu chờ chế biến | 60 tấn | 0°C đến 4°C |",,,,,,
+cv2_b3_q15,cv2_b3_q15_c01,Trên -15°C liên tục quá 30 phút: báo động mức 2 và tổ trưởng chuẩn bị chuyển hàng sang buồng dự phòng,"[""cv2_b3_q15_candidate_s01"", ""cv2_b3_q15_candidate_s02""]",full,"Nếu nhiệt độ Buồng 1 hoặc Buồng 2 cao hơn -15°C liên tục quá 30 phút, hệ thống phát báo động mức 2 và tổ trưởng phải chuẩn bị chuyển hàng sang buồng dự phòng.
+---
+Nếu nhiệt độ cao hơn -12°C, bộ phận kiểm soát chất lượng phải lấy mẫu kiểm tra lô hàng trước khi cho xuất kho.",,,,,,
+cv2_b3_q15,cv2_b3_q15_c02,trên -12°C: bộ phận kiểm soát chất lượng phải lấy mẫu kiểm tra lô hàng trước khi cho xuất kho,"[""cv2_b3_q15_candidate_s01"", ""cv2_b3_q15_candidate_s02""]",full,"Nếu nhiệt độ Buồng 1 hoặc Buồng 2 cao hơn -15°C liên tục quá 30 phút, hệ thống phát báo động mức 2 và tổ trưởng phải chuẩn bị chuyển hàng sang buồng dự phòng.
+---
+Nếu nhiệt độ cao hơn -12°C, bộ phận kiểm soát chất lượng phải lấy mẫu kiểm tra lô hàng trước khi cho xuất kho.",,,,,,
+cv2_b3_q16,cv2_b3_q16_c01,Dàn lạnh Buồng 1 và Buồng 2 xả đá tự động mỗi 8 giờ,"[""cv2_b3_q16_candidate_s01"", ""cv2_b3_q16_candidate_s02""]",full,"Dàn lạnh của Buồng 1 và Buồng 2 được xả đá tự động mỗi 8 giờ.
+---
+Vệ sinh tổng thể các buồng lạnh được thực hiện định kỳ 2 tuần một lần.",,,,,,
+cv2_b3_q16,cv2_b3_q16_c02,vệ sinh tổng thể các buồng thực hiện 2 tuần một lần,"[""cv2_b3_q16_candidate_s01"", ""cv2_b3_q16_candidate_s02""]",full,"Dàn lạnh của Buồng 1 và Buồng 2 được xả đá tự động mỗi 8 giờ.
+---
+Vệ sinh tổng thể các buồng lạnh được thực hiện định kỳ 2 tuần một lần.",,,,,,
+cv2_b3_q17,cv2_b3_q17_c01,"Vì mở cửa lâu làm hơi ẩm bên ngoài lọt vào, đóng băng trên dàn lạnh và làm giảm hiệu suất làm lạnh","[""cv2_b3_q17_candidate_s01""]",full,"Mở cửa buồng lạnh lâu làm hơi ẩm bên ngoài lọt vào, đóng băng trên dàn lạnh và làm giảm hiệu suất làm lạnh.",,,,,,
+cv2_b3_q18,cv2_b3_q18_c01,Để không khí lạnh lưu thông đều,"[""cv2_b3_q18_candidate_s01""]",full,Pallet hàng phải đặt cách tường ít nhất 30 cm và cách trần ít nhất 50 cm để không khí lạnh lưu thông đều.,,,,,,
+cv2_b3_q19,cv2_b3_q19_c01,Chuyển hàng sang buồng dự phòng,"[""cv2_b3_q19_candidate_s01""]",full,"Quy trình vệ sinh buồng lạnh gồm bốn bước: chuyển hàng sang buồng dự phòng, tắt máy và xả đá hoàn toàn, rửa bằng dung dịch sát trùng được phê duyệt, sau đó làm khô và chạy lạnh lại ít nhất 6 giờ trước khi nhập hàng.",,,,,,
+cv2_b3_q19,cv2_b3_q19_c02,tắt máy và xả đá hoàn toàn,"[""cv2_b3_q19_candidate_s01""]",full,"Quy trình vệ sinh buồng lạnh gồm bốn bước: chuyển hàng sang buồng dự phòng, tắt máy và xả đá hoàn toàn, rửa bằng dung dịch sát trùng được phê duyệt, sau đó làm khô và chạy lạnh lại ít nhất 6 giờ trước khi nhập hàng.",,,,,,
+cv2_b3_q19,cv2_b3_q19_c03,rửa bằng dung dịch sát trùng được phê duyệt,"[""cv2_b3_q19_candidate_s01""]",full,"Quy trình vệ sinh buồng lạnh gồm bốn bước: chuyển hàng sang buồng dự phòng, tắt máy và xả đá hoàn toàn, rửa bằng dung dịch sát trùng được phê duyệt, sau đó làm khô và chạy lạnh lại ít nhất 6 giờ trước khi nhập hàng.",,,,,,
+cv2_b3_q19,cv2_b3_q19_c04,làm khô và chạy lạnh lại ít nhất 6 giờ trước khi nhập hàng,"[""cv2_b3_q19_candidate_s01""]",full,"Quy trình vệ sinh buồng lạnh gồm bốn bước: chuyển hàng sang buồng dự phòng, tắt máy và xả đá hoàn toàn, rửa bằng dung dịch sát trùng được phê duyệt, sau đó làm khô và chạy lạnh lại ít nhất 6 giờ trước khi nhập hàng.",,,,,,
+cv2_b3_q20,cv2_b3_q20_c01,Giữ kín cửa tất cả các buồng và báo ngay cho trưởng bộ phận kỹ thuật,"[""cv2_b3_q20_candidate_s01""]",full,"Nếu máy phát không khởi động được, nhân viên vận hành giữ kín cửa tất cả các buồng và báo ngay cho trưởng bộ phận kỹ thuật.",,,,,,
+cv2_b3_q21,cv2_b3_q21_c01,Ở Mục 2: Các buồng lạnh,"[""cv2_b3_q21_candidate_s01""]",full,2. Các buồng lạnh,,,,,,
+cv2_b3_q22,cv2_b3_q22_c01,Ở Mục 5: An toàn lao động trong buồng lạnh,"[""cv2_b3_q22_candidate_s01"", ""cv2_b3_q22_candidate_s02""]",full,"5. An toàn lao động trong buồng lạnh
+---
+Mỗi cửa buồng lạnh có nút mở khẩn cấp từ bên trong và chuông báo nối với phòng điều khiển.",,,,,,
+cv2_b3_q26,cv2_b3_q26_c01,"Lắp từ tháng 6 năm 2025, công suất 50 kWp","[""cv2_b3_q26_candidate_s01"", ""cv2_b3_q26_candidate_s02""]",full,"Từ tháng 6 năm 2025, mái kho lạnh được lắp hệ thống điện mặt trời 50 kWp để giảm chi phí điện.
+---
+Hệ thống 50 kWp trên mái kho lạnh của Công ty Cổ phần Thủy sản Minh Hải Xanh chỉ đáp ứng khoảng 9% điện năng tiêu thụ của kho, vì kho lạnh chạy máy nén liên tục cả ngày lẫn đêm.",,,,,,
+cv2_b3_q26,cv2_b3_q26_c02,"theo báo cáo dự án của Học viện, hệ thống chỉ đáp ứng khoảng 9% điện năng tiêu thụ của kho vì máy nén chạy liên tục cả ngày lẫn đêm","[""cv2_b3_q26_candidate_s01"", ""cv2_b3_q26_candidate_s02""]",full,"Từ tháng 6 năm 2025, mái kho lạnh được lắp hệ thống điện mặt trời 50 kWp để giảm chi phí điện.
+---
+Hệ thống 50 kWp trên mái kho lạnh của Công ty Cổ phần Thủy sản Minh Hải Xanh chỉ đáp ứng khoảng 9% điện năng tiêu thụ của kho, vì kho lạnh chạy máy nén liên tục cả ngày lẫn đêm.",,,,,,
+cv2_b3_q27,cv2_b3_q27_c01,"Không trực tiếp: 9% là tỷ lệ điện năng tiêu thụ của kho lạnh được hệ thống 50 kWp đáp ứng, còn 96% là tỷ lệ điện tự dùng trên sản lượng của hệ thống Học viện (phần còn lại phát lên lưới)","[""cv2_b3_q27_candidate_s01"", ""cv2_b3_q27_candidate_s02"", ""cv2_b3_q27_candidate_s03""]",full,"Từ tháng 6 năm 2025, mái kho lạnh được lắp hệ thống điện mặt trời 50 kWp để giảm chi phí điện.
+---
+Hệ thống 50 kWp trên mái kho lạnh của Công ty Cổ phần Thủy sản Minh Hải Xanh chỉ đáp ứng khoảng 9% điện năng tiêu thụ của kho, vì kho lạnh chạy máy nén liên tục cả ngày lẫn đêm.
+---
+Tỷ lệ điện tự dùng đạt 96%, phần còn lại được phát lên lưới.",,,,,,
+cv2_b3_q27,cv2_b3_q27_c02,Hai chỉ số đo khác nhau,"[""cv2_b3_q27_candidate_s01"", ""cv2_b3_q27_candidate_s02"", ""cv2_b3_q27_candidate_s03""]",full,"Từ tháng 6 năm 2025, mái kho lạnh được lắp hệ thống điện mặt trời 50 kWp để giảm chi phí điện.
+---
+Hệ thống 50 kWp trên mái kho lạnh của Công ty Cổ phần Thủy sản Minh Hải Xanh chỉ đáp ứng khoảng 9% điện năng tiêu thụ của kho, vì kho lạnh chạy máy nén liên tục cả ngày lẫn đêm.
+---
+Tỷ lệ điện tự dùng đạt 96%, phần còn lại được phát lên lưới.",,,,,,
+cv2_b3_q28,cv2_b3_q28_c01,Kho lạnh dựa vào máy phát dự phòng 500 kVA khởi động trong 2 phút,"[""cv2_b3_q28_candidate_s01"", ""cv2_b3_q28_candidate_s02"", ""cv2_b3_q28_candidate_s03""]",full,"Khi mất điện lưới, máy phát dự phòng 500 kVA phải khởi động trong vòng 2 phút.
+---
+Hệ thống hòa lưới, không có pin lưu trữ, và ưu tiên cấp điện cho phụ tải của Học viện.
+---
+Giai đoạn 2 dự kiến triển khai năm 2027, lắp thêm 80 kWp trên mái nhà C và một hệ thống pin lưu trữ 100 kWh.",,,,,,
+cv2_b3_q28,cv2_b3_q28_c02,"hệ thống giai đoạn 1 của Học viện là hệ hòa lưới, không có pin lưu trữ (pin 100 kWh chỉ dự kiến ở giai đoạn 2)","[""cv2_b3_q28_candidate_s01"", ""cv2_b3_q28_candidate_s02"", ""cv2_b3_q28_candidate_s03""]",full,"Khi mất điện lưới, máy phát dự phòng 500 kVA phải khởi động trong vòng 2 phút.
+---
+Hệ thống hòa lưới, không có pin lưu trữ, và ưu tiên cấp điện cho phụ tải của Học viện.
+---
+Giai đoạn 2 dự kiến triển khai năm 2027, lắp thêm 80 kWp trên mái nhà C và một hệ thống pin lưu trữ 100 kWh.",,,,,,
+cv2_b4_q01,cv2_b4_q01_c01,"Đây là sổ tay nhân viên của Công ty TNHH Phần mềm Lam Sơn: giới thiệu công ty, thời gian làm việc, làm việc từ xa, thử việc, nghỉ phép, an toàn thông tin, đào tạo, chương trình thực tập sinh và dự án tiêu biểu","[""cv2_b4_q01_candidate_s01"", ""cv2_b4_q01_candidate_s02""]",full,"Sổ tay nhân viên - Công ty TNHH Phần mềm Lam Sơn
+---
+Sổ tay này áp dụng cho toàn bộ nhân viên chính thức, nhân viên thử việc và thực tập sinh của công ty.",,,,,,
+cv2_b4_q02,cv2_b4_q02_c01,"Công ty có trụ sở tại thành phố Hải Vân, chuyên phát triển phần mềm giám sát năng lượng và hệ thống quản lý doanh nghiệp","[""cv2_b4_q02_candidate_s01""]",full,"Công ty TNHH Phần mềm Lam Sơn có trụ sở tại thành phố Hải Vân, chuyên phát triển phần mềm giám sát năng lượng và hệ thống quản lý doanh nghiệp.",,,,,,
+cv2_b4_q03,cv2_b4_q03_c01,"Áp dụng cho nhân viên chính thức, nhân viên thử việc và thực tập sinh","[""cv2_b4_q03_candidate_s01"", ""cv2_b4_q03_candidate_s02"", ""cv2_b4_q03_candidate_s03"", ""cv2_b4_q03_candidate_s04"", ""cv2_b4_q03_candidate_s05""]",full,"Sổ tay này áp dụng cho toàn bộ nhân viên chính thức, nhân viên thử việc và thực tập sinh của công ty.
+---
+2. Thời gian làm việc
+---
+3. Làm việc từ xa
+---
+5. Nghỉ phép
+---
+6. An toàn thông tin",,,,,,
+cv2_b4_q03,cv2_b4_q03_c02,"gồm thời gian làm việc, làm việc từ xa, thử việc, nghỉ phép, an toàn thông tin, đào tạo và chương trình thực tập sinh","[""cv2_b4_q03_candidate_s01"", ""cv2_b4_q03_candidate_s02"", ""cv2_b4_q03_candidate_s03"", ""cv2_b4_q03_candidate_s04"", ""cv2_b4_q03_candidate_s05""]",full,"Sổ tay này áp dụng cho toàn bộ nhân viên chính thức, nhân viên thử việc và thực tập sinh của công ty.
+---
+2. Thời gian làm việc
+---
+3. Làm việc từ xa
+---
+5. Nghỉ phép
+---
+6. An toàn thông tin",,,,,,
+cv2_b4_q04,cv2_b4_q04_c01,Giờ linh hoạt 8h00 đến 17h30 với khung cốt lõi 10h00 đến 15h00,"[""cv2_b4_q04_candidate_s01"", ""cv2_b4_q04_candidate_s02"", ""cv2_b4_q04_candidate_s03"", ""cv2_b4_q04_candidate_s04""]",full,"Công ty áp dụng giờ làm việc linh hoạt trong khung từ 8h00 đến 17h30, từ thứ Hai đến thứ Sáu.
+---
+Nhân viên chính thức được làm việc từ xa tối đa 2 ngày mỗi tuần sau khi kết thúc thời gian thử việc.
+---
+Nhân viên chính thức có 12 ngày nghỉ phép năm có hưởng lương.
+---
+Xác thực đa yếu tố là bắt buộc với mọi tài khoản truy cập hệ thống nội bộ.",,,,,,
+cv2_b4_q04,cv2_b4_q04_c02,làm từ xa tối đa 2 ngày mỗi tuần sau thử việc,"[""cv2_b4_q04_candidate_s01"", ""cv2_b4_q04_candidate_s02"", ""cv2_b4_q04_candidate_s03"", ""cv2_b4_q04_candidate_s04""]",full,"Công ty áp dụng giờ làm việc linh hoạt trong khung từ 8h00 đến 17h30, từ thứ Hai đến thứ Sáu.
+---
+Nhân viên chính thức được làm việc từ xa tối đa 2 ngày mỗi tuần sau khi kết thúc thời gian thử việc.
+---
+Nhân viên chính thức có 12 ngày nghỉ phép năm có hưởng lương.
+---
+Xác thực đa yếu tố là bắt buộc với mọi tài khoản truy cập hệ thống nội bộ.",,,,,,
+cv2_b4_q04,cv2_b4_q04_c03,thử việc 60 ngày hưởng 85% lương,"[""cv2_b4_q04_candidate_s01"", ""cv2_b4_q04_candidate_s02"", ""cv2_b4_q04_candidate_s03"", ""cv2_b4_q04_candidate_s04""]",full,"Công ty áp dụng giờ làm việc linh hoạt trong khung từ 8h00 đến 17h30, từ thứ Hai đến thứ Sáu.
+---
+Nhân viên chính thức được làm việc từ xa tối đa 2 ngày mỗi tuần sau khi kết thúc thời gian thử việc.
+---
+Nhân viên chính thức có 12 ngày nghỉ phép năm có hưởng lương.
+---
+Xác thực đa yếu tố là bắt buộc với mọi tài khoản truy cập hệ thống nội bộ.",,,,,,
+cv2_b4_q04,cv2_b4_q04_c04,12 ngày phép năm,"[""cv2_b4_q04_candidate_s01"", ""cv2_b4_q04_candidate_s02"", ""cv2_b4_q04_candidate_s03"", ""cv2_b4_q04_candidate_s04""]",full,"Công ty áp dụng giờ làm việc linh hoạt trong khung từ 8h00 đến 17h30, từ thứ Hai đến thứ Sáu.
+---
+Nhân viên chính thức được làm việc từ xa tối đa 2 ngày mỗi tuần sau khi kết thúc thời gian thử việc.
+---
+Nhân viên chính thức có 12 ngày nghỉ phép năm có hưởng lương.
+---
+Xác thực đa yếu tố là bắt buộc với mọi tài khoản truy cập hệ thống nội bộ.",,,,,,
+cv2_b4_q04,cv2_b4_q04_c05,bắt buộc xác thực đa yếu tố và báo cáo sự cố bảo mật trong 1 giờ,"[""cv2_b4_q04_candidate_s01"", ""cv2_b4_q04_candidate_s02"", ""cv2_b4_q04_candidate_s03"", ""cv2_b4_q04_candidate_s04""]",full,"Công ty áp dụng giờ làm việc linh hoạt trong khung từ 8h00 đến 17h30, từ thứ Hai đến thứ Sáu.
+---
+Nhân viên chính thức được làm việc từ xa tối đa 2 ngày mỗi tuần sau khi kết thúc thời gian thử việc.
+---
+Nhân viên chính thức có 12 ngày nghỉ phép năm có hưởng lương.
+---
+Xác thực đa yếu tố là bắt buộc với mọi tài khoản truy cập hệ thống nội bộ.",,,,,,
+cv2_b4_q04,cv2_b4_q04_c06,ngân sách đào tạo 6 triệu đồng mỗi năm,"[""cv2_b4_q04_candidate_s01"", ""cv2_b4_q04_candidate_s02"", ""cv2_b4_q04_candidate_s03"", ""cv2_b4_q04_candidate_s04""]",full,"Công ty áp dụng giờ làm việc linh hoạt trong khung từ 8h00 đến 17h30, từ thứ Hai đến thứ Sáu.
+---
+Nhân viên chính thức được làm việc từ xa tối đa 2 ngày mỗi tuần sau khi kết thúc thời gian thử việc.
+---
+Nhân viên chính thức có 12 ngày nghỉ phép năm có hưởng lương.
+---
+Xác thực đa yếu tố là bắt buộc với mọi tài khoản truy cập hệ thống nội bộ.",,,,,,
+cv2_b4_q05,cv2_b4_q05_c01,Xác thực đa yếu tố bắt buộc,"[""cv2_b4_q05_candidate_s01"", ""cv2_b4_q05_candidate_s02"", ""cv2_b4_q05_candidate_s03"", ""cv2_b4_q05_candidate_s04""]",full,"Xác thực đa yếu tố là bắt buộc với mọi tài khoản truy cập hệ thống nội bộ.
+---
+Máy tính phải tự khóa màn hình sau 5 phút không sử dụng.
+---
+Nhân viên phát hiện sự cố an toàn thông tin phải báo cáo trên kênh nội bộ #bao-mat trong vòng 1 giờ.
+---
+Quy trình xử lý khi nghi ngờ máy tính bị nhiễm mã độc gồm ba bước: ngắt kết nối mạng, không tắt máy để giữ dấu vết, sau đó báo cáo trên kênh #bao-mat.",,,,,,
+cv2_b4_q05,cv2_b4_q05_c02,máy tự khóa màn hình sau 5 phút,"[""cv2_b4_q05_candidate_s01"", ""cv2_b4_q05_candidate_s02"", ""cv2_b4_q05_candidate_s03"", ""cv2_b4_q05_candidate_s04""]",full,"Xác thực đa yếu tố là bắt buộc với mọi tài khoản truy cập hệ thống nội bộ.
+---
+Máy tính phải tự khóa màn hình sau 5 phút không sử dụng.
+---
+Nhân viên phát hiện sự cố an toàn thông tin phải báo cáo trên kênh nội bộ #bao-mat trong vòng 1 giờ.
+---
+Quy trình xử lý khi nghi ngờ máy tính bị nhiễm mã độc gồm ba bước: ngắt kết nối mạng, không tắt máy để giữ dấu vết, sau đó báo cáo trên kênh #bao-mat.",,,,,,
+cv2_b4_q05,cv2_b4_q05_c03,báo cáo sự cố trên kênh #bao-mat trong 1 giờ,"[""cv2_b4_q05_candidate_s01"", ""cv2_b4_q05_candidate_s02"", ""cv2_b4_q05_candidate_s03"", ""cv2_b4_q05_candidate_s04""]",full,"Xác thực đa yếu tố là bắt buộc với mọi tài khoản truy cập hệ thống nội bộ.
+---
+Máy tính phải tự khóa màn hình sau 5 phút không sử dụng.
+---
+Nhân viên phát hiện sự cố an toàn thông tin phải báo cáo trên kênh nội bộ #bao-mat trong vòng 1 giờ.
+---
+Quy trình xử lý khi nghi ngờ máy tính bị nhiễm mã độc gồm ba bước: ngắt kết nối mạng, không tắt máy để giữ dấu vết, sau đó báo cáo trên kênh #bao-mat.",,,,,,
+cv2_b4_q05,cv2_b4_q05_c04,"khi nghi nhiễm mã độc thì ngắt mạng, không tắt máy, rồi báo cáo","[""cv2_b4_q05_candidate_s01"", ""cv2_b4_q05_candidate_s02"", ""cv2_b4_q05_candidate_s03"", ""cv2_b4_q05_candidate_s04""]",full,"Xác thực đa yếu tố là bắt buộc với mọi tài khoản truy cập hệ thống nội bộ.
+---
+Máy tính phải tự khóa màn hình sau 5 phút không sử dụng.
+---
+Nhân viên phát hiện sự cố an toàn thông tin phải báo cáo trên kênh nội bộ #bao-mat trong vòng 1 giờ.
+---
+Quy trình xử lý khi nghi ngờ máy tính bị nhiễm mã độc gồm ba bước: ngắt kết nối mạng, không tắt máy để giữ dấu vết, sau đó báo cáo trên kênh #bao-mat.",,,,,,
+cv2_b4_q06,cv2_b4_q06_c01,Từ 10h00 đến 15h00,"[""cv2_b4_q06_candidate_s01""]",full,Mọi nhân viên phải có mặt trong khung giờ cốt lõi từ 10h00 đến 15h00 để tham gia họp nhóm và phối hợp công việc.,,,,,,
+cv2_b4_q07,cv2_b4_q07_c01,60 ngày,"[""cv2_b4_q07_candidate_s01""]",full,Thời gian thử việc là 60 ngày đối với vị trí kỹ sư phần mềm.,,,,,,
+cv2_b4_q08,cv2_b4_q08_c01,12 ngày nghỉ phép năm có hưởng lương,"[""cv2_b4_q08_candidate_s01""]",full,Nhân viên chính thức có 12 ngày nghỉ phép năm có hưởng lương.,,,,,,
+cv2_b4_q09,cv2_b4_q09_c01,Sau 5 phút,"[""cv2_b4_q09_candidate_s01""]",full,Máy tính phải tự khóa màn hình sau 5 phút không sử dụng.,,,,,,
+cv2_b4_q10,cv2_b4_q10_c01,6 triệu đồng mỗi năm,"[""cv2_b4_q10_candidate_s01""]",full,Mỗi nhân viên chính thức có ngân sách đào tạo 6 triệu đồng mỗi năm cho khóa học hoặc chứng chỉ liên quan đến công việc.,,,,,,
+cv2_b4_q11,cv2_b4_q11_c01,"Qua hệ thống LS-HR, trước ít nhất 3 ngày làm việc, trừ trường hợp khẩn cấp","[""cv2_b4_q11_candidate_s01""]",full,"Nhân viên đăng ký nghỉ phép trên hệ thống LS-HR trước ít nhất 3 ngày làm việc, trừ trường hợp khẩn cấp.",,,,,,
+cv2_b4_q12,cv2_b4_q12_c01,Được chuyển sang quý I năm sau và hết hiệu lực sau ngày 31/03,"[""cv2_b4_q12_candidate_s01""]",full,Ngày phép năm chưa dùng hết được chuyển sang quý I của năm sau và hết hiệu lực sau ngày 31/03.,,,,,,
+cv2_b4_q13,cv2_b4_q13_c01,Thực tập sinh được hỗ trợ 4 triệu đồng mỗi tháng và có người hướng dẫn trực tiếp,"[""cv2_b4_q13_candidate_s01""]",full,Thực tập sinh được hỗ trợ 4 triệu đồng mỗi tháng và được phân công một người hướng dẫn trực tiếp.,,,,,,
+cv2_b4_q14,cv2_b4_q14_c01,Nhân viên chính thức được làm từ xa tối đa 2 ngày mỗi tuần sau thử việc,"[""cv2_b4_q14_candidate_s01"", ""cv2_b4_q14_candidate_s02""]",full,"Nhân viên chính thức được làm việc từ xa tối đa 2 ngày mỗi tuần sau khi kết thúc thời gian thử việc.
+---
+Thực tập sinh không áp dụng chế độ làm việc từ xa.",,,,,,
+cv2_b4_q14,cv2_b4_q14_c02,thực tập sinh không áp dụng chế độ làm việc từ xa,"[""cv2_b4_q14_candidate_s01"", ""cv2_b4_q14_candidate_s02""]",full,"Nhân viên chính thức được làm việc từ xa tối đa 2 ngày mỗi tuần sau khi kết thúc thời gian thử việc.
+---
+Thực tập sinh không áp dụng chế độ làm việc từ xa.",,,,,,
+cv2_b4_q15,cv2_b4_q15_c01,Trong thời gian thử việc nhân viên hưởng 85% mức lương chính thức của vị trí,"[""cv2_b4_q15_candidate_s01""]",full,"Trong thời gian thử việc, nhân viên được hưởng 85% mức lương chính thức của vị trí.",,,,,,
+cv2_b4_q16,cv2_b4_q16_c01,Nhân viên mới có 12 ngày,"[""cv2_b4_q16_candidate_s01"", ""cv2_b4_q16_candidate_s02""]",full,"Nhân viên chính thức có 12 ngày nghỉ phép năm có hưởng lương.
+---
+Cứ đủ 5 năm làm việc liên tục, nhân viên được cộng thêm 1 ngày nghỉ phép năm.",,,,,,
+cv2_b4_q16,cv2_b4_q16_c02,"sau 10 năm (hai lần đủ 5 năm) được cộng 2 ngày, tức 14 ngày","[""cv2_b4_q16_candidate_s01"", ""cv2_b4_q16_candidate_s02""]",full,"Nhân viên chính thức có 12 ngày nghỉ phép năm có hưởng lương.
+---
+Cứ đủ 5 năm làm việc liên tục, nhân viên được cộng thêm 1 ngày nghỉ phép năm.",,,,,,
+cv2_b4_q17,cv2_b4_q17_c01,Báo cáo sớm giúp đội an ninh khoanh vùng sự cố trước khi kẻ tấn công kịp mở rộng quyền truy cập sang hệ thống khác,"[""cv2_b4_q17_candidate_s01""]",full,Báo cáo sớm giúp đội an ninh khoanh vùng sự cố trước khi kẻ tấn công kịp mở rộng quyền truy cập sang hệ thống khác.,,,,,,
+cv2_b4_q18,cv2_b4_q18_c01,Để giữ dấu vết phục vụ điều tra,"[""cv2_b4_q18_candidate_s01""]",full,"Quy trình xử lý khi nghi ngờ máy tính bị nhiễm mã độc gồm ba bước: ngắt kết nối mạng, không tắt máy để giữ dấu vết, sau đó báo cáo trên kênh #bao-mat.",,,,,,
+cv2_b4_q19,cv2_b4_q19_c01,"Ngắt kết nối mạng, không tắt máy để giữ dấu vết, rồi báo cáo trên kênh #bao-mat","[""cv2_b4_q19_candidate_s01""]",full,"Quy trình xử lý khi nghi ngờ máy tính bị nhiễm mã độc gồm ba bước: ngắt kết nối mạng, không tắt máy để giữ dấu vết, sau đó báo cáo trên kênh #bao-mat.",,,,,,
+cv2_b4_q20,cv2_b4_q20_c01,Đăng ký với trưởng nhóm trước ngày thứ Sáu của tuần liền trước,"[""cv2_b4_q20_candidate_s01""]",full,Ngày làm việc từ xa phải được đăng ký với trưởng nhóm trước ngày thứ Sáu của tuần liền trước.,,,,,,
+cv2_b4_q21,cv2_b4_q21_c01,Ở Mục 5: Nghỉ phép,"[""cv2_b4_q21_candidate_s01""]",full,5. Nghỉ phép,,,,,,
+cv2_b4_q22,cv2_b4_q22_c01,Ở Mục 8: Chương trình thực tập sinh,"[""cv2_b4_q22_candidate_s01""]",full,8. Chương trình thực tập sinh,,,,,,
+cv2_b4_q26,cv2_b4_q26_c01,Lam Sơn phát triển phần mềm giám sát cho dự án điện mặt trời áp mái của Học viện,"[""cv2_b4_q26_candidate_s01"", ""cv2_b4_q26_candidate_s02"", ""cv2_b4_q26_candidate_s03""]",full,"Công ty đã phát triển phần mềm giám sát cho dự án điện mặt trời áp mái của Học viện Công nghệ Sông Hàn.
+---
+Phần mềm giám sát do Công ty TNHH Phần mềm Lam Sơn phát triển, cập nhật dữ liệu sản lượng 5 phút một lần.
+---
+Phần mềm gửi cảnh báo khi sản lượng của một biến tần thấp hơn 70% so với giá trị dự báo trong 2 giờ liên tục.",,,,,,
+cv2_b4_q26,cv2_b4_q26_c02,phần mềm cập nhật sản lượng 5 phút một lần và cảnh báo khi sản lượng một biến tần thấp hơn 70% so với dự báo trong 2 giờ liên tục,"[""cv2_b4_q26_candidate_s01"", ""cv2_b4_q26_candidate_s02"", ""cv2_b4_q26_candidate_s03""]",full,"Công ty đã phát triển phần mềm giám sát cho dự án điện mặt trời áp mái của Học viện Công nghệ Sông Hàn.
+---
+Phần mềm giám sát do Công ty TNHH Phần mềm Lam Sơn phát triển, cập nhật dữ liệu sản lượng 5 phút một lần.
+---
+Phần mềm gửi cảnh báo khi sản lượng của một biến tần thấp hơn 70% so với giá trị dự báo trong 2 giờ liên tục.",,,,,,
+cv2_b4_q27,cv2_b4_q27_c01,Nhân viên không thuộc Học viện là bạn đọc ngoài: được đọc tại chỗ khi có giấy giới thiệu và đóng phí 20.000 đồng mỗi ngày,"[""cv2_b4_q27_candidate_s01"", ""cv2_b4_q27_candidate_s02""]",full,"Công ty TNHH Phần mềm Lam Sơn có trụ sở tại thành phố Hải Vân, chuyên phát triển phần mềm giám sát năng lượng và hệ thống quản lý doanh nghiệp.
+---
+Bạn đọc ngoài Học viện được đọc tại chỗ khi có giấy giới thiệu và đóng phí 20.000 đồng mỗi ngày.",,,,,,
+cv2_b4_q28,cv2_b4_q28_c01,Lam Sơn chuyên phần mềm giám sát năng lượng và làm phần mềm giám sát cho dự án,"[""cv2_b4_q28_candidate_s01"", ""cv2_b4_q28_candidate_s02""]",full,"Công ty đã phát triển phần mềm giám sát cho dự án điện mặt trời áp mái của Học viện Công nghệ Sông Hàn.
+---
+Tháng 7/2025, biến tần nhà B ngừng hoạt động 6 ngày do sét lan truyền theo đường dây.",,,,,,
+cv2_b4_q28,cv2_b4_q28_c02,sự cố là biến tần nhà B ngừng 6 ngày vào tháng 7/2025 do sét lan truyền,"[""cv2_b4_q28_candidate_s01"", ""cv2_b4_q28_candidate_s02""]",full,"Công ty đã phát triển phần mềm giám sát cho dự án điện mặt trời áp mái của Học viện Công nghệ Sông Hàn.
+---
+Tháng 7/2025, biến tần nhà B ngừng hoạt động 6 ngày do sét lan truyền theo đường dây.",,,,,,
+cv2_b5_q01,cv2_b5_q01_c01,"Đây là báo cáo tổng kết giai đoạn 1 dự án điện mặt trời áp mái của Học viện Công nghệ Sông Hàn sau 12 tháng vận hành: cấu hình, sản lượng, hiệu quả kinh tế, giám sát, sự cố, so sánh với hệ thống kho lạnh và kế hoạch giai đoạn 2","[""cv2_b5_q01_candidate_s01"", ""cv2_b5_q01_candidate_s02""]",full,"Báo cáo tổng kết dự án điện mặt trời áp mái giai đoạn 1 - Học viện Công nghệ Sông Hàn
+---
+Hệ thống vận hành từ tháng 01/2025, và báo cáo này tổng kết 12 tháng vận hành đầu tiên.",,,,,,
+cv2_b5_q02,cv2_b5_q02_c01,"Giảm chi phí điện, giảm phát thải và tạo mô hình thực hành cho sinh viên ngành kỹ thuật điện","[""cv2_b5_q02_candidate_s01""]",full,"Mục tiêu của dự án là giảm chi phí điện, giảm phát thải và tạo mô hình thực hành cho sinh viên ngành kỹ thuật điện.",,,,,,
+cv2_b5_q03,cv2_b5_q03_c01,"Tóm tắt dự án, cấu hình hệ thống, kết quả vận hành 12 tháng, chi phí và hiệu quả kinh tế, giám sát vận hành, sự cố và bài học, so sánh với hệ thống kho lạnh, kế hoạch giai đoạn 2","[""cv2_b5_q03_candidate_s01"", ""cv2_b5_q03_candidate_s02"", ""cv2_b5_q03_candidate_s03"", ""cv2_b5_q03_candidate_s04"", ""cv2_b5_q03_candidate_s05""]",full,"2. Cấu hình hệ thống
+---
+3. Kết quả vận hành 12 tháng
+---
+4. Chi phí và hiệu quả kinh tế
+---
+6. Sự cố và bài học
+---
+8. Kế hoạch giai đoạn 2",,,,,,
+cv2_b5_q04,cv2_b5_q04_c01,"Sản lượng năm đầu 158.400 kWh với 96% tự dùng, tiết kiệm khoảng 310 triệu đồng","[""cv2_b5_q04_candidate_s01"", ""cv2_b5_q04_candidate_s02"", ""cv2_b5_q04_candidate_s03"", ""cv2_b5_q04_candidate_s04""]",full,"Tổng sản lượng điện năm đầu đạt 158.400 kWh.
+---
+Với giá điện bình quân 2.050 đồng/kWh, Học viện tiết kiệm khoảng 310 triệu đồng tiền điện trong năm đầu.
+---
+Thời gian hoàn vốn giản đơn ước tính là 6,6 năm.
+---
+Giai đoạn 2 dự kiến triển khai năm 2027, lắp thêm 80 kWp trên mái nhà C và một hệ thống pin lưu trữ 100 kWh.",,,,,,
+cv2_b5_q04,cv2_b5_q04_c02,"vốn 2,05 tỷ đồng, hoàn vốn ước 6,6 năm","[""cv2_b5_q04_candidate_s01"", ""cv2_b5_q04_candidate_s02"", ""cv2_b5_q04_candidate_s03"", ""cv2_b5_q04_candidate_s04""]",full,"Tổng sản lượng điện năm đầu đạt 158.400 kWh.
+---
+Với giá điện bình quân 2.050 đồng/kWh, Học viện tiết kiệm khoảng 310 triệu đồng tiền điện trong năm đầu.
+---
+Thời gian hoàn vốn giản đơn ước tính là 6,6 năm.
+---
+Giai đoạn 2 dự kiến triển khai năm 2027, lắp thêm 80 kWp trên mái nhà C và một hệ thống pin lưu trữ 100 kWh.",,,,,,
+cv2_b5_q04,cv2_b5_q04_c03,giai đoạn 2 năm 2027 thêm 80 kWp và pin lưu trữ 100 kWh,"[""cv2_b5_q04_candidate_s01"", ""cv2_b5_q04_candidate_s02"", ""cv2_b5_q04_candidate_s03"", ""cv2_b5_q04_candidate_s04""]",full,"Tổng sản lượng điện năm đầu đạt 158.400 kWh.
+---
+Với giá điện bình quân 2.050 đồng/kWh, Học viện tiết kiệm khoảng 310 triệu đồng tiền điện trong năm đầu.
+---
+Thời gian hoàn vốn giản đơn ước tính là 6,6 năm.
+---
+Giai đoạn 2 dự kiến triển khai năm 2027, lắp thêm 80 kWp trên mái nhà C và một hệ thống pin lưu trữ 100 kWh.",,,,,,
+cv2_b5_q05,cv2_b5_q05_c01,Sản lượng 158.400 kWh,"[""cv2_b5_q05_candidate_s01"", ""cv2_b5_q05_candidate_s02"", ""cv2_b5_q05_candidate_s03"", ""cv2_b5_q05_candidate_s04""]",full,"Tổng sản lượng điện năm đầu đạt 158.400 kWh.
+---
+Tỷ lệ điện tự dùng đạt 96%, phần còn lại được phát lên lưới.
+---
+Sản lượng cao nhất đạt được vào tháng 4 và thấp nhất vào tháng 11 do mùa mưa nhiều mây.
+---
+Hệ thống giúp giảm khoảng 108 tấn CO2 mỗi năm, tính theo hệ số phát thải 0,68 tấn CO2/MWh.",,,,,,
+cv2_b5_q05,cv2_b5_q05_c02,tỷ lệ tự dùng 96%,"[""cv2_b5_q05_candidate_s01"", ""cv2_b5_q05_candidate_s02"", ""cv2_b5_q05_candidate_s03"", ""cv2_b5_q05_candidate_s04""]",full,"Tổng sản lượng điện năm đầu đạt 158.400 kWh.
+---
+Tỷ lệ điện tự dùng đạt 96%, phần còn lại được phát lên lưới.
+---
+Sản lượng cao nhất đạt được vào tháng 4 và thấp nhất vào tháng 11 do mùa mưa nhiều mây.
+---
+Hệ thống giúp giảm khoảng 108 tấn CO2 mỗi năm, tính theo hệ số phát thải 0,68 tấn CO2/MWh.",,,,,,
+cv2_b5_q05,cv2_b5_q05_c03,tiết kiệm khoảng 310 triệu đồng với giá bình quân 2.050 đồng/kWh,"[""cv2_b5_q05_candidate_s01"", ""cv2_b5_q05_candidate_s02"", ""cv2_b5_q05_candidate_s03"", ""cv2_b5_q05_candidate_s04""]",full,"Tổng sản lượng điện năm đầu đạt 158.400 kWh.
+---
+Tỷ lệ điện tự dùng đạt 96%, phần còn lại được phát lên lưới.
+---
+Sản lượng cao nhất đạt được vào tháng 4 và thấp nhất vào tháng 11 do mùa mưa nhiều mây.
+---
+Hệ thống giúp giảm khoảng 108 tấn CO2 mỗi năm, tính theo hệ số phát thải 0,68 tấn CO2/MWh.",,,,,,
+cv2_b5_q05,cv2_b5_q05_c04,"sản lượng cao nhất tháng 4, thấp nhất tháng 11","[""cv2_b5_q05_candidate_s01"", ""cv2_b5_q05_candidate_s02"", ""cv2_b5_q05_candidate_s03"", ""cv2_b5_q05_candidate_s04""]",full,"Tổng sản lượng điện năm đầu đạt 158.400 kWh.
+---
+Tỷ lệ điện tự dùng đạt 96%, phần còn lại được phát lên lưới.
+---
+Sản lượng cao nhất đạt được vào tháng 4 và thấp nhất vào tháng 11 do mùa mưa nhiều mây.
+---
+Hệ thống giúp giảm khoảng 108 tấn CO2 mỗi năm, tính theo hệ số phát thải 0,68 tấn CO2/MWh.",,,,,,
+cv2_b5_q05,cv2_b5_q05_c05,giảm khoảng 108 tấn CO2,"[""cv2_b5_q05_candidate_s01"", ""cv2_b5_q05_candidate_s02"", ""cv2_b5_q05_candidate_s03"", ""cv2_b5_q05_candidate_s04""]",full,"Tổng sản lượng điện năm đầu đạt 158.400 kWh.
+---
+Tỷ lệ điện tự dùng đạt 96%, phần còn lại được phát lên lưới.
+---
+Sản lượng cao nhất đạt được vào tháng 4 và thấp nhất vào tháng 11 do mùa mưa nhiều mây.
+---
+Hệ thống giúp giảm khoảng 108 tấn CO2 mỗi năm, tính theo hệ số phát thải 0,68 tấn CO2/MWh.",,,,,,
+cv2_b5_q06,cv2_b5_q06_c01,158.400 kWh,"[""cv2_b5_q06_candidate_s01""]",full,Tổng sản lượng điện năm đầu đạt 158.400 kWh.,,,,,,
+cv2_b5_q07,cv2_b5_q07_c01,"2,05 tỷ đồng","[""cv2_b5_q07_candidate_s01""]",full,"Tổng vốn đầu tư giai đoạn 1 là 2,05 tỷ đồng.",,,,,,
+cv2_b5_q08,cv2_b5_q08_c01,"Khoảng 6,6 năm","[""cv2_b5_q08_candidate_s01""]",full,"Thời gian hoàn vốn giản đơn ước tính là 6,6 năm.",,,,,,
+cv2_b5_q09,cv2_b5_q09_c01,Từ tháng 01/2025,"[""cv2_b5_q09_candidate_s01""]",full,"Hệ thống vận hành từ tháng 01/2025, và báo cáo này tổng kết 12 tháng vận hành đầu tiên.",,,,,,
+cv2_b5_q10,cv2_b5_q10_c01,"0,68 tấn CO2/MWh","[""cv2_b5_q10_candidate_s01""]",full,"Hệ thống giúp giảm khoảng 108 tấn CO2 mỗi năm, tính theo hệ số phát thải 0,68 tấn CO2/MWh.",,,,,,
+cv2_b5_q10,cv2_b5_q10_c02,lượng giảm khoảng 108 tấn CO2 mỗi năm,"[""cv2_b5_q10_candidate_s01""]",full,"Hệ thống giúp giảm khoảng 108 tấn CO2 mỗi năm, tính theo hệ số phát thải 0,68 tấn CO2/MWh.",,,,,,
+cv2_b5_q11,cv2_b5_q11_c01,Nhà A có 131 tấm pin và 1 biến tần 60 kW,"[""cv2_b5_q11_candidate_s01"", ""cv2_b5_q11_candidate_s02""]",full,"| Số tấm pin | 131 tấm | 84 tấm |
+---
+| Biến tần | 1 biến tần 60 kW | 1 biến tần 40 kW |",,,,,,
+cv2_b5_q12,cv2_b5_q12_c01,"Khoảng 310 triệu đồng, với giá điện bình quân 2.050 đồng/kWh","[""cv2_b5_q12_candidate_s01""]",full,"Với giá điện bình quân 2.050 đồng/kWh, Học viện tiết kiệm khoảng 310 triệu đồng tiền điện trong năm đầu.",,,,,,
+cv2_b5_q13,cv2_b5_q13_c01,Tấm pin được vệ sinh định kỳ 3 tháng một lần vì bụi bám làm giảm sản lượng,"[""cv2_b5_q13_candidate_s01""]",full,Tấm pin được vệ sinh định kỳ 3 tháng một lần vì bụi bám làm giảm sản lượng.,,,,,,
+cv2_b5_q14,cv2_b5_q14_c01,"Báo cáo không nhất quán: phần tóm tắt ghi tổng công suất 120 kWp, nhưng bảng cấu hình ghi nhà A 72 kWp và nhà B 46 kWp, cộng lại 118 kWp","[""cv2_b5_q14_candidate_s01"", ""cv2_b5_q14_candidate_s02""]",full,"Dự án lắp đặt hệ thống điện mặt trời áp mái với tổng công suất 120 kWp trên mái nhà A và nhà B của Học viện Công nghệ Sông Hàn.
+---
+| Công suất tấm pin | 72 kWp | 46 kWp |",,,,,,
+cv2_b5_q14,cv2_b5_q14_c02,Câu trả lời tốt phải nêu cả hai con số và chỉ ra chỗ lệch,"[""cv2_b5_q14_candidate_s01"", ""cv2_b5_q14_candidate_s02""]",full,"Dự án lắp đặt hệ thống điện mặt trời áp mái với tổng công suất 120 kWp trên mái nhà A và nhà B của Học viện Công nghệ Sông Hàn.
+---
+| Công suất tấm pin | 72 kWp | 46 kWp |",,,,,,
+cv2_b5_q15,cv2_b5_q15_c01,"Nhà A: 72 kWp, 131 tấm pin, 1 biến tần 60 kW","[""cv2_b5_q15_candidate_s01"", ""cv2_b5_q15_candidate_s02"", ""cv2_b5_q15_candidate_s03""]",full,"| Công suất tấm pin | 72 kWp | 46 kWp |
+---
+| Số tấm pin | 131 tấm | 84 tấm |
+---
+| Biến tần | 1 biến tần 60 kW | 1 biến tần 40 kW |",,,,,,
+cv2_b5_q15,cv2_b5_q15_c02,"nhà B: 46 kWp, 84 tấm pin, 1 biến tần 40 kW","[""cv2_b5_q15_candidate_s01"", ""cv2_b5_q15_candidate_s02"", ""cv2_b5_q15_candidate_s03""]",full,"| Công suất tấm pin | 72 kWp | 46 kWp |
+---
+| Số tấm pin | 131 tấm | 84 tấm |
+---
+| Biến tần | 1 biến tần 60 kW | 1 biến tần 40 kW |",,,,,,
+cv2_b5_q16,cv2_b5_q16_c01,Sản lượng cao nhất vào tháng 4 và thấp nhất vào tháng 11 do mùa mưa nhiều mây,"[""cv2_b5_q16_candidate_s01""]",full,Sản lượng cao nhất đạt được vào tháng 4 và thấp nhất vào tháng 11 do mùa mưa nhiều mây.,,,,,,
+cv2_b5_q17,cv2_b5_q17_c01,"Vì phụ tải của Học viện tập trung vào ban ngày, trùng với thời gian phát điện của tấm pin","[""cv2_b5_q17_candidate_s01""]",full,"Ngược lại, phụ tải của Học viện tập trung vào ban ngày nên trùng với thời gian phát điện của tấm pin, giúp tỷ lệ tự dùng cao.",,,,,,
+cv2_b5_q18,cv2_b5_q18_c01,Do sét lan truyền theo đường dây,"[""cv2_b5_q18_candidate_s01""]",full,"Tháng 7/2025, biến tần nhà B ngừng hoạt động 6 ngày do sét lan truyền theo đường dây.",,,,,,
+cv2_b5_q18,cv2_b5_q18_c02,biến tần ngừng 6 ngày,"[""cv2_b5_q18_candidate_s01""]",full,"Tháng 7/2025, biến tần nhà B ngừng hoạt động 6 ngày do sét lan truyền theo đường dây.",,,,,,
+cv2_b5_q19,cv2_b5_q19_c01,"Khảo sát kết cấu mái nhà C, lập hồ sơ thiết kế, xin chấp thuận đấu nối với điện lực, rồi tổ chức đấu thầu thi công","[""cv2_b5_q19_candidate_s01""]",full,"Quy trình đề xuất giai đoạn 2 gồm bốn bước: khảo sát kết cấu mái nhà C, lập hồ sơ thiết kế, xin chấp thuận đấu nối với điện lực, sau đó tổ chức đấu thầu thi công.",,,,,,
+cv2_b5_q20,cv2_b5_q20_c01,Lắp bổ sung thiết bị chống sét lan truyền cho cả hai biến tần,"[""cv2_b5_q20_candidate_s01""]",full,"Sau sự cố, dự án lắp bổ sung thiết bị chống sét lan truyền cho cả hai biến tần.",,,,,,
+cv2_b5_q21,cv2_b5_q21_c01,Ở Mục 4: Chi phí và hiệu quả kinh tế,"[""cv2_b5_q21_candidate_s01""]",full,4. Chi phí và hiệu quả kinh tế,,,,,,
+cv2_b5_q22,cv2_b5_q22_c01,Ở Mục 8: Kế hoạch giai đoạn 2,"[""cv2_b5_q22_candidate_s01""]",full,8. Kế hoạch giai đoạn 2,,,,,,
+cv2_b5_q26,cv2_b5_q26_c01,Học viện: 120 kWp theo tóm tắt (bảng cấu hình cộng lại 118 kWp),"[""cv2_b5_q26_candidate_s01"", ""cv2_b5_q26_candidate_s02"", ""cv2_b5_q26_candidate_s03""]",full,"Dự án lắp đặt hệ thống điện mặt trời áp mái với tổng công suất 120 kWp trên mái nhà A và nhà B của Học viện Công nghệ Sông Hàn.
+---
+| Công suất tấm pin | 72 kWp | 46 kWp |
+---
+Từ tháng 6 năm 2025, mái kho lạnh được lắp hệ thống điện mặt trời 50 kWp để giảm chi phí điện.",,,,,,
+cv2_b5_q26,cv2_b5_q26_c02,"kho lạnh Minh Hải Xanh: 50 kWp, lắp từ tháng 6 năm 2025","[""cv2_b5_q26_candidate_s01"", ""cv2_b5_q26_candidate_s02"", ""cv2_b5_q26_candidate_s03""]",full,"Dự án lắp đặt hệ thống điện mặt trời áp mái với tổng công suất 120 kWp trên mái nhà A và nhà B của Học viện Công nghệ Sông Hàn.
+---
+| Công suất tấm pin | 72 kWp | 46 kWp |
+---
+Từ tháng 6 năm 2025, mái kho lạnh được lắp hệ thống điện mặt trời 50 kWp để giảm chi phí điện.",,,,,,
+cv2_b5_q27,cv2_b5_q27_c01,Phần mềm do Công ty TNHH Phần mềm Lam Sơn phát triển,"[""cv2_b5_q27_candidate_s01"", ""cv2_b5_q27_candidate_s02""]",full,"Phần mềm giám sát do Công ty TNHH Phần mềm Lam Sơn phát triển, cập nhật dữ liệu sản lượng 5 phút một lần.
+---
+Công ty TNHH Phần mềm Lam Sơn có trụ sở tại thành phố Hải Vân, chuyên phát triển phần mềm giám sát năng lượng và hệ thống quản lý doanh nghiệp.",,,,,,
+cv2_b5_q27,cv2_b5_q27_c02,công ty có trụ sở tại thành phố Hải Vân,"[""cv2_b5_q27_candidate_s01"", ""cv2_b5_q27_candidate_s02""]",full,"Phần mềm giám sát do Công ty TNHH Phần mềm Lam Sơn phát triển, cập nhật dữ liệu sản lượng 5 phút một lần.
+---
+Công ty TNHH Phần mềm Lam Sơn có trụ sở tại thành phố Hải Vân, chuyên phát triển phần mềm giám sát năng lượng và hệ thống quản lý doanh nghiệp.",,,,,,
+cv2_b5_q28,cv2_b5_q28_c01,Tấm pin được vệ sinh 3 tháng một lần,"[""cv2_b5_q28_candidate_s01"", ""cv2_b5_q28_candidate_s02""]",full,"Tấm pin được vệ sinh định kỳ 3 tháng một lần vì bụi bám làm giảm sản lượng.
+---
+Vệ sinh tổng thể các buồng lạnh được thực hiện định kỳ 2 tuần một lần.",,,,,,
+cv2_b5_q28,cv2_b5_q28_c02,buồng lạnh được vệ sinh tổng thể 2 tuần một lần,"[""cv2_b5_q28_candidate_s01"", ""cv2_b5_q28_candidate_s02""]",full,"Tấm pin được vệ sinh định kỳ 3 tháng một lần vì bụi bám làm giảm sản lượng.
+---
+Vệ sinh tổng thể các buồng lạnh được thực hiện định kỳ 2 tuần một lần.",,,,,,
