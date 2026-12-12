@@ -11,18 +11,26 @@ A PR is merged into `integ/modular-rag` only when **all** of these hold:
 
 CI did not run on any Round 2 PR at first: `integ/modular-rag` was missing from the `pull_request` trigger. #290 adds it. After #290 is merged, each PR is re-triggered (body edit, which uses the `edited` event, or a new push) and must go green on its latest SHA.
 
-## Ledger
+## Ledger (updated 2026-12-12)
 
-| PR | Content | Author | Reviewer(s), verdict at SHA | CI (latest SHA) | Merged into integ |
+| PR | Content | Author | Reviewer(s), verdict at SHA | CI on latest SHA | Merged into integ |
 |---|---|---|---|---|---|
-| [#290](https://github.com/levuanh2/memvid_baocaototnghiep/pull/290) | CI trigger for `integ/modular-rag` | Claude | pending | running on `ci/mr-integ-trigger` (Backend Integration Suite passed) | no |
-| [#285](https://github.com/levuanh2/memvid_baocaototnghiep/pull/285) | PR-1a correctness, cache, cost | Claude | agy: APPROVE `97e8a8cd`, delta FIXED `d805b118` | not run yet | no |
-| [#286](https://github.com/levuanh2/memvid_baocaototnghiep/pull/286) | PR-1b eval integrity | Codex | agy: APPROVE `97787042`, delta APPROVE `828d9e37` | not run yet | no |
-| [#287](https://github.com/levuanh2/memvid_baocaototnghiep/pull/287) | Audit: observability, checkpoint lifecycle | agy (+ Claude evidence section) | pending (Codex) | not run yet | no |
-| [#288](https://github.com/levuanh2/memvid_baocaototnghiep/pull/288) | PR-2 contracts | Codex (+ Claude review fixes) | agy: APPROVE `65d139bf` with P2s; fixes in `acf57eaa`, delta pending | not run yet | no |
-| [#289](https://github.com/levuanh2/memvid_baocaototnghiep/pull/289) | PR-1c Memory Tree safety | Claude | Codex: APPROVE `42c02a74` (after 3 REQUEST_CHANGES rounds) | not run yet | no |
-| #284 | Round 1 docs (targets `main`, Draft) | Claude | Round 1 cross-review | n/a | to be merged into integ as a branch (docs only) |
-| PR-3 | Adapters (projection behind `RAG_EVIDENCE_SET`) | Codex | pending (agy) | — | no |
+| [#290](https://github.com/levuanh2/memvid_baocaototnghiep/pull/290) | CI trigger for `integ/modular-rag` | Claude | Codex: APPROVE | green, 14/14 | yes, `0e0064a0` |
+| [#285](https://github.com/levuanh2/memvid_baocaototnghiep/pull/285) | PR-1a correctness, cache, cost | Claude | agy: APPROVE `97e8a8cd`, delta FIXED `d805b118` | green on `74b2be19` (7 pass, 7 path-skipped) | yes, `2ee4ccf2` |
+| [#286](https://github.com/levuanh2/memvid_baocaototnghiep/pull/286) | PR-1b eval integrity | Codex (+ Claude review fixes) | agy: APPROVE `97787042`, delta APPROVE `828d9e37` | green on `a8acf8c6` | yes, `eabbe96d` |
+| [#287](https://github.com/levuanh2/memvid_baocaototnghiep/pull/287) | Audit: observability, checkpoint lifecycle | agy (+ Claude evidence, WAL fix) | Codex: REQUEST_CHANGES `91b23aee`, delta APPROVE `49565e5d` | green on `f6b7c0c8` | yes, `f2b24258` |
+| [#288](https://github.com/levuanh2/memvid_baocaototnghiep/pull/288) | PR-2 contracts | Codex (+ Claude review fixes) | agy: APPROVE `65d139bf` with P2s, delta APPROVE `acf57eaa` | green on `e5982432` | yes, `babb4f1d` |
+| [#289](https://github.com/levuanh2/memvid_baocaototnghiep/pull/289) | PR-1c Memory Tree safety | Claude | Codex: APPROVE `42c02a74`, after 3 REQUEST_CHANGES rounds | green on `ed5a45d7` | yes, `f35888ae` |
+| [#291](https://github.com/levuanh2/memvid_baocaototnghiep/pull/291) | PR-3 adapters, flagged projection | Codex (+ Claude review fixes) | agy: APPROVE `e0cacd21` with P2-1; fixes `95fab3bd`, delta pending | running | no (Draft) |
+| [#292](https://github.com/levuanh2/memvid_baocaototnghiep/pull/292) | PR-4 graph DI seam and eval adapter, stacked on #291 | Codex (+ Claude fixes) | agy: REQUEST_CHANGES `46377e19`; fixes `dc49bd00` and `9f1c861b`, delta pending | running | no (Draft) |
+| [#293](https://github.com/levuanh2/memvid_baocaototnghiep/pull/293) | Round 1 docs into integ (same branch as Draft #284) | Claude | Round 1 cross-review | running | no |
+| #284 | Round 1 docs, targets `main` | Claude | — | n/a | stays Draft, never merged to main |
+
+How CI was re-triggered: editing the PR body produced **no** runs. The `edited` event did not fire a workflow for these PRs. So `origin/integ/modular-rag` (with #290) was merged into each branch and pushed, which fires `synchronize`.
+
+Gap, recorded honestly: #286–#289 went green against integ + #290, **not** against integ after the earlier Round 2 merges. GitHub does not re-run CI when the base moves. The combined state is covered two ways:
+1. The local preview (`preview/mr-r2-all` = all five merged) had 0 unique failures.
+2. CI on #291 runs on integ at `f35888ae`, which contains all five, plus PR-3.
 
 ## Local pre-integration check
 
@@ -31,9 +39,9 @@ Branch `preview/mr-r2-all` (local only, not pushed) = integ + #290 + #285 + #286
 - Full local suite: 32 failed, 3053 passed, 4 errors. Every failure or error id is also in the `dd3427e1` base set: **0 unique**. The remaining failures need Postgres or generated protobuf.
 - PR-3 is built on this branch and is rebased onto integ once the PRs above are merged.
 
-## Merge order (planned)
+## Merge order (done)
 
 1. #290 first, so the others get CI.
 2. Then #285, #286, #287, #288 (after its delta review), #289.
 
-Each later merge's CI runs against the updated base. Merges use merge commits (no squash), so review SHAs stay findable.
+Merges used merge commits (no squash), so review SHAs stay findable.
