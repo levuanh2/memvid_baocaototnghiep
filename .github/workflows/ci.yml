@@ -9,7 +9,7 @@ on:
   # title/body edit; the older run is cancelled). Deploys only follow a push
   # run on main (deploy.yml).
   pull_request:
-    branches: ["main", "integ/v6-trial"]
+    branches: ["main", "integ/v6-trial", "integ/modular-rag"]
     types: [opened, synchronize, reopened, edited]
 
 # Concurrency control:
