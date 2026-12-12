@@ -28,13 +28,13 @@ CI did not run on any Round 2 PR at first: `integ/modular-rag` was missing from 
 
 How CI was re-triggered: editing the PR body produced **no** runs. The `edited` event did not fire a workflow for these PRs. So `origin/integ/modular-rag` (with #290) was merged into each branch and pushed, which fires `synchronize`.
 
-Gap, recorded honestly: #286–#289 went green against integ + #290, **not** against integ after the earlier Round 2 merges. GitHub does not re-run CI when the base moves. The combined state is covered two ways:
+Gap, recorded honestly: #285–#289 went green against integ + #290, **not** against integ after the earlier Round 2 merges. GitHub does not re-run CI when the base moves. The combined state is covered two ways:
 1. The local preview (`preview/mr-r2-all` = all five merged) had 0 unique failures.
 2. CI on #291 runs on integ at `f35888ae`, which contains all five, plus PR-3.
 
 ## Local pre-integration check
 
-Branch `preview/mr-r2-all` (local only, not pushed) = integ + #290 + #285 + #286 + #287 + #288 + #289, merged in that order.
+Branch `preview/mr-r2-all` (local only, not pushed) = integ + #290 + #285 + #286 + #287 + #288 + #289, merged in that order. It was built before the delta commits of #287 (`49565e5d`) and #288 (`acf57eaa`), so it holds `91b23aee` and `65d139bf`. CI on #291 and #292 later ran on the post-delta integ.
 - All merges were **clean**.
 - Full local suite: 32 failed, 3053 passed, 4 errors. Every failure or error id is also in the `dd3427e1` base set: **0 unique**. The remaining failures need Postgres or generated protobuf.
 - PR-3 is built on this branch and is rebased onto integ once the PRs above are merged.
@@ -43,5 +43,6 @@ Branch `preview/mr-r2-all` (local only, not pushed) = integ + #290 + #285 + #286
 
 1. #290 first, so the others get CI.
 2. Then #285, #286, #287, #288 (after its delta review), #289.
+3. Then #291 (PR-3), #292 (PR-4, stacked on #291) and #293 (Round 1 docs, green on `18602f02`). #291 and #292 ran CI on integ with all five earlier PRs, which closes the gap above.
 
 Merges used merge commits (no squash), so review SHAs stay findable.

@@ -35,7 +35,7 @@ CODEX PR1C DELTA DONE.
 
 ## Delta review 2
 
-**Reviewed:** `2d4a0be1..7a6bf9c0`  
+**Reviewed:** `2d4a0be1..7a6bf9c0`
 **Verdict: REQUEST_CHANGES**
 
 1. **P2 — Topic summaries composed of vocabulary words still pass the default safety gate.** `BE/app/domains/memory/tree.py:1009-1035,1052` accepts every word in `_DOC_SCOPED_VOCAB` independently, with no check that the document noun refers to the selected source. “Tóm tắt video về giáo trình” against an unrelated Python document is `overview`, and every token is allowed (`tóm`, `tắt`, `video`, `về`, `giáo`, `trình`); `_is_document_scoped` returns true and the uncalibrated route generates from the nearest node. The new tests use topics containing a word outside the allowlist. A topic phrase built from document nouns needs to fall through unless it clearly refers to the selected item; alternatively require calibrated similarity before generation.
@@ -48,7 +48,7 @@ CODEX PR1C DELTA2 DONE.
 
 ## Delta review 3
 
-**Reviewed:** `7a6bf9c0..42c02a74` against the PR-1c baseline `dd3427e1`  
+**Reviewed:** `7a6bf9c0..42c02a74` against the PR-1c baseline `dd3427e1`
 **Verdict: APPROVE** for D5's minimal INV-01/GEN-01 mitigation.
 
 The changed gate now rejects the delta-2 topic example without a deictic reference and accepts the added document-summary modifiers. I found no P0/P1 scope, security, evidence-integrity, or timeout regression. Candidate evidence is still filtered against live chunk metadata and the allowed stems; under protected `/query`, an empty selection resolves to owned stems or a nonmatching sentinel. The answer exposes only the prompt snippets and derives IDs from that same evidence list. The production graph times out candidate search before generation and generates once on a Memory Tree hit.

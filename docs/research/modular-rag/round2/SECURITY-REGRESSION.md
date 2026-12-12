@@ -18,7 +18,7 @@ Each invariant has at least one offline test. A row marked **gap** has no automa
 | S12 | Checkpoint audit is read-only and never prints payloads | `scripts/checkpoint_lifecycle_report.py` | `test_readonly_connection_rejects_writes_and_vacuum`, `test_synthetic_db_report_counts_wal_freelist_immutability_and_no_payload_leak` | #287 |
 | S13 | A timed-out Memory Tree search never starts a generation (the HTTP call itself is not cancelled) | two-phase memory node | `test_graph_candidate_timeout_never_starts_a_generation` | #289 |
 | S14 | Do not enable Redis L2 while the generation bypass is open | operational | **gap**: documented in CACHE-INVALIDATION.md; needs a test once L2 carries the generation | — |
-| S15 | Do not enable HITL in production before review | operational | **gap**: PR-3 adds HITL on/off parity tests for the projection only | PR-3 |
+| S15 | Do not enable HITL in production before review | operational | **gap**: #291 (PR-3) adds HITL on/off parity tests for the projection only | #291 |
 | S16 | Benchmarks do not bypass quota | operational | **gap**: no benchmark touches the production API in Round 2 (D1 not run) | — |
 | S17 | Traces contain no raw question, document text, token or PII | OBSERVABILITY.md proposal | **gap**: no new production tracing enabled (brief) | #287 |
 

@@ -22,7 +22,7 @@ Detail: `.playbook/known-issues.d/mr-r2-pr1c-memory-tree-safety.md`. Tests: `BE/
 | Classifier | "nói về gì" = overview, unless a detail/locate/how/compare/why keyword is present |
 | Calibration tool | `BE/scripts/calibrate_memory_threshold.py`, `choose_threshold(pairs, target_precision=0.95, min_support=5)` |
 
-Not done (minimal by design): rerank, NLI and CRAG on Memory Tree answers (Round 6 VerificationStage), the router (forbidden in Round 2), and threshold calibration (needs a labelled dev set, see DATASET-V2-SPEC).
+Not done (minimal by design): rerank, NLI and CRAG on Memory Tree answers (Round 3 VerificationStage, see ROUND3-READINESS), the router (forbidden in Round 2), and threshold calibration (needs a labelled dev set, see DATASET-V2-SPEC).
 
 ## Release impact (owner decision O2)
 

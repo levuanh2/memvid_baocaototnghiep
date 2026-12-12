@@ -10,10 +10,10 @@ Date: 2026-12-11. Base: `integ/modular-rag` = main `dd3427e1`.
 | D2 | Local eval stack allowed (langchain-classic, bge-m3, bge-reranker-v2-m3) in a separate env; no production dependency change | Separate venv `~/.venvs/studymap-eval` (Python 3.11.9, from `BE/requirements.txt`, freeze saved). Models not yet downloaded (see LOCAL-BASELINE-RESULTS) | Env ready; models pending |
 | D3 | No paid API budget for evaluation | All tests use fakes, stubs and local fixtures. Preflight refuses paid keys unless `--allow-paid-provider` (#286) | Applied |
 | D4 | 300-question Vietnamese benchmark from public, self-made or synthetic docs; ≥150 PENDING HUMAN REVIEW | Spec in DATASET-V2-SPEC.md | Spec only |
-| D5 | Do not defer INV-01 and GEN-01; minimal mitigation, no full router | PR-1c: relevance gate, scoped and visible evidence, no duplicate generation | PR open |
-| D6 | Do not delete production `checkpoints.sqlite`; metadata audit, retention policy and dry-run allowed | #287: read-only `mode=ro` report, `--plan` dry run, no DELETE/VACUUM | PR open |
-| D7 | Reword thesis results as research configuration; keep old numbers | Wording change prepared (see ROUND3-READINESS §thesis) | Pending |
-| D8 | Bug-fix PRs independent of refactor PRs; no merge to main or deploy without approval | PR-1a/1b/1c and audit are separate from PR-2/3/4; all target `integ/modular-rag` as Draft | Applied |
+| D5 | Do not defer INV-01 and GEN-01; minimal mitigation, no full router | PR-1c (#289): relevance gate, scoped and visible evidence, no duplicate generation | Applied (merged into integ `f35888ae`) |
+| D6 | Do not delete production `checkpoints.sqlite`; metadata audit, retention policy and dry-run allowed | #287: read-only report (`mode=ro&immutable=1` without a live WAL; a private temp copy when a WAL exists), `--plan` dry run, no DELETE/VACUUM | Applied (merged into integ `f2b24258`) |
+| D7 | Reword thesis results as research configuration; keep old numbers | Scope blockquote added to `docs/KET_QUA_THUC_NGHIEM.md` (additive, old numbers untouched; #294) | Applied |
+| D8 | Bug-fix PRs independent of refactor PRs; no merge to main or deploy without approval | PR-1a/1b/1c and audit are separate from PR-2/3/4; all merged into `integ/modular-rag` only (#285–#293); nothing on `main` | Applied |
 
 ## D1 — three production test cases (prepared, not run)
 

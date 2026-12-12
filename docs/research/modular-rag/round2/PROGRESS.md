@@ -26,7 +26,7 @@ The CI gap is recorded in INTEGRATION-LEDGER.md: later PRs ran CI against integ 
 
 ## Tests
 
-- **Full local suite:** about 3085 passed and 32 failed, with 0 failure ids unique against base `dd3427e1`. The remaining failures need Postgres or generated protobuf, and CI covers them.
+- **Full local suite:** on `preview/mr-r2-all` (#285–#290 merged), 3053 passed, 32 failed, 4 errors. On PR-4 (all Round 2 code), 3085 passed, 32 failed, 4 errors. Both have 0 failure ids unique against base `dd3427e1`. The remaining failures need Postgres or generated protobuf, and CI covers them.
 - **Ownership tests:** these need Postgres, so they ran in CI only.
 
 ## Not run (by decision)

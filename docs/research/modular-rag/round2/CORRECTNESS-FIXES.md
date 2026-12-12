@@ -34,6 +34,6 @@ The shared failures need Postgres (`TEST_DATABASE_URL`) or generated protobuf (`
 | Reviewer | SHA | Verdict | File |
 |---|---|---|---|
 | agy | `97e8a8cd` | APPROVE with P2-1/2/3, Nit-1/2/3 | `review/agy-pr1a-review.md` |
-| agy | `d805b118` (delta) | all P2 and Nit-1 FIXED | same file, "Delta review d805b118" |
+| agy | `d805b118` (delta) | P2-1b, P2-2, P2-3 and Nit-1 FIXED; P2-1a DOCUMENTED | same file, "Delta review d805b118" |
 
 Open item carried to Round 3 (not a PR-1a regression): Redis L2 must not be enabled until the cache generation is part of `_bucket_id` / `_retrieval_key` and re-checked inside `semantic_store` (agy P2-1a).

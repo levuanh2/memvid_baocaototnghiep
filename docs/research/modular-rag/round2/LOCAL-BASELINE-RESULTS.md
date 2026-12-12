@@ -42,9 +42,9 @@
    - or add revision pass-through to the eval loader in a reviewed PR.
 
    Then run with `HF_HUB_OFFLINE=1`; preflight enforces it.
-4. The R2 late-chunk loader forces `use_safetensors=True` (`late_chunk.py`), and bge-m3 at this commit has only `.bin`. E0–E3 use `R2_late` with `late_chunking: true`. This needs the loader fix the earlier audit described before R2 can be re-embedded. Querying the **existing** R2 index needs only the query encoder (plain `HuggingFaceEmbeddings`).
-5. From `BE/`, using the PR-1b runner with preflight:
-   `python -m evaluation.runner run --config reports/evaluation/configs/E0_bm25.yaml --dataset reports/evaluation/datasets/corpus_v1 --run-id E0_R2B`. Repeat for E1, E2 and E3.
+4. **Both** loaders force `use_safetensors=True`: `BE/app/domains/ingest/late_chunk.py:191` and the plain `HuggingFaceEmbeddings` path at `BE/app/clients/llm_factory.py:1124`. bge-m3 at this commit has only `.bin`. The runner also sets `LATE_CHUNKING=1` for `R2_late`, because its manifest says `late_chunking: true` (`BE/evaluation/runner.py:51`). So bge-m3 fails offline under **both** `LATE_CHUNKING=1` and `0` until a reviewed eval-only loader change exists, or a safetensors weight is pinned. This blocks even querying the existing R2 index.
+5. From the **repo root**, not `BE/`. `reports/evaluation/` is at the root and gitignored, and the config's `index_dir` is root-relative. Use the PR-1b runner with preflight:
+   `PYTHONPATH=BE python -m evaluation.runner run --config reports/evaluation/configs/E0_bm25.yaml --dataset reports/evaluation/datasets/corpus_v1 --run-id E0_R2B`. Repeat for E1, E2 and E3. Add `--pipeline graph` to measure the real graph (#292).
 6. Report only runs with `run_status.json` = SUCCESS. Compute F1@6 with `scripts/f1_at_k.py`. Label every result: "Kết quả trên cấu hình nghiên cứu sử dụng embedding và reranker local, không đại diện trực tiếp cho cấu hình production StudyMap." (D7).
 
 ## Dataset facts (`corpus_v1`, read-only)
