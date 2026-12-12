@@ -12,50 +12,61 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 _lock = threading.RLock()
-_conn: Optional[sqlite3.Connection] = None
-_conn_path: Optional[str] = None
+# Round 3 PR-R3-04: one connection PER PATH. A single module-level handle was closed and
+# reopened whenever the path changed, so an evaluation reading a private index copy and
+# a production request in the same process kept swapping each other's handle.
+_conns: dict[str, sqlite3.Connection] = {}
 
 
 def _db_path() -> str:
     from app.domains.vectorstore import store
-    return str(Path(store.INDEX_DIR) / "chunks.sqlite")
+    return str(store.active_index_dir() / "chunks.sqlite")
 
 
 def _get_conn() -> sqlite3.Connection:
-    global _conn, _conn_path
     path = _db_path()
     with _lock:
-        if _conn is not None and _conn_path == path:
-            return _conn
-        if _conn is not None:
-            try: _conn.close()
-            except Exception: pass
+        conn = _conns.get(path)
+        if conn is not None:
+            return conn
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        _conn = sqlite3.connect(path, check_same_thread=False)
-        _conn.execute("PRAGMA journal_mode=WAL")
-        _conn.execute("CREATE TABLE IF NOT EXISTS chunks (chunk_id INTEGER PRIMARY KEY, text TEXT)")
-        _conn.commit()
-        _conn_path = path
-        return _conn
+        conn = sqlite3.connect(path, check_same_thread=False)
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("CREATE TABLE IF NOT EXISTS chunks (chunk_id INTEGER PRIMARY KEY, text TEXT)")
+        conn.commit()
+        _conns[path] = conn
+        return conn
+
+
+def open_paths() -> list[str]:
+    with _lock:
+        return sorted(_conns)
 
 
 def init() -> None:
     _get_conn()
 
 
-def reset_cache() -> None:
-    global _conn, _conn_path
+def reset_cache(index_dir=None) -> None:
+    """Close cached handles: all of them, or only the one for `index_dir`."""
     with _lock:
-        if _conn is not None:
-            try: _conn.close()
-            except Exception: pass
-        _conn = None
-        _conn_path = None
+        if index_dir is None:
+            paths = list(_conns)
+        else:
+            paths = [str(Path(index_dir) / "chunks.sqlite")]
+        for p in paths:
+            conn = _conns.pop(p, None)
+            if conn is not None:
+                try: conn.close()
+                except Exception: pass
 
 
 def put_many(items: list[tuple[int, str]]) -> None:
     if not items:
         return
+    from app.domains.vectorstore import store
+    if store.index_override_active():
+        raise RuntimeError("chunk_text_store: write refused under a read-only index override")
     with _lock:
         conn = _get_conn()
         conn.executemany(
@@ -120,4 +131,5 @@ def mtime() -> float:
     if os.path.exists(p):
         return os.path.getmtime(p)
     from app.domains.vectorstore import store
-    return os.path.getmtime(store.META_PATH) if os.path.exists(store.META_PATH) else 0.0
+    meta = store.active_meta_path()
+    return os.path.getmtime(meta) if os.path.exists(meta) else 0.0

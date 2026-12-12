@@ -129,6 +129,13 @@ def _valid_unique_indices(ranked, n: int) -> list[int]:
     return idxs
 
 
+class _LateBoundCacheFacade:
+    """Looks up `llm_cache` (this module's global) on every attribute access."""
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(llm_cache, name)
+
+
 def build_query_graph(
     *,
     data_dir: Path,
@@ -157,7 +164,7 @@ def build_query_graph(
     retrieval_cache_get: Callable[..., Any] | None = None,
     retrieval_cache_put: Callable[..., Any] | None = None,
     checkpointer_factory: Callable[[Path], Any] | None = None,
-    cache_facade: Any = llm_cache,
+    cache_facade: Any = None,
     usage_context_factory: Callable[[Any], Any] | None = None,
     token_sink: Callable[..., Any] | None = None,
 ) -> Any:
@@ -175,6 +182,11 @@ def build_query_graph(
     if log_sink is None:
         def log_sink(*a: Any, **k: Any) -> Any:
             return log_node_event(*a, **k)
+    if cache_facade is None:
+        # Round 3 PR-R3-04: same late binding for the cache facade. A module object as
+        # the parameter default froze the identity at import time, so a reloaded or
+        # monkeypatched llm_cache was invisible to graphs built with the default.
+        cache_facade = _LateBoundCacheFacade()
     if retrieval_cache_get is None:
         def retrieval_cache_get(*a: Any, **k: Any) -> Any:
             return llm_cache.retrieval_get(*a, **k)

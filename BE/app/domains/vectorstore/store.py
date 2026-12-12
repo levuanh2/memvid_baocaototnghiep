@@ -5,6 +5,8 @@ Thay thế hoàn toàn faiss_utils.py + phần LC trước đây tách file.
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import json
 import logging
 import os
@@ -60,6 +62,38 @@ def _optional_prefix_embedding_list(text: str) -> Optional[List[float]]:
     return np.asarray(arr[0], dtype=float).tolist()
 INDEX_PATH = str(INDEX_DIR / "index.faiss")
 META_PATH = str(INDEX_DIR / "index.json")
+
+# Round 3 PR-R3-04: a READ-ONLY index directory override that is local to the current
+# context (thread / LangGraph task), for the evaluation adapter. It replaces mutating
+# INDEX_DIR / META_PATH / INDEX_PATH, which every thread of the process shares: while an
+# evaluation ran, a production request in the same process read the frozen eval index.
+# Only readers consult it (`load_meta`, `chunk_text_store`); writers refuse to run under it.
+_INDEX_DIR_OVERRIDE: "contextvars.ContextVar[Optional[str]]" = contextvars.ContextVar(
+    "mr_index_dir_override", default=None)
+
+
+def active_index_dir() -> Path:
+    o = _INDEX_DIR_OVERRIDE.get()
+    return Path(o) if o is not None else Path(INDEX_DIR)
+
+
+def active_meta_path() -> str:
+    o = _INDEX_DIR_OVERRIDE.get()
+    return str(Path(o) / "index.json") if o is not None else str(META_PATH)
+
+
+def index_override_active() -> bool:
+    return _INDEX_DIR_OVERRIDE.get() is not None
+
+
+@contextlib.contextmanager
+def read_only_index_override(index_dir):
+    """Read the index from `index_dir` in this context only. Nested use is allowed."""
+    token = _INDEX_DIR_OVERRIDE.set(str(index_dir))
+    try:
+        yield Path(index_dir)
+    finally:
+        _INDEX_DIR_OVERRIDE.reset(token)
 os.makedirs(str(INDEX_DIR), exist_ok=True)
 MODEL_NAME = os.environ.get("EMBEDDING_MODEL_NAME", DEFAULT_EMBEDDING_MODEL_NAME)
 
@@ -173,7 +207,7 @@ def load_meta() -> Dict[str, Dict]:
     Khác _load_meta() nội bộ: KHÔNG tự thêm khoá __meta__ và KHÔNG ghi lại file
     (tránh side-effect khi chỉ đọc). Hành vi khớp memory_tree._load_index_meta cũ.
     """
-    p = Path(META_PATH)
+    p = Path(active_meta_path())
     if not p.exists():
         return {}
     try:
@@ -185,6 +219,8 @@ def load_meta() -> Dict[str, Dict]:
 
 
 def _save_meta(meta: dict) -> None:
+    if index_override_active():
+        raise RuntimeError("store: index.json write refused under a read-only index override")
     os.makedirs(os.path.dirname(META_PATH), exist_ok=True)
     tmp_path = Path(META_PATH).with_suffix(".tmp")
     with open(tmp_path, "w", encoding="utf-8") as f:
