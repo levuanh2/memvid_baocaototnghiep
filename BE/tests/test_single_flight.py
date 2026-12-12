@@ -87,6 +87,9 @@ def sf_env(monkeypatch):
     monkeypatch.setenv("SINGLE_FLIGHT_POLL_INTERVAL_SECONDS", "0.05")
     monkeypatch.setenv("SINGLE_FLIGHT_LOCK_TTL_SECONDS", "180")
     monkeypatch.setattr(main, "_get_session_history_safe", lambda sid, n, user_id=None: [])
+    # Coalescing is the HITL-off path; with HITL on it is bypassed (PR-R3-07,
+    # tests/test_mr_r3_hitl_regression.py). The code default of HITL_ENABLED is on.
+    monkeypatch.setattr(main, "_hitl_active", lambda: False)
     served = []
     monkeypatch.setattr(main, "_finalize_from_cache",
                         lambda jid, sid, q, cached, **kw: served.append((jid, cached)))

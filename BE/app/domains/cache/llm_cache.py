@@ -10,6 +10,8 @@ Spec đầy đủ: docs/SEMANTIC_CACHE_SPEC.md. Tóm tắt thiết kế:
   sources, language, category, use_memory_tree) → chống cache poisoning theo cấu trúc:
   khác điều kiện = khác bucket, không bao giờ so cosine với nhau. Ingest/delete đổi
   mtime index.json → index_version đổi → bucket mới (tự invalidate, không cần xoá).
+  Soft delete KHÔNG đổi index.json: bucket còn gồm epoch (PR-R3-07, `read_epoch`), và
+  một lượt ghi mang epoch lúc query bắt đầu — đổi rồi thì bị từ chối.
 - Fail-open tuyệt đối: mọi lỗi Redis chỉ là cache miss (mark_unavailable + đếm errors).
 - Chỉ cache câu hỏi low-risk (classify_risk); multi-turn đã bị chặn từ cache_lookup_node.
 """
@@ -219,6 +221,154 @@ def index_version() -> str:
     return "|".join(parts)
 
 
+# --- Cache epochs (Round 3 PR-R3-07) -------------------------------------------
+# A version counter per cache scope plus one for the whole corpus. The token is part of
+# every answer bucket and retrieval key, and a write must carry the token it read when the
+# query started: if an invalidation ran in between, the write is refused, and even a write
+# that races past the check lands in a bucket that no new reader computes.
+#
+# Redis on: the counters live in Redis (shared by every worker; INCR, never deleted by
+# `invalidate_all`). Redis off: in-process counters. The local token carries a boot nonce,
+# so a checkpoint key from before a restart (counters back at 0) is never current again.
+#
+# `begin_invalidation` / `end_invalidation` bracket a data change (soft delete): while one
+# is open `read_epoch` returns None, which no key ever matches, so nothing is read from or
+# written to the cache until the change has committed and the epoch has moved again.
+import threading as _threading
+import uuid as _uuid
+
+_EPOCH_LOCK = _threading.Lock()
+_EPOCH_BOOT = _uuid.uuid4().hex[:8]
+_local_global_epoch = 0
+_local_scope_epochs: Dict[str, int] = {}
+_local_busy = 0
+# Safety TTL of the shared "change in progress" marker: a crashed process cannot leave the
+# cache disabled for longer than this. A change slower than this reopens reads early; the
+# epoch bump at the end still invalidates whatever was written meanwhile.
+_EPOCH_BUSY_TTL = int(os.getenv("CACHE_EPOCH_BUSY_TTL_SECONDS", "60"))
+
+
+def _scope_tag(cache_scope: Optional[str]) -> str:
+    return hashlib.sha256(str(cache_scope or "public").encode("utf-8")).hexdigest()[:16]
+
+
+def _epoch_global_key() -> str:
+    return f"{_NS}:{_ENV}:epoch:global"
+
+
+def _epoch_scope_key(cache_scope: Optional[str]) -> str:
+    return f"{_NS}:{_ENV}:epoch:s:{_scope_tag(cache_scope)}"
+
+
+def _epoch_busy_key() -> str:
+    return f"{_NS}:{_ENV}:epoch:busy"
+
+
+def _is_epoch_key(name: Any) -> bool:
+    return ":epoch:" in str(name)
+
+
+def read_epoch(cache_scope: Optional[str] = "public") -> Optional[str]:
+    """Current epoch token of a cache scope, or None while a data change is in progress
+    or the shared counters cannot be read. None is never current: callers neither read
+    nor write the cache with it."""
+    scope = str(cache_scope or "public")
+    with _EPOCH_LOCK:
+        if _local_busy > 0:
+            return None
+        local = f"l{_EPOCH_BOOT}.{_local_global_epoch}.{_local_scope_epochs.get(scope, 0)}"
+    r = redis_client.get_redis()
+    if r is None:
+        return local
+    try:
+        # Three GETs, not MGET: every Redis double in the suite implements GET.
+        busy = r.get(_epoch_busy_key())
+        if busy is not None and int(busy) > 0:
+            return None
+        g = r.get(_epoch_global_key())
+        s = r.get(_epoch_scope_key(scope))
+        return f"r{int(g or 0)}.{int(s or 0)}"
+    except Exception as e:
+        redis_client.mark_unavailable()
+        METRICS["errors"] += 1
+        logger.info("[cache] event=redis_error op=read_epoch fail-closed err=%s", type(e).__name__)
+        return None
+
+
+def bump_epoch(cache_scope: Optional[str] = None) -> None:
+    """Advance the corpus epoch (always) and, when given, one scope's epoch. Local
+    counters move even when Redis is on, so falling back to local tokens never revives
+    an older token."""
+    global _local_global_epoch
+    with _EPOCH_LOCK:
+        _local_global_epoch += 1
+        if cache_scope is not None:
+            s = str(cache_scope or "public")
+            _local_scope_epochs[s] = _local_scope_epochs.get(s, 0) + 1
+    r = redis_client.get_redis()
+    if r is None:
+        return
+    try:
+        r.incr(_epoch_global_key())
+        if cache_scope is not None:
+            r.incr(_epoch_scope_key(cache_scope))
+        METRICS["epoch_bumps"] += 1
+    except Exception as e:
+        redis_client.mark_unavailable()
+        METRICS["errors"] += 1
+        METRICS["epoch_bump_failed"] += 1
+        logger.warning("[cache] event=redis_error op=bump_epoch err=%s", type(e).__name__)
+
+
+def begin_invalidation(cache_scope: Optional[str] = None) -> None:
+    """Open a data-change window: no cache read or write until `end_invalidation`."""
+    global _local_busy
+    with _EPOCH_LOCK:
+        _local_busy += 1
+    r = redis_client.get_redis()
+    if r is not None:
+        try:
+            r.incr(_epoch_busy_key())
+            r.expire(_epoch_busy_key(), _EPOCH_BUSY_TTL)
+        except Exception as e:
+            redis_client.mark_unavailable()
+            METRICS["errors"] += 1
+            logger.warning("[cache] event=redis_error op=begin_invalidation err=%s", type(e).__name__)
+    bump_epoch(cache_scope)
+
+
+def end_invalidation(cache_scope: Optional[str] = None) -> None:
+    """Close the window. The epoch moves BEFORE the window closes, so an answer computed
+    inside the window (old data) can never match the token that readers see afterwards."""
+    global _local_busy
+    bump_epoch(cache_scope)
+    r = redis_client.get_redis()
+    if r is not None:
+        try:
+            left = int(r.decr(_epoch_busy_key()) or 0)
+            if left <= 0:
+                r.delete(_epoch_busy_key())
+        except Exception as e:
+            redis_client.mark_unavailable()
+            METRICS["errors"] += 1
+            logger.warning("[cache] event=redis_error op=end_invalidation err=%s", type(e).__name__)
+    with _EPOCH_LOCK:
+        _local_busy = max(0, _local_busy - 1)
+
+
+def data_version(cache_scope: Optional[str] = "public") -> Optional[str]:
+    """Index version + epoch token, read once before a retrieval runs and handed to
+    `retrieval_get` / `retrieval_put`. None while a data change is in progress."""
+    ep = read_epoch(cache_scope)
+    if ep is None:
+        return None
+    return f"{index_version()}#{ep}"
+
+
+_LIVE = object()       # _bucket_id: use the live epoch
+_NO_EPOCH = object()   # _bucket_id: leave the epoch out (conversation scoping)
+
+
 # --- Vietnamese-aware normalization ------------------------------------------
 
 _WS_RE = re.compile(r"\s+")
@@ -249,19 +399,29 @@ def _norm_q(q: str) -> str:
 
 
 def _bucket_id(sources: List[str], language: Optional[str], category: Optional[str],
-               use_memory_tree: bool, cache_scope: str = "public") -> str:
+               use_memory_tree: bool, cache_scope: str = "public", *,
+               index_ver: Optional[str] = None, epoch: Any = _LIVE) -> str:
     """Auth Hardening Phase E: cache_scope is the FIRST stable key component so User A's
     bucket can never equal User B's under enforcement. "public" (flag off) reproduces the
     pre-Phase-E shared bucket exactly (same hash as before — cache_scope prefixed, but the
-    flag-off path always passes "public")."""
+    flag-off path always passes "public").
+
+    PR-R3-07: `index_ver` / `epoch` let a WRITE use the versions its query started with
+    (from the cache key) instead of the live ones, so a slow query never lands in the
+    bucket readers use after a delete. `epoch=_NO_EPOCH` keeps the pre-epoch hash (the
+    conversation layer's `source_context_hash` must not reset on every invalidation)."""
     emb_model = os.getenv("EMBEDDING_MODEL_NAME", "") or ""
     late = os.getenv("LATE_CHUNKING", "1") or ""
     parts = [
         str(cache_scope or "public"),
-        _NS, _ENV, PROMPT_VERSION, emb_model, late, index_version(),
+        _NS, _ENV, PROMPT_VERSION, emb_model, late,
+        index_version() if index_ver is None else str(index_ver),
         "|".join(sorted(str(s) for s in (sources or []))),
         str(language or ""), str(category or ""), "1" if use_memory_tree else "0",
     ]
+    if epoch is not _NO_EPOCH:
+        ep = read_epoch(cache_scope) if epoch is _LIVE else epoch
+        parts.append(f"epoch={ep}")
     return hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()[:16]
 
 
@@ -277,7 +437,8 @@ def source_context_hash(
     Reused by the Conversation Context Layer to scope turns to a document set so
     context never leaks across unrelated sources. cache_scope (Phase E) scopes it per
     user under enforcement so a follow-up cannot match another user's turns."""
-    return _bucket_id(list(sources or []), language, category, use_memory_tree, cache_scope)
+    return _bucket_id(list(sources or []), language, category, use_memory_tree, cache_scope,
+                      epoch=_NO_EPOCH)
 
 
 def _entry_key(bucket: str, eid: str) -> str:
@@ -356,6 +517,21 @@ def _parse_cache_key(cache_key: str) -> Optional[Dict[str, Any]]:
         return d
     except Exception:
         return None
+
+
+def _key_versions(d: Dict[str, Any], scope: str) -> Optional[tuple]:
+    """(index_version, epoch) that a parsed cache key's bucket must use, or None when the
+    key is stale: its query started before a reindex or an invalidation, or a data change
+    is in progress. Keys without the fields (old format) use the live values."""
+    live_ep = read_epoch(scope)
+    if live_ep is None:
+        return None
+    if "epoch" in d and d.get("epoch") != live_ep:
+        return None
+    live_iv = index_version()
+    if "index_version" in d and d.get("index_version") != live_iv:
+        return None
+    return live_iv, live_ep
 
 
 # --- Borderline judge ---------------------------------------------------------
@@ -462,7 +638,15 @@ def semantic_lookup(
         return None
     # Phase E: old keys without cache_scope parse as "public" (backward compatible).
     scope = d.get("cache_scope") or "public"
-    bucket = _bucket_id(d.get("sources") or [], d.get("language"), d.get("category"), bool(d.get("use_memory_tree")), scope)
+    # PR-R3-07: a key whose query started before an invalidation (or during a data change)
+    # never reads; the bucket uses the epoch, so entries from before it are unreachable.
+    versions = _key_versions(d, scope)
+    if versions is None:
+        METRICS["stale_key_lookups"] += 1
+        return None
+    bucket = _bucket_id(d.get("sources") or [], d.get("language"), d.get("category"),
+                        bool(d.get("use_memory_tree")), scope,
+                        index_ver=versions[0], epoch=versions[1])
 
     try:
         # 1) exact repeat: O(1), không cần embed
@@ -623,7 +807,18 @@ def semantic_store(cache_key: str, value: dict) -> None:
 
     # Phase E: bucket is scoped by cache_scope (public when flag off / old keys).
     scope = d.get("cache_scope") or "public"
-    bucket = _bucket_id(d.get("sources") or [], d.get("language"), d.get("category"), bool(d.get("use_memory_tree")), scope)
+    # PR-R3-07 write validation: the key carries the index version and epoch read when
+    # its query started. Changed since → the answer may use deleted evidence → refuse.
+    # The bucket is built from those SAME versions, so a write that races past this
+    # check (bump right after it) lands in a bucket no reader computes any more.
+    versions = _key_versions(d, scope)
+    if versions is None:
+        METRICS["write_skipped_stale"] += 1
+        logger.info("[cache] event=cache_write_skipped_stale layer=l2")
+        return
+    bucket = _bucket_id(d.get("sources") or [], d.get("language"), d.get("category"),
+                        bool(d.get("use_memory_tree")), scope,
+                        index_ver=versions[0], epoch=versions[1])
     q_nd = strip_diacritics(q_norm)
     now = time.time()
     entry = {
@@ -638,7 +833,8 @@ def semantic_store(cache_key: str, value: dict) -> None:
         "model": os.getenv("SLM_MODEL_CHAT") or os.getenv("SLM_MODEL") or "",
         "embedding_model": os.getenv("EMBEDDING_MODEL_NAME") or "",
         "prompt_version": PROMPT_VERSION,
-        "index_version": index_version(),
+        "index_version": versions[0],
+        "epoch": versions[1],
         "context_hash": bucket,                  # bucket = hash MỌI điều kiện match
         "risk_class": risk_class,
         "cache_policy": f"low-risk-static-{_SEMANTIC_TTL}s",
@@ -652,6 +848,12 @@ def semantic_store(cache_key: str, value: dict) -> None:
         r.expire(_ids_key(bucket), _SEMANTIC_TTL)
         if q_nd != q_norm:  # alias chỉ khi form bỏ dấu khác form chuẩn
             r.setex(_alias_key(bucket, _eid(q_nd)), _SEMANTIC_TTL, eid)
+        if read_epoch(scope) != versions[1]:
+            # Invalidated while writing: the bucket is already dead; drop the entry anyway.
+            r.delete(_entry_key(bucket, eid), _alias_key(bucket, _eid(q_nd)))
+            METRICS["write_skipped_stale"] += 1
+            logger.info("[cache] event=cache_write_undone_stale layer=l2")
+            return
         METRICS["writes"] += 1
         logger.info("[cache] event=cache_write_success bucket=%s risk=%s ttl=%ds", bucket, risk_class, _SEMANTIC_TTL)
     except Exception as e:
@@ -665,12 +867,15 @@ def semantic_store(cache_key: str, value: dict) -> None:
 
 def _retrieval_key(query: str, sources: List[str], top_k: int,
                    category: Optional[str], language: Optional[str],
-                   cache_scope: str = "public") -> str:
+                   cache_scope: str = "public", version: Optional[str] = None) -> str:
+    """`version` = `data_version(cache_scope)` (index version + epoch). Without it the
+    live value is used, which also carries the epoch."""
     emb_model = os.getenv("EMBEDDING_MODEL_NAME", "") or ""
+    ver = data_version(cache_scope) if version is None else version
     parts = [
         str(cache_scope or "public"),
         _norm_q(query), "|".join(sorted(str(s) for s in (sources or []))),
-        str(top_k), index_version(), emb_model, str(category or ""), str(language or ""),
+        str(top_k), str(ver), emb_model, str(category or ""), str(language or ""),
     ]
     h = hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()[:24]
     return f"{_NS}:{_ENV}:ret:{h}"
@@ -678,15 +883,22 @@ def _retrieval_key(query: str, sources: List[str], top_k: int,
 
 def retrieval_get(query: str, sources: List[str], top_k: int,
                   category: Optional[str] = None, language: Optional[str] = None,
-                  cache_scope: str = "public") -> Optional[list]:
-    """Trả list[RetrievedChunk] nếu hit, None nếu miss/lỗi."""
+                  cache_scope: str = "public", version: Any = _LIVE) -> Optional[list]:
+    """Trả list[RetrievedChunk] nếu hit, None nếu miss/lỗi.
+
+    PR-R3-07: `version` is the `data_version()` the caller read before retrieving. If it
+    is None (data change in progress) or no longer the live one, this is a miss."""
     if not _RETRIEVAL_ENABLED:
         return None
     r = redis_client.get_redis()
     if r is None:
         return None
+    live = data_version(cache_scope)
+    if live is None or (version is not _LIVE and version != live):
+        METRICS["ret_stale_lookups"] += 1
+        return None
     try:
-        raw = r.get(_retrieval_key(query, sources, top_k, category, language, cache_scope))
+        raw = r.get(_retrieval_key(query, sources, top_k, category, language, cache_scope, live))
         if not raw:
             METRICS["ret_misses"] += 1
             return None
@@ -703,15 +915,29 @@ def retrieval_get(query: str, sources: List[str], top_k: int,
 
 def retrieval_put(query: str, sources: List[str], top_k: int,
                   category: Optional[str], language: Optional[str], chunks: list,
-                  cache_scope: str = "public") -> None:
+                  cache_scope: str = "public", version: Any = _LIVE) -> None:
+    """PR-R3-07 write validation: `version` is the `data_version()` read BEFORE the
+    retrieval ran. A delete or reindex since then means `chunks` may hold deleted
+    evidence: refuse. The key uses that same version, so a write that races past the
+    check is unreachable for readers that read the new version."""
     if not _RETRIEVAL_ENABLED or not chunks:
         return
     r = redis_client.get_redis()
     if r is None:
         return
+    live = data_version(cache_scope)
+    expected = live if version is _LIVE else version
+    if live is None or expected != live:
+        METRICS["ret_write_skipped_stale"] += 1
+        logger.info("[cache] event=retrieval_write_skipped_stale")
+        return
     try:
+        key = _retrieval_key(query, sources, top_k, category, language, cache_scope, expected)
         payload = json.dumps([dataclasses.asdict(c) for c in chunks], ensure_ascii=False)
-        r.setex(_retrieval_key(query, sources, top_k, category, language, cache_scope), _RETRIEVAL_TTL, payload)
+        r.setex(key, _RETRIEVAL_TTL, payload)
+        if data_version(cache_scope) != expected:
+            r.delete(key)
+            METRICS["ret_write_skipped_stale"] += 1
     except Exception as e:
         redis_client.mark_unavailable()
         METRICS["errors"] += 1
@@ -729,6 +955,10 @@ def invalidate_all() -> int:
     try:
         batch = []
         for k in r.scan_iter(match=f"{_NS}:{_ENV}:*", count=500):
+            if _is_epoch_key(k):
+                # Never reset an epoch: back at 0, a token read before the bump would
+                # be current again (ABA) and a slow job could write its stale answer.
+                continue
             batch.append(k)
             if len(batch) >= 500:
                 deleted += int(r.delete(*batch) or 0)
