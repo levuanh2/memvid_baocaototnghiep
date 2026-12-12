@@ -171,3 +171,5 @@ Inference, not proof:
 - Ranking update: hypothesis 2 (no graph traffic in the window, plus retention) is the best supported. Hypotheses 1 and 3 are not supported by production state.
 
 Consequence for Round 2: the production path mix (Memory Tree vs hybrid) **cannot be measured from existing logs**. D1 test cases must produce their own rows, and the probe must be re-run right after them.
+
+**Correction (2026-12-12):** the probe used `mode=ro` without `immutable=1`. It updated `/app/memory/logs.sqlite-shm` (mtime 2026-12-11 07:42:08 UTC) and created checkpoint sidecars. The `logs.sqlite` main file and its 0-byte `-wal` are unchanged, so the inference above stands. Details: CHECKPOINT-LIFECYCLE.md, "Correction".

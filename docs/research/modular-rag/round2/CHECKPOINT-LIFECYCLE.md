@@ -62,10 +62,10 @@ Check inside `memvid_backend` (where active `/app/checkpoints.sqlite-wal` is vis
 ls -lh /opt/memvid/data/memory/checkpoints.sqlite* 2>&1
 docker exec memvid_backend ls -lh /app/checkpoints.sqlite* 2>&1
 
-# 2. Run read-only report + --plan dry-run on EC2 via stdin (writes zero files inside the container):
+# 2. Run read-only report + --plan dry-run on EC2 via stdin (writes nothing beside the DB; with a live -wal it uses a temp copy in the container's /tmp):
 docker exec -i memvid_backend python - /app/checkpoints.sqlite --plan --keep-latest-days 7 --delete-after-days 7 < BE/scripts/checkpoint_lifecycle_report.py
 ```
-*(Because `/app/checkpoints.sqlite` is opened with `mode=ro` + `PRAGMA query_only=ON`, running against `/app/checkpoints.sqlite` inside `memvid_backend` safely reads live `/app/checkpoints.sqlite-wal` frames when present without creating sidecars or writing any file inside the container; alternatively run directly on the host against `/opt/memvid/data/memory/checkpoints.sqlite` if the stack is stopped.)*
+*(With no live `-wal`, the source is opened `mode=ro&immutable=1`, which creates no file. With a non-empty `-wal`, even `mode=ro` can create or update `-shm` beside the source (review Codex P1, reproduced locally). The script therefore copies the DB and its `-wal` into a private temp dir and inspects the copy, so nothing is written next to `/app/checkpoints.sqlite`. The temp copy lives inside the container's `/tmp` and is removed at exit. On a busy DB the copy is a point-in-time snapshot, so counts are approximate.)*
 
 ---
 
@@ -103,7 +103,7 @@ docker exec -i memvid_backend python - /app/checkpoints.sqlite --plan --keep-lat
 | `__interrupt__` writes | 0 (no pending HITL interrupt) |
 | Live blob bytes (checkpoint + metadata + writes) | ≈ 2.2 MB |
 | Checkpoint time range (UUIDv6 decode) | 2026-09-16 → 2026-09-18 |
-| `-wal` / `-shm` in the container | none at probe time |
+| `-wal` / `-shm` in the container | none before the probe. **The probe itself created them**, see the correction below |
 
 Reading:
 - The 309 MB is almost entirely high-water mark left by `DELETE` without `VACUUM`.
@@ -111,3 +111,18 @@ Reading:
 - An offline `VACUUM INTO` a copy would shrink the file to a few MB.
 
 **Not done:** owner D6 forbids deleting the file, and this audit does not VACUUM automatically. Proposal for the owner: during a maintenance window with the backend stopped, run `VACUUM INTO` a new file, verify it with this script, then swap it in. Keep the original as a backup.
+
+### Correction (2026-12-12): the 2026-12-11 probe was not write-free
+
+The production probe opened the SQLite files with `mode=ro`, not `mode=ro&immutable=1`. A `ls` on 2026-12-12 found sidecars whose timestamps match the probe:
+
+| File (container layer) | Size | mtime (UTC) | Cause |
+|---|---|---|---|
+| `/app/checkpoints.sqlite-wal` | 0 B | 2026-12-11 07:41:37 | created by the probe's read |
+| `/app/checkpoints.sqlite-shm` | 32 KB | 2026-12-11 07:42:08 | created by the probe's read |
+| `/app/memory/logs.sqlite-shm` | 32 KB | 2026-12-11 07:42:08 | updated by the probe's read |
+
+- The main database files are unchanged (`checkpoints.sqlite` mtime 2026-11-01, `logs.sqlite` 2026-12-07).
+- The host directory `/opt/memvid/data/memory` has no new checkpoint sidecar. The two checkpoint files live in the container layer and disappear when the container is recreated.
+- They were **not** deleted: deleting a `-shm` that a process may hold open is riskier than leaving an empty WAL index.
+- Every future production read must use `mode=ro&immutable=1`, or this script, which copies live-WAL databases to a temp dir. See `.playbook/known-issues.d/mr-r2-audit-checkpoint-report-wal.md`.

@@ -205,3 +205,16 @@ def test_old_checkpoint_resumes_without_new_keys(monkeypatch, tmp_path):
     out = resumed.invoke(Command(resume={"action": "approve"}), config=cfg)
     assert "evidence_set" not in out
     assert out["payload"]["answer"] == "generated answer"
+
+
+def test_non_canonical_stems_still_project(monkeypatch):
+    """Review agy P2-1: raw stems like "Doc Alpha.pdf" must not fail the sources check."""
+    from shared.source_id import canonical_source_stem
+    base_env(monkeypatch, RAG_EVIDENCE_SET="1")
+    g, _ = build(retriever_chunks=[StubChunk("alpha", "Doc Alpha.pdf", 1),
+                                   StubChunk("beta", "Doc Alpha.pdf", 2)])
+    out = run(g, init_state("q", authorized_scope=_scope("Doc Alpha.pdf")))
+    ev = out["evidence_set"]
+    assert ev is not None and ev["stage"] == "retrieval"
+    assert [i["source_stem"] for i in ev["items"]] == [canonical_source_stem(s) for s in out["retrieved_stems"]]
+    assert out["retrieved_stems"] == ["Doc Alpha.pdf", "Doc Alpha.pdf"]  # legacy keys untouched
