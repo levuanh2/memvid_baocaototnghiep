@@ -14,6 +14,7 @@ from typing import Any, Callable, List, Optional, Tuple
 from langgraph.graph import END, StateGraph
 
 from app.graphs.logger import _Timer, ctx_submit, log_node_event
+from app.graphs import local_trace as _local_trace
 from app.graphs.rag_adapters import HybridRetrieverAdapter, LegacyRerankerAdapter, LegacyMemoryAnswer
 from app.domains.auth import query_scope as _query_scope
 from app.graphs.sqlite_checkpointer import sqlite_saver_from_path
@@ -182,6 +183,13 @@ def build_query_graph(
     if retrieval_cache_put is None:
         def retrieval_cache_put(*a: Any, **k: Any) -> Any:
             return llm_cache.retrieval_put(*a, **k)
+    # PR-R3-10: local opt-in trace (RAG_LOCAL_TRACE=1 + RAG_LOCAL_TRACE_PATH). Read once at
+    # build time; off (the default) leaves the sink, the cache getter, every node and the
+    # compiled graph exactly as before.
+    _trace_on = _local_trace.enabled()
+    if _trace_on:
+        log_sink = _local_trace.tee_sink(log_sink)
+        retrieval_cache_get = _local_trace.wrap_retrieval_cache_get(retrieval_cache_get)
 
     def _usage_context(state: dict):
         from app.domains.usage import UsageReservationContext
@@ -1213,7 +1221,7 @@ def build_query_graph(
                             "payload": {"answer": None, "cancelled": True},
                             "current_node": ten}
             return fn(state)
-        return _chay
+        return _local_trace.wrap_node(ten, _chay) if _trace_on else _chay
 
     def _project_after(fn: Callable[[dict], dict], adapter: Any) -> Callable[[dict], dict]:
         def _run(state: dict) -> dict:
@@ -1342,7 +1350,6 @@ def build_query_graph(
     g.add_edge("Finalize", END)
     g.add_edge("ErrorHandler", END)
 
-    if checkpointer is not None:
-        return g.compile(checkpointer=checkpointer)
-    return g.compile()
+    compiled = g.compile(checkpointer=checkpointer) if checkpointer is not None else g.compile()
+    return _local_trace.TracedGraph(compiled) if _trace_on else compiled
 
