@@ -44,6 +44,8 @@ class QueryState(TypedDict):
     q: str
     selected_sources: list
     use_memory_tree: bool
+    authorized_scope: NotRequired[Optional[dict]]
+    evidence_set: NotRequired[Optional[dict]]
     # Conversation Context Layer (Phase B/C) — all optional so flag-off state is unchanged.
     conversation_context: NotRequired[Optional[dict]]  # structured recent context (source-scoped)
     source_context_hash: NotRequired[Optional[str]]      # cache bucket for the current scope
