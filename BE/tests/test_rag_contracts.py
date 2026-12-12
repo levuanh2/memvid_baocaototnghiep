@@ -125,3 +125,68 @@ def test_legacy_applied_scores_and_fallback_semantics():
     assert EvidenceSet.from_legacy_lists(scope(), legacy | {"rerank_status": "applied"}).to_legacy_lists() == legacy
     with pytest.raises(ValueError):
         EvidenceSet.from_legacy_lists(scope(), legacy | {"rerank_status": "fallback"})
+
+
+# ---- review agy (65d139bf) -----------------------------------------------------
+
+def test_scope_cannot_be_widened_by_dict_subclass_pickle_or_replace():
+    import copy, dataclasses, pickle
+    s = scope()
+    assert not hasattr(s, "__dict__")
+    with pytest.raises(TypeError):
+        class Wider(AuthorizedScope):
+            pass
+    for clone in (pickle.loads(pickle.dumps(s)), copy.copy(s), copy.deepcopy(s)):
+        assert clone == s and type(clone) is AuthorizedScope
+    with pytest.raises((ValueError, TypeError)):
+        dataclasses.replace(s, all_sources=True)
+
+
+def test_pickle_of_a_forged_payload_is_revalidated():
+    import pickle
+    s = scope(user_id="user-a", auth=True)
+    payload = pickle.dumps(s).replace(b"user-a", b"public")
+    with pytest.raises(ValueError):
+        pickle.loads(payload)
+
+
+def test_user_id_public_is_rejected():
+    with pytest.raises(ValueError):
+        AuthorizedScope.from_authorized("public", ["a.pdf"], all_sources=False, auth_protected=True)
+    with pytest.raises(ValueError):
+        AuthorizedScope.from_authorized(" Public ", ["a.pdf"], all_sources=False, auth_protected=False)
+
+
+def test_allows_rejects_non_string():
+    assert scope().allows(123) is False and scope().allows(None) is False
+
+
+def test_applied_status_requires_scores_and_scores_must_be_a_sequence():
+    s = scope()
+    base = EvidenceSet(s, (item(1),), "retrieval", None)
+    with pytest.raises(ValueError):
+        EvidenceSet(s, base.items, "rerank", "applied")
+    with pytest.raises(ValueError):
+        base.then_rerank([0], None, "applied")
+    with pytest.raises(TypeError):
+        base.then_rerank([0], {0: 0.5}, "applied")
+    legacy = base.to_legacy_lists() | {"rerank_status": "applied"}
+    with pytest.raises(ValueError):
+        EvidenceSet.from_legacy_lists(s, legacy)
+
+
+def test_duplicate_legacy_embedding_id_is_rejected():
+    s = scope()
+    a = item(1, legacy_embedding_id=7)
+    b = item(2, legacy_embedding_id=7)
+    with pytest.raises(ValueError):
+        EvidenceSet(s, (a, b), "retrieval", None)
+
+
+def test_legacy_projection_carries_status_and_round_trips():
+    s = scope()
+    base = EvidenceSet(s, (item(1), item(2)), "retrieval", None)
+    for ranked in (base.then_rerank([1, 0], [0.9, 0.2], "applied"), base.then_rerank([1, 0], None, "fallback")):
+        legacy = ranked.to_legacy_lists()
+        assert legacy["rerank_status"] == ranked.rerank_status
+        assert EvidenceSet.from_legacy_lists(s, legacy).to_legacy_lists() == legacy
