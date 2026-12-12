@@ -1,3 +1,5 @@
+> Continuation supersedes historical status below: see 10-PR-REVIEW-LEDGER.md and reports 16–18. PR301 stays Draft; PR302 is a separate versioned metric fix.
+
 # Cập nhật bàn giao sau kiểm tra quyền
 
 Ngày 2026-12-13 (Asia/Saigon). Người dùng yêu cầu kiểm tra lại quyền sau cấu hình kết nối.

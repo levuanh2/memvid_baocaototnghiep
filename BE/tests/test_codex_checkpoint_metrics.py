@@ -6,6 +6,7 @@ import sqlite3
 
 import pytest
 
+from evaluation import metrics as metrics_module
 from evaluation.metrics import bootstrap_ci, paired_bootstrap, retrieval_metrics
 from evaluation.scripts.f1_at_k import summarize_csv
 from scripts.checkpoint_lifecycle_report import _open_readonly
@@ -98,7 +99,8 @@ def test_bootstrap_seed_and_pairing_are_reproducible():
         paired_bootstrap([1.], [])
 
 
-@pytest.mark.xfail(strict=True, reason="EVAL-DUP-01: duplicate ranked IDs can inflate recall above 1")
+@pytest.mark.xfail(condition=getattr(metrics_module, "RETRIEVAL_METRIC_VERSION", "legacy") != "unique-credit-original-ranks-v2",
+                   strict=True, reason="EVAL-DUP-01: legacy duplicate ranked IDs inflate recall above 1")
 def test_duplicate_result_ids_cannot_inflate_recall():
     result = retrieval_metrics([7, 7, 7], {7}, 3)
     assert result["recall@3"] <= 1

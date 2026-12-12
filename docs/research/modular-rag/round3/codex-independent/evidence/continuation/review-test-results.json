@@ -1,0 +1,568 @@
+[
+  {
+    "label": "pr300-original-author",
+    "suites": [
+      {
+        "errors": "0",
+        "failures": "0",
+        "skipped": "0",
+        "tests": "27",
+        "time": "0.860"
+      }
+    ],
+    "testcases": [
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_global_postfilter_misses_doc_a",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_scoped_strategies_return_doc_a_not_doc_b[adaptive]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_scoped_strategies_return_doc_a_not_doc_b[subset]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_scoped_strategies_return_doc_a_not_doc_b[exact]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_scoped_matches_oracle_multi_source[adaptive]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_scoped_matches_oracle_multi_source[subset]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_scoped_matches_oracle_multi_source[exact]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_empty_scope_returns_nothing[global]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_empty_scope_returns_nothing[adaptive]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_empty_scope_returns_nothing[subset]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_empty_scope_returns_nothing[exact]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_idmap_external_ids[adaptive]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_idmap_external_ids[subset]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_idmap_external_ids[exact]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_subset_falls_back_to_exact_when_selector_unsupported",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_adaptive_bound_then_subset_fallback",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_unknown_strategy_env_uses_default",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_large_synthetic_corpus_recall_vs_oracle",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_lc_doc_a_returned_doc_b_excluded",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_lc_old_strategy_reproduces_ret01",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_lc_multi_source_and_alias",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_lc_missing_metadata_is_not_in_scope",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_lc_deleted_source_returns_nothing",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_lc_unscoped_corpus_path_unchanged",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_lc_snapshot_change_between_filter_and_map",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_lc_concurrent_store_replacement_never_leaks",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_legacy_idmap_doc_a_returned",
+        "outcome": "passed"
+      }
+    ]
+  },
+  {
+    "label": "pr300-original-independent",
+    "suites": [
+      {
+        "errors": "0",
+        "failures": "1",
+        "skipped": "0",
+        "tests": "11",
+        "time": "0.512"
+      }
+    ],
+    "testcases": [
+      {
+        "id": "tests.test_codex_pr300_acceptance::test_noncontiguous_ids_with_duplicate_vectors_and_ties[False-adaptive]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_pr300_acceptance::test_noncontiguous_ids_with_duplicate_vectors_and_ties[False-subset]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_pr300_acceptance::test_noncontiguous_ids_with_duplicate_vectors_and_ties[False-exact]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_pr300_acceptance::test_noncontiguous_ids_with_duplicate_vectors_and_ties[True-adaptive]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_pr300_acceptance::test_noncontiguous_ids_with_duplicate_vectors_and_ties[True-subset]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_pr300_acceptance::test_noncontiguous_ids_with_duplicate_vectors_and_ties[True-exact]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_pr300_acceptance::test_selector_and_numpy_have_a_declared_tie_difference",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_pr300_acceptance::test_live_metadata_filter_excludes_missing_and_deleted_rows",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_pr300_acceptance::test_lc_alias_and_empty_allowed_scope",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_pr300_acceptance::test_concurrent_index_reference_replacement_keeps_captured_snapshot",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_pr300_acceptance::test_final_lc_chunk_mapping_must_not_cross_scope",
+        "outcome": "failed"
+      }
+    ]
+  },
+  {
+    "label": "pr300-delta-all",
+    "suites": [
+      {
+        "errors": "0",
+        "failures": "0",
+        "skipped": "0",
+        "tests": "69",
+        "time": "0.823"
+      }
+    ],
+    "testcases": [
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_global_postfilter_misses_doc_a",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_scoped_strategies_return_doc_a_not_doc_b[adaptive]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_scoped_strategies_return_doc_a_not_doc_b[subset]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_scoped_strategies_return_doc_a_not_doc_b[exact]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_scoped_matches_oracle_multi_source[adaptive]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_scoped_matches_oracle_multi_source[subset]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_scoped_matches_oracle_multi_source[exact]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_empty_scope_returns_nothing[global]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_empty_scope_returns_nothing[adaptive]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_empty_scope_returns_nothing[subset]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_empty_scope_returns_nothing[exact]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_idmap_external_ids[adaptive]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_idmap_external_ids[subset]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_idmap_external_ids[exact]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_subset_falls_back_to_exact_when_selector_unsupported",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_adaptive_bound_then_subset_fallback",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_unknown_strategy_env_uses_default",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_large_synthetic_corpus_recall_vs_oracle",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_lc_doc_a_returned_doc_b_excluded",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_lc_old_strategy_reproduces_ret01",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_lc_multi_source_and_alias",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_lc_missing_metadata_is_not_in_scope",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_lc_deleted_source_returns_nothing",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_lc_unscoped_corpus_path_unchanged",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_lc_snapshot_change_between_filter_and_map",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_lc_concurrent_store_replacement_never_leaks",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_legacy_idmap_doc_a_returned",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_strategies_match_independent_full_scan[flat_l2]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_strategies_match_independent_full_scan[flat_ip]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_strategies_match_independent_full_scan[idmap_sparse]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_lc_stale_index_json_source_is_rechecked",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_mr_r3_scoped_faiss::test_legacy_idmap_non_positional_chunk_ids",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_pr300_acceptance::test_noncontiguous_ids_with_duplicate_vectors_and_ties[False-adaptive]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_pr300_acceptance::test_noncontiguous_ids_with_duplicate_vectors_and_ties[False-subset]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_pr300_acceptance::test_noncontiguous_ids_with_duplicate_vectors_and_ties[False-exact]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_pr300_acceptance::test_noncontiguous_ids_with_duplicate_vectors_and_ties[True-adaptive]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_pr300_acceptance::test_noncontiguous_ids_with_duplicate_vectors_and_ties[True-subset]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_pr300_acceptance::test_noncontiguous_ids_with_duplicate_vectors_and_ties[True-exact]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_pr300_acceptance::test_selector_and_numpy_have_a_declared_tie_difference",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_pr300_acceptance::test_live_metadata_filter_excludes_missing_and_deleted_rows",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_pr300_acceptance::test_lc_alias_and_empty_allowed_scope",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_pr300_acceptance::test_concurrent_index_reference_replacement_keeps_captured_snapshot",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_pr300_acceptance::test_final_lc_chunk_mapping_must_not_cross_scope",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_subset_matches_exact_with_no_scope_violations[distractors_40-snapshot0-query0-sources0-1]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_subset_matches_exact_with_no_scope_violations[distractors_1000-snapshot1-query1-sources1-1]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_subset_matches_exact_with_no_scope_violations[distractors_10000-snapshot2-query2-sources2-1]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_subset_matches_exact_with_no_scope_violations[multiple_sources-snapshot3-query3-sources3-2]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_subset_matches_exact_with_no_scope_violations[single_chunk-snapshot4-query4-sources4-2]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_subset_matches_exact_with_no_scope_violations[deleted-snapshot5-query5-sources5-2]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_subset_matches_exact_with_no_scope_violations[missing_metadata-snapshot6-query6-sources6-2]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_subset_matches_exact_with_no_scope_violations[duplicate_vectors-snapshot7-query7-sources7-2]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_subset_matches_exact_with_no_scope_violations[equal_distance-snapshot8-query8-sources8-2]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_subset_matches_exact_with_no_scope_violations[empty_scope-snapshot9-query9-sources9-2]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_subset_matches_exact_with_no_scope_violations[source_alias-snapshot10-query10-sources10-2]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_oracle_matches_real_faiss_allowed_subset[l2]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_oracle_matches_real_faiss_allowed_subset[ip]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_oracle_matches_real_faiss_allowed_subset[cosine]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_equal_distances_break_ties_by_chunk_id",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_fraction_adaptive_overfetch_does_not_guarantee_recall",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_scope_validation_negative_control",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_captured_snapshot_is_stable_during_replacement",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_real_legacy_retriever_recalls_allowed_chunk[40]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_real_legacy_retriever_recalls_allowed_chunk[1000]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_no_authorized_sources_never_means_global[0]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_no_authorized_sources_never_means_global[1]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_no_authorized_sources_never_means_global[10]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_nonfinite_or_empty_vectors_refused[vector0]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_nonfinite_or_empty_vectors_refused[vector1]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_nonfinite_or_empty_vectors_refused[vector2]",
+        "outcome": "passed"
+      }
+    ]
+  },
+  {
+    "label": "pr300-ret01-normal-tests",
+    "suites": [
+      {
+        "errors": "0",
+        "failures": "0",
+        "skipped": "0",
+        "tests": "2",
+        "time": "0.584"
+      }
+    ],
+    "testcases": [
+      {
+        "id": "tests.test_codex_scoped_oracle::test_real_legacy_retriever_recalls_allowed_chunk[40]",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_scoped_oracle::test_real_legacy_retriever_recalls_allowed_chunk[1000]",
+        "outcome": "passed"
+      }
+    ]
+  },
+  {
+    "label": "pr299-auth-on-off",
+    "suites": [
+      {
+        "errors": "0",
+        "failures": "1",
+        "skipped": "0",
+        "tests": "2",
+        "time": "1.013"
+      }
+    ],
+    "testcases": [
+      {
+        "id": "test_cont299_auth::test_offline_evaluation_isolated_from_host_auth_policy[false]",
+        "outcome": "passed"
+      },
+      {
+        "id": "test_cont299_auth::test_offline_evaluation_isolated_from_host_auth_policy[true]",
+        "outcome": "failed"
+      }
+    ]
+  },
+  {
+    "label": "pr299-delta-auth-on-off",
+    "suites": [
+      {
+        "errors": "0",
+        "failures": "1",
+        "skipped": "0",
+        "tests": "2",
+        "time": "1.071"
+      }
+    ],
+    "testcases": [
+      {
+        "id": "test_cont299_auth::test_offline_evaluation_isolated_from_host_auth_policy[false]",
+        "outcome": "passed"
+      },
+      {
+        "id": "test_cont299_auth::test_offline_evaluation_isolated_from_host_auth_policy[true]",
+        "outcome": "failed"
+      }
+    ]
+  },
+  {
+    "label": "auth-hitl-known-failures",
+    "suites": [
+      {
+        "errors": "0",
+        "failures": "3",
+        "skipped": "0",
+        "tests": "4",
+        "time": "4.584"
+      }
+    ],
+    "testcases": [
+      {
+        "id": "tests.test_codex_graph_auth_error_status::test_graph_403_never_publishes_official_aggregate",
+        "outcome": "failed"
+      },
+      {
+        "id": "tests.test_codex_graph_auth_error_status::test_raised_authorization_error_negative_control_invalidates_run",
+        "outcome": "passed"
+      },
+      {
+        "id": "tests.test_codex_hitl_singleflight::test_singleflight_cannot_publish_before_review[warm-cache]",
+        "outcome": "failed"
+      },
+      {
+        "id": "tests.test_codex_hitl_singleflight::test_singleflight_cannot_publish_before_review[waiting-follower]",
+        "outcome": "failed"
+      }
+    ]
+  }
+]

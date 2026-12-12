@@ -1,3 +1,5 @@
+> Continuation supersedes historical status below: see 10-PR-REVIEW-LEDGER.md and reports 16–18. PR301 stays Draft; PR302 is a separate versioned metric fix.
+
 # Independent QA — StudyMap Round 3
 
 > Cập nhật quyền: kết nối đã đăng được review COMMENT #6314644052 trên PR #299. Các ghi nhận 403 dưới đây mô tả lần bàn giao trước; xem HANDOFF-UPDATE.md cho trạng thái mới.

@@ -1,5 +1,6 @@
 """Synthetic oracle checks plus a real RET-01 reproduction (no model calls)."""
 from concurrent.futures import ThreadPoolExecutor
+import importlib.util
 from threading import Event
 
 import faiss
@@ -76,7 +77,8 @@ def test_captured_snapshot_is_stable_during_replacement():
 
 
 @pytest.mark.parametrize("n", [40, 1000])
-@pytest.mark.xfail(strict=True, reason="RET-01: baseline global FAISS truncates before scope filter")
+@pytest.mark.xfail(condition=importlib.util.find_spec("app.domains.retrieval.scoped_faiss") is None,
+                   strict=True, reason="RET-01 only on pre-PR300 base; normal passing regression once scoped search exists")
 def test_real_legacy_retriever_recalls_allowed_chunk(tmp_path, monkeypatch, n):
     from app.domains.retrieval import hybrid
     from app.domains.retrieval.hybrid import HybridRetriever, RetrievedChunk

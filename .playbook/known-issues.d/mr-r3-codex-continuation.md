@@ -1,0 +1,3 @@
+# Round3 Codex independent continuation
+
+PR299-EVAL-AUTH remains P1 on bf997b6a: auth-on evaluation fails; global auth must remain unchanged. EVAL-GRAPH-AUTH-01: graph403 becomes successful retrieval miss/aggregate. HITL-SF-01: route single-flight cache/follower finalize outside ReviewGate (production HITL remains OFF). Strict synthetic reproductions and negative controls in PR301. PR300-MAPPING-01 is fixed and independently approved on3e083b03; both RET-01 cases pass normally there. Duplicate-ID metrics have separate Draft PR302 with unique-credit-original-ranks-v2 and explicit legacy replay. No production application files changed by QA.

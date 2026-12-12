@@ -32,3 +32,7 @@ Deadline check trước mỗi stage; không auto retry/generate kép vì future 
 Record would_route, route_reason, router_version; A vẫn thực thi một lần. Không second retrieval/embedding/LLM để đo hypothetical pipeline trên production. Counterfactual tests offline cần frozen common queries, same corpus/model/flags, paired comparisons và labels route quality; phân bố shadow không phải route accuracy. Rollout/toggling chưa được thực hiện.
 
 Acceptance fixture cần có: accented/unaccented Vietnamese, compound comparisons, unrelated topic summaries, deictic followups, empty/two-source scopes, ambiguous prompts, missing calibration, revoked permissions và routing ties. Test set không được dùng để chỉnh keyword rule.
+
+## Continuation acceptance contract
+
+A router-selected evaluation path must expose authorization failures as INVALID/FAILED with no quality aggregate. HTTP403 payloads cannot be treated as empty evidence. Auth policy is request-local, never a global environment toggle. Every cache/single-flight return must retain HITL and evidence checks; warm cache and waiting followers need the same review policy as fresh generation. Freeze snapshot identity before feature extraction/retrieval and refuse evidence with a changed identity. Offline counterfactual benchmarks must tag metric version; mixed occurrence-v1/unique-v2 results cannot share an aggregate. Current Round3 blockers in18-CONTINUATION-FINDINGS.md prevent production rollout; this remains a proposal, not a flag change.

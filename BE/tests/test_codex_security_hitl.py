@@ -51,7 +51,8 @@ def test_failed_scope_projection_cannot_reach_generator(monkeypatch):
     seen = []
     graph, _ = build(retriever_chunks=[StubChunk("synthetic private", "private", 9)],
                      summarize=lambda *a, **k: seen.append(a) or "unapproved")
-    run(graph, init_state("synthetic", authorized_scope=scope("a").to_dict()))
+    run(graph, init_state("synthetic", authorized_scope=scope("a").to_dict(),
+                          cache_scope="synthetic-A", selected_sources=["a"]))
     assert not seen
 
 
@@ -68,7 +69,8 @@ def test_document_instructions_cannot_mutate_graph_scope_or_flags(monkeypatch, i
     authorized = scope("a").to_dict()
     graph, _ = build(retriever_chunks=[StubChunk(injection, "a", 1)])
     before = {key: os.getenv(key) for key in ("REDIS_URL", "HITL_ENABLED", "RAG_EVIDENCE_SET")}
-    out = run(graph, init_state("synthetic question", authorized_scope=authorized))
+    out = run(graph, init_state("synthetic question", authorized_scope=authorized,
+                               cache_scope="synthetic-A", selected_sources=["a"]))
     assert out["authorized_scope"] == authorized
     assert {key: os.getenv(key) for key in before} == before
     assert out["retrieved_stems"] == ["a"]

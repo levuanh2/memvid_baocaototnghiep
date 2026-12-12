@@ -1,3 +1,5 @@
+> Continuation supersedes historical status below: see 10-PR-REVIEW-LEDGER.md and reports 16–18. PR301 stays Draft; PR302 is a separate versioned metric fix.
+
 # test(round3): independent scoped retrieval oracle and adversarial QA
 
 Target: `integ/modular-rag`. Head branch: `codex/mr-r3-independent-qa`. Base: `62673b2d1c5c4196e164e45b7d53291328bc8e33`.

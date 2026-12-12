@@ -1,14 +1,18 @@
-# PR review ledger
+# PR review ledger — continuation
 
-> Cập nhật quyền: kết nối đã đăng được review COMMENT #6314644052 trên PR #299. Các ghi nhận 403 dưới đây mô tả lần bàn giao trước; xem HANDOFF-UPDATE.md cho trạng thái mới.
+Reviewer identity: **Codex independent QA**. All reviews are exact-SHA point-in-time results. Shared account prevents formal APPROVE/REQUEST_CHANGES: posted COMMENTs explicitly carry technical verdicts, and are neither GitHub approval nor blocking review. Claude must resolve technical blockers before merge. Codex-authored #301/#302 require Claude or agy independent review.
 
-Review là điểm thời gian; không tái dùng khi SHA đổi. Không approve PR do Codex viết. Không tự merge PR của Claude.
+Base for every reviewed head below: `62673b2d1c5c4196e164e45b7d53291328bc8e33`.
 
-| PR | Exact head | Exact base | Verdict code review | Trạng thái đăng GitHub |
-|---|---|---|---|---|
-| #298 | `5a30d5967ffeb0503d7acca8843cdc5fe885b98f` | `62673b2d1c5c4196e164e45b7d53291328bc8e33` | APPROVE, CI thực tế còn pending lúc ghi nhận | Chưa đăng: quyền write không khả dụng |
-| #299 | `f961f59a7a58af037b6187f77235503e79646e24` | `62673b2d1c5c4196e164e45b7d53291328bc8e33` | REQUEST_CHANGES — P1 PR299-EVAL-AUTH | Attempt trả 403 |
+| PR | Exact head | Technical verdict | Posted review |
+|---|---|---|---|
+| #298 | `30709b51ad00842a735a4c9586434248342269c5` | APPROVE code; exact integrated push CI remains unobserved | [6314698936](https://github.com/levuanh2/memvid_baocaototnghiep/pull/298#pullrequestreview-6314698936) |
+| #299 | `bf997b6a4bfdb4aaa9ccc6c39ed6f7ea0bb07326` | REQUEST_CHANGES, PR299-EVAL-AUTH | [6314736859](https://github.com/levuanh2/memvid_baocaototnghiep/pull/299#pullrequestreview-6314736859) |
+| #300 | `f421d5b2` (historical; full SHA in raw benchmark) | REQUEST_CHANGES, PR300-MAPPING-01 | [6314693623](https://github.com/levuanh2/memvid_baocaototnghiep/pull/300#pullrequestreview-6314693623) |
+| #300 | `3e083b0356bddccb35020af299e6685983e2ab2f` | APPROVE, mapping fix reproduced; 69 tests | [6314736507](https://github.com/levuanh2/memvid_baocaototnghiep/pull/300#pullrequestreview-6314736507) |
+| #301 | continuation on Codex QA branch | Draft, independent reviewer required | No self approval |
+| #302 | `d886b1bfafab0ccd8bc42513ca0797590fde43ca` | Draft metric fix, 34 passed / 1 skipped | No self approval |
 
-Chi tiết scope/files/tests/reproduction/limits ở `review/PR298-5a30d596.md` và `review/PR299-f961f59a.md`. PR #285–#297 đã đọc metadata và hồ sơ review tại integration; verification mới không phải formal reapproval các PR đã authored bởi Codex trước đây.
+#298: 11 gate tests and 78 independent negative controls (13 required jobs x failure/cancelled/skipped x main/integration) reject bad outcomes; deploy guards survive mutations. Integration concurrency group is separate from main even for same SHA. Deployment is restricted to push/main. Required jobs lack conditional skip paths and continue-on-error gate weakening. At review, PR-event run 49010519669 had jobs running; the integrated push SHA does not yet exist on integration, so do not claim runtime verification of that future commit. Owner must integrate through normal process and inspect every required job on its exact SHA. No merge or branch-protection changes were performed.
 
-Theo dõi liên tục ngoài phiên này chưa được thiết lập. Cần fetch và kiểm open PR / delta mới trước bước tiếp theo; không giả định tác giả đã đọc thông báo vì comment/review đều bị từ chối.
+Earlier review/access history remains in original review files. Those historical status paragraphs are superseded by this ledger and 16–18 continuation reports.
