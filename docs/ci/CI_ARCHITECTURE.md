@@ -27,6 +27,12 @@ Three distinct tiers, not one undifferentiated pipeline:
   the full required gate always runs unconditionally on `main`. `deploy.yml`
   (`workflow_run`-triggered off `CI`'s completion, gated on
   `conclusion == 'success'`) then actually ships the change — see §8.
+- **Integration-branch CI** (`ci.yml`, on `push` to `integ/modular-rag`, Round 3
+  PR-R3-01): the same full run as `main` (`github.ref == 'refs/heads/integ/modular-rag'`
+  escape hatch in every `if:`), one concurrency group per SHA, so every merged
+  integration commit gets its own CI evidence. It never deploys: `deploy.yml` triggers
+  on `branches: [main]` only, its job `if:` requires `head_branch == 'main'`, and
+  `scripts/deploy_gate.sh` rejects `branch_not_main`.
 - **Scheduled/manual** (`live-integration.yml`): live FPT/EC2 provider
   health, weekly cron + `workflow_dispatch`. Never blocks a PR or a deploy
   — see §5.
@@ -110,6 +116,7 @@ graph TD
 
 | Trigger / Context | Path Filter Behavior |
 | :--- | :--- |
+| **Push to `integ/modular-rag`** | **Full Matrix Always**, same as `main`, but no deploy follows (§1). |
 | **Push to `main`** | **Full Matrix Always**: every job's `if:` has `github.ref == 'refs/heads/main' \|\| ...` — every check runs unconditionally, including `e2e-critical`. |
 | **Frontend-only PR** (`FE/**`) | Runs: `frontend-tests`, `frontend-build`, `e2e-critical` (needs `frontend` OR `backend` OR `shared`), `security-and-static`. Skips: `backend-contracts-and-unit`, `backend-integration-and-smoke`, `docker-build-test`/`docker-compose-run-test` (shared-path only). |
 | **Backend-only PR** (`BE/**`, `scripts/**`) | Runs: `backend-contracts-and-unit`, `backend-integration-and-smoke`, `e2e-critical`, `security-and-static`. Skips: `frontend-tests`/`frontend-build` (unless `shared` also changed). |
@@ -258,7 +265,8 @@ still passed. See `.playbook/known-issues.md`.
 
 `REQUIRED_WHEN` / `ALWAYS` in `scripts/ci_required_gate.py` mirror each job's `if:`. The
 self-test compares them with `ci.yml`: every job is listed in `ci-success.needs`; each
-conditional job's `if:` is **exactly** `github.ref == 'refs/heads/main' || <one
+conditional job's `if:` is **exactly** `github.ref == 'refs/heads/main' ||
+github.ref == 'refs/heads/integ/modular-rag' || <one
 needs.detect-changes.outputs.X == 'true' per modelled output>` (any other operand, such as
 `|| true`, `|| github.actor == …` or an `&&`, fails); always-on jobs have no `if:`/`needs:`;
 no job `needs:` a job with a narrower condition. A job whose condition cannot be written in
