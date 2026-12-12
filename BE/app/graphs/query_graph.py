@@ -147,6 +147,11 @@ def build_query_graph(
     # còn gọi `retrieve_bm25_only`/`retrieve_faiss_only`. Nợ có sẵn, ghi ở .playbook.
     retriever: Retriever,
     da_huy: Callable[[str], bool] | None = None,
+    # Round 2 PR-1c: hai pha Memory Tree. Có cả hai thì chỉ PHA TÌM chạy dưới hạn
+    # MEMORY_TREE_TIMEOUT; pha sinh chạy đúng một lần sau khi cổng chọn Memory Tree.
+    # Thiếu (test cũ, caller cũ) thì dùng `query_with_memory_tree` một phát như trước.
+    find_memory_candidates: Callable[..., Any] | None = None,
+    answer_from_memory: Callable[..., Any] | None = None,
 ) -> Any:
     """
     LangGraph Query pipeline:
@@ -328,22 +333,59 @@ def build_query_graph(
                 )
 
             mem_result = None
-            try:
-                # ctx_submit: propagate LLM counter (Phase 0) vào thread của pool.
-                mem_result = run_with_timeout(_query_mem, MEMORY_TREE_TIMEOUT, propagate_ctx=True)
-            except TimeoutError:
-                log_node_event(state["job_id"], "RetrieveMemory", "timeout", t.ms(), {"timeout_sec": MEMORY_TREE_TIMEOUT})
-                return {**state, "progress": 15, "current_node": "RetrieveMemory", "error": None}
+            route_info: dict = {}
+            if find_memory_candidates is not None and answer_from_memory is not None:
+                # Pha 1 (embedding + FAISS, không LLM) dưới hạn giờ. Quá hạn ở đây chưa có
+                # lượt sinh nào bị bỏ rơi, nên hybrid phía sau không sinh trùng.
+                try:
+                    cand = run_with_timeout(
+                        lambda: find_memory_candidates(
+                            state["q"], selected_sources=state.get("selected_sources") or []),
+                        MEMORY_TREE_TIMEOUT, propagate_ctx=True)
+                except TimeoutError:
+                    log_node_event(state["job_id"], "RetrieveMemory", "timeout", t.ms(),
+                                   {"timeout_sec": MEMORY_TREE_TIMEOUT, "phase": "candidates"})
+                    return {**state, "progress": 15, "current_node": "RetrieveMemory", "error": None}
+                if not cand:
+                    route_info = {"route": "hybrid", "route_reason": "no_memory_candidates"}
+                else:
+                    route_info = {"route": cand.get("route"), "route_reason": cand.get("route_reason"),
+                                  "query_type": cand.get("query_type"),
+                                  "best_similarity": round(float(cand.get("best_similarity") or 0.0), 4)}
+                    if cand.get("route") == "memory":
+                        # Pha 2: đúng một lượt sinh, không bọc thêm hạn giờ (provider có
+                        # timeout riêng). Lỗi ở đây rơi xuống except cuối node -> hybrid.
+                        mem_result = _call_with_usage(
+                            answer_from_memory, state["q"], cand,
+                            state=state, attempt_id="query-memory-answer:0")
+            else:
+                try:
+                    # ctx_submit: propagate LLM counter (Phase 0) vào thread của pool.
+                    mem_result = run_with_timeout(_query_mem, MEMORY_TREE_TIMEOUT, propagate_ctx=True)
+                except TimeoutError:
+                    log_node_event(state["job_id"], "RetrieveMemory", "timeout", t.ms(), {"timeout_sec": MEMORY_TREE_TIMEOUT})
+                    return {**state, "progress": 15, "current_node": "RetrieveMemory", "error": None}
 
             if mem_result and isinstance(mem_result, dict) and (mem_result.get("answer") or "").strip():
                 if state.get("processing_message"):
                     mem_result["processing_message"] = state["processing_message"]
-                log_node_event(state["job_id"], "RetrieveMemory", "ok", t.ms(), {"hit": True})
-                return {**state, "payload": mem_result, "status_code": 200,
+                log_node_event(state["job_id"], "RetrieveMemory", "ok", t.ms(), {"hit": True, **route_info})
+                # GEN-01: bằng chứng của Memory Tree đi vào cùng các list song song mà
+                # `_attach_evidence` đọc, để FE hiện đúng đoạn đã dùng thay vì không gì cả.
+                ev = [e for e in (mem_result.get("evidence") or []) if isinstance(e, dict)]
+                ev_patch: dict = {}
+                if ev:
+                    stems = [str(e.get("stem") or "") for e in ev]
+                    ev_patch = {
+                        "retrieved_chunks": [str(e.get("text") or "") for e in ev],
+                        "retrieved_stems": stems,
+                        "retrieved_sources": list(dict.fromkeys(s for s in stems if s)),
+                    }
+                return {**state, "payload": mem_result, "status_code": 200, **ev_patch,
                         "retrieved_chunk_ids": list(mem_result.get("evidence_chunk_ids") or []),
                         "runtime_path": "memory_tree", "done": True, "progress": 15, "current_node": "RetrieveMemory"}
 
-            log_node_event(state["job_id"], "RetrieveMemory", "ok", t.ms(), {"hit": False})
+            log_node_event(state["job_id"], "RetrieveMemory", "ok", t.ms(), {"hit": False, **route_info})
             return {**state, "progress": 15, "current_node": "RetrieveMemory", "error": None}
         except Exception as e:
             # memory tree l\u1ed7i th\u00ec fallback FAISS, kh\u00f4ng fail to\u00e0n pipeline

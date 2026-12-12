@@ -76,6 +76,8 @@ from services.summary.pipeline import schema as summary_schema
 from app.domains.memory.tree import (
     build_memory_tree_for_sources,
     query_with_memory_tree,
+    find_memory_candidates,
+    answer_from_memory_candidates,
     delete_memory_tree_by_source,
     rebuild_memory_index,
     _normalize_video_stem,
@@ -1981,6 +1983,8 @@ _graphs = _build_graphs(
     query_da_huy=_query_da_huy,
     summarize_results=summarize_results,
     query_with_memory_tree=query_with_memory_tree,
+    find_memory_candidates=find_memory_candidates,
+    answer_from_memory=answer_from_memory_candidates,
     retriever=RETRIEVER,
     collect_mindmap_input=collect_mindmap_input,
     mindmap_pipeline=_get_mindmap_pipeline(),
