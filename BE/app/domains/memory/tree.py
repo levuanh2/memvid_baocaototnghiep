@@ -1,6 +1,8 @@
 import json
+import logging
 import os
 import re
+import threading
 import unicodedata
 from dataclasses import dataclass, asdict
 from datetime import datetime, timezone
@@ -14,6 +16,8 @@ from app.domains.vectorstore.store import MODEL_NAME
 from app.domains.vectorstore.embedding_utils import normalize_embeddings_array, safe_stack_vectors
 from shared.config import DEFAULT_LOCAL_MODEL
 from shared.source_id import canonical_source_stem
+
+logger = logging.getLogger(__name__)
 try:
     from shared.env_loader import load_project_env
     load_project_env(override=False)
@@ -707,6 +711,12 @@ def _rebuild_memory_index(trees: List[Dict[str, Any]]) -> None:
         "embedding_model_name": current_model,
         "embedding_dim": current_dim,
     }
+    # Bộ ba danh tính thật (provider, model, strategy) — để lần nạp sau so được, thay vì
+    # chỉ tin nhãn `embedding_model_name` lấy từ biến môi trường (có thể sai).
+    try:
+        meta_obj["embedding_identity"] = _current_embedding_identity()
+    except Exception:
+        pass
     with open(MEMORY_INDEX_META_PATH, "w", encoding="utf-8") as f:
         json.dump(meta_obj, f, ensure_ascii=False, indent=2)
     logger.info("[memory_index] saved: dim=%d vectors=%d", dim, len(vectors))
@@ -721,11 +731,39 @@ def rebuild_memory_index() -> None:
     _rebuild_memory_index(trees)
 
 
+def _current_embedding_identity() -> Dict[str, str]:
+    """Danh tính không gian vector hiện tại (provider, model, strategy) — cùng nguồn với
+    `index.json` của chunk index. KHÔNG gọi embedding: chỉ đọc cấu hình."""
+    from app.clients.llm_factory import embedding_identity
+
+    return dict(embedding_identity())
+
+
+_DIM_BY_IDENTITY: Dict[tuple, int] = {}
+_DIM_LOCK = threading.Lock()
+
+
 def _get_current_embedding_dim() -> int:
-    """Lấy embedding dimension thực tế từ model hiện tại (tránh hard-code)."""
+    """Số chiều của model hiện tại — đo MỘT lần cho mỗi danh tính embedding trong tiến trình.
+
+    Bản cũ encode "dimension_check" ở MỖI lần gọi, và `_load_memory_index` gọi nó ở MỖI
+    câu hỏi Memory Tree mà không dùng kết quả. Với FPT đó là một lượt gọi API trả phí cho
+    mỗi câu hỏi. Số chiều không đổi khi danh tính không đổi, nên ghi nhớ theo danh tính."""
+    try:
+        ident = _current_embedding_identity()
+        key = tuple(str(ident.get(k) or "") for k in
+                    ("embedding_provider", "embedding_model_name", "embedding_strategy"))
+    except Exception:
+        key = ("?", _get_current_model_name(), "?")
+    with _DIM_LOCK:
+        if key in _DIM_BY_IDENTITY:
+            return _DIM_BY_IDENTITY[key]
     model = _require_mem_model()
     dummy = model.encode(["dimension_check"], convert_to_numpy=True, show_progress_bar=False)
-    return int(dummy.shape[1])
+    dim = int(dummy.shape[1])
+    with _DIM_LOCK:
+        _DIM_BY_IDENTITY[key] = dim
+    return dim
 
 
 def _get_current_model_name() -> str:
@@ -733,44 +771,99 @@ def _get_current_model_name() -> str:
     return os.environ.get("EMBEDDING_MODEL_NAME", MODEL_NAME)
 
 
+_IDENTITY_KEYS = ("embedding_provider", "embedding_model_name", "embedding_strategy")
+
+# Trạng thái danh tính của memory index lần nạp gần nhất — để trace/health đọc.
+#   verified : meta có đủ bộ ba danh tính và khớp danh tính hiện tại.
+#   mismatch : meta có đủ bộ ba và KHÁC → không dùng index (Memory Tree trả None, câu hỏi
+#              đi đường hybrid). KHÔNG tự rebuild từ đường query: rebuild tốn embedding.
+#   unknown  : meta cũ chỉ có nhãn `embedding_model_name` (index production hiện tại ghi
+#              nhãn MiniLM dù vector là FPT 1024 chiều). Không đủ để kết luận khớp hay lệch,
+#              nên giữ NGUYÊN phép so nhãn cũ, không gán lại nhãn chỉ vì số chiều trùng.
+MEMORY_INDEX_IDENTITY_STATUS = "unknown"
+
+_MEM_INDEX_CACHE: Dict[str, Any] = {"sig": None, "value": (None, None)}
+_MEM_INDEX_LOCK = threading.Lock()
+
+
+def _file_sig(path: Path):
+    st = os.stat(path)
+    return (st.st_mtime_ns, st.st_size)
+
+
 def _load_memory_index():
     """
-    Load memory index với validation model/dim.
-    Nếu mismatch thì bỏ qua (return None) để trigger rebuild.
+    Load memory index với validation danh tính.
+    Mismatch → (None, None): Memory Tree không trả lời, câu hỏi đi đường hybrid.
+
+    Nạp lại chỉ khi `memory_index.{faiss,json}` đổi (mtime_ns + size); trước đây đọc lại cả
+    FAISS lẫn JSON ở mỗi câu hỏi.
     """
     if os.getenv("SKIP_MODEL_LOAD") == "1":
         return None, None
     if not MEMORY_INDEX_PATH.exists() or not MEMORY_INDEX_META_PATH.exists():
         return None, None
     try:
+        ident = _current_embedding_identity()
+    except Exception:
+        ident = {}
+    try:
+        sig = (_file_sig(MEMORY_INDEX_PATH), _file_sig(MEMORY_INDEX_META_PATH),
+               _get_current_model_name(), tuple(sorted(ident.items())))
+    except OSError:
+        return None, None
+    with _MEM_INDEX_LOCK:
+        if _MEM_INDEX_CACHE["sig"] == sig:
+            return _MEM_INDEX_CACHE["value"]
+    value = _load_memory_index_uncached(ident)
+    with _MEM_INDEX_LOCK:
+        _MEM_INDEX_CACHE["sig"] = sig
+        _MEM_INDEX_CACHE["value"] = value
+    return value
+
+
+def _load_memory_index_uncached(ident: Dict[str, str]):
+    global MEMORY_INDEX_IDENTITY_STATUS
+    try:
         index = faiss.read_index(str(MEMORY_INDEX_PATH))
         with open(MEMORY_INDEX_META_PATH, encoding="utf-8") as f:
             meta = json.load(f)
-        
+
         stored_dim = meta.get("dim", 0)
+
+        # Check dimension mismatch (meta tự mâu thuẫn với chính file FAISS).
+        if stored_dim and stored_dim != index.d:
+            logger.warning("[memory_index] meta dim=%s != faiss dim=%s → bỏ qua index",
+                           stored_dim, index.d)
+            return None, None
+
+        stored_ident = meta.get("embedding_identity")
+        if isinstance(stored_ident, dict) and all(stored_ident.get(k) for k in _IDENTITY_KEYS):
+            if ident and all(ident.get(k) for k in _IDENTITY_KEYS):
+                same = all(str(stored_ident[k]) == str(ident[k]) for k in _IDENTITY_KEYS)
+                MEMORY_INDEX_IDENTITY_STATUS = "verified" if same else "mismatch"
+                if not same:
+                    logger.warning(
+                        "[memory_index] identity mismatch: index=%s current=%s → không dùng "
+                        "Memory Tree (không tự rebuild)", stored_ident, ident)
+                    return None, None
+                return index, meta
+            MEMORY_INDEX_IDENTITY_STATUS = "unknown"
+        else:
+            MEMORY_INDEX_IDENTITY_STATUS = "unknown"
+
+        # Meta cũ (chưa có bộ ba danh tính): giữ đúng hành vi trước đây — so nhãn model.
         stored_model = meta.get("embedding_model_name", "")
         current_model = _get_current_model_name()
-        current_dim = _get_current_embedding_dim()
-        
-        # Check dimension mismatch
-        if stored_dim and stored_dim != index.d:
-            print(
-                f"[MEMORY] Dimension mismatch: index có {index.d}, model yêu cầu {stored_dim}. "
-                f"Sẽ rebuild memory_index."
-            )
-            return None, None
-        
-        # Check model name mismatch
         if stored_model and stored_model != current_model:
-            print(
-                f"[MEMORY] Model mismatch: index dùng '{stored_model}', "
-                f"hiện tại là '{current_model}'. Sẽ rebuild memory_index."
-            )
+            logger.warning(
+                "[memory_index] model label mismatch: index='%s' current='%s' → bỏ qua index",
+                stored_model, current_model)
             return None, None
-        
+
         return index, meta
     except Exception as exc:
-        print(f"⚠️ Không thể đọc memory_index: {exc}")
+        logger.warning("[memory_index] không đọc được: %s", exc)
         return None, None
 
 
