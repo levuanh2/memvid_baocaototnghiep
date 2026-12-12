@@ -6,3 +6,8 @@
 - **Root cause:** a WAL database must be opened through one path by every process; a single-file bind mount gives it two.
 - **Not changed here:** `scripts/backup.sh` and the compose file (backup and release gates are out of Round 3 scope). Options for the owner are in `docs/research/modular-rag/round3/CHECKPOINT-RUNBOOK.md` section 8: stop the backend before backing up the checkpoint DB, back it up inside the backend container, or bind-mount the directory instead of the file.
 - **Prevention:** a "consistent snapshot" claim must name which process's WAL it reads; test it across two processes, not with two connections in one process (in one process SQLite shares lock state per inode and fails differently, with `disk I/O error`).
+
+Review fixes (PR #304): `backup --immutable` now refuses an input with a non-empty `-wal`
+(it used to exit 0 with the WAL frames dropped), and the production-path refusal also
+covers `DATA_DIR/memory/checkpoints.sqlite`, `BE_ROOT/memory/checkpoints.sqlite` and hard
+links to every production path.

@@ -383,6 +383,23 @@ def test_immutable_open_never_claims_wal_state(wal_copy, capsys, tmp_path):
     assert code in (cl.EXIT_REFUSED, cl.EXIT_ERROR)
     assert not (tmp_path / "o.sqlite").exists()
     assert _dir_state(dst.parent) == before
+    # backup refuses the same combination (review P2-1, PR #304).
+    code, rep = _run(capsys, "backup", dst, "--immutable", "--output", tmp_path / "b.sqlite")
+    assert code == cl.EXIT_REFUSED
+    assert not (tmp_path / "b.sqlite").exists()
+    assert _dir_state(dst.parent) == before
+
+
+@pytest.mark.parametrize("rel", ["checkpoints.sqlite", "memory/checkpoints.sqlite"])
+def test_refuses_data_dir_layout_paths(rel, tmp_path, monkeypatch):
+    target = tmp_path / "data" / rel
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b"")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    assert cl.production_reason(target)
+    link = tmp_path / "link.sqlite"
+    os.link(target, link)
+    assert cl.production_reason(link)
 
 
 def test_main_file_copy_without_wal_misses_committed_rows(wal_copy, capsys):

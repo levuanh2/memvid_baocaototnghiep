@@ -97,10 +97,13 @@ class Refused(Exception):
 
 def _app_default_paths() -> list[Path]:
     """Where the running app would open its checkpointer (query_graph.py: DATA_DIR/checkpoints.sqlite)."""
-    out = [BE_ROOT / "checkpoints.sqlite"]
+    out = [BE_ROOT / "checkpoints.sqlite", BE_ROOT / "memory" / "checkpoints.sqlite"]
     data_dir = (os.environ.get("DATA_DIR") or "").strip()
     if data_dir:
-        out.append(Path(data_dir) / "checkpoints.sqlite")
+        # scripts/_lib.sh backs up DATA_DIR/memory/checkpoints.sqlite (review P2-2, PR #304).
+        out += [Path(data_dir) / "checkpoints.sqlite", Path(data_dir) / "memory" / "checkpoints.sqlite"]
+    # Hard links to a production file are refused too: check every production path.
+    out += [Path(p) for p in _PRODUCTION_FILES]
     return out
 
 
@@ -650,6 +653,11 @@ def run_apply(src: Source, report: dict[str, Any], s: Structure, plan: Plan, out
 
 def run_backup(src: Source, report: dict[str, Any], out: Path, method: str) -> int:
     _check_output(out, src.path)
+    if src.mode == "immutable" and src.wal["present"] and src.wal["size_bytes"]:
+        # Same rule as apply (review P2-1, PR #304): a backup that silently drops committed
+        # WAL frames is not a backup.
+        raise Refused("backup with --immutable on an input that has a non-empty -wal would drop "
+                      "committed WAL frames; run without --immutable")
     if src.hot_journal:
         raise Refused("input has a non-empty -journal; take a clean copy first")
     if method == "vacuum-into":

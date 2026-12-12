@@ -84,7 +84,7 @@ Exit codes: `0` ok, `1` error or failed integrity check, `2` refused, `3` apply 
 |---|---|---|
 | no `-wal`, or an empty one | `mode=ro&immutable=1` on the input; nothing is created beside it | `null` (no WAL to see) |
 | non-empty `-wal` | copy DB + `-wal` into a private temp dir, refuse if either changes during the copy, open the copy | `true`, and `freshness` says it is a point-in-time copy, current only if nothing was writing |
-| non-empty `-wal` with `--immutable` | `mode=ro&immutable=1` on the input | `false`, `freshness: "NOT latest: immutable=1 ignores the -wal"`, plus a note; `apply` refuses this combination |
+| non-empty `-wal` with `--immutable` | `mode=ro&immutable=1` on the input | `false`, `freshness: "NOT latest: immutable=1 ignores the -wal"`, plus a note; `apply` and `backup` refuse this combination |
 
 ## 4. Why file copies and `immutable=1` are not consistent snapshots
 
