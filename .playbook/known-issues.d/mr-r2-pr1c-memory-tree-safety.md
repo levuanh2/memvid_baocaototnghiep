@@ -1,0 +1,31 @@
+# Round 2 PR-1c — Memory Tree answered every question, cited stale evidence, and generated twice on timeout (2026-12-11)
+
+Source: Modular RAG Round 1 audit (INV-01, GEN-01; `docs/research/modular-rag/`, PR #284).
+Regression tests: `BE/tests/test_mr_pr1c_memory_tree_safety.py` (10 of 11 fail on `dd3427e1`).
+
+## INV-01 — Memory Tree had no relevance gate (P0)
+
+- **Symptom:** Memory Tree is the first path tried in production. It answered any question for which FAISS returned a node of an allowed source. FAISS always returns a nearest node, so "Thủ đô của Pháp là gì?" asked against a Python document was answered from the Python document's summary.
+- **Root cause:** `query_with_memory_tree` computed `1/(1+d)` and sorted by it, but never compared it with anything. The squared L2 distance has no fixed scale across embedding models, so no constant threshold would have been right either.
+- **Fix:**
+  - `find_memory_candidates` (no LLM) is separated from `answer_from_memory_candidates` (one LLM call);
+  - `memory_route_decision` decides between Memory Tree and hybrid before any LLM call:
+    - with a calibrated threshold (`MEMORY_TREE_MIN_SIMILARITY` plus `MEMORY_TREE_THRESHOLD_IDENTITY` equal to the current embedding identity), similarity ≥ threshold goes to Memory Tree;
+    - uncalibrated (today), only overview/main_points questions go to Memory Tree. Detail, fact, how, why and compare go to hybrid + rerank;
+    - `MEMORY_TREE_ROUTE_POLICY=legacy` is the rollback switch;
+  - `scripts/calibrate_memory_threshold.py` measures the threshold on a labelled dev fixture: lowest cut with precision ≥ 0.95 and at least 5 accepted questions.
+- **Classifier fix included:** "Tài liệu này nói về gì?" was classified `fact`. Under the conservative gate that would have sent the most common overview question to hybrid. "nói về (gì|cái gì|điều gì|…)" now classifies as `overview`.
+- **Cost note:** questions moved to hybrid add one FPT rerank call and no extra LLM call. Hybrid embeds the query once; Memory Tree also embedded it once.
+
+## GEN-01 — Memory Tree evidence was not checked or shown
+
+- **Root cause:** `chunk_refs` are frozen when the tree is built. After a reindex or delete, an id can point at a chunk of another document, and it was loaded and cited as if it belonged to the selected source. The graph put only `retrieved_chunk_ids` into state, so `_attach_evidence` showed no evidence for Memory Tree answers.
+- **Fix:**
+  - evidence chunks must exist in the current chunk index and belong to the allowed sources; others are dropped and logged `evidence_out_of_scope_dropped`;
+  - Memory Tree answers return `evidence` (chunk id, stem, text). The graph projects it into `retrieved_chunks` / `retrieved_chunk_ids` / `retrieved_stems` / `retrieved_sources`, so the FE shows the passages actually used.
+
+## Duplicate generation when Memory Tree hit the 15 s timeout
+
+- **Root cause:** the whole `query_with_memory_tree` call, including generation, ran under `MEMORY_TREE_TIMEOUT_SEC=15` via `run_with_timeout`. On timeout the graph moved on to hybrid and generated again. Meanwhile the abandoned worker thread kept its HTTP call to the LLM running to the end: `ThreadPoolExecutor.shutdown(wait=False)` and `future.cancel()` cannot stop a running thread or an in-flight HTTP request. A slow provider was therefore billed twice for one question. The late answer was discarded; whether its tokens reach usage metering depends on the usage context still being open when it returns (not verified in Round 2).
+- **Fix:** only the candidate phase (embedding + FAISS, no LLM) runs under the timeout. A timeout there abandons no generation. When the gate picks Memory Tree, generation runs exactly once, under the provider's own timeout. A generation error falls through to hybrid, which is the only remaining case with two generation attempts.
+- **Not claimed:** nothing here cancels an HTTP request already in flight. The abandoned candidate thread can still finish one embedding call.

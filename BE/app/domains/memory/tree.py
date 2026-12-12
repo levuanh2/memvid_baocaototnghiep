@@ -792,7 +792,11 @@ def _classify_query_type(query: str) -> str:
     q_lower = q.lower()
 
     # UI phổ biến
-    if "file này là gì" in q_lower or "tài liệu này là gì" in q_lower:
+    # "nói về gì" là câu tổng quan phổ biến nhất; trước PR-1c nó rơi vào "fact". Từ khi
+    # cổng Memory Tree chưa hiệu chỉnh chỉ cho overview/main_points đi cây, phân loại sai
+    # ở đây đẩy đúng câu hỏi cây trả lời tốt nhất sang hybrid.
+    if ("file này là gì" in q_lower or "tài liệu này là gì" in q_lower
+            or re.search(r"nói về (gì|cái gì|điều gì|vấn đề gì|chủ đề gì)", q_lower)):
         out = "overview"
         logger.info("[classify_query_type] %s q=%r", out, q[:120])
         return out
@@ -962,6 +966,253 @@ def generate_notebooklm_style_answer(
     )
 
 
+# ---------------------------------------------------------------------------
+# Round 2 PR-1c (INV-01 / GEN-01): tìm ứng viên tách khỏi sinh câu trả lời, và một cổng
+# quyết định Memory Tree hay hybrid trước khi tiêu một lượt LLM.
+#
+# Trước đây `query_with_memory_tree` trả lời BẤT CỨ câu nào tìm được node của nguồn được
+# phép — FAISS luôn trả node gần nhất, kể cả khi câu hỏi chẳng liên quan — và cả hàm (kể
+# cả lượt sinh) chạy dưới hạn 15 s của graph. Quá hạn thì graph đi tiếp sang hybrid và
+# sinh LẦN HAI trong khi thread cũ vẫn gọi LLM tới cùng (`future.cancel()` không dừng một
+# HTTP đang chạy), nên một câu hỏi bị tính hai lượt sinh.
+# ---------------------------------------------------------------------------
+
+# Loại câu hỏi mà bản tóm tắt cây là nguồn trả lời đúng ngay cả khi chưa có ngưỡng: hỏi
+# tổng quan / ý chính về chính tài liệu đang chọn. Câu chi tiết, sự kiện, so sánh cần
+# đoạn văn gốc qua hybrid + rerank.
+_UNCALIBRATED_MEMORY_TYPES = frozenset({"overview", "main_points"})
+
+import logging as _logging  # noqa: E402  (kept local to this section to avoid import-block merge conflicts)
+
+_route_log = _logging.getLogger(__name__)
+
+
+def _identity_label(ident: Optional[Dict[str, Any]] = None) -> str:
+    if ident is None:
+        try:
+            from app.clients import llm_factory
+            ident = llm_factory.embedding_identity()
+        except Exception:
+            return ""
+    return "/".join(str(ident.get(k) or "") for k in
+                    ("embedding_provider", "embedding_model_name", "embedding_strategy"))
+
+
+def memory_route_decision(query_type: str, best_similarity: float) -> Tuple[str, str]:
+    """("memory" | "hybrid", lý do). Không gọi mạng.
+
+    - `MEMORY_TREE_ROUTE_POLICY=legacy`: hành vi cũ (mọi node tìm được đều trả lời) —
+      công tắc rollback, không phải chế độ khuyến nghị.
+    - Có ngưỡng ĐÃ HIỆU CHỈNH: `MEMORY_TREE_MIN_SIMILARITY` + `MEMORY_TREE_THRESHOLD_IDENTITY`
+      khớp danh tính embedding hiện tại (ngưỡng đo trên không gian vector này, không mang
+      sang không gian khác). Sinh bằng `scripts/calibrate_memory_threshold.py`.
+    - Chưa hiệu chỉnh: bảo thủ — chỉ overview/main_points đi Memory Tree.
+    """
+    policy = (os.getenv("MEMORY_TREE_ROUTE_POLICY") or "").strip().lower()
+    if policy == "legacy":
+        return "memory", "legacy_policy"
+    raw = (os.getenv("MEMORY_TREE_MIN_SIMILARITY") or "").strip()
+    bound = (os.getenv("MEMORY_TREE_THRESHOLD_IDENTITY") or "").strip()
+    if raw and bound:
+        try:
+            thr = float(raw)
+        except ValueError:
+            thr = None
+        if thr is not None and bound == _identity_label():
+            if best_similarity >= thr:
+                return "memory", "calibrated_above_threshold"
+            return "hybrid", "calibrated_below_threshold"
+    if query_type in _UNCALIBRATED_MEMORY_TYPES:
+        return "memory", "uncalibrated_summary_question"
+    return "hybrid", "uncalibrated_conservative"
+
+
+def find_memory_candidates(
+    query: str,
+    selected_sources: Optional[List[str]] = None,
+    top_k: int = 5,
+) -> Optional[Dict[str, Any]]:
+    """Bước 1, KHÔNG gọi LLM: phân loại câu hỏi, tìm node, gom bằng chứng trong phạm vi,
+    rồi quyết định route. Trả None khi không có ứng viên dùng được."""
+    q = (query or "").strip()
+    if not q:
+        return None
+
+    query_type = _classify_query_type(q)
+    if query_type == "locate":
+        return None  # chunk-level search trực tiếp
+
+    strategy_top_k = top_k
+    preferred_node_type: Optional[str] = None
+    if query_type == "overview":
+        preferred_node_type = "document"
+        strategy_top_k = min(top_k, 3)
+    elif query_type == "main_points":
+        strategy_top_k = top_k + 2
+    elif query_type == "detail":
+        preferred_node_type = "section"
+        strategy_top_k = top_k + 3
+    elif query_type == "fact":
+        preferred_node_type = "section"
+    elif query_type == "how":
+        preferred_node_type = "section"
+        strategy_top_k = top_k + 2
+    elif query_type == "compare":
+        preferred_node_type = "section"
+        strategy_top_k = top_k + 3
+
+    idx, meta = _load_memory_index()
+    if idx is None or meta is None:
+        return None
+    nodes_meta = meta.get("nodes") or []
+    if not nodes_meta:
+        return None
+
+    allowed_sources: Optional[set] = None
+    if selected_sources:
+        allowed_sources = {_normalize_video_stem(s) for s in selected_sources}
+
+    def _allowed(row: Dict[str, Any], with_type: bool) -> bool:
+        if allowed_sources is not None and _normalize_video_stem(row.get("source_stem")) not in allowed_sources:
+            return False
+        return not (with_type and preferred_node_type and row.get("type", "") != preferred_node_type)
+
+    filtered_indices = [i for i, row in enumerate(nodes_meta) if _allowed(row, True)]
+    if not filtered_indices and preferred_node_type:
+        preferred_node_type = None  # không có node đúng loại → bỏ lọc loại
+        filtered_indices = [i for i, row in enumerate(nodes_meta) if _allowed(row, False)]
+    if not filtered_indices:
+        return None
+
+    qv = _require_mem_model().encode([q], convert_to_numpy=True).astype("float32")
+    # Bề rộng theo TỈ LỆ node được phép (audit vòng 8): lọc chủ sở hữu chạy sau search.
+    search_k = _be_rong_tim(strategy_top_k, len(nodes_meta), len(filtered_indices))
+    if search_k <= 0:
+        return None
+    D, I = idx.search(qv, search_k)
+
+    scored: List[Tuple[float, Dict[str, Any]]] = []
+    for dist, idx_id in zip(D[0], I[0]):
+        if 0 <= idx_id < len(nodes_meta) and _allowed(nodes_meta[idx_id], True):
+            # IndexFlatL2 trả bình phương khoảng cách: nhỏ = gần. Đổi sang độ tương tự
+            # đơn điệu giảm theo khoảng cách; KHÔNG phải cosine — ngưỡng phải hiệu chỉnh.
+            scored.append((1.0 / (1.0 + float(dist)), nodes_meta[idx_id]))
+    if not scored:
+        print(f"memory_tree_khong_co_node_phu_hop duoc_phep={len(filtered_indices)} "
+              f"tong={len(nodes_meta)} quet={search_k}", flush=True)
+        return None
+    scored.sort(key=lambda x: x[0], reverse=True)
+    top = scored[:strategy_top_k]
+
+    node_map: Dict[str, Dict[str, Any]] = {}
+    for tr in _load_memory_trees():
+        for n in tr.get("nodes", []):
+            node_map[n["memory_id"]] = n
+
+    top_nodes: List[Dict[str, Any]] = []
+    evidence_ids: List[str] = []
+    for score, row in top:
+        node = node_map.get(row["memory_id"])
+        if not node:
+            continue
+        top_nodes.append({
+            "memory_id": node["memory_id"],
+            "type": node.get("type"),
+            "title": node.get("title"),
+            "summary": node.get("summary"),
+            "score": score,
+            "source_stem": row.get("source_stem"),
+            "children": node.get("children", []),
+        })
+        for cid in node.get("chunk_refs", []):
+            cid_str = "" if cid is None else str(cid)
+            if cid_str and cid_str not in evidence_ids:
+                evidence_ids.append(cid_str)
+    if not top_nodes or not evidence_ids:
+        return None
+
+    # Bằng chứng phải TỒN TẠI trong index chunk hiện tại và thuộc nguồn được phép. Một
+    # chunk_refs cũ (cây dựng trước một lần reindex/xoá) có thể trỏ sang id đã thuộc tài
+    # liệu khác — trước đây được nạp và trích dẫn như thể của nguồn đang chọn.
+    meta_chunks = _load_index_meta()
+    evidence_chunks: List[Dict[str, Any]] = []
+    dropped_out_of_scope = 0
+    for cid in evidence_ids:
+        if cid not in meta_chunks:
+            continue
+        c = dict(meta_chunks[cid])
+        if allowed_sources is not None and _normalize_video_stem(c.get("source_stem")) not in allowed_sources:
+            dropped_out_of_scope += 1
+            continue
+        c["chunk_id"] = cid
+        evidence_chunks.append(c)
+    if dropped_out_of_scope:
+        _route_log.warning("memory_tree event=evidence_out_of_scope_dropped n=%d", dropped_out_of_scope)
+    if not evidence_chunks:
+        return None
+
+    primary_intent = (node_map.get(top_nodes[0]["memory_id"]) or {}).get("intent_type")
+    best = float(top_nodes[0]["score"])
+    route, reason = memory_route_decision(query_type, best)
+    return {
+        "query_type": query_type,
+        "top_nodes": top_nodes,
+        "evidence_chunks": evidence_chunks,
+        "evidence_chunk_ids": [c["chunk_id"] for c in evidence_chunks],
+        "best_similarity": best,
+        "primary_intent": primary_intent,
+        "route": route,
+        "route_reason": reason,
+    }
+
+
+def answer_from_memory_candidates(
+    query: str,
+    cand: Dict[str, Any],
+    *,
+    usage_context=None,
+    usage_attempt_id: str = "query-memory-answer:0",
+) -> Optional[Dict[str, Any]]:
+    """Bước 2: đúng MỘT lượt LLM trên bằng chứng đã lọc ở bước 1."""
+    query_type = cand.get("query_type")
+    evidence_max_len = 4000
+    if query_type in ("detail", "how"):
+        evidence_max_len = 6000
+    elif query_type == "compare":
+        evidence_max_len = 5000
+    elif query_type == "overview":
+        evidence_max_len = 3000
+    human_context = build_human_context(cand["top_nodes"], cand["evidence_chunks"], max_len=evidence_max_len)
+    answer = generate_notebooklm_style_answer(
+        query,
+        human_context,
+        intent_type=cand.get("primary_intent"),
+        usage_context=usage_context,
+        usage_attempt_id=usage_attempt_id,
+    )
+    from app.domains.vectorstore import chunk_text_store
+    evidence = []
+    for c in cand["evidence_chunks"]:
+        text = ""
+        try:
+            text = (chunk_text_store.get_text(int(c["chunk_id"])) or "").strip()
+        except Exception:
+            pass
+        evidence.append({
+            "chunk_id": c["chunk_id"],
+            "stem": c.get("source_stem") or "",
+            "text": text or (c.get("text") or "").strip(),
+        })
+    return {
+        "answer": answer,
+        "memory_nodes": cand["top_nodes"],
+        "evidence_chunk_ids": cand["evidence_chunk_ids"],
+        "evidence": evidence,
+        "query_type": query_type,
+        "route_reason": cand.get("route_reason"),
+    }
+
+
 def query_with_memory_tree(
     query: str,
     selected_sources: Optional[List[str]] = None,
@@ -970,234 +1221,13 @@ def query_with_memory_tree(
     usage_context=None,
     usage_attempt_id: str = "query-memory-answer:0",
 ) -> Optional[Dict[str, Any]]:
-    """
-    Query theo pipeline với query routing:
-      1) Phân loại query_type (overview | main_points | detail | how | why | compare | locate | fact)
-      2) Dựa trên query_type chọn strategy retrieval
-      3) Embed query & search memory_index
-      4) Lấy memory node phù hợp nhất
-      5) Load chunk_refs làm evidence
-      6) Gọi LLM trả lời
-
-    Trả về dict giống dạng:
-    {
-      "answer": "...",
-      "memory_nodes": [...],
-      "evidence_chunk_ids": [...],
-      "query_type": "...",
-    }
-
-    Nếu query_type = "locate", trả về None để fallback sang chunk-level search.
-    """
-    q = (query or "").strip()
-    if not q:
+    """Một phát (cho evaluation harness và caller cũ): tìm ứng viên, qua cổng, rồi sinh.
+    None = để hybrid trả lời (không ứng viên, `locate`, hoặc cổng chọn hybrid)."""
+    cand = find_memory_candidates(query, selected_sources, top_k)
+    if not cand or cand["route"] != "memory":
         return None
-
-    # Bước 1: Phân loại query_type
-    query_type = _classify_query_type(q)
-    print(f"🔍 Query type: {query_type}")
-
-    # Bước 2: Routing strategy
-    # locate → fallback chunk-level search trực tiếp
-    if query_type == "locate":
-        return None  # Fallback sang chunk-level search
-
-    # Điều chỉnh top_k và filter node type dựa trên query_type
-    strategy_top_k = top_k
-    preferred_node_type: Optional[str] = None
-    
-    if query_type == "overview":
-        # Ưu tiên document-level node cho câu hỏi kiểu "file này là gì"
-        preferred_node_type = "document"
-        strategy_top_k = min(top_k, 3)  # Ít node hơn, tập trung document
-    elif query_type == "main_points":
-        # Lấy cả document và section summary cho "nội dung chính"
-        preferred_node_type = None
-        strategy_top_k = top_k + 2
-    elif query_type == "detail":
-        # Đi sâu chi tiết: ưu tiên section + nhiều chunk
-        preferred_node_type = "section"
-        strategy_top_k = top_k + 3
-    elif query_type == "fact":
-        # Ưu tiên section node
-        preferred_node_type = "section"
-        strategy_top_k = top_k
-    elif query_type == "how":
-        # Section + nhiều chunk
-        preferred_node_type = "section"
-        strategy_top_k = top_k + 2  # Lấy thêm node để có nhiều chunk
-    elif query_type == "compare":
-        # Nhiều section node
-        preferred_node_type = "section"
-        strategy_top_k = top_k + 3  # Lấy nhiều section để so sánh
-    elif query_type == "why":
-        # Section hoặc document đều được
-        strategy_top_k = top_k
-
-    idx, meta = _load_memory_index()
-    if idx is None or meta is None:
-        return None
-
-    nodes_meta = meta.get("nodes") or []
-    if not nodes_meta:
-        return None
-
-    # Filter theo selected_sources nếu có
-    allowed_sources: Optional[set] = None
-    if selected_sources:
-        allowed_sources = {_normalize_video_stem(s) for s in selected_sources}
-
-    # Build mask (có thể filter theo node type nếu có preferred_node_type)
-    filtered_indices: List[int] = []
-    for i, row in enumerate(nodes_meta):
-        stem = _normalize_video_stem(row.get("source_stem"))
-        if allowed_sources is not None and stem not in allowed_sources:
-            continue
-        # Filter theo node type nếu có yêu cầu
-        if preferred_node_type:
-            node_type = row.get("type", "")
-            if node_type != preferred_node_type:
-                continue
-        filtered_indices.append(i)
-
-    if not filtered_indices:
-        # Nếu không có node type phù hợp, bỏ filter type và thử lại
-        if preferred_node_type:
-            filtered_indices = []
-            for i, row in enumerate(nodes_meta):
-                stem = _normalize_video_stem(row.get("source_stem"))
-                if allowed_sources is not None and stem not in allowed_sources:
-                    continue
-                filtered_indices.append(i)
-        if not filtered_indices:
-            return None
-
-    # Embed query
-    qv = _require_mem_model().encode([q], convert_to_numpy=True).astype("float32")
-
-    # Bề rộng phải tính theo TỈ LỆ node được phép, không phải một hằng số.
-    # Trước audit vòng 8: `search_k = strategy_top_k * 3` cố định, lọc chủ sở hữu chạy
-    # SAU search. Ai sở hữu 2/200 node thì 15 node gần nhất hầu như đều của người khác,
-    # `scored` rỗng, hàm `return None`, và chat im lặng tụt về chunk search — không log,
-    # không lỗi, chỉ là câu trả lời tệ hơn. `filtered_indices` ở trên vốn đã tính đúng
-    # phần được phép rồi mà không ai đọc.
-    search_k = _be_rong_tim(strategy_top_k, len(nodes_meta), len(filtered_indices))
-    if search_k <= 0:
-        return None
-    D, I = idx.search(qv, search_k)
-
-    scored: List[Tuple[float, Dict[str, Any]]] = []
-    for score, idx_id in zip(D[0], I[0]):
-        if idx_id < 0 or idx_id >= len(nodes_meta):
-            continue
-        row = nodes_meta[idx_id]
-        if allowed_sources is not None:
-            stem = _normalize_video_stem(row.get("source_stem"))
-            if stem not in allowed_sources:
-                continue
-        # Filter theo node type nếu có (lần 2, sau khi search)
-        if preferred_node_type:
-            node_type = row.get("type", "")
-            if node_type != preferred_node_type:
-                continue
-        scored.append((float(score), row))
-
-    if not scored:
-        # Im lặng tụt về chunk search là cách lỗi này sống sót lâu. In ra để lần sau
-        # còn đọc được từ log thay vì phải suy từ chất lượng câu trả lời.
-        print(f"memory_tree_khong_co_node_phu_hop duoc_phep={len(filtered_indices)} "
-              f"tong={len(nodes_meta)} quet={search_k}", flush=True)
-        return None
-
-    # Lấy top_k theo strategy
-    scored.sort(key=lambda x: x[0])
-    scored = [(1.0 / (1.0 + d), r) for d, r in scored]  # chuyển thành similarity
-    scored.sort(key=lambda x: x[0], reverse=True)
-    top = scored[:strategy_top_k]
-
-    # Load trees & node map
-    trees = _load_memory_trees()
-    node_map: Dict[str, Dict[str, Any]] = {}
-    for t in trees:
-        for n in t.get("nodes", []):
-            node_map[n["memory_id"]] = n
-
-    top_nodes: List[Dict[str, Any]] = []
-    evidence_ids: List[str] = []
-    evidence_seen: set[str] = set()
-
-    for score, row in top:
-        mid = row["memory_id"]
-        node = node_map.get(mid)
-        if not node:
-            continue
-        node_view = {
-            "memory_id": node["memory_id"],
-            "type": node.get("type"),
-            "title": node.get("title"),
-            "summary": node.get("summary"),
-            "score": score,
-            "source_stem": row.get("source_stem"),
-            "children": node.get("children", []),
-        }
-        top_nodes.append(node_view)
-        for cid in node.get("chunk_refs", []):
-            if cid is None:
-                continue
-            cid_str = str(cid)
-            if not cid_str:
-                continue
-            if cid_str in evidence_seen:
-                continue
-            evidence_seen.add(cid_str)
-            evidence_ids.append(cid_str)
-
-    if not top_nodes or not evidence_ids:
-        return None
-
-    # Load evidence text từ index/index.json
-    meta_chunks = _load_index_meta()
-    evidence_chunks: List[Dict[str, Any]] = []
-    for cid in evidence_ids:
-        if cid in meta_chunks:
-            c = dict(meta_chunks[cid])
-            c["chunk_id"] = cid
-            evidence_chunks.append(c)
-
-    if not evidence_chunks:
-        return None
-
-    # Điều chỉnh max_len cho evidence dựa trên query_type
-    evidence_max_len = 4000
-    if query_type in ("detail", "how"):
-        evidence_max_len = 6000  # Lấy nhiều chunk hơn cho câu hỏi chi tiết / how-to
-    elif query_type == "compare":
-        evidence_max_len = 5000  # Lấy nhiều chunk để so sánh
-    elif query_type == "overview":
-        evidence_max_len = 3000  # Tổng quan: context gọn hơn
-    
-    human_context = build_human_context(top_nodes, evidence_chunks, max_len=evidence_max_len)
-    # Lấy intent_type từ node_map (ưu tiên node đầu tiên)
-    primary_intent = None
-    if top_nodes and len(top_nodes) > 0:
-        first_node_id = top_nodes[0].get("memory_id")
-        if first_node_id and first_node_id in node_map:
-            primary_intent = node_map[first_node_id].get("intent_type")
-    
-    answer = generate_notebooklm_style_answer(
-        query,
-        human_context,
-        intent_type=primary_intent,
-        usage_context=usage_context,
-        usage_attempt_id=usage_attempt_id,
-    )
-
-    return {
-        "answer": answer,
-        "memory_nodes": top_nodes,
-        "evidence_chunk_ids": evidence_ids,
-        "query_type": query_type,
-    }
+    return answer_from_memory_candidates(
+        query, cand, usage_context=usage_context, usage_attempt_id=usage_attempt_id)
 
 
 def build_human_context(top_nodes: List[Dict[str, Any]], evidence_chunks: List[Dict[str, Any]], max_len: int = 4000) -> str:
