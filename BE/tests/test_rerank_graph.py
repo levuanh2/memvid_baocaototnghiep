@@ -38,7 +38,7 @@ class _SlowLoadReranker:
 def test_rerank_off_no_node(monkeypatch):
     base_env(monkeypatch, RERANK_ENABLED="0")
     called = {"n": 0}
-    monkeypatch.setattr(rk, "rerank_texts", lambda *a, **k: called.__setitem__("n", called["n"] + 1) or [])
+    monkeypatch.setattr(rk, "rerank_texts_with_status", lambda *a, **k: called.__setitem__("n", called["n"] + 1) or ([], "skipped", "logit"))
     g, _ = build()
     out = run(g, init_state("hello"))
     assert called["n"] == 0  # node rerank không tồn tại khi tắt
@@ -54,7 +54,7 @@ def test_rerank_on_reorders_and_truncates(monkeypatch):
         StubChunk("c3", stem="s3", cid=3),
     ]
     # Reranker chọn chunk index 3 rồi 1 (đảo thứ tự, cắt còn 2).
-    monkeypatch.setattr(rk, "rerank_texts", lambda q, texts, top_n=None: [(3, 9.0), (1, 8.0)])
+    monkeypatch.setattr(rk, "rerank_texts_with_status", lambda q, texts, top_n=None, **k: ([(3, 9.0), (1, 8.0)], "applied", "logit"))
     g, _ = build(retriever_chunks=chunks)
     out = run(g, init_state("q"))
     assert _texts(out) == ["c3", "c1"]
@@ -69,7 +69,7 @@ def test_rerank_error_keeps_pipeline_alive(monkeypatch):
     def _boom(*a, **k):
         raise RuntimeError("rerank down")
 
-    monkeypatch.setattr(rk, "rerank_texts", _boom)
+    monkeypatch.setattr(rk, "rerank_texts_with_status", _boom)
     g, _ = build(retriever_chunks=chunks)
     out = run(g, init_state("q"))
     # Lỗi rerank → giữ ứng viên đầu, cắt top_n; vẫn trả lời được.
