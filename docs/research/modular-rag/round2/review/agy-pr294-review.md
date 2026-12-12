@@ -38,3 +38,28 @@
 ## 3. Verdict Rationale
 
 **REQUEST_CHANGES.** PR `#294` preserves strict truthfulness on non-execution of `D1` and `L2–L5`, protects `corpus_v2` AI-label provenance rules (`>= 150` `PENDING HUMAN REVIEW`), keeps `docs/KET_QUA_THUC_NGHIEM.md` strictly additive (`+7 / -0`), leaks zero secrets/user data, preserves all `agy-*.md` reviews faithfully, and accurately records all GitHub PR merge SHAs and CI results. Fixing **P1-1** (`PROGRESS.md:29` `3053 passed, 32 failed, 4 errors`), **P2-1** (`OWNER-DECISIONS.md` stale statuses), **P2-2** (`LOCAL-BASELINE-RESULTS.md` `llm_factory.py:1124` + CWD path), and **P2-3** (`INTEGRATION-LEDGER.md` merge order / preview SHAs) is straightforward and makes the Round 2 closure ledger fully self-consistent before merging to `integ/modular-rag`.
+
+---
+
+## Delta review at 096924cd
+
+- **Commit reviewed:** `096924cdc10c14375cd3474e8d79d7d5640c62f9` (`git show 096924cd` in `E:\memvid_NCKH\MemVid_BaoCaoTotNghiep\.worktrees\mr-docs`, 7 files updated + `review/agy-pr294-review.md` added).
+- **Whitespace / patch hygiene:** `git diff --check origin/integ/modular-rag...096924cd` exited `0` with zero errors.
+
+| Prior ID | Status | Verified Evidence in `096924cd` |
+|---|---|---|
+| **P1-1** | **FIXED** | `docs/research/modular-rag/round2/PROGRESS.md:29` separates the two full-suite totals explicitly: `preview/mr-r2-all` (`#285–#290`, `3053 passed, 32 failed, 4 errors`) and `PR-4` (`3085 passed, 32 failed, 4 errors`), both with `0` unique failures against `dd3427e1`. |
+| **P2-1** | **FIXED** | `docs/research/modular-rag/round2/OWNER-DECISIONS.md:13-16` updates `D5` (`PR-1c (#289) ... Applied (merged into integ f35888ae)`), `D6` (`#287 ... mode=ro&immutable=1 without a live WAL; a private temp copy when a WAL exists ... Applied (merged into integ f2b24258)`), `D7` (`Scope blockquote added to docs/KET_QUA_THUC_NGHIEM.md ... Applied`), and `D8` (`all merged into integ/modular-rag only (#285–#293); nothing on main`). |
+| **P2-2** | **FIXED** | `docs/research/modular-rag/round2/LOCAL-BASELINE-RESULTS.md:45-47` now accurately reflects current code (step 4 & step 5 verified below). |
+| **P2-3** | **FIXED** | `docs/research/modular-rag/round2/INTEGRATION-LEDGER.md:31, 37, 46` updates `#286–#289` → `#285–#289`, explicitly documents that `preview/mr-r2-all` holds pre-delta `#287`/`#288` (`91b23aee`, `65d139bf`) while `#291`/`#292` CI ran on post-delta `integ`, and adds step `3` (`#291`, `#292`, `#293`) to `## Merge order (done)`. |
+| **Nit-1** | **FIXED** | `docs/research/modular-rag/round2/CORRECTNESS-FIXES.md:37` updated to `P2-1b, P2-2, P2-3 and Nit-1 FIXED; P2-1a DOCUMENTED`. |
+| **Nit-2** | **FIXED** | `docs/research/modular-rag/round2/MEMORY-TREE-SAFETY.md:25` updated to `(Round 3 VerificationStage, see ROUND3-READINESS)`; `docs/research/modular-rag/round2/SECURITY-REGRESSION.md:21` updated `PR-3` → `#291`. |
+| **Nit-3** | **FIXED** | `docs/research/modular-rag/round2/review/codex-pr1c-review.md:38, 51` trailing spaces removed (`git diff --check` clean). |
+
+### Verification of `LOCAL-BASELINE-RESULTS.md` Steps 4 & 5 Against Code
+- **Step 4 (`line 45`) — accurate:** Confirmed against source that `BE/app/domains/ingest/late_chunk.py:191` (`AutoModel.from_pretrained(self.model_name, use_safetensors=True)`) and `BE/app/clients/llm_factory.py:1124` (`"model_kwargs": {"use_safetensors": True}` on plain `HuggingFaceEmbeddings`) both reject `.bin`-only `BAAI/bge-m3` (`5617a9f...`), and `BE/evaluation/runner.py:51` (`os.environ["LATE_CHUNKING"] = "1" if rep.get("late_chunking") else "0"`) forces `LATE_CHUNKING=1` when `R2_late/evaluation_index_manifest.json:13` has `"late_chunking": true`.
+- **Step 5 (`lines 46-47`) — accurate with minor operator note:** Confirmed `runner.py` expects repo-root CWD (`--config reports/evaluation/configs/E0_bm25.yaml`, `index_dir: reports/evaluation/indexes/R2_late` at `E0_bm25.yaml:5`, `--reports-root` default `Path("reports/evaluation")` at `runner.py:188`), and supports `--pipeline graph` (`runner.py:194`). *(Non-blocking Windows/graph operator note: on PowerShell set `$env:PYTHONPATH = "BE"`, and `--pipeline graph` applies to `hybrid` arms `E2`/`E3` since `BE/evaluation/graph_adapter.py:40-44` refuses `bm25`/`faiss` `E0`/`E1` with `ValueError`.)*
+
+### Delta Verdict
+
+**APPROVE.** All prior `P1-1`, `P2-1`–`P2-3`, and `Nit-1`–`Nit-3` items are fixed cleanly, `LOCAL-BASELINE-RESULTS.md` steps 4–5 match the runner and model-loader implementations, and `git diff --check origin/integ/modular-rag...096924cd` passes cleanly. Merge PR `#294` once `CI / required` finishes green on `096924cd`.

@@ -24,6 +24,8 @@ CI did not run on any Round 2 PR at first: `integ/modular-rag` was missing from 
 | [#291](https://github.com/levuanh2/memvid_baocaototnghiep/pull/291) | PR-3 adapters, flagged projection | Codex (+ Claude review fixes) | agy: APPROVE `e0cacd21` with P2-1; fixes `95fab3bd`, delta APPROVE `a5c5a7f6` | green on `a5c5a7f6` | yes, `7c8a5f5d` |
 | [#292](https://github.com/levuanh2/memvid_baocaototnghiep/pull/292) | PR-4 graph DI seam and eval adapter, stacked on #291 | Codex (+ Claude fixes) | agy: REQUEST_CHANGES `46377e19`; fixes `dc49bd00` and `9f1c861b`, delta APPROVE `210f2982` | green on `210f2982` | yes, `16ee8b84` |
 | [#293](https://github.com/levuanh2/memvid_baocaototnghiep/pull/293) | Round 1 docs into integ (same branch as Draft #284) | Claude | Round 1 cross-review | green on `18602f02` | yes, `18a6b662` |
+| [#294](https://github.com/levuanh2/memvid_baocaototnghiep/pull/294) | Round 2 docs, ledger, reviews | Claude | agy: REQUEST_CHANGES `902fc260`, delta APPROVE `096924cd` | green on `096924cd` | yes, `87048218` |
+| [#295](https://github.com/levuanh2/memvid_baocaototnghiep/pull/295) | Eval-only `.bin` weights flag (`EVAL_ALLOW_BIN_WEIGHTS`), production default unchanged | Claude | agy: APPROVE `22a9680a` (2 nits kept as known limits) | green on `22a9680a` | yes, `4c04c442` |
 | #284 | Round 1 docs, targets `main` | Claude | — | n/a | stays Draft, never merged to main |
 
 How CI was re-triggered: editing the PR body produced **no** runs. The `edited` event did not fire a workflow for these PRs. So `origin/integ/modular-rag` (with #290) was merged into each branch and pushed, which fires `synchronize`.
@@ -46,3 +48,5 @@ Branch `preview/mr-r2-all` (local only, not pushed) = integ + #290 + #285 + #286
 3. Then #291 (PR-3), #292 (PR-4, stacked on #291) and #293 (Round 1 docs, green on `18602f02`). #291 and #292 ran CI on integ with all five earlier PRs, which closes the gap above.
 
 Merges used merge commits (no squash), so review SHAs stay findable.
+
+Then #294 (Round 2 docs) and #295 (eval loader flag). integ head after Round 2: `4c04c442`.
