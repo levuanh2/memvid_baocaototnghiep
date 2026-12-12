@@ -6,6 +6,13 @@
 >
 > Cập nhật lần cuối: 2026-08-26. Trạng thái: **thang E0–E7 đã chạy đủ trên `R1_structure`,
 > cả 8 nấc trên cùng một phần cứng (GPU).**
+>
+> **Phạm vi áp dụng (bổ sung 2026-12-12, quyết định D7 của chủ dự án):** Kết quả trên cấu hình
+> nghiên cứu sử dụng embedding và reranker local, không đại diện trực tiếp cho cấu hình
+> production StudyMap. Cấu hình ở đây là `BAAI/bge-m3` + `BAAI/bge-reranker-v2-m3` chạy local;
+> production dùng FPT `Vietnamese_Embedding` + FPT rerank, chỉ một tiến trình, không Redis, tắt
+> HITL/CRAG/NLI (xem `docs/research/modular-rag/round2/`). Số liệu bên dưới **giữ nguyên**, không
+> sửa và không xoá.
 
 ---
 
