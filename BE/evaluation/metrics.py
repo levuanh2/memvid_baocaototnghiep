@@ -5,8 +5,12 @@ import random
 import statistics
 from typing import Callable, Iterable
 
+LEGACY_RETRIEVAL_METRIC_VERSION = "occurrence-credit-v1"
+RETRIEVAL_METRIC_VERSION = "unique-credit-original-ranks-v2"
 
-def retrieval_metrics(ranked_ids: list[int], relevant_ids: set[int], k: int) -> dict[str, float]:
+
+def retrieval_metrics(ranked_ids: list[int], relevant_ids: set[int], k: int, *,
+                      metric_version: str = RETRIEVAL_METRIC_VERSION) -> dict[str, float]:
     """Đo một truy vấn. `n_relevant` đi kèm để tầng gộp biết câu nào CÓ nhãn.
 
     Bộ dữ liệu cố ý chứa truy vấn KHÔNG trả lời được (`gold_status` là
@@ -19,8 +23,21 @@ def retrieval_metrics(ranked_ids: list[int], relevant_ids: set[int], k: int) -> 
     bằng thước khác (tỷ lệ từ chối), nên `n_relevant` phải theo hàng ra tới bảng
     gộp để tầng trên tách được hai nhóm.
     """
+    if metric_version not in {LEGACY_RETRIEVAL_METRIC_VERSION, RETRIEVAL_METRIC_VERSION}:
+        raise ValueError("unknown retrieval metric version")
+    if metric_version == RETRIEVAL_METRIC_VERSION and (type(k) is not int or k < 0):
+        raise ValueError("k must be a nonnegative integer")
     ranked = ranked_ids[:k]
-    hits = [1 if cid in relevant_ids else 0 for cid in ranked]
+    if metric_version == LEGACY_RETRIEVAL_METRIC_VERSION:
+        hits = [1 if cid in relevant_ids else 0 for cid in ranked]
+    else:
+        # Duplicates consume result slots but earn no additional document credit.
+        # Do not compact ranks: that would make repeated results improve MRR/nDCG.
+        seen = set()
+        hits = []
+        for cid in ranked:
+            hits.append(int(cid in relevant_ids and cid not in seen))
+            seen.add(cid)
     recall = sum(hits) / len(relevant_ids) if relevant_ids else 0.0
     precision = sum(hits) / k if k > 0 else 0.0
     rr = next((1.0 / rank for rank, hit in enumerate(hits, 1) if hit), 0.0)

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from evaluation.dataset import load_jsonl
+from evaluation.metrics import LEGACY_RETRIEVAL_METRIC_VERSION
 
 
 def aggregate(reports_root: Path) -> Path:
@@ -39,14 +40,19 @@ def aggregate(reports_root: Path) -> Path:
             continue
         manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
         experiment = manifest["config"]["experiment_id"]
+        metric_version = manifest.get("retrieval_metric_version", LEGACY_RETRIEVAL_METRIC_VERSION)
         for row in load_jsonl(run_dir / "retrieval.jsonl"):
-            retrieval.append({"run_id": run_dir.name, "experiment_id": experiment, **row})
+            retrieval.append({"run_id": run_dir.name, "experiment_id": experiment, **row,
+                              "retrieval_metric_version": metric_version})
         for row in load_jsonl(run_dir / "qa.jsonl"):
             qa.append({"run_id": run_dir.name, "experiment_id": experiment, **row})
         agg_path = run_dir / "aggregate_metrics.json"
         if agg_path.exists():
-            aggregate_metrics[run_dir.name] = {"experiment_id": experiment, "metrics": json.loads(agg_path.read_text(encoding="utf-8"))}
-            ablations.append({"run_id": run_dir.name, "experiment_id": experiment, "representation_id": manifest["config"].get("representation_id")})
+            aggregate_metrics[run_dir.name] = {"experiment_id": experiment, "retrieval_metric_version": metric_version,
+                                               "metrics": json.loads(agg_path.read_text(encoding="utf-8"))}
+            ablations.append({"run_id": run_dir.name, "experiment_id": experiment,
+                              "retrieval_metric_version": metric_version,
+                              "representation_id": manifest["config"].get("representation_id")})
     def write_csv(name, rows):
         path = result_dir / name
         fields = sorted({k for row in rows for k in row})
