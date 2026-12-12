@@ -391,6 +391,9 @@ def _make_query_cache_key(q: str, selected_sources: list, use_memory_tree: bool,
             # cuối query bị `_set_cached_query` chặn (GEN-06 / RET-04).
             "index_version": llm_cache.index_version(),
             "gen": _query_cache_gen,
+            # PR-R3-07: epoch of this cache scope (Redis-shared when Redis is on). None
+            # while a data change is in progress: such a key never reads or writes.
+            "epoch": llm_cache.read_epoch(str(cache_scope or "public")),
         },
         ensure_ascii=False,
         sort_keys=True
@@ -401,6 +404,11 @@ def _get_cached_query(
     usage_attempt_id: str = "query-cache-judge:0",
 ) -> Optional[dict]:
     now = time.time()
+    # PR-R3-07: a key from before an invalidation, or built during a data change, is a
+    # miss on both layers (closes the soft-delete window between commit and L1 purge).
+    if not _cache_key_is_current(cache_key):
+        llm_cache.METRICS["stale_key_lookups"] += 1
+        return None
     with _query_cache_lock:
         entry = _query_cache.get(cache_key)
         if entry:
@@ -427,6 +435,14 @@ def _cache_key_is_current(cache_key: str) -> bool:
         return True
     if "gen" in d and d.get("gen") != _query_cache_gen:
         return False
+    if "gen" in d and "epoch" not in d:
+        # A route key from before PR-R3-07 (a paused HITL checkpoint): its epoch is
+        # unknown, so it cannot prove that nothing was deleted since. Not current.
+        return False
+    if "epoch" in d:
+        ep = d.get("epoch")
+        if ep is None or ep != llm_cache.read_epoch(str(d.get("cache_scope") or "public")):
+            return False
     if "index_version" in d and d.get("index_version") != llm_cache.index_version():
         return False
     return True
@@ -436,8 +452,13 @@ def invalidate_query_caches(reason: str) -> None:
     """Quên mọi câu trả lời đã cache (L1 trong tiến trình + L2 Redis) khi dữ liệu nguồn đổi.
 
     Gọi ở MỌI đường xoá/đổi nguồn. Tăng thế hệ trước rồi mới xoá, nên query đang chạy
-    (mang key thế hệ cũ) không ghi lại được entry vừa xoá."""
+    (mang key thế hệ cũ) không ghi lại được entry vừa xoá.
+
+    PR-R3-07: the corpus epoch moves first (Redis-shared when Redis is on), so every key
+    and retrieval version read before this call is stale in every worker; the L2 scan
+    below is kept as defence in depth, it no longer carries correctness."""
     global _query_cache_gen
+    llm_cache.bump_epoch()
     with _query_cache_lock:
         _query_cache_gen += 1
         n = len(_query_cache)
@@ -449,6 +470,33 @@ def invalidate_query_caches(reason: str) -> None:
     llm_cache.METRICS["l1_invalidations"] += 1
     llm_cache.logger.info("[cache] event=query_cache_invalidated reason=%s l1_dropped=%d gen=%d",
                           reason, n, _query_cache_gen)
+
+
+def _cache_scope_for(user_id: Optional[str]) -> str:
+    """The cache scope /query uses for this caller (Phase E): the user id under
+    enforcement, "public" when the flag is off."""
+    if _auth_protect_enabled():
+        return str(user_id or "\x00__no_user__")
+    return "public"
+
+
+@contextlib.contextmanager
+def _query_cache_quiesced(cache_scope: Optional[str] = None):
+    """PR-R3-07: hold the answer and retrieval caches closed while source data changes.
+
+    Without it a soft delete commits, and until `invalidate_query_caches` runs an L1 (or
+    L2) hit still serves the deleted document's answer. Inside the window `read_epoch`
+    returns None: no key matches, nothing is read or written. The epoch moves again when
+    the window closes, so answers computed from pre-change data stay unusable."""
+    global _query_cache_gen
+    llm_cache.begin_invalidation(cache_scope)
+    with _query_cache_lock:
+        _query_cache_gen += 1
+        _query_cache.clear()
+    try:
+        yield
+    finally:
+        llm_cache.end_invalidation(cache_scope)
 
 
 def _set_cached_query(cache_key: str, value: dict) -> None:
@@ -473,8 +521,9 @@ def _set_cached_query(cache_key: str, value: dict) -> None:
         while len(_query_cache) > QUERY_CACHE_MAX_SIZE:
             _query_cache.popitem(last=False)
     # L2: ghi semantic cache (chỉ khi classify_risk cho phép) — fire-and-forget, fail-open.
-    # ponytail: còn một khe nhỏ giữa khoá trên và lượt ghi Redis này; Redis không có trên
-    # production. Bật Redis thì đưa thế hệ vào bucket của llm_cache.
+    # PR-R3-07: the gap between the lock above and this Redis write is closed inside
+    # semantic_store: it re-checks the key's epoch/index version and writes into the
+    # bucket of the key's own epoch, which no reader computes after an invalidation.
     if _cache_key_is_current(cache_key):
         llm_cache.semantic_store(cache_key, value)
 
@@ -507,6 +556,7 @@ _SF_METRICS: Dict[str, int] = _MirroredCounter("sf", {
     # PR#4: follower nhả admission slot khi ngủ chờ leader / bị từ chối re-admit
     # lúc fail-open (slot đã bị request khác lấy trong lúc chờ).
     "follower_slot_released": 0, "follower_readmit_rejected": 0,
+    "bypass_hitl": 0,  # PR-R3-07
 })
 
 
@@ -552,6 +602,22 @@ def _sf_num(name: str, default: float) -> float:
 
 def _sf_log(event: str, **kv: object) -> None:
     _log_event("singleflight", event, **kv)
+
+
+def _hitl_active() -> bool:
+    """True when answers must pass ReviewGate: the HITL flag as read now, or a compiled
+    query graph that has the node. An unreadable flag counts as on (fail closed; it only
+    costs coalescing)."""
+    try:
+        from shared.config import get_settings
+        if get_settings().hitl_enabled:
+            return True
+    except Exception:
+        return True
+    try:
+        return "ReviewGate" in (getattr(QUERY_GRAPH, "nodes", None) or {})
+    except Exception:
+        return True
 
 
 def _sf_nonempty(cached: Optional[dict]) -> bool:
@@ -623,6 +689,15 @@ def _single_flight_try(jid: str, question: str, sources: list, use_mem: bool,
     if not _sf_enabled():
         _SF_METRICS["bypass_disabled"] += 1
         _sf_log("singleflight_disabled")
+        return {"served": False, "lock": None}
+
+    # PR-R3-07 (SEC-07): this path serves a cached answer BEFORE the graph runs, so it
+    # would skip ReviewGate. With HITL on every answer, cached or not, goes through the
+    # graph (whose CacheLookup hit is routed to ReviewGate). Coalescing is off then too:
+    # a leader pauses for a human, so followers could only wait and fail open.
+    if _hitl_active():
+        _SF_METRICS["bypass_hitl"] += 1
+        _sf_log("singleflight_bypass_hitl")
         return {"served": False, "lock": None}
 
     # Unsafe/private → never coalesce (respect cache risk policy).
@@ -3092,8 +3167,11 @@ def api_documents_delete(document_id: str):
     if err:
         return err
     from app.domains.documents import repository as _docs
-    _docs.soft_delete(document_id)
-    invalidate_query_caches("document_soft_delete")
+    # PR-R3-07: caches stay closed from before the commit until after the invalidation,
+    # so no read between the two serves an answer from the deleted document.
+    with _query_cache_quiesced(_cache_scope_for(uid)):
+        _docs.soft_delete(document_id)
+        invalidate_query_caches("document_soft_delete")
     return jsonify({"document_id": document_id, "status": "deleted"})
 
 
@@ -3521,8 +3599,9 @@ def api_documents_bulk():
     scope = uid if _auth_protect_enabled() else None
 
     if hanh_dong == "delete":
-        updated = _docs.bulk_soft_delete(ids, user_id=scope)
-        invalidate_query_caches("document_bulk_soft_delete")
+        with _query_cache_quiesced(_cache_scope_for(uid)):  # PR-R3-07, as above
+            updated = _docs.bulk_soft_delete(ids, user_id=scope)
+            invalidate_query_caches("document_bulk_soft_delete")
         return jsonify({"updated": updated, "action": hanh_dong})
 
     kw = {}
@@ -4930,6 +5009,9 @@ def query():
             except Exception:
                 _sf = {"served": False, "lock": None}  # single-flight must never break the answer path
             if _sf.get("served"):
+                # PR-R3-10: no-op unless RAG_LOCAL_TRACE is on (served before the graph).
+                from app.graphs.local_trace import record_pre_graph
+                record_pre_graph(jid, "single_flight_cache")
                 if usage_context is not None:
                     from app.domains.usage import commit_reservation
                     commit_reservation(

@@ -68,9 +68,15 @@ def validate_candidate_package(root: Path) -> dict:
     claims = load_jsonl(root / "candidate_citation_annotations.jsonl")
     if any(c.get("query_id") not in query_ids or any(s not in span_ids for s in c.get("supporting_span_ids", [])) for c in claims):
         raise ValueError("candidate claim references unknown query/span")
+    span_query = {s["span_id"]: s.get("query_id") for s in candidate_spans}
+    if any(span_query[s] != c.get("query_id") for c in claims for s in c.get("supporting_span_ids", [])):
+        raise ValueError("candidate claim cites a span of another query")
     contradictions = load_jsonl(root / "candidate_contradictions.jsonl")
     if any(p.get("span_a_id") not in span_ids or p.get("span_b_id") not in span_ids for p in contradictions):
         raise ValueError("candidate contradiction references unknown span")
+    if any(p.get("query_id") and {span_query[p["span_a_id"]], span_query[p["span_b_id"]]} != {p["query_id"]}
+           for p in contradictions):
+        raise ValueError("candidate contradiction cites a span of another query")
     artifacts = load_jsonl(root / "candidate_artifact_annotations.jsonl")
     if any(a.get("document_id") not in documents for a in artifacts):
         raise ValueError("candidate artifact references unknown document")
@@ -89,6 +95,93 @@ def validate_candidate_package(root: Path) -> dict:
         "contradictions": len(contradictions), "artifact_documents": len(artifacts),
         "review_sheets": review_counts, "status": "candidate_only_valid",
     }
+
+
+def _span_key(span: dict) -> tuple:
+    return (span.get("doc_id"), span.get("source_start_offset", span.get("start_offset")),
+            span.get("source_end_offset", span.get("end_offset")))
+
+
+def validate_references(root: Path) -> dict:
+    """Check that final labels reference each other consistently.
+
+    Every span belongs to a known query and to one of its ``relevant_doc_ids``; every claim and
+    contradiction cites spans that exist (claims: spans of the same query). When the candidate
+    package is present, an imported query or claim whose evidence was not corrected by the
+    reviewer must keep exactly the candidate's evidence. This catches imports that dropped
+    cross-document evidence or re-cited claims while keeping their support label.
+    """
+    root = Path(root)
+    queries = {q["query_id"]: q for q in load_jsonl(root / "queries.jsonl")}
+    spans = load_jsonl(root / "canonical_evidence_spans.jsonl")
+    claims = load_jsonl(root / "citation_annotations.jsonl")
+    contradictions = load_jsonl(root / "contradictions.jsonl")
+    span_by_id: dict[str, dict] = {}
+    for span in spans:
+        span_id = span["span_id"]
+        if span_id in span_by_id:
+            raise ValueError(f"duplicate span_id in canonical_evidence_spans.jsonl: {span_id}")
+        span_by_id[span_id] = span
+        query = queries.get(span["query_id"])
+        if query is None:
+            raise ValueError(f"span {span_id} references unknown query {span['query_id']}")
+        if span["doc_id"] not in (query.get("relevant_doc_ids") or []):
+            raise ValueError(f"span {span_id} cites document {span['doc_id']}, which is not in "
+                             f"relevant_doc_ids of {query['query_id']}")
+    for claim in claims:
+        claim_id = claim.get("answer_or_claim_id")
+        if claim["query_id"] not in queries:
+            raise ValueError(f"claim {claim_id} references unknown query {claim['query_id']}")
+        for span_id in claim.get("supporting_span_ids") or []:
+            span = span_by_id.get(span_id)
+            if span is None:
+                raise ValueError(f"claim {claim_id}: supporting span {span_id!r} does not exist")
+            if span["query_id"] != claim["query_id"]:
+                raise ValueError(f"claim {claim_id}: supporting span {span_id} belongs to another query")
+    for pair in contradictions:
+        for field in ("span_a_id", "span_b_id"):
+            if pair[field] not in span_by_id:
+                raise ValueError(f"contradiction {pair.get('pair_id')}: {field} {pair[field]!r} does not exist "
+                                 "in canonical_evidence_spans.jsonl")
+    checked = {"spans": len(spans), "claims": len(claims), "contradictions": len(contradictions),
+               "candidate_cross_check": "not_applicable"}
+    if not (root / "query_candidates.jsonl").exists() or not queries:
+        return checked
+    candidates = {c["query_id"]: c for c in load_jsonl(root / "query_candidates.jsonl")}
+    candidate_spans = {s["span_id"]: s for s in load_jsonl(root / "candidate_canonical_evidence_spans.jsonl")}
+    candidate_claims = {c["answer_or_claim_id"]: c for c in load_jsonl(root / "candidate_citation_annotations.jsonl")}
+    spans_by_query: dict[str, list[tuple]] = {}
+    for span in spans:
+        spans_by_query.setdefault(span["query_id"], []).append(_span_key(span))
+    candidate_keys_by_query: dict[str, list[tuple]] = {}
+    for span in candidate_spans.values():
+        candidate_keys_by_query.setdefault(span["query_id"], []).append(_span_key(span))
+    for qid, query in queries.items():
+        if qid not in candidates or query.get("gold_status") != "answerable":
+            continue
+        if query.get("evidence_source", "candidate") == "reviewer_corrected":
+            continue
+        expected = sorted(candidate_keys_by_query.get(qid, []))
+        if sorted(spans_by_query.get(qid, [])) != expected:
+            raise ValueError(f"query {qid}: imported evidence differs from the candidate evidence without a "
+                             "reviewer correction (for example, cross-document evidence was dropped)")
+        expected_docs = sorted({key[0] for key in expected})
+        if sorted(query.get("relevant_doc_ids") or []) != expected_docs:
+            raise ValueError(f"query {qid}: relevant_doc_ids {query.get('relevant_doc_ids')} differ from the "
+                             f"candidate evidence documents {expected_docs}")
+    for claim in claims:
+        candidate = candidate_claims.get(claim.get("answer_or_claim_id"))
+        if candidate is None or claim.get("supporting_span_ids_source", "candidate") == "reviewer_corrected":
+            continue
+        final = sorted(_span_key(span_by_id[s]) for s in claim.get("supporting_span_ids") or [])
+        proposed = sorted(_span_key(candidate_spans[s]) for s in candidate.get("supporting_span_ids") or []
+                          if s in candidate_spans)
+        if final != proposed:
+            raise ValueError(f"claim {claim['answer_or_claim_id']}: supporting spans differ from the candidate "
+                             f"claim without a reviewer correction, but support_label stays "
+                             f"{claim.get('support_label')!r}")
+    checked["candidate_cross_check"] = "pass"
+    return checked
 
 
 def load_jsonl(path: Path) -> list[dict]:
@@ -144,6 +237,7 @@ def validate_dataset(root: Path) -> dict:
         raise ValueError(f"document duplicate groups cross splits: {leaking_groups}")
     return {"schema_version": DATASET_SCHEMA_VERSION, "counts": counts,
             "candidate_package": validate_candidate_package(root),
+            "references": validate_references(root),
             "splits": sorted({q["split"] for q in queries}), "leakage_check": "pass"}
 
 

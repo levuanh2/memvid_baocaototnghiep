@@ -14,6 +14,7 @@ from typing import Any, Callable, List, Optional, Tuple
 from langgraph.graph import END, StateGraph
 
 from app.graphs.logger import _Timer, ctx_submit, log_node_event
+from app.graphs import local_trace as _local_trace
 from app.graphs.rag_adapters import HybridRetrieverAdapter, LegacyRerankerAdapter, LegacyMemoryAnswer
 from app.domains.auth import query_scope as _query_scope
 from app.graphs.sqlite_checkpointer import sqlite_saver_from_path
@@ -194,6 +195,13 @@ def build_query_graph(
     if retrieval_cache_put is None:
         def retrieval_cache_put(*a: Any, **k: Any) -> Any:
             return llm_cache.retrieval_put(*a, **k)
+    # PR-R3-10: local opt-in trace (RAG_LOCAL_TRACE=1 + RAG_LOCAL_TRACE_PATH). Read once at
+    # build time; off (the default) leaves the sink, the cache getter, every node and the
+    # compiled graph exactly as before.
+    _trace_on = _local_trace.enabled()
+    if _trace_on:
+        log_sink = _local_trace.tee_sink(log_sink)
+        retrieval_cache_get = _local_trace.wrap_retrieval_cache_get(retrieval_cache_get)
 
     def _usage_context(state: dict):
         from app.domains.usage import UsageReservationContext
@@ -474,8 +482,17 @@ def build_query_graph(
             def _do_hybrid_retrieve():
                 # Tier 3: retrieval cache (Redis, fail-open) — key theo retrieve_q tại
                 # thời điểm gọi nên đúng cả khi CRAG/rewrite đổi câu hỏi. Xem docs/SEMANTIC_CACHE_SPEC.md.
+                # PR-R3-07: read the data version (index + epoch) BEFORE retrieving and hand
+                # the same value to get and put. A delete while the retriever runs changes
+                # it, so the put is refused instead of caching chunks of a deleted document.
+                _dv = getattr(cache_facade, "data_version", None) or llm_cache.data_version
+                try:
+                    ret_version = _dv(cache_scope)
+                except Exception:
+                    ret_version = None   # unknown version: no cache read, no cache write
                 cached = retrieval_cache_get(
-                    retrieve_q, selected_sources, RETRIEVE_TOP_K, f_category, f_language, cache_scope
+                    retrieve_q, selected_sources, RETRIEVE_TOP_K, f_category, f_language, cache_scope,
+                    ret_version,
                 )
                 if cached is not None:
                     return cached
@@ -497,7 +514,8 @@ def build_query_graph(
                         language=f_language,
                     )
                 retrieval_cache_put(
-                    retrieve_q, selected_sources, RETRIEVE_TOP_K, f_category, f_language, out, cache_scope
+                    retrieve_q, selected_sources, RETRIEVE_TOP_K, f_category, f_language, out, cache_scope,
+                    ret_version,
                 )
                 return out
 
@@ -1225,7 +1243,7 @@ def build_query_graph(
                             "payload": {"answer": None, "cancelled": True},
                             "current_node": ten}
             return fn(state)
-        return _chay
+        return _local_trace.wrap_node(ten, _chay) if _trace_on else _chay
 
     def _project_after(fn: Callable[[dict], dict], adapter: Any) -> Callable[[dict], dict]:
         def _run(state: dict) -> dict:
@@ -1354,7 +1372,6 @@ def build_query_graph(
     g.add_edge("Finalize", END)
     g.add_edge("ErrorHandler", END)
 
-    if checkpointer is not None:
-        return g.compile(checkpointer=checkpointer)
-    return g.compile()
+    compiled = g.compile(checkpointer=checkpointer) if checkpointer is not None else g.compile()
+    return _local_trace.TracedGraph(compiled) if _trace_on else compiled
 
