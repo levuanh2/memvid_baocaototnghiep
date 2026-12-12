@@ -36,3 +36,5 @@
   `main.py` runs before the graph check and is safe only because its key carries the
   same user scope as the graph's; a revoked resume leaves the job interrupted (reject
   also refused, since a rejected payload still lists sources).
+- **Delta review fix:** a "nothing picked" Memory Tree pause keeps the full owned-stem
+  check on resume, because node summaries in its prompt are not in the evidence lists.

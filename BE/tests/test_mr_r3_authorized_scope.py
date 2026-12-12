@@ -306,6 +306,9 @@ def test_resume_all_sources_scope_ignores_unrelated_deleted_source():
     # ... but not when the evidence came from the deleted source
     assert r(allsc, user_id="A", owned={"doc_a1"}, evidence_stems=["doc_a2"],
              auth_protected=True) == qs.SCOPE_REVOKED
+    # Memory Tree pause: node summaries are not in the evidence lists, so keep the full check
+    assert r(allsc, user_id="A", owned={"doc_a1"}, evidence_stems=[], auth_protected=True,
+             runtime_path="memory_tree") == qs.SCOPE_REVOKED
 
 
 @pytest.mark.parametrize("sources", [["a.pdf", ""], ["..."], [None, "a.pdf"], [3]])

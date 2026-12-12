@@ -5212,8 +5212,8 @@ def _query_resume_scope_error(thread_id: str, user_id: Optional[str]) -> Optiona
     return recheck_scope_for_resume(
         values.get("authorized_scope"), user_id=user_id,
         owned=owned_stems(user_id) if protect else (),
-        evidence_stems=values.get("retrieved_stems") or [],
-        auth_protected=protect)
+        evidence_stems=list(values.get("retrieved_stems") or []) + list(values.get("retrieved_sources") or []),
+        auth_protected=protect, runtime_path=values.get("runtime_path"))
 
 
 @app.post('/query-resume/<job_id>')

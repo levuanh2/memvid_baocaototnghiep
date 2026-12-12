@@ -128,7 +128,8 @@ def check_state_scope(state: Mapping[str, Any], *, auth_required: bool
 
 def recheck_scope_for_resume(scope_raw: Any, *, user_id: Optional[str],
                              owned: Iterable[str], evidence_stems: Iterable[Any],
-                             auth_protected: bool) -> Optional[str]:
+                             auth_protected: bool,
+                             runtime_path: Optional[str] = None) -> Optional[str]:
     """Policy for HITL resume: the checkpoint's scope must still be the caller's.
 
     Fail closed when auth is on and:
@@ -158,8 +159,11 @@ def recheck_scope_for_resume(scope_raw: Any, *, user_id: Optional[str],
         return SCOPE_USER_MISMATCH
     # Explicit picks must all still be owned. For a "nothing picked" scope (all owned
     # stems at question time) only the evidence matters: deleting an unrelated source of
-    # one's own must not block the review forever (review P2-3 on #299).
-    if not scope.all_sources and any(stem not in owned_set for stem in scope.source_stems):
+    # one's own must not block the review forever (review P2-3 on #299). A Memory Tree
+    # answer is the exception: its prompt also used node summaries that the evidence
+    # lists do not name, so it keeps the full check (delta review P2-A on #299).
+    strict = (not scope.all_sources) or runtime_path == "memory_tree"
+    if strict and any(stem not in owned_set for stem in scope.source_stems):
         return SCOPE_REVOKED
     for stem in evidence_stems or []:
         if not isinstance(stem, str) or canonical_source_stem(stem) not in owned_set:
