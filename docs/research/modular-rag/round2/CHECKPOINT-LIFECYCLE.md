@@ -88,3 +88,26 @@ docker exec -i memvid_backend python - /app/checkpoints.sqlite --plan --keep-lat
      4. Execute approved retention delete + `PRAGMA wal_checkpoint(TRUNCATE); VACUUM; PRAGMA integrity_check;` on `/opt/memvid/data/memory/checkpoints.sqlite`, verify `checkpoint_lifecycle_report.py` shows `freelist_count == 0` and `pending_interrupt_threads` unchanged, then `docker compose -f docker-compose.prod.yml start backend`.
 5. **Architectural follow-up for owner review (separate change):**
    Gate `sqlite_saver_from_path` compilation behind `HITL_ENABLED` (or an explicit `CHECKPOINTER_ENABLED` flag) when multi-turn graph resume is off (`BE/app/graphs/query_graph.py:1024-1033`), so stateless single-shot `/query` traffic stops serializing full `QueryState` chunks on every request when HITL is disabled.
+
+---
+
+## Production read-only evidence (Claude, 2026-12-11)
+
+`/app/checkpoints.sqlite` (bind-mounted from `/opt/memvid/data/memory/checkpoints.sqlite`), opened `mode=ro`:
+
+| Metric | Value |
+|---|---|
+| File size | 309 719 040 B (host mtime 2026-11-01) |
+| Pages / freelist / page size | 75 615 / **74 997** / 4096. **99.2 % of the file is free pages** |
+| Threads / checkpoints / writes | 6 / 43 / 673 |
+| `__interrupt__` writes | 0 (no pending HITL interrupt) |
+| Live blob bytes (checkpoint + metadata + writes) | ≈ 2.2 MB |
+| Checkpoint time range (UUIDv6 decode) | 2026-09-16 → 2026-09-18 |
+| `-wal` / `-shm` in the container | none at probe time |
+
+Reading:
+- The 309 MB is almost entirely high-water mark left by `DELETE` without `VACUUM`.
+- The 6 remaining threads are September orphans that retention cannot see, because their job ids are not in `jobs.sqlite`.
+- An offline `VACUUM INTO` a copy would shrink the file to a few MB.
+
+**Not done:** owner D6 forbids deleting the file, and this audit does not VACUUM automatically. Proposal for the owner: during a maintenance window with the backend stopped, run `VACUUM INTO` a new file, verify it with this script, then swap it in. Keep the original as a backup.

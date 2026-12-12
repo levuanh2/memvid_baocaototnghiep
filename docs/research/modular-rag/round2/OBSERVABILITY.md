@@ -148,3 +148,26 @@ One summary record per request/job (`job_id` = `correlation_id`), emitted on exi
 | `fallback_reason` | Bounded enum/code | `none` \| `timeout` \| `empty_retrieval` \| `crag_max_retry` \| `redis_unavailable` \| `guardrail` \| `<MA_LOI error_code>` (never arbitrary exception text). |
 | `provider_call_count` | `INTEGER` | Total real LLM/provider invocations from `begin_llm_count()` (`logger.py:36-54`). |
 | `log_write_failures` | In-memory counter (surfaced in `/stats`) | Increment on `flush_llm_count` / trace write exception instead of silent `except Exception: pass` (`logger.py:82-83`), while staying fail-open to the user answer path. |
+
+---
+
+## 5. Production read-only evidence (Claude, 2026-12-11)
+
+Probe: one Python script run with `docker exec -i memvid_backend python -`. Every SQLite file was opened `mode=ro`; only counts, sizes and mtimes were printed. Raw output is kept in the session scratchpad, not in the repo.
+
+| Check | Result |
+|---|---|
+| Logger env (backend and mindmap worker) | `DATA_DIR=/app`, `LOG_DB_PATH=/app/memory/logs.sqlite`, `LOG_RETENTION_DAYS` unset (7), `REDIS_URL` empty |
+| `/app/logs.sqlite` (fallback path) | absent in both containers. **Hypothesis 1 (path split) ruled out for the running app** |
+| `/app/memory/logs.sqlite` | 0 rows; 41 pages, 38 on the freelist (rows were deleted earlier); main file mtime **2026-12-07 09:25 UTC**; `-wal` 0 bytes (mtime = container start 2026-12-11 06:09 UTC) |
+| `jobs.sqlite` | 0 rows. **Not evidence about chat:** `/query` keeps its jobs in memory (`query_jobs`), and only ingest, study-map, summary, mindmap and export jobs are persisted |
+| Graph build | container `healthy`; `QUERY_GRAPH_BUILD_ERROR` not checked directly |
+
+Inference, not proof:
+- `CheckSources` calls `log_node_event` on **every** query-graph run, with no try/except.
+- `log_node_event` closes its connection after each insert, which checkpoints the WAL into the main file and updates its mtime.
+- A main-file mtime of Dec 7 with an empty WAL therefore means **no query-graph run wrote a row after 2026-12-07 09:25 UTC**. The last write was most likely a retention DELETE.
+- Requests rejected before the graph (401/403/429/quota) leave no row and cannot be excluded.
+- Ranking update: hypothesis 2 (no graph traffic in the window, plus retention) is the best supported. Hypotheses 1 and 3 are not supported by production state.
+
+Consequence for Round 2: the production path mix (Memory Tree vs hybrid) **cannot be measured from existing logs**. D1 test cases must produce their own rows, and the probe must be re-run right after them.
