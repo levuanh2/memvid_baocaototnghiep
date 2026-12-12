@@ -499,3 +499,39 @@ def test_readonly_connection_rejects_writes_and_vacuum(tmp_path):
     finally:
         conn.close()
 
+
+def test_live_wal_without_shm_never_writes_beside_the_source(tmp_path):
+    """Review Codex P1: mode=ro on a live WAL may create -shm next to the source."""
+    import hashlib
+    import shutil
+    import sqlite3
+
+    from scripts import checkpoint_lifecycle_report as rep
+
+    src_dir, target = tmp_path / "src", tmp_path / "target"
+    src_dir.mkdir()
+    target.mkdir()
+    src = src_dir / "checkpoints.sqlite"
+    w = sqlite3.connect(src)
+    w.execute("PRAGMA journal_mode=WAL")
+    w.execute("PRAGMA wal_autocheckpoint=0")
+    w.execute("CREATE TABLE t (x)")
+    w.execute("INSERT INTO t VALUES (1)")
+    w.commit()
+    # Copy DB + non-empty WAL, but NOT -shm, while the writer still holds them.
+    shutil.copyfile(src, target / "checkpoints.sqlite")
+    shutil.copyfile(f"{src}-wal", target / "checkpoints.sqlite-wal")
+    w.close()
+    db = target / "checkpoints.sqlite"
+    before = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in target.iterdir()}
+    assert not (target / "checkpoints.sqlite-shm").exists()
+
+    conn, wal_included = rep._open_readonly(db)
+    try:
+        assert wal_included is True
+        assert conn.execute("SELECT count(*) FROM t").fetchone()[0] == 1
+    finally:
+        conn.close()
+
+    after = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in target.iterdir()}
+    assert after == before  # no new sidecar, no modified file

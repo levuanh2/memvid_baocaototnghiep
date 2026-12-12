@@ -43,11 +43,14 @@ def _readonly_uri(db_path: Path, *, immutable: bool = False) -> str:
 
 
 def _open_readonly(db_path: Path) -> tuple[sqlite3.Connection, bool]:
-    """Open SQLite strictly read-only without synthesizing -wal/-shm sidecars when idle.
+    """Open SQLite for inspection without writing anything next to the source DB.
 
-    Returns (connection, wal_included_flag). When a non-empty -wal sidecar exists,
-    opens with mode=ro so active WAL frames are visible; otherwise opens with
-    mode=ro&immutable=1 so read-only inspection never creates new -wal/-shm files.
+    Returns (connection, wal_included_flag).
+    - No live WAL: open the source with mode=ro&immutable=1 (no -wal/-shm is created).
+    - Non-empty -wal: even mode=ro may create or update -shm beside the source (review
+      Codex P1). Copy the DB and its -wal into a private temp dir and open the COPY; any
+      sidecar is created there. The copy is a point-in-time snapshot: frames appended
+      during the copy may be missing, so counts are approximate on a busy DB.
     """
     wal_path = Path(f"{db_path}-wal")
     has_live_wal = wal_path.is_file() and wal_path.stat().st_size > 0
@@ -57,16 +60,18 @@ def _open_readonly(db_path: Path) -> tuple[sqlite3.Connection, bool]:
         conn.execute("PRAGMA busy_timeout = 5000")
         return conn, False
 
-    try:
-        conn = sqlite3.connect(_readonly_uri(db_path, immutable=False), uri=True, timeout=5.0)
-        conn.execute("PRAGMA query_only = ON")
-        conn.execute("PRAGMA busy_timeout = 5000")
-        return conn, True
-    except sqlite3.OperationalError:
-        conn = sqlite3.connect(_readonly_uri(db_path, immutable=True), uri=True, timeout=5.0)
-        conn.execute("PRAGMA query_only = ON")
-        conn.execute("PRAGMA busy_timeout = 5000")
-        return conn, False
+    import atexit
+    import shutil
+    import tempfile
+    tmp = Path(tempfile.mkdtemp(prefix="ckpt-report-"))
+    atexit.register(shutil.rmtree, tmp, True)  # our own temp dir only
+    copy = tmp / db_path.name
+    shutil.copyfile(db_path, copy)
+    shutil.copyfile(wal_path, Path(f"{copy}-wal"))
+    conn = sqlite3.connect(_readonly_uri(copy, immutable=False), uri=True, timeout=5.0)
+    conn.execute("PRAGMA query_only = ON")
+    conn.execute("PRAGMA busy_timeout = 5000")
+    return conn, True
 
 
 def _parse_iso_dt(raw: Any) -> Optional[datetime]:
