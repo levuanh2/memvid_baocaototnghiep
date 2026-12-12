@@ -1009,21 +1009,41 @@ def _identity_label(ident: Optional[Dict[str, Any]] = None) -> str:
 # "có từ chỉ tài liệu ở đâu đó": "chương" khớp "chương trình vũ trụ", "video" khớp
 # "video games" (review Codex delta P1).
 # ponytail: danh sách từ cố định; thay bằng phân loại có hiệu chỉnh khi có tập dev gán nhãn.
-_DOC_SCOPED_VOCAB = frozenset("""
+_SUMMARY_VOCAB = frozenset("""
 tóm tắt tổng quan khái quát giới thiệu nội dung chính ý điểm các những cho tôi mình giúp
-hãy xin là gì về của này đó đây trên nói cái điều vấn đề chủ được không ơi nào nêu liệt kê
-tài liệu file tệp văn bản bài giảng học viết video giáo trình slide chương phần mục pdf
-nguồn đã chọn nó đang
-summary summarize overview main points the of please this it document doc file lecture
-text source selected what is about
+hãy xin là gì về của được không ơi nào nêu liệt kê nói cái điều vấn đề chủ
+ngắn gọn súc tích bằng trong theo dạng câu đoạn dòng gạch đầu vài một hai ba bốn năm
+summary summarize overview main points the of please what is about in short brief
 """.split())
+_DOC_NOUNS = frozenset("""
+tài liệu file tệp văn bản bài giảng học viết video giáo trình slide chương phần mục pdf
+nguồn document doc lecture text source
+""".split())
+# Từ chỉ định: "tài liệu NÀY", "nguồn ĐÃ CHỌN", "NÓ". Thiếu nó thì danh từ tài liệu có thể là
+# chủ đề ("Tóm tắt video về giáo trình", review Codex delta 2 P2).
+_DEICTICS = frozenset("này đó đây trên nó đã chọn đang this it selected above".split())
 
 
 def _is_document_scoped(query: str) -> bool:
-    """True khi câu tóm tắt chỉ nhắm vào tài liệu đang chọn ("Tóm tắt", "Tóm tắt PDF này",
-    "Nội dung chính của chương 2"), không có từ chủ đề nào khác."""
+    """True khi câu tóm tắt chỉ nhắm vào tài liệu đang chọn.
+
+    Mọi từ phải là từ tóm tắt/định dạng, danh từ tài liệu, từ chỉ định hoặc số. Nếu có
+    danh từ tài liệu thì phải có từ chỉ định. "Tóm tắt", "Tóm tắt PDF này ngắn gọn" đi cây;
+    "Tóm tắt chương trình vũ trụ", "Tóm tắt video về giáo trình" đi hybrid.
+    ponytail: luật từ vựng cố định, chỉ là cổng tạm khi CHƯA có ngưỡng đã hiệu chỉnh.
+    Sai về phía hybrid là an toàn (thêm 1 lần rerank); sai về phía cây vẫn nằm trong nguồn
+    được chọn. Thay bằng MEMORY_TREE_MIN_SIMILARITY đã hiệu chỉnh (Round 3)."""
     words = re.findall(r"\w+", (query or "").lower())
-    return bool(words) and all(w in _DOC_SCOPED_VOCAB or w.isdigit() for w in words)
+    if not words:
+        return False
+    if not all(w in _SUMMARY_VOCAB or w in _DOC_NOUNS or w in _DEICTICS or w.isdigit() for w in words):
+        return False
+    nouns = [i for i, w in enumerate(words) if w in _DOC_NOUNS]
+    if not nouns or any(w in _DEICTICS for w in words):
+        return True
+    # "ý chính CỦA tài liệu": sở hữu, chỉ tài liệu đang chọn. "video VỀ giáo trình": chủ đề.
+    first = nouns[0]
+    return first > 0 and words[first - 1] == "của" and "về" not in words[first:]
 
 
 def memory_route_decision(query_type: str, best_similarity: float, query: str = "") -> Tuple[str, str]:

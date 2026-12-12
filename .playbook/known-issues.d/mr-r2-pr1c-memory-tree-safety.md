@@ -42,3 +42,14 @@ Regression tests: `BE/tests/test_mr_pr1c_memory_tree_safety.py` (10 of 11 fail o
 - **P2, shown text longer than prompt text:** the prompt got `t[:400]` while the evidence showed the whole chunk. `used_chunks` now stores the exact snippet.
 - **P2, references to the selected source:** "Tóm tắt PDF này", "Tóm tắt nguồn đã chọn" and "Tóm tắt nó" are now in the vocabulary.
 - Known limit: the vocabulary is a fixed list. Replace it with a classifier calibrated on a labelled dev set.
+
+## Review fixes, round 3 (Codex on 7a6bf9c0), and the stop rule
+
+- A document noun with no deictic word could be the topic itself ("Tóm tắt video về giáo trình"). A noun now counts as a reference to the selected source only:
+  - with a deictic word (này / đó / đã chọn / nó / …);
+  - or as a possessive "của <noun>" with no "về" after it ("Các ý chính của tài liệu là gì?").
+- Format modifiers are summary vocabulary: ngắn gọn, bằng ba ý, gạch đầu dòng, ….
+- **Stop rule:** this lexical gate has been through three review rounds, and each one finds a new phrasing. No lexical rule can decide scope completely.
+  - Hybrid errors are safe: they cost one extra rerank call.
+  - Memory Tree errors stay inside the selected sources: no scope leak, and still fewer than the pre-PR-1c policy, which answered every question from the tree.
+  - The real fix is a calibrated `MEMORY_TREE_MIN_SIMILARITY` (`scripts/calibrate_memory_threshold.py`) on a labelled dev set (Round 3). Further lexical misses are recorded as known limits, not new rounds, unless one is a P1 (scope or security).

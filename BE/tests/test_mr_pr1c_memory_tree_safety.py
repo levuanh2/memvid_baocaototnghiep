@@ -259,7 +259,8 @@ def test_topic_words_inside_summary_go_hybrid(corpus, q):
 
 
 @pytest.mark.parametrize("q", ["Tóm tắt PDF này", "Tóm tắt nguồn đã chọn", "Tóm tắt nó",
-                               "Nội dung chính của chương 2", "Tóm tắt tài liệu"])
+                               "Nội dung chính của chương 2 này", "Tóm tắt", "Nội dung chính là gì?",
+                               "Tóm tắt tài liệu này ngắn gọn", "Tóm tắt tài liệu này bằng ba ý"])
 def test_selected_item_references_are_document_scoped(q):
     """Delta P2: common references to the selected source stay on the tree."""
     assert tree._is_document_scoped(q) is True, q
@@ -274,3 +275,12 @@ def test_evidence_text_is_the_prompt_snippet_not_the_whole_chunk(corpus, monkeyp
     monkeypatch.setattr(tree, "_load_index_meta", lambda: long_meta)
     out = tree.query_with_memory_tree("Tài liệu này nói về gì?", ["doc_alpha"])
     assert [len(e["text"]) for e in out["evidence"]] == [400]
+
+
+# ---- review Codex delta 2 (7a6bf9c0) --------------------------------------------
+
+@pytest.mark.parametrize("q", ["Tóm tắt video về giáo trình", "Tóm tắt tài liệu",
+                               "Tóm tắt nội dung của video về giáo trình"])
+def test_document_noun_without_deictic_is_not_trusted(q):
+    """A document noun with no "này/đó/đã chọn/nó" may be the topic itself."""
+    assert tree._is_document_scoped(q) is False, q
