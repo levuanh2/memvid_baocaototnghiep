@@ -21,9 +21,9 @@ CI did not run on any Round 2 PR at first: `integ/modular-rag` was missing from 
 | [#287](https://github.com/levuanh2/memvid_baocaototnghiep/pull/287) | Audit: observability, checkpoint lifecycle | agy (+ Claude evidence, WAL fix) | Codex: REQUEST_CHANGES `91b23aee`, delta APPROVE `49565e5d` | green on `f6b7c0c8` | yes, `f2b24258` |
 | [#288](https://github.com/levuanh2/memvid_baocaototnghiep/pull/288) | PR-2 contracts | Codex (+ Claude review fixes) | agy: APPROVE `65d139bf` with P2s, delta APPROVE `acf57eaa` | green on `e5982432` | yes, `babb4f1d` |
 | [#289](https://github.com/levuanh2/memvid_baocaototnghiep/pull/289) | PR-1c Memory Tree safety | Claude | Codex: APPROVE `42c02a74`, after 3 REQUEST_CHANGES rounds | green on `ed5a45d7` | yes, `f35888ae` |
-| [#291](https://github.com/levuanh2/memvid_baocaototnghiep/pull/291) | PR-3 adapters, flagged projection | Codex (+ Claude review fixes) | agy: APPROVE `e0cacd21` with P2-1; fixes `95fab3bd`, delta pending | running | no (Draft) |
-| [#292](https://github.com/levuanh2/memvid_baocaototnghiep/pull/292) | PR-4 graph DI seam and eval adapter, stacked on #291 | Codex (+ Claude fixes) | agy: REQUEST_CHANGES `46377e19`; fixes `dc49bd00` and `9f1c861b`, delta pending | running | no (Draft) |
-| [#293](https://github.com/levuanh2/memvid_baocaototnghiep/pull/293) | Round 1 docs into integ (same branch as Draft #284) | Claude | Round 1 cross-review | running | no |
+| [#291](https://github.com/levuanh2/memvid_baocaototnghiep/pull/291) | PR-3 adapters, flagged projection | Codex (+ Claude review fixes) | agy: APPROVE `e0cacd21` with P2-1; fixes `95fab3bd`, delta APPROVE `a5c5a7f6` | green on `a5c5a7f6` | yes, `7c8a5f5d` |
+| [#292](https://github.com/levuanh2/memvid_baocaototnghiep/pull/292) | PR-4 graph DI seam and eval adapter, stacked on #291 | Codex (+ Claude fixes) | agy: REQUEST_CHANGES `46377e19`; fixes `dc49bd00` and `9f1c861b`, delta APPROVE `210f2982` | green on `210f2982` | yes, `16ee8b84` |
+| [#293](https://github.com/levuanh2/memvid_baocaototnghiep/pull/293) | Round 1 docs into integ (same branch as Draft #284) | Claude | Round 1 cross-review | green on `18602f02` | yes, `18a6b662` |
 | #284 | Round 1 docs, targets `main` | Claude | — | n/a | stays Draft, never merged to main |
 
 How CI was re-triggered: editing the PR body produced **no** runs. The `edited` event did not fire a workflow for these PRs. So `origin/integ/modular-rag` (with #290) was merged into each branch and pushed, which fires `synchronize`.

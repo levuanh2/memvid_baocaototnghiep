@@ -3,7 +3,7 @@
 Scope: the owner brief "Round 2 — Correctness, evaluation integrity & module contracts", with decisions D1–D8 (OWNER-DECISIONS.md).
 
 - There was no deploy, no merge to `main`, no paid API call, no production index rebuild, and no checkpoint deletion.
-- Integration branch: `integ/modular-rag` at `f35888ae`.
+- Integration branch: `integ/modular-rag` at `18a6b662`.
 
 ## Done
 
@@ -15,9 +15,9 @@ Scope: the owner brief "Round 2 — Correctness, evaluation integrity & module c
 | Audit: observability, `node_logs` root cause, checkpoint lifecycle report | #287 | merged |
 | PR-2 contracts: `AuthorizedScope`, `EvidenceItem`, `EvidenceSet` | #288 | merged |
 | PR-1c Memory Tree safety (INV-01 and GEN-01 minimal mitigation, D5) | #289 | merged |
-| PR-3 adapters: flagged EvidenceSet projection, default off | #291 | Draft; agy APPROVE, fixes in, delta pending |
-| PR-4 graph eval: DI seam and isolated adapter | #292 | Draft, stacked on #291; agy findings fixed, delta pending |
-| Round 1 docs into integ | #293 | open |
+| PR-3 adapters: flagged EvidenceSet projection, default off | #291 | merged; agy delta APPROVE |
+| PR-4 graph eval: DI seam and isolated adapter | #292 | merged; agy REQUEST_CHANGES fixed, delta APPROVE |
+| Round 1 docs into integ | #293 | merged |
 | Docs: cache invalidation, embedding identity, index integrity, security invariants S1–S17, dataset v2 spec, D7 scope note in KET_QUA_THUC_NGHIEM | this folder | written |
 
 Every merged PR was reviewed by an agent other than its author, at an exact SHA, and went green in CI on its latest SHA. Review files are in `review/`.

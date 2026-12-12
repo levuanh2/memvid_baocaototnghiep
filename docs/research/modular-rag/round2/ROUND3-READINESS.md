@@ -6,10 +6,10 @@ Verdict: **Round 3 can start on the contracts and adapters, but not on productio
 
 | # | Precondition | State | Owner of next step |
 |---|---|---|---|
-| R1 | Round 2 PRs merged into `integ/modular-rag` with green CI on the latest SHA | done for #285–#290 (integ `f35888ae`) | — |
+| R1 | Round 2 PRs merged into `integ/modular-rag` with green CI on the latest SHA | done: #285–#293 merged (integ `18a6b662`) | — |
 | R2 | Contracts (PR-2) reviewed, frozen for Round 3 | APPROVE (agy, `acf57eaa`) | — |
-| R3 | Adapters project legacy state behind `RAG_EVIDENCE_SET`, parity-tested incl. checkpoint + HITL | #291 Draft: agy APPROVE, review fixes in, delta pending | agy |
-| R4 | Real graph can be evaluated without touching production stores | #292 Draft: agy REQUEST_CHANGES fixed, delta pending | agy |
+| R3 | Adapters project legacy state behind `RAG_EVIDENCE_SET`, parity-tested incl. checkpoint + HITL | #291 merged, agy delta APPROVE | — |
+| R4 | Real graph can be evaluated without touching production stores | #292 merged, agy delta APPROVE (`cache_facade` default still bound to the module object: known limit) | — |
 | R5 | Local baseline (config B) and Memory Tree threshold | **NOT RUN**: owner runs it later with Claude Duet | owner |
 | R6 | Dataset v2 (300 questions, ≥150 PENDING HUMAN REVIEW) | spec only | owner + annotators |
 | R7 | Owner decisions O1 (Memory Tree label), O2 (PR-1c routing at release), O3 (D1 production run) | open | owner |

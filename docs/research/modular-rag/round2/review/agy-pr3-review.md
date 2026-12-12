@@ -39,3 +39,27 @@
 ## 3. Verdict Rationale
 
 **APPROVE.** Commit `e0cacd21` implements `PR-3a/b/c` cleanly inside the scoped files (`query_graph.py`, `rag_adapters.py`, `state.py`, tests, docs, playbook) with zero route/contract edits, byte-identical flag-off behavior, strict route-scope-only `from_json` validation, fail-closed non-fatal error handling with text-free logs, full `{**state, ...}` returns across every wrapped node path, safe stale-`rerank_status` isolation across CRAG retries, checkpoint/HITL/legacy-resume compatibility, and **`44 passed, 1 warning in 10.26s`** on the targeted test suite. **P2-1** (non-canonical `video_stem` vs `from_legacy_lists` `retrieved_sources`) is non-fatal today (logs `evidence_projection_failed`, sets `evidence_set=None`, preserves legacy behavior) and should be kept in view or resolved before PR-4/Round 3 consumers depend on `evidence_set`.
+
+---
+
+## Delta review at a5c5a7f6
+
+- **Commits reviewed:** `95fab3bd` (code fix), `9be33376` (merge `origin/integ/modular-rag` including PR #289 `f35888ae`), and `a5c5a7f6` (docs update) on `E:\memvid_NCKH\MemVid_BaoCaoTotNghiep\.worktrees\mr-pr3` (PR #291).
+- **Re-test command (`BE/` with `C:\Users\Vu Anh\.venvs\studymap-eval\Scripts\python.exe`):**
+  `python -m pytest tests/test_mr_pr3_adapters.py tests/test_rag_contracts.py tests/test_crag_graph.py tests/test_rerank_graph.py -q`
+  Result: **`45 passed, 1 warning in 11.89s`** (44 prior tests + new `test_non_canonical_stems_still_project`).
+
+| Prior ID | Status | Verified Evidence in `95fab3bd` / `a5c5a7f6` |
+|---|---|---|
+| **P2-1** | **FIXED** | `BE/app/graphs/rag_adapters.py:37-40` canonicalizes `legacy["retrieved_sources"]` in first-appearance order using `canonical_source_stem` *after* `_scope_violation_count(scope, state_after_update)` runs (`28-31`). Legacy state keys remain untouched; covered by `test_non_canonical_stems_still_project` (`BE/tests/test_mr_pr3_adapters.py:210-220`). |
+| **Nit-1** | **FIXED** | `BE/app/graphs/query_graph.py:1173` updates `_project_after` to pass `{**state, **out}` into `adapter.project(...)`, ensuring partial-update nodes preserve `authorized_scope` and `rerank_status`. |
+| **Nit-2** | **ACCEPTED-LIMIT** | `docs/research/modular-rag/round2/ADAPTER-PARITY.md:33` documents explicitly that `VerifyContext` emits `stage="rerank"` with `rerank_status=None` when `RERANK_ENABLED=0` and `NLI_ENABLED=1` (consistent with the PR-3 spec; check `rerank_status` to separate NLI-only stages). |
+| **Nit-3** | **ACCEPTED-LIMIT** | `docs/research/modular-rag/round2/ADAPTER-PARITY.md:34` logs the remaining HITL (`edit`/`reject`, rerank/memory), old-checkpoint non-projected resume, and two-phase PR-1c memory parity test additions as Round 3 follow-up items rather than blocking defects. |
+
+### Scope Canonicalization Security Check (`rag_adapters.py:17-42`)
+- Verified `_scope_violation_count(scope, state_after_update)` (`17-20`) executes at lines `28-31` **before** `legacy["retrieved_sources"]` canonicalization (`37-40`) and inspects every entry of `state["retrieved_stems"]` directly via `scope.allows(stem)` (which canonicalizes internally and checks `source_stems`).
+- Verified by probe on allowed `["Doc Alpha.pdf"]` with `retrieved_stems=["Doc Alpha.pdf", "Doc Beta.pdf"]`: `_scope_violation_count` returns `1` and `project_evidence` logs `evidence_scope_violation stage=retrieval count=1` and returns `{"evidence_set": None}` before reaching canonicalization or `EvidenceSet.from_legacy_lists` (which also re-checks `scope.allows`). Canonicalizing `retrieved_sources` cannot hide an out-of-scope stem.
+
+### Delta Verdict
+
+**APPROVE.** `P2-1` and `Nit-1` are cleanly fixed, `Nit-2` and `Nit-3` are accurately documented as accepted limits in `ADAPTER-PARITY.md`, canonicalization preserves `_scope_violation_count` fail-closed enforcement, and **`45 passed, 1 warning in 11.89s`** pass without regression.

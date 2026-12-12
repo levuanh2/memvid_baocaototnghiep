@@ -35,3 +35,27 @@
 ## 3. Verdict Rationale
 
 **REQUEST_CHANGES.** The overall DI design in `BE/app/wiring.py`, `BE/evaluation/runner.py` (`--pipeline graph` gated behind `check_preflight`, default `legacy`), and `BE/evaluation/graph_adapter.py` is clean and all 57 runnable tests pass (`1` skipped for missing gitignored `smoke_v1`). However, **P1-1** (import-time binding of `log_sink`, `retrieval_cache_get`, `retrieval_cache_put`, `cache_facade` silently defeating post-import `monkeypatch.setattr` / `importlib.reload` and weakening the `test_mr_pr4_graph_eval.py` sentinels) and **P2-1** (`USE_LC_VECTOR_STORE` / `store.INDEX_PATH` / unclosed `chunk_text_store._conn` during real CLI runs) should be resolved before merge.
+
+---
+
+## Delta review at 210f2982
+
+- **Commits reviewed:** `dc49bd00` (late-bound DI defaults), `9f1c861b` (store/env/handle isolation, mode guard, NLI/CRAG thresholds, non-numeric IDs), and `210f2982` (merge of PR-3 `a5c5a7f6` into `feat/mr-pr4-graph-eval`) in `E:\memvid_NCKH\MemVid_BaoCaoTotNghiep\.worktrees\mr-pr4` (PR #292).
+- **Re-test command (`BE/` with `C:\Users\Vu Anh\.venvs\studymap-eval\Scripts\python.exe`):**
+  `python -m pytest tests/test_mr_pr4_graph_eval.py tests/test_mr_pr3_adapters.py tests/test_evaluation_integrity.py tests/test_evaluation_harness.py tests/test_crag_graph.py tests/test_rerank_graph.py tests/test_llm_cache.py tests/test_error_classification.py -q`
+  Result: **`123 passed, 1 skipped, 1 warning in 17.11s`** (`1` skipped in `test_evaluation_harness.py::test_smoke_dataset_qrels_load_and_split_guard` when gitignored `reports/evaluation/datasets/smoke_v1` is absent).
+
+| Prior ID | Status | Verified Evidence in `dc49bd00` / `9f1c861b` |
+|---|---|---|
+| **P1-1** | **FIXED** | `BE/app/graphs/query_graph.py:156-158, 175-183` switches `log_sink`, `retrieval_cache_get`, and `retrieval_cache_put` defaults to `None` resolved via late-lookup wrappers (`log_node_event(*a, **k)`, `llm_cache.retrieval_get(*a, **k)`, `llm_cache.retrieval_put(*a, **k)`). Verified by `test_default_sinks_are_late_bound` (`BE/tests/test_mr_pr4_graph_eval.py`). *(Nuance: `cache_facade=llm_cache` at `160` still binds the module object; `importlib.reload(llm_cache)` updates module attributes in place, whereas `monkeypatch.setattr(qg, "llm_cache", ...)` would not affect defaults unless `cache_facade` also resolves lazily.)* |
+| **P2-1** | **FIXED** | `BE/evaluation/graph_adapter.py:54, 89-92, 150-153` forces `"USE_LC_VECTOR_STORE": "0"`, swaps and restores `(store.INDEX_DIR, store.META_PATH, store.INDEX_PATH)`, and invokes `chunk_text_store.reset_cache()` in `finally:` before restoring store paths; covered by `test_store_paths_env_and_chunk_handle_are_restored`. |
+| **P2-2** | **FIXED** *(c: **ACCEPTED-LIMIT**)* | `graph_adapter.py:40-44` refuses non-`hybrid` `retrieval.mode` (`ValueError`), `64-68` forwards `NLI_CONTRADICTION_THRESHOLD`, `NLI_MAX_PAIRS`, `CRAG_RELEVANCE_THRESHOLD`, `CRAG_WRONG_FLOOR`, and `CRAG_REWRITE_MAX`, and `142` preserves non-numeric chunk IDs (`[int(cid) if str(cid).isdigit() else cid for cid in ids]`); covered by `test_non_hybrid_mode_is_refused_and_thresholds_forwarded` and `test_non_numeric_evidence_ids_do_not_crash`. `note_llm_call` in-process counter increment during real LLM eval is documented as an accepted limit in `.playbook/lessons-learned.d/mr-r2-pr4-graph-eval.md` (with `REDIS_URL` empty and gateway refused). *(Note: `RERANK_CANDIDATE_K`/`rerank.model` remain set via `runner` or `shared.config`.)* |
+| **Nit-1** | **FIXED** | `graph_adapter.py:74-75` places `os.environ.update(flags)` and `shared_config.reload()` inside `try:` so restoration always runs in `finally:`. |
+
+### Late Lookup & Sentinel Activation Check
+- Confirmed via inline compiled-graph probe (`build_query_graph` called with default `log_sink`/`retrieval_cache_get`/`retrieval_cache_put`, followed by reassigning `qg.log_node_event`, `llm_cache.retrieval_get`, and `llm_cache.retrieval_put` after graph compilation): `run(g, init_state("q"))` hit every patched global (`log` on `CheckSources`, `CacheLookup`, `RetrieveFAISS`, `ContextBuilder`, `GenerateAnswer`, `Finalize`, plus `ret_get` and `ret_put`).
+- Therefore, default graph calls behave identically to pre-seam global lookup (`test_llm_cache` reloads and `test_error_classification` monkeypatches remain honored), and the `forbidden` sentinels in `test_graph_adapter_touches_no_production_store` now genuinely trigger if any sink isolation override were omitted.
+
+### Delta Verdict
+
+**APPROVE.** `P1-1`, `P2-1`, `P2-2a/b`, and `Nit-1` are cleanly fixed, `P2-2c` is explicitly tracked as an accepted limit, late global resolution + sentinel firing are empirically verified, and **`123 passed, 1 skipped, 1 warning in 17.11s`** pass across the full targeted regression matrix.
