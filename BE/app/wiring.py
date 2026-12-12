@@ -52,6 +52,7 @@ def build_graphs(
     summary_pipeline: Any | None = None,
     persist_summary: Callable[[dict], None] | None = None,
     retriever: Any,
+    query_deps: dict[str, Any] | None = None,
 ) -> Graphs:
     """Dựng 3 graph; lỗi từng graph được nuốt (trả None) để app vẫn chạy phần còn lại."""
     g = Graphs()
@@ -86,6 +87,7 @@ def build_graphs(
             da_huy=query_da_huy,
             find_memory_candidates=find_memory_candidates,
             answer_from_memory=answer_from_memory,
+            **(query_deps or {}),
         )
     except Exception as exc:
         g.query_build_error = repr(exc)

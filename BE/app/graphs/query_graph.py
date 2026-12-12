@@ -153,6 +153,13 @@ def build_query_graph(
     # Thiếu (test cũ, caller cũ) thì dùng `query_with_memory_tree` một phát như trước.
     find_memory_candidates: Callable[..., Any] | None = None,
     answer_from_memory: Callable[..., Any] | None = None,
+    log_sink: Callable[..., Any] = log_node_event,
+    retrieval_cache_get: Callable[..., Any] = llm_cache.retrieval_get,
+    retrieval_cache_put: Callable[..., Any] = llm_cache.retrieval_put,
+    checkpointer_factory: Callable[[Path], Any] | None = None,
+    cache_facade: Any = llm_cache,
+    usage_context_factory: Callable[[Any], Any] | None = None,
+    token_sink: Callable[..., Any] | None = None,
 ) -> Any:
     """
     LangGraph Query pipeline:
@@ -164,7 +171,8 @@ def build_query_graph(
 
     def _usage_context(state: dict):
         from app.domains.usage import UsageReservationContext
-        return UsageReservationContext.from_dict(state.get("usage_context"))
+        factory = usage_context_factory or UsageReservationContext.from_dict
+        return factory(state.get("usage_context"))
 
     def _call_with_usage(callback, *args, state: dict, attempt_id: str, **kwargs):
         """Preserve injected-test callback compatibility while production gets context."""
@@ -247,17 +255,17 @@ def build_query_graph(
                     error_info = get_source_status_by_stem(error_sources[0])
                     error_msg = error_info.get("error", "Source processing error") if error_info else "Source processing error"
                     payload = {"error": f"Một hoặc nhiều tài liệu đã gặp lỗi: {error_msg}", "answer": None}
-                    log_node_event(state["job_id"], "CheckSources", "ok", t.ms(), {"status": "error_sources"})
+                    log_sink(state["job_id"], "CheckSources", "ok", t.ms(), {"status": "error_sources"})
                     return {**state, "payload": payload, "status_code": 400, "done": True, "progress": 2, "current_node": "CheckSources"}
 
                 processing_sources = [s for s, st in sources_status.items() if st == "processing"]
                 if processing_sources:
                     processing_message = "Một số tài liệu đang được xử lý, mình sẽ trả lời đầy đủ hơn khi xong."
 
-            log_node_event(state["job_id"], "CheckSources", "ok", t.ms())
+            log_sink(state["job_id"], "CheckSources", "ok", t.ms())
             return {**state, "processing_message": processing_message, "progress": 2, "current_node": "CheckSources", "error": None}
         except Exception as e:
-            log_node_event(state["job_id"], "CheckSources", "error", t.ms(), {"error": str(e)})
+            log_sink(state["job_id"], "CheckSources", "error", t.ms(), {"error": str(e)})
             return {**state, "error": str(e), "current_node": "CheckSources"}
 
     def cache_lookup_node(state: dict) -> dict:
@@ -273,10 +281,10 @@ def build_query_graph(
             # vẫn cache — generate_answer_node sẽ bỏ history khỏi prompt cho các câu
             # có cache_key để answer context-free (lookup/store nhất quán).
             if state.get("conversation_history"):
-                if not llm_cache.is_standalone_question(state["q"]):
-                    llm_cache.METRICS["bypass_history"] += 1
+                if not cache_facade.is_standalone_question(state["q"]):
+                    cache_facade.METRICS["bypass_history"] += 1
                     return {**state, "cache_key": None, "progress": 5, "current_node": "CacheLookup", "error": None}
-                llm_cache.METRICS["standalone_with_history"] += 1
+                cache_facade.METRICS["standalone_with_history"] += 1
 
             cache_key = make_cache_key(
                 state["q"],
@@ -292,24 +300,24 @@ def build_query_graph(
             payload = cached.get("payload") if isinstance(cached, dict) else None
             if isinstance(payload, dict) and str(payload.get("answer") or "").strip():
                 status = int(cached.get("status", 200))
-                log_node_event(state["job_id"], "CacheLookup", "ok", t.ms(), {"hit": True})
+                log_sink(state["job_id"], "CacheLookup", "ok", t.ms(), {"hit": True})
                 return {**state, "payload": payload, "status_code": status, "cache_key": cache_key,
                         "evaluation_provenance": cached.get("evaluation_provenance"),
                         "runtime_path": "cache", "usage_cache_hit": True,
                         "done": True, "progress": 5, "current_node": "CacheLookup"}
             if payload is not None:
                 # Hit nhưng answer rỗng (entry độc/di sản) → coi là MISS, đi tiếp pipeline.
-                llm_cache.METRICS["empty_cached_answer"] += 1
-                llm_cache.logger.info("[cache] event=cache_miss_empty_cached_answer q=%r", str(state["q"])[:80])
+                cache_facade.METRICS["empty_cached_answer"] += 1
+                cache_facade.logger.info("[cache] event=cache_miss_empty_cached_answer q=%r", str(state["q"])[:80])
 
-            log_node_event(state["job_id"], "CacheLookup", "ok", t.ms(), {"hit": False})
+            log_sink(state["job_id"], "CacheLookup", "ok", t.ms(), {"hit": False})
             return {**state, "cache_key": cache_key, "progress": 5, "current_node": "CacheLookup", "error": None}
         except Exception as e:
             # INVARIANT: cache là tối ưu — lỗi lookup KHÔNG được chặn đường trả lời.
             # Không set state["error"] (router sẽ đẩy vào ErrorHandler); đi tiếp như miss.
-            log_node_event(state["job_id"], "CacheLookup", "error", t.ms(), {"error": str(e)})
-            llm_cache.METRICS["errors"] += 1
-            llm_cache.logger.info("[cache] event=cache_error_fallback_to_llm err=%s", e)
+            log_sink(state["job_id"], "CacheLookup", "error", t.ms(), {"error": str(e)})
+            cache_facade.METRICS["errors"] += 1
+            cache_facade.logger.info("[cache] event=cache_error_fallback_to_llm err=%s", e)
             return {**state, "cache_key": None, "progress": 5, "current_node": "CacheLookup", "error": None}
 
     def retrieve_memory_node(state: dict) -> dict:
@@ -344,7 +352,7 @@ def build_query_graph(
                             state["q"], selected_sources=state.get("selected_sources") or []),
                         MEMORY_TREE_TIMEOUT, propagate_ctx=True)
                 except TimeoutError:
-                    log_node_event(state["job_id"], "RetrieveMemory", "timeout", t.ms(),
+                    log_sink(state["job_id"], "RetrieveMemory", "timeout", t.ms(),
                                    {"timeout_sec": MEMORY_TREE_TIMEOUT, "phase": "candidates"})
                     return {**state, "progress": 15, "current_node": "RetrieveMemory", "error": None}
                 if not cand:
@@ -364,13 +372,13 @@ def build_query_graph(
                     # ctx_submit: propagate LLM counter (Phase 0) vào thread của pool.
                     mem_result = run_with_timeout(_query_mem, MEMORY_TREE_TIMEOUT, propagate_ctx=True)
                 except TimeoutError:
-                    log_node_event(state["job_id"], "RetrieveMemory", "timeout", t.ms(), {"timeout_sec": MEMORY_TREE_TIMEOUT})
+                    log_sink(state["job_id"], "RetrieveMemory", "timeout", t.ms(), {"timeout_sec": MEMORY_TREE_TIMEOUT})
                     return {**state, "progress": 15, "current_node": "RetrieveMemory", "error": None}
 
             if mem_result and isinstance(mem_result, dict) and (mem_result.get("answer") or "").strip():
                 if state.get("processing_message"):
                     mem_result["processing_message"] = state["processing_message"]
-                log_node_event(state["job_id"], "RetrieveMemory", "ok", t.ms(), {"hit": True, **route_info})
+                log_sink(state["job_id"], "RetrieveMemory", "ok", t.ms(), {"hit": True, **route_info})
                 # GEN-01: bằng chứng của Memory Tree đi vào cùng các list song song mà
                 # `_attach_evidence` đọc, để FE hiện đúng đoạn đã dùng thay vì không gì cả.
                 ev = [e for e in (mem_result.get("evidence") or []) if isinstance(e, dict)]
@@ -386,11 +394,11 @@ def build_query_graph(
                         "retrieved_chunk_ids": list(mem_result.get("evidence_chunk_ids") or []),
                         "runtime_path": "memory_tree", "done": True, "progress": 15, "current_node": "RetrieveMemory"}
 
-            log_node_event(state["job_id"], "RetrieveMemory", "ok", t.ms(), {"hit": False, **route_info})
+            log_sink(state["job_id"], "RetrieveMemory", "ok", t.ms(), {"hit": False, **route_info})
             return {**state, "progress": 15, "current_node": "RetrieveMemory", "error": None}
         except Exception as e:
             # memory tree l\u1ed7i th\u00ec fallback FAISS, kh\u00f4ng fail to\u00e0n pipeline
-            log_node_event(state["job_id"], "RetrieveMemory", "error", t.ms(), {"error": str(e)})
+            log_sink(state["job_id"], "RetrieveMemory", "error", t.ms(), {"error": str(e)})
             return {**state, "progress": 15, "current_node": "RetrieveMemory", "error": None}
 
     def retrieve_faiss_node(state: dict) -> dict:
@@ -413,7 +421,7 @@ def build_query_graph(
             def _do_hybrid_retrieve():
                 # Tier 3: retrieval cache (Redis, fail-open) — key theo retrieve_q tại
                 # thời điểm gọi nên đúng cả khi CRAG/rewrite đổi câu hỏi. Xem docs/SEMANTIC_CACHE_SPEC.md.
-                cached = llm_cache.retrieval_get(
+                cached = retrieval_cache_get(
                     retrieve_q, selected_sources, RETRIEVE_TOP_K, f_category, f_language, cache_scope
                 )
                 if cached is not None:
@@ -435,7 +443,7 @@ def build_query_graph(
                         category=f_category,
                         language=f_language,
                     )
-                llm_cache.retrieval_put(
+                retrieval_cache_put(
                     retrieve_q, selected_sources, RETRIEVE_TOP_K, f_category, f_language, out, cache_scope
                 )
                 return out
@@ -453,7 +461,7 @@ def build_query_graph(
 
             if not retrieved:
                 payload = {"answer": "Không tìm thấy dữ liệu phù hợp trong file đã chọn."}
-                log_node_event(state["job_id"], "RetrieveFAISS", "ok", t.ms(), {"chunks": 0})
+                log_sink(state["job_id"], "RetrieveFAISS", "ok", t.ms(), {"chunks": 0})
                 # GEN-05: câu này KHÔNG được cache. Nó không rỗng nên lọt qua cổng "answer
                 # rỗng" ở Finalize; tài liệu vừa tải/đang index xong là hỏi lại sẽ có kết
                 # quả, nhưng cache 30 phút giữ "không tìm thấy". Xoá luôn các list truy hồi
@@ -483,7 +491,7 @@ def build_query_graph(
                 if stem and stem not in sources_seen:
                     sources_seen.append(stem)
 
-            log_node_event(state["job_id"], "RetrieveFAISS", "ok", t.ms(), {"chunks": len(chunks_with_citation)})
+            log_sink(state["job_id"], "RetrieveFAISS", "ok", t.ms(), {"chunks": len(chunks_with_citation)})
             return {
                 **state,
                 "retrieved_chunks": chunks_with_citation,
@@ -498,7 +506,7 @@ def build_query_graph(
             err_str = str(e)
             _log.error("[RetrieveFAISS] %s: %s", type(e).__name__, err_str)
             ma = _phan_loai_loi(e)
-            log_node_event(state["job_id"], "RetrieveFAISS", "error", t.ms(),
+            log_sink(state["job_id"], "RetrieveFAISS", "error", t.ms(),
                            {"error": err_str, "error_code": ma})
             return {**state, "error": err_str, "error_code": ma,
                     "current_node": "RetrieveFAISS"}
@@ -574,7 +582,7 @@ def build_query_graph(
             # là rerank đã chạm hạn giờ / lỗi và thứ hạng giữ nguyên như trước — tức node
             # tốn trọn thời gian mà không đổi gì. Không ghi thì nhìn log không tài nào
             # phân biệt được với một lượt rerank thành công.
-            log_node_event(
+            log_sink(
                 state["job_id"], "RerankDocuments", "ok", t.ms(),
                 {
                     "candidates": len(chunks),
@@ -589,7 +597,7 @@ def build_query_graph(
         except Exception as e:
             # Rerank lỗi KHÔNG fail pipeline — giữ ứng viên đầu, cắt top_n, cùng một phép cắt
             # cho mọi list song song.
-            log_node_event(state["job_id"], "RerankDocuments", "error", t.ms(), {"error": str(e)})
+            log_sink(state["job_id"], "RerankDocuments", "error", t.ms(), {"error": str(e)})
             proj = _project_parallel({**state, "rerank_scores": []},
                                      list(range(min(RERANK_TOP_N, len(chunks)))))
             return {
@@ -637,7 +645,7 @@ def build_query_graph(
                 nli_timed_out = False
 
             if not conflicts:
-                log_node_event(state["job_id"], "VerifyContext", "ok", t.ms(), {"conflicts": 0})
+                log_sink(state["job_id"], "VerifyContext", "ok", t.ms(), {"conflicts": 0})
                 return {**state, "context_conflicts": [], "nli_status": "fallback" if nli_timed_out else "applied", "progress": 42, "current_node": "VerifyContext", "error": None}
 
             keep = [text_pos[k] for k in nli.resolve_conflicts(len(texts), conflicts)
@@ -653,14 +661,14 @@ def build_query_graph(
                 "error": None,
             }
 
-            log_node_event(
+            log_sink(
                 state["job_id"], "VerifyContext", "ok", t.ms(),
                 {"conflicts": len(conflicts), "dropped": len(chunks) - len(patch["retrieved_chunks"])},
             )
             return {**state, **patch}
         except Exception as e:
             # NLI lỗi KHÔNG fail pipeline — giữ nguyên toàn bộ chunk.
-            log_node_event(state["job_id"], "VerifyContext", "error", t.ms(), {"error": str(e)})
+            log_sink(state["job_id"], "VerifyContext", "error", t.ms(), {"error": str(e)})
             return {**state, "context_conflicts": [], "nli_status": "fallback", "progress": 42, "current_node": "VerifyContext", "error": None}
 
     def context_builder_node(state: dict) -> dict:
@@ -682,10 +690,10 @@ def build_query_graph(
                 parts.append(c)
                 total += len(c)
             context = "\n\n---\n\n".join(parts)
-            log_node_event(state["job_id"], "ContextBuilder", "ok", t.ms(), {"chunks": len(parts), "chars": total})
+            log_sink(state["job_id"], "ContextBuilder", "ok", t.ms(), {"chunks": len(parts), "chars": total})
             return {**state, "context": context, "progress": 50, "current_node": "ContextBuilder", "error": None}
         except Exception as e:
-            log_node_event(state["job_id"], "ContextBuilder", "error", t.ms(), {"error": str(e)})
+            log_sink(state["job_id"], "ContextBuilder", "error", t.ms(), {"error": str(e)})
             return {**state, "error": str(e), "current_node": "ContextBuilder"}
 
     def _call_llm_with_timeout(fn: Callable[[], str]) -> str:
@@ -708,8 +716,7 @@ def build_query_graph(
                 hist = []
 
             q_effective = q
-            from app.domains.usage import UsageReservationContext
-            usage_context = UsageReservationContext.from_dict(state.get("usage_context"))
+            usage_context = _usage_context(state)
             usage_attempt_base = f"query-answer:{int(state.get('retry_count') or 0)}"
             if not USE_LC_QA_CHAIN and isinstance(hist, list) and hist:
                 lines: list[str] = []
@@ -750,7 +757,10 @@ def build_query_graph(
             answer = ""
             if QUERY_STREAM_TOKENS and USE_LC_QA_CHAIN:
                 try:
-                    from app.domains.jobs.jobs_store import append_token as _append_token
+                    if token_sink is None:
+                        from app.domains.jobs.jobs_store import append_token as _append_token
+                    else:
+                        _append_token = token_sink
                     from app.domains.summary.qa_chain import answer_with_document_context_stream
                     ctx = (state.get("context") or "").strip()
                     if not ctx and chunks:
@@ -809,10 +819,10 @@ def build_query_graph(
             if state.get("processing_message"):
                 payload["processing_message"] = state["processing_message"]
 
-            log_node_event(state["job_id"], "GenerateAnswer", "ok", t.ms())
+            log_sink(state["job_id"], "GenerateAnswer", "ok", t.ms())
             return {**state, "payload": payload, "status_code": 200, "answer": answer, "gen_fallback": gen_fallback, "progress": 75, "current_node": "GenerateAnswer", "error": None}
         except Exception as e:
-            log_node_event(state["job_id"], "GenerateAnswer", "error", t.ms(), {"error": str(e)})
+            log_sink(state["job_id"], "GenerateAnswer", "error", t.ms(), {"error": str(e)})
             return {**state, "error": str(e), "current_node": "GenerateAnswer"}
 
     def evaluate_node(state: dict) -> dict:
@@ -824,10 +834,10 @@ def build_query_graph(
             # Minimal heuristic: answer rỗng -> score thấp
             ans = (state.get("answer") or "").strip()
             score = 0.2 if not ans else 0.9
-            log_node_event(state["job_id"], "Evaluate", "ok", t.ms(), {"score": score})
+            log_sink(state["job_id"], "Evaluate", "ok", t.ms(), {"score": score})
             return {**state, "eval_score": score, "progress": 85, "current_node": "Evaluate", "error": None}
         except Exception as e:
-            log_node_event(state["job_id"], "Evaluate", "error", t.ms(), {"error": str(e)})
+            log_sink(state["job_id"], "Evaluate", "error", t.ms(), {"error": str(e)})
             return {**state, "error": str(e), "current_node": "Evaluate"}
 
     def feedback_loop_node(state: dict) -> dict:
@@ -841,14 +851,14 @@ def build_query_graph(
             score = float(state.get("eval_score") or 1.0)
 
             if score < EVAL_THRESHOLD and retry < 2:
-                log_node_event(state["job_id"], "FeedbackLoop", "ok", t.ms(), {"retry": retry + 1})
+                log_sink(state["job_id"], "FeedbackLoop", "ok", t.ms(), {"retry": retry + 1})
                 return {**state, "retry_count": retry + 1, "answer": "", "progress": 90, "current_node": "FeedbackLoop", "error": None}
 
             low_conf = score < EVAL_THRESHOLD
-            log_node_event(state["job_id"], "FeedbackLoop", "ok", t.ms(), {"low_confidence": low_conf})
+            log_sink(state["job_id"], "FeedbackLoop", "ok", t.ms(), {"low_confidence": low_conf})
             return {**state, "low_confidence": bool(low_conf), "progress": 90, "current_node": "FeedbackLoop", "error": None}
         except Exception as e:
-            log_node_event(state["job_id"], "FeedbackLoop", "error", t.ms(), {"error": str(e)})
+            log_sink(state["job_id"], "FeedbackLoop", "error", t.ms(), {"error": str(e)})
             return {**state, "error": str(e), "current_node": "FeedbackLoop"}
 
     def finalize_node(state: dict) -> dict:
@@ -873,8 +883,8 @@ def build_query_graph(
             or state.get("retrieved_chunk_ids") or []
         _skip_no_ev = bool(_ans) and state.get("runtime_path") != "cache" and not _ev_ids
         if _skip_no_ev:
-            llm_cache.METRICS["write_skipped_no_evidence"] += 1
-            llm_cache.logger.info("[cache] event=cache_write_skipped_no_evidence path=%s",
+            cache_facade.METRICS["write_skipped_no_evidence"] += 1
+            cache_facade.logger.info("[cache] event=cache_write_skipped_no_evidence path=%s",
                                   state.get("runtime_path") or "unknown")
             _ans = ""
         if cache_key and not state.get("crag_fallback") and state.get("cache_write_allowed", True):
@@ -891,12 +901,12 @@ def build_query_graph(
                     set_cached(cache_key, {"payload": payload, "status": status_code,
                                            "evaluation_provenance": provenance})
                 except Exception:
-                    llm_cache.METRICS["write_failed"] += 1
-                    llm_cache.logger.info("[cache] event=cache_write_failed stage=finalize")
+                    cache_facade.METRICS["write_failed"] += 1
+                    cache_facade.logger.info("[cache] event=cache_write_failed stage=finalize")
             elif isinstance(payload, dict) and not _skip_no_ev:
-                llm_cache.METRICS["write_skipped_empty"] += 1
-                llm_cache.logger.info("[cache] event=cache_write_skipped_empty_answer q=%r", str(state.get("q", ""))[:80])
-        log_node_event(state["job_id"], "Finalize", "ok", 0.0)
+                cache_facade.METRICS["write_skipped_empty"] += 1
+                cache_facade.logger.info("[cache] event=cache_write_skipped_empty_answer q=%r", str(state.get("q", ""))[:80])
+        log_sink(state["job_id"], "Finalize", "ok", 0.0)
         return {**state, "progress": 100, "current_node": "Finalize"}
 
     def error_handler_node(state: dict) -> dict:
@@ -914,7 +924,7 @@ def build_query_graph(
 
         _set_job(state["job_id"], status="error", progress=0,
                  current_node="ErrorHandler", error_text=err)
-        log_node_event(state["job_id"], "ErrorHandler", "error", 0.0,
+        log_sink(state["job_id"], "ErrorHandler", "error", 0.0,
                        {"error": err, "error_code": ma, "user_message": user_msg})
         payload = {"error": user_msg}
         if ma:
@@ -939,13 +949,13 @@ def build_query_graph(
                 wrong_floor=CRAG_WRONG_FLOOR,
                 rerank_scores=state.get("rerank_scores"),
             )
-            log_node_event(
+            log_sink(
                 state["job_id"], "GradeDocuments", "ok", t.ms(),
                 {"grade": grade, "rewrite_count": int(state.get("rewrite_count") or 0)},
             )
             return {**state, "doc_grade": grade, "crag_status": "applied", "progress": 55, "current_node": "GradeDocuments", "error": None}
         except Exception as e:
-            log_node_event(state["job_id"], "GradeDocuments", "error", t.ms(), {"error": str(e)})
+            log_sink(state["job_id"], "GradeDocuments", "error", t.ms(), {"error": str(e)})
             # The grader is a quality enhancement. If it fails, keep the final
             # evidence set and continue to grounded generation without claiming
             # that CRAG successfully graded it.
@@ -971,8 +981,7 @@ def build_query_graph(
         try:
             _set_job(state["job_id"], progress=58, current_node="RewriteQuery")
             try:
-                from app.domains.usage import UsageReservationContext
-                usage_context = UsageReservationContext.from_dict(state.get("usage_context"))
+                usage_context = _usage_context(state)
                 new_q = _call_llm_with_timeout(lambda: query_rewrite.rewrite_query(
                     original_q,
                     usage_context=usage_context,
@@ -981,7 +990,7 @@ def build_query_graph(
             except TimeoutError:
                 # LLM rewrite quá hạn → giữ câu gốc nhưng vẫn tăng budget để chặn vòng lặp.
                 new_q = original_q
-            log_node_event(
+            log_sink(
                 state["job_id"], "RewriteQuery", "ok", t.ms(),
                 {"changed": bool((new_q or "").strip() and new_q != original_q), "rewrite_count": rc + 1},
             )
@@ -1005,7 +1014,7 @@ def build_query_graph(
             }
         except Exception as e:
             # LLM lỗi cũng không fail pipeline — tăng budget rồi để vòng tiếp quyết định.
-            log_node_event(state["job_id"], "RewriteQuery", "error", t.ms(), {"error": str(e)})
+            log_sink(state["job_id"], "RewriteQuery", "error", t.ms(), {"error": str(e)})
             return {
                 **state,
                 "rewritten_query": original_q,
@@ -1028,7 +1037,7 @@ def build_query_graph(
         payload = {"answer": answer}
         if state.get("processing_message"):
             payload["processing_message"] = state["processing_message"]
-        log_node_event(state["job_id"], "CRAGFallback", "ok", t.ms())
+        log_sink(state["job_id"], "CRAGFallback", "ok", t.ms())
         return {
             **state,
             "payload": payload,
@@ -1051,10 +1060,10 @@ def build_query_graph(
             patch: dict = {"route": route, "current_node": "Supervisor", "error": None}
             if route == "retrieval":
                 patch["use_memory_tree"] = False
-            log_node_event(state["job_id"], "Supervisor", "ok", t.ms(), {"route": route})
+            log_sink(state["job_id"], "Supervisor", "ok", t.ms(), {"route": route})
             return {**state, **patch}
         except Exception as e:
-            log_node_event(state["job_id"], "Supervisor", "error", t.ms(), {"error": str(e)})
+            log_sink(state["job_id"], "Supervisor", "error", t.ms(), {"error": str(e)})
             return {**state, "error": str(e), "current_node": "Supervisor"}
 
     # ---- HITL review gate (chỉ wire khi HITL_ENABLED và có checkpointer) ----
@@ -1078,7 +1087,7 @@ def build_query_graph(
         elif action == "reject":
             answer = "Câu trả lời đã bị người duyệt từ chối."
         payload["answer"] = answer
-        log_node_event(state["job_id"], "ReviewGate", "ok", 0.0, {"action": action})
+        log_sink(state["job_id"], "ReviewGate", "ok", 0.0, {"action": action})
         # A rejection is a review outcome, not a reusable answer. Keep the visible
         # response, but make Finalize skip semantic-cache writes for this path.
         return {
@@ -1129,7 +1138,7 @@ def build_query_graph(
     ck_path = data_dir / "checkpoints.sqlite"
     checkpointer = None
     try:
-        checkpointer = sqlite_saver_from_path(ck_path)
+        checkpointer = (checkpointer_factory or sqlite_saver_from_path)(ck_path)
     except Exception as exc:
         if HITL_ENABLED:
             raise RuntimeError("HITL is enabled but the query checkpointer is unavailable") from exc
@@ -1157,7 +1166,7 @@ def build_query_graph(
                 except Exception:
                     huy = False   # đọc cờ hỏng KHÔNG được giết một job đang chạy tốt
                 if huy:
-                    log_node_event(job_id, ten, "cancelled", 0.0, {})
+                    log_sink(job_id, ten, "cancelled", 0.0, {})
                     return {**state, "cancelled": True, "done": True,
                             "status_code": 499,
                             "payload": {"answer": None, "cancelled": True},

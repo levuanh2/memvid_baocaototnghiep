@@ -65,7 +65,7 @@ def _set_yaml_environment(cfg: dict) -> EvaluationControls:
 def run(config_path: Path, dataset_dir: Path, reports_root: Path, *, run_id: str | None = None,
         index_dir_override: Path | None = None, experiment_id_override: str | None = None,
         representation_id_override: str | None = None,
-        allow_paid_provider: bool = False) -> Path:
+        allow_paid_provider: bool = False, pipeline: str = "legacy") -> Path:
     cfg = load_config(config_path)
     if index_dir_override is not None:
         cfg["index_dir"] = str(index_dir_override)
@@ -97,7 +97,13 @@ def run(config_path: Path, dataset_dir: Path, reports_root: Path, *, run_id: str
         manifest.update({"run_id": rid, "uncontrolled_determinism": UNCONTROLLED_SOURCES,
                          "preflight": preflight})
         (run_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-        pipeline = EvaluationPipeline(ProductionEvaluationAdapter(index_dir))
+        if pipeline == "graph":
+            from evaluation.graph_adapter import GraphEvaluationAdapter
+            pipeline_impl = GraphEvaluationAdapter(index_dir, run_dir)
+        elif pipeline == "legacy":
+            pipeline_impl = EvaluationPipeline(ProductionEvaluationAdapter(index_dir))
+        else:
+            raise ValueError(f"unsupported evaluation pipeline: {pipeline}")
         index_manifest_path = index_dir / "evaluation_index_manifest.json"
         index_manifest = json.loads(index_manifest_path.read_text(encoding="utf-8")) if index_manifest_path.is_file() else {}
         late_by_doc = {str(d.get("doc_id")): bool(d.get("late_chunking_applied"))
@@ -117,7 +123,7 @@ def run(config_path: Path, dataset_dir: Path, reports_root: Path, *, run_id: str
             applicable = [late_by_doc[str(doc_id)] for doc_id in selected if str(doc_id) in late_by_doc]
             trace.late_chunking_applied = any(applicable) if applicable else None
             try:
-                trace = pipeline.run(q, cfg, trace)
+                trace = pipeline_impl.run(q, cfg, trace)
             except Exception as exc:
                 # Exception text can contain a retrieved document. Only the type is safe.
                 error = {"question_id": q["query_id"], "type": type(exc).__name__,
@@ -185,6 +191,7 @@ def main(argv=None) -> int:
     exe.add_argument("--experiment-id")
     exe.add_argument("--representation-id")
     exe.add_argument("--allow-paid-provider", action="store_true")
+    exe.add_argument("--pipeline", choices=("legacy", "graph"), default="legacy")
     args = parser.parse_args(argv)
     if args.command == "validate-dataset":
         print(json.dumps(validate_dataset(args.dataset_dir), indent=2))
@@ -193,7 +200,7 @@ def main(argv=None) -> int:
         print(run(args.config, args.dataset, args.reports_root, run_id=args.run_id,
                   index_dir_override=args.index_dir, experiment_id_override=args.experiment_id,
                   representation_id_override=args.representation_id,
-                  allow_paid_provider=args.allow_paid_provider))
+                  allow_paid_provider=args.allow_paid_provider, pipeline=args.pipeline))
         return 0
     except (PreflightError, InvalidRunError) as exc:
         print(f"evaluation stopped: {exc}", file=sys.stderr)

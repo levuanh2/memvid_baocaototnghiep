@@ -1,0 +1,142 @@
+"""Isolated evaluation through the compiled production query graph."""
+from __future__ import annotations
+
+import logging
+import os
+import shutil
+import tempfile
+import time
+import uuid
+from collections import defaultdict
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, Callable
+
+from langgraph.checkpoint.memory import MemorySaver
+
+from evaluation.trace import QueryTrace
+from shared.interfaces.rag import AuthorizedScope
+
+
+class GraphEvaluationAdapter:
+    def __init__(self, index_dir: Path, run_dir: Path, *, retriever: Any = None,
+                 generator: Callable[..., str] | None = None,
+                 memory_answer: Callable[..., Any] | None = None):
+        self.index_dir = Path(index_dir)
+        self.run_dir = Path(run_dir)
+        self.retriever = retriever
+        self.generator = generator
+        self.memory_answer = memory_answer
+        self.events: list[tuple] = []
+        self.jobs: list[tuple] = []
+        self.tokens: list[tuple] = []
+
+    def run(self, query: dict, cfg: dict, trace: QueryTrace) -> QueryTrace:
+        from app.graphs.query_graph import build_query_graph
+        from shared import config as shared_config
+
+        if cfg.get("memory_tree", {}).get("enabled") and self.memory_answer is None:
+            raise ValueError("graph evaluation requires an isolated memory_answer callback")
+        generator = self.generator
+        if generator is None:
+            from app.clients.llm_factory import summarize_results
+            generator = summarize_results
+
+        flags = {
+            "USE_LC_QA_CHAIN": "0", "USE_LC_ENSEMBLE": "0", "QUERY_STREAM_TOKENS": "0",
+            "EVAL_ENABLED": "false", "RAG_EVIDENCE_SET": "1",
+            "HITL_ENABLED": "1" if cfg.get("hitl", {}).get("enabled") else "0",
+            "CRAG_ENABLED": "1" if cfg.get("crag", {}).get("enabled") else "0",
+            "NLI_ENABLED": "1" if cfg.get("nli", {}).get("enabled") else "0",
+            "RERANK_ENABLED": "1" if cfg.get("rerank", {}).get("enabled") else "0",
+            "INCLUDE_CHUNK_SOURCE_TAGS": "1" if cfg.get("source_tags", False) else "0",
+            "HYBRID_TOP_K": str(cfg.get("retrieval", {}).get("top_k", 4)),
+            "RERANK_TOP_N": str(cfg.get("rerank", {}).get("top_n", 4)),
+            "SKIP_MODEL_LOAD": "1" if self.retriever is not None else os.getenv("SKIP_MODEL_LOAD", "0"),
+        }
+        old = {key: os.environ.get(key) for key in flags}
+        os.environ.update(flags)
+        shared_config.reload()
+        old_store_paths = None
+        try:
+            data_dir = Path(tempfile.mkdtemp(prefix="graph-eval-", dir=self.run_dir))
+            retriever = self.retriever
+            if retriever is None:
+                # HybridRetriever reads chunk_text_store through vectorstore's module-level
+                # INDEX_DIR. Give it a private copy rather than opening a production path or
+                # creating chunks.sqlite beside the frozen evaluation index.
+                private_index = data_dir / "index"
+                private_index.mkdir()
+                for name in ("index.json", "index.faiss", "chunks.sqlite"):
+                    src = self.index_dir / name
+                    if src.is_file():
+                        shutil.copyfile(src, private_index / name)
+                from app.domains.vectorstore import store
+                old_store_paths = (store.INDEX_DIR, store.META_PATH)
+                store.INDEX_DIR = private_index
+                store.META_PATH = str(private_index / "index.json")
+                from app.domains.retrieval.hybrid import HybridRetriever
+                retriever = HybridRetriever(index_path=private_index / "index.faiss",
+                                            meta_path=private_index / "index.json")
+            cache_metrics = defaultdict(int)
+            cache = SimpleNamespace(METRICS=cache_metrics, logger=logging.getLogger(__name__),
+                                    is_standalone_question=lambda q: True)
+            saver = MemorySaver()
+            graph = build_query_graph(
+                data_dir=data_dir,
+                jobs_update=lambda job_id, **kw: self.jobs.append((job_id, kw)),
+                make_cache_key=lambda q, sources, memory, filters=None, cache_scope="public":
+                    f"eval:{uuid.uuid4().hex}",
+                get_cached=lambda key: None, set_cached=lambda key, value: None,
+                check_sources_status=lambda sources: {}, get_source_status_by_stem=lambda source: None,
+                summarize_results=generator,
+                query_with_memory_tree=self.memory_answer or (lambda *args, **kwargs: None),
+                retriever=retriever, da_huy=None,
+                log_sink=lambda *args: self.events.append(args),
+                retrieval_cache_get=lambda *args: None,
+                retrieval_cache_put=lambda *args: None,
+                checkpointer_factory=lambda path: saver,
+                cache_facade=cache,
+                usage_context_factory=lambda value: None,
+                token_sink=lambda *args: self.tokens.append(args),
+            )
+            sources = list(query.get("selected_sources") or [])
+            scope = AuthorizedScope.from_authorized(None, sources, all_sources=not sources,
+                                                   auth_protected=False).to_dict()
+            state = {
+                "job_id": uuid.uuid4().hex, "session_id": "", "conversation_history": [],
+                "q": query["query"], "selected_sources": sources,
+                "use_memory_tree": bool(cfg.get("memory_tree", {}).get("enabled")),
+                "authorized_scope": scope, "category": None, "language": None,
+                "retrieved_chunks": [], "retrieved_sources": [], "context": "", "answer": "",
+                "retry_count": 0, "low_confidence": False, "progress": 0,
+                "current_node": "Queued", "error": None, "usage_context": None,
+            }
+            graph_cfg = {"configurable": {"thread_id": uuid.uuid4().hex}}
+            started = time.perf_counter()
+            out = graph.invoke(state, config=graph_cfg)
+            if cfg.get("hitl", {}).get("enabled"):
+                out = graph.get_state(graph_cfg).values
+                trace.hitl = {"state": "awaiting_real_human_review", "reviewer_action": None}
+            trace.timing_ms["total"] = (time.perf_counter() - started) * 1000
+            trace.effective_query = out.get("rewritten_query") or query["query"]
+            trace.selected_sources = sources
+            trace.runtime_path = out.get("runtime_path") or "full_retrieval"
+            ids = list(out.get("retrieved_chunk_ids") or [])
+            trace.final_evidence_ids = [int(cid) for cid in ids]
+            trace.context_ids = list(trace.final_evidence_ids)
+            trace.source_ids = list(out.get("retrieved_sources") or [])
+            trace.system_answer = str((out.get("payload") or {}).get("answer") or "")
+            trace.rerank_status = out.get("rerank_status")
+            trace.evidence_set = out.get("evidence_set")
+            return trace
+        finally:
+            if old_store_paths is not None:
+                from app.domains.vectorstore import store
+                store.INDEX_DIR, store.META_PATH = old_store_paths
+            for key, value in old.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+            shared_config.reload()
