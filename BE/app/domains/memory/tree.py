@@ -1004,25 +1004,26 @@ def _identity_label(ident: Optional[Dict[str, Any]] = None) -> str:
 # Câu tóm tắt chỉ an toàn cho cây khi nó hỏi về CHÍNH tài liệu đang chọn. "Tóm tắt thủ
 # đô của Pháp" cũng là overview, nhưng hỏi về một chủ đề: FAISS vẫn trả node gần nhất
 # của tài liệu Python và cây sẽ trả lời từ đó (review Codex P1).
-_DOC_REFERENCE = re.compile(
-    r"\b(tài liệu|file|tệp|văn bản|bài (này|viết|giảng|học)|video|giáo trình|slide|chương|"
-    r"nội dung (này|đó|trên)|document|this (doc|file|video|text))\b")
-_SUMMARY_FILLER = {
-    "tóm", "tắt", "tổng", "quan", "khái", "giới", "thiệu", "nội", "dung", "chính", "ý",
-    "điểm", "các", "những", "cho", "tôi", "mình", "giúp", "hãy", "xin", "là", "gì", "về",
-    "của", "này", "đó", "nói", "cái", "điều", "vấn", "đề", "chủ", "được", "không", "ơi",
-    "summary", "summarize", "overview", "main", "points", "the", "of", "please",
-}
+# Luật: MỌI từ trong câu phải thuộc từ vựng tóm tắt / chỉ tài liệu / đại từ chỉ định (hoặc
+# là số). Một từ chủ đề lạ ("NASA", "games", "vũ trụ") là đủ để đi hybrid. Không dùng
+# "có từ chỉ tài liệu ở đâu đó": "chương" khớp "chương trình vũ trụ", "video" khớp
+# "video games" (review Codex delta P1).
+# ponytail: danh sách từ cố định; thay bằng phân loại có hiệu chỉnh khi có tập dev gán nhãn.
+_DOC_SCOPED_VOCAB = frozenset("""
+tóm tắt tổng quan khái quát giới thiệu nội dung chính ý điểm các những cho tôi mình giúp
+hãy xin là gì về của này đó đây trên nói cái điều vấn đề chủ được không ơi nào nêu liệt kê
+tài liệu file tệp văn bản bài giảng học viết video giáo trình slide chương phần mục pdf
+nguồn đã chọn nó đang
+summary summarize overview main points the of please this it document doc file lecture
+text source selected what is about
+""".split())
 
 
 def _is_document_scoped(query: str) -> bool:
-    """True khi câu tóm tắt nhắm vào tài liệu đang chọn: có từ chỉ tài liệu, hoặc ngoài từ
-    tóm tắt/đệm ra không còn chủ đề nào ("Tóm tắt", "Các ý chính là gì?")."""
-    q = (query or "").lower()
-    if _DOC_REFERENCE.search(q):
-        return True
-    words = re.findall(r"\w+", q)
-    return all(w in _SUMMARY_FILLER for w in words)
+    """True khi câu tóm tắt chỉ nhắm vào tài liệu đang chọn ("Tóm tắt", "Tóm tắt PDF này",
+    "Nội dung chính của chương 2"), không có từ chủ đề nào khác."""
+    words = re.findall(r"\w+", (query or "").lower())
+    return bool(words) and all(w in _DOC_SCOPED_VOCAB or w.isdigit() for w in words)
 
 
 def memory_route_decision(query_type: str, best_similarity: float, query: str = "") -> Tuple[str, str]:
@@ -1219,20 +1220,14 @@ def answer_from_memory_candidates(
         usage_context=usage_context,
         usage_attempt_id=usage_attempt_id,
     )
-    from app.domains.vectorstore import chunk_text_store
     evidence = []
     # Bằng chứng hiển thị = ĐÚNG các đoạn đã vào prompt, không phải mọi chunk_refs của
     # node (review Codex P2: node 6+ refs từng hiện đoạn 6–12 mà model chưa thấy).
     for c in used:
-        text = ""
-        try:
-            text = (chunk_text_store.get_text(int(c["chunk_id"])) or "").strip()
-        except Exception:
-            pass
         evidence.append({
             "chunk_id": c["chunk_id"],
             "stem": c.get("source_stem") or "",
-            "text": text or (c.get("text") or "").strip(),
+            "text": c["text"],  # đúng đoạn model đã thấy (đã cắt 400 ký tự)
         })
     return {
         "answer": answer,
@@ -1288,7 +1283,8 @@ def build_human_context(top_nodes: List[Dict[str, Any]], evidence_chunks: List[D
             break
         snippets.append(snippet)
         if used_chunks is not None and len(snippets) <= 5:
-            used_chunks.append(c)  # cùng giới hạn snippets[:5] bên dưới
+            # cùng giới hạn snippets[:5] bên dưới; ghi ĐÚNG đoạn đã cắt, không phải cả chunk
+            used_chunks.append({**c, "text": snippet})
         total += len(snippet)
 
     parts: List[str] = []

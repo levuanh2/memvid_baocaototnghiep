@@ -35,3 +35,10 @@ Regression tests: `BE/tests/test_mr_pr1c_memory_tree_safety.py` (10 of 11 fail o
 - **P1, topic summaries:** "Tóm tắt thủ đô của Pháp" is `overview`, so the first uncalibrated gate sent it to Memory Tree and answered from the selected Python document. The uncalibrated summary route now also requires the question to be **document-scoped**: it mentions the document (tài liệu, file, bài này, video, chương, …), or it is nothing but summary and filler words ("Tóm tắt", "Nội dung chính là gì?").
 - **P2, evidence shown ≠ evidence used:** `build_human_context` puts at most 5 snippets (and fewer under its character cap) into the prompt, yet every `chunk_refs` id was returned as evidence. It now reports the chunks it used, and only those are returned and shown.
 - **P2, classifier precedence:** the new "nói về gì" overview rule ran before the task keywords, so "So sánh A nói về gì và B nói về gì" became `overview`. It now applies only when no detail, locate, how, compare or why keyword is present.
+
+## Review fixes, round 2 (Codex on 2d4a0be1)
+
+- **P1, any document word passed the check:** `_DOC_REFERENCE` treated any document noun anywhere in the question as proof of scope. "Tóm tắt chương trình vũ trụ của NASA" matched `chương` and "Tóm tắt video games" matched `video`. `_is_document_scoped` now requires **every** word to be summary vocabulary, a document noun, a deictic word or a number. A single topic word sends the question to hybrid.
+- **P2, shown text longer than prompt text:** the prompt got `t[:400]` while the evidence showed the whole chunk. `used_chunks` now stores the exact snippet.
+- **P2, references to the selected source:** "Tóm tắt PDF này", "Tóm tắt nguồn đã chọn" and "Tóm tắt nó" are now in the vocabulary.
+- Known limit: the vocabulary is a fixed list. Replace it with a classifier calibrated on a labelled dev set.
