@@ -7,6 +7,7 @@ from dataclasses import replace
 from typing import Any, Mapping
 
 from shared.interfaces.rag import AuthorizedScope, EvidenceSet
+from shared.source_id import canonical_source_stem
 
 _log = logging.getLogger(__name__)
 _LIST_KEYS = ("retrieved_chunks", "retrieved_chunk_ids", "retrieved_stems",
@@ -30,6 +31,13 @@ def project_evidence(state_after_update: Mapping[str, Any], stage: str) -> dict 
             _log.warning("evidence_scope_violation stage=%s count=%d", stage, count)
             return {"evidence_set": None}
         legacy = {key: state_after_update.get(key, []) for key in _LIST_KEYS}
+        # Graph nodes store raw stems ("Doc Alpha.pdf"); the contract canonicalizes stems
+        # and requires sources == first appearances of the canonical stems. Compare like
+        # with like, or every non-canonical stem fails projection (review agy P2-1).
+        if isinstance(legacy["retrieved_sources"], list):
+            legacy["retrieved_sources"] = list(dict.fromkeys(
+                canonical_source_stem(s) if isinstance(s, str) else s
+                for s in legacy["retrieved_sources"]))
         legacy["rerank_status"] = state_after_update.get("rerank_status") if stage == "rerank" else None
         evidence = EvidenceSet.from_legacy_lists(scope, legacy)
         evidence = replace(evidence, stage=stage)

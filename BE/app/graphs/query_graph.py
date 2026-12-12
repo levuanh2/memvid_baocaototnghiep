@@ -1168,7 +1168,9 @@ def build_query_graph(
     def _project_after(fn: Callable[[dict], dict], adapter: Any) -> Callable[[dict], dict]:
         def _run(state: dict) -> dict:
             out = fn(state)
-            patch = adapter.project(out)
+            # Project the merged state, so a node returning a partial update still has
+            # authorized_scope and rerank_status (review agy Nit-1).
+            patch = adapter.project({**state, **out})
             return {**out, **patch} if patch is not None else out
         return _run
 
