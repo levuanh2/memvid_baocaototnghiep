@@ -218,6 +218,8 @@ class ReviewWorkspace:
         if kind == "queries":
             for row in self.queries:
                 evidence = [self._source_view({"doc_id": row["document_id"], **s}) for s in row.get("candidate_evidence_spans", [])]
+                # Multi-document items: show the second document's quotes too, because import_review imports them.
+                evidence += [self._source_view(s) for s in row.get("candidate_cross_document_evidence_spans", [])]
                 result.append({**row, "source_views": evidence, "decision": decisions.get(row["query_id"])})
         elif kind == "citations":
             for row in self.citations:

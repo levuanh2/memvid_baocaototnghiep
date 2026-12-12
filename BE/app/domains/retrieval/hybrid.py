@@ -25,6 +25,15 @@ from shared.source_id import canonical_source_stem
 logger = logging.getLogger(__name__)
 
 
+def _note_trace_embedding() -> None:
+    """PR-R3-10 local trace counter; a no-op unless a traced query job is running."""
+    try:
+        from app.graphs.local_trace import note_provider_call
+        note_provider_call("embedding")
+    except Exception:
+        pass
+
+
 def _with_index_lock(method):
     """Keep a retrieval on one complete index snapshot while another thread reloads it."""
     @wraps(method)
@@ -345,6 +354,7 @@ class HybridRetriever:
             if qv is None:
                 model = get_embedding_model(model_name)
                 if model is not None:
+                    _note_trace_embedding()
                     qv = model.encode([query], convert_to_numpy=True).astype("float32")
             if qv is not None:
                 try:
@@ -489,6 +499,7 @@ class HybridRetriever:
             model = get_embedding_model(model_name)
             if model is None:
                 return []
+            _note_trace_embedding()
             qv = model.encode([query], convert_to_numpy=True).astype("float32")
 
         try:

@@ -94,10 +94,13 @@ def _write_complete_export(root: Path, query_rows: list[dict], claim_rows: list[
     export.mkdir(parents=True)
     _write_csv(export / "human_review_queries.csv", REVIEW_FIELDS, query_rows)
     _write_csv(export / "human_review_citations.csv", CITATION_REVIEW_FIELDS, claim_rows)
+    # import_review refuses a pair whose spans were not imported, so pairs of rejected queries are rejected.
+    kept = {row["query_id"] for row in query_rows if row.get("review_decision") in {"approve", "edit"}}
     contradiction_rows = []
     for pair in load_jsonl(root / "candidate_contradictions.jsonl"):
         contradiction_rows.append({
-            **pair, "reviewer_id": "reviewer_01", "review_decision": "approve",
+            **pair, "reviewer_id": "reviewer_01",
+            "review_decision": "approve" if pair["query_id"] in kept else "reject",
             "human_rationale": "explicit test rationale",
         })
     _write_csv(export / "human_review_contradictions.csv", CONTRADICTION_REVIEW_FIELDS, contradiction_rows)

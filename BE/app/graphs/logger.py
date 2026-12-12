@@ -58,6 +58,16 @@ def note_llm_call() -> None:
             r.incrby("metrics:llm:calls", 1)
     except Exception:
         pass  # fail-open: lỗi Redis nuốt tại chỗ
+    _note_trace("llm")
+
+
+def _note_trace(kind: str) -> None:
+    """PR-R3-10 local trace counter; a no-op unless a traced query job is running."""
+    try:
+        from app.graphs.local_trace import note_provider_call
+        note_provider_call(kind)
+    except Exception:
+        pass
 
 
 def llm_calls_total() -> int:
