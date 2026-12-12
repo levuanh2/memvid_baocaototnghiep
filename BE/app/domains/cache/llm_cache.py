@@ -227,8 +227,17 @@ def index_version() -> str:
 # query started: if an invalidation ran in between, the write is refused, and even a write
 # that races past the check lands in a bucket that no new reader computes.
 #
-# Redis on: the counters live in Redis (shared by every worker; INCR, never deleted by
-# `invalidate_all`). Redis off: in-process counters. The local token carries a boot nonce,
+# Redis on: the counters live in ONE Redis hash (`<ns>:<env>:epoch:state`, fields `nonce`,
+# `g`, `s:<scope tag>`; HINCRBY, never deleted by `invalidate_all`). The token is
+# `r<nonce>.<g>.<s>`. The nonce is created with HSETNX when the hash has none, so a reset
+# (restart without persistence, FLUSHDB, eviction) removes counters and nonce together and
+# the next reader creates a NEW nonce: no token from before the reset is current again.
+# While Redis is configured but cannot be read (error, or the 60 s unavailable window),
+# `read_epoch` returns None: no cache read or write, never a local token that another
+# worker's delete cannot move. A bump that could not reach Redis is replayed (one HINCRBY
+# of `g`) before the next token is handed out.
+#
+# Redis off (not configured): in-process counters. The local token carries a boot nonce,
 # so a checkpoint key from before a restart (counters back at 0) is never current again.
 #
 # `begin_invalidation` / `end_invalidation` bracket a data change (soft delete): while one
@@ -242,22 +251,31 @@ _EPOCH_BOOT = _uuid.uuid4().hex[:8]
 _local_global_epoch = 0
 _local_scope_epochs: Dict[str, int] = {}
 _local_busy = 0
+# A Redis epoch bump failed (or Redis was unavailable): replay it before the next token.
+_redis_bump_pending = False
 # Safety TTL of the shared "change in progress" marker: a crashed process cannot leave the
 # cache disabled for longer than this. A change slower than this reopens reads early; the
 # epoch bump at the end still invalidates whatever was written meanwhile.
 _EPOCH_BUSY_TTL = int(os.getenv("CACHE_EPOCH_BUSY_TTL_SECONDS", "60"))
+
+# The busy marker is changed by one script each, so it never exists without a TTL and a
+# worker that closes its window never deletes a marker another worker has just raised.
+_BUSY_BEGIN_LUA = ("local v = redis.call('INCR', KEYS[1]) "
+                   "redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1])) return v")
+_BUSY_END_LUA = ("local v = redis.call('DECR', KEYS[1]) "
+                 "if v <= 0 then redis.call('DEL', KEYS[1]) end return v")
 
 
 def _scope_tag(cache_scope: Optional[str]) -> str:
     return hashlib.sha256(str(cache_scope or "public").encode("utf-8")).hexdigest()[:16]
 
 
-def _epoch_global_key() -> str:
-    return f"{_NS}:{_ENV}:epoch:global"
+def _epoch_state_key() -> str:
+    return f"{_NS}:{_ENV}:epoch:state"
 
 
-def _epoch_scope_key(cache_scope: Optional[str]) -> str:
-    return f"{_NS}:{_ENV}:epoch:s:{_scope_tag(cache_scope)}"
+def _epoch_scope_field(cache_scope: Optional[str]) -> str:
+    return f"s:{_scope_tag(cache_scope)}"
 
 
 def _epoch_busy_key() -> str:
@@ -268,38 +286,64 @@ def _is_epoch_key(name: Any) -> bool:
     return ":epoch:" in str(name)
 
 
+def _redis_configured() -> bool:
+    """Redis is meant to be on (REDIS_URL set and cache enabled, or a test client
+    injected), whether or not it answers right now. Only when this is False do the epoch
+    helpers use in-process tokens."""
+    return bool(getattr(redis_client, "_injected", False)) or redis_client._enabled()
+
+
+def _redis_epoch_error(op: str, e: Exception) -> None:
+    redis_client.mark_unavailable()
+    METRICS["errors"] += 1
+    logger.warning("[cache] event=redis_error op=%s fail-closed err=%s", op, type(e).__name__)
+
+
 def read_epoch(cache_scope: Optional[str] = "public") -> Optional[str]:
-    """Current epoch token of a cache scope, or None while a data change is in progress
-    or the shared counters cannot be read. None is never current: callers neither read
-    nor write the cache with it."""
+    """Current epoch token of a cache scope, or None while a data change is in progress,
+    or while Redis is configured but the shared counters cannot be read (until Redis
+    answers again). None is never current: callers neither read nor write the cache."""
+    global _redis_bump_pending
     scope = str(cache_scope or "public")
     with _EPOCH_LOCK:
         if _local_busy > 0:
             return None
         local = f"l{_EPOCH_BOOT}.{_local_global_epoch}.{_local_scope_epochs.get(scope, 0)}"
+        pending = _redis_bump_pending
     r = redis_client.get_redis()
     if r is None:
+        if _redis_configured():
+            METRICS["epoch_redis_unavailable"] += 1
+            return None
         return local
     try:
-        # Three GETs, not MGET: every Redis double in the suite implements GET.
+        if pending:
+            r.hincrby(_epoch_state_key(), "g", 1)
+            with _EPOCH_LOCK:
+                _redis_bump_pending = False
+            METRICS["epoch_bump_replayed"] += 1
         busy = r.get(_epoch_busy_key())
         if busy is not None and int(busy) > 0:
             return None
-        g = r.get(_epoch_global_key())
-        s = r.get(_epoch_scope_key(scope))
-        return f"r{int(g or 0)}.{int(s or 0)}"
+        sf = _epoch_scope_field(scope)
+        nonce, g, s = r.hmget(_epoch_state_key(), ["nonce", "g", sf])
+        if not nonce:
+            # No hash (first use, or reset): a fresh nonce makes every older token stale.
+            r.hsetnx(_epoch_state_key(), "nonce", _uuid.uuid4().hex[:12])
+            nonce, g, s = r.hmget(_epoch_state_key(), ["nonce", "g", sf])
+            if not nonce:
+                raise RuntimeError("epoch nonce missing after HSETNX")
+        return f"r{nonce}.{int(g or 0)}.{int(s or 0)}"
     except Exception as e:
-        redis_client.mark_unavailable()
-        METRICS["errors"] += 1
-        logger.info("[cache] event=redis_error op=read_epoch fail-closed err=%s", type(e).__name__)
+        _redis_epoch_error("read_epoch", e)
         return None
 
 
 def bump_epoch(cache_scope: Optional[str] = None) -> None:
-    """Advance the corpus epoch (always) and, when given, one scope's epoch. Local
-    counters move even when Redis is on, so falling back to local tokens never revives
-    an older token."""
-    global _local_global_epoch
+    """Advance the corpus epoch (always) and, when given, one scope's epoch. When Redis
+    is configured but the bump cannot reach it, it is remembered and replayed by the next
+    `read_epoch` that reaches Redis (tokens are None until then)."""
+    global _local_global_epoch, _redis_bump_pending
     with _EPOCH_LOCK:
         _local_global_epoch += 1
         if cache_scope is not None:
@@ -307,17 +351,23 @@ def bump_epoch(cache_scope: Optional[str] = None) -> None:
             _local_scope_epochs[s] = _local_scope_epochs.get(s, 0) + 1
     r = redis_client.get_redis()
     if r is None:
+        if _redis_configured():
+            with _EPOCH_LOCK:
+                _redis_bump_pending = True
+            METRICS["epoch_bump_failed"] += 1
         return
     try:
-        r.incr(_epoch_global_key())
+        r.hincrby(_epoch_state_key(), "g", 1)
+        with _EPOCH_LOCK:
+            _redis_bump_pending = False
         if cache_scope is not None:
-            r.incr(_epoch_scope_key(cache_scope))
+            r.hincrby(_epoch_state_key(), _epoch_scope_field(cache_scope), 1)
         METRICS["epoch_bumps"] += 1
     except Exception as e:
-        redis_client.mark_unavailable()
-        METRICS["errors"] += 1
+        with _EPOCH_LOCK:
+            _redis_bump_pending = True
         METRICS["epoch_bump_failed"] += 1
-        logger.warning("[cache] event=redis_error op=bump_epoch err=%s", type(e).__name__)
+        _redis_epoch_error("bump_epoch", e)
 
 
 def begin_invalidation(cache_scope: Optional[str] = None) -> None:
@@ -328,12 +378,9 @@ def begin_invalidation(cache_scope: Optional[str] = None) -> None:
     r = redis_client.get_redis()
     if r is not None:
         try:
-            r.incr(_epoch_busy_key())
-            r.expire(_epoch_busy_key(), _EPOCH_BUSY_TTL)
+            r.eval(_BUSY_BEGIN_LUA, 1, _epoch_busy_key(), _EPOCH_BUSY_TTL)
         except Exception as e:
-            redis_client.mark_unavailable()
-            METRICS["errors"] += 1
-            logger.warning("[cache] event=redis_error op=begin_invalidation err=%s", type(e).__name__)
+            _redis_epoch_error("begin_invalidation", e)
     bump_epoch(cache_scope)
 
 
@@ -345,13 +392,9 @@ def end_invalidation(cache_scope: Optional[str] = None) -> None:
     r = redis_client.get_redis()
     if r is not None:
         try:
-            left = int(r.decr(_epoch_busy_key()) or 0)
-            if left <= 0:
-                r.delete(_epoch_busy_key())
+            r.eval(_BUSY_END_LUA, 1, _epoch_busy_key())
         except Exception as e:
-            redis_client.mark_unavailable()
-            METRICS["errors"] += 1
-            logger.warning("[cache] event=redis_error op=end_invalidation err=%s", type(e).__name__)
+            _redis_epoch_error("end_invalidation", e)
     with _EPOCH_LOCK:
         _local_busy = max(0, _local_busy - 1)
 

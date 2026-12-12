@@ -89,9 +89,23 @@ def _key(main, q="what is in the doc", scope="public", sources=("doc",)):
 
 
 def _GLOBAL_EPOCH():
-    # Spelled out (not llm_cache._epoch_global_key) so the guard test also runs on the
-    # base commit, where the key simply does not exist.
+    # Spelled out (not an llm_cache helper) so the guard tests also run on older commits:
+    # the plain counter of 1489a5df, and the epoch hash (`g` field) since the ABA fix.
     return f"{llm_cache._NS}:{llm_cache._ENV}:epoch:global"
+
+
+def _EPOCH_STATE():
+    return f"{llm_cache._NS}:{llm_cache._ENV}:epoch:state"
+
+
+def _BUSY():
+    return f"{llm_cache._NS}:{llm_cache._ENV}:epoch:busy"
+
+
+def _other_worker_bump(client):
+    """What another worker's `invalidate_query_caches` does to the shared counters."""
+    client.incr(_GLOBAL_EPOCH())
+    client.hincrby(_EPOCH_STATE(), "g", 1)
 
 
 def _l2_entries(client):
@@ -126,7 +140,7 @@ def test_invalidate_all_never_resets_an_epoch(backend):
     main, client = backend
     main.invalidate_query_caches("test")
     before = llm_cache.read_epoch("public")
-    assert before == "r1.0"
+    assert before and before.startswith("r")
     llm_cache.invalidate_all()
     assert llm_cache.read_epoch("public") == before
 
@@ -190,7 +204,7 @@ def test_delete_in_another_worker_invalidates_this_workers_l1(backend):
     in_flight = _key(main, "running question")
     assert main._get_cached_query(done) is not None
 
-    client.incr(_GLOBAL_EPOCH())        # worker B: invalidate_query_caches
+    _other_worker_bump(client)        # worker B: invalidate_query_caches
 
     assert main._get_cached_query(done) is None
     main._set_cached_query(in_flight, _VAL)
@@ -341,7 +355,7 @@ def test_generation_spanning_a_delete_in_another_worker_cannot_write(backend, mo
     main, client = backend
 
     def summarize(*a, **k):
-        client.incr(_GLOBAL_EPOCH())
+        _other_worker_bump(client)
         return "answer citing the deleted doc"
 
     g = _graph(monkeypatch, main, summarize=summarize)
@@ -422,3 +436,243 @@ def test_redis_off_behaviour_is_unchanged_for_a_plain_hit(backend):
     k = _key(main)
     main._set_cached_query(k, _VAL)
     assert main._get_cached_query(_key(main)) == _VAL
+
+
+# ------------------------------------------- review PR #308: P2-1, P2-2, P2-3 guards
+class _Faulty:
+    """Wraps the real Redis client: raises on chosen ops, or runs a hook right after one
+    (to place another worker's command at an exact interleaving point)."""
+
+    def __init__(self, inner):
+        self._inner = inner
+        self.fail: set = set()
+        self.after: dict = {}
+
+    def __getattr__(self, name):
+        attr = getattr(self._inner, name)
+        if not callable(attr):
+            return attr
+
+        def call(*a, **k):
+            if name in self.fail:
+                raise ConnectionError(f"injected failure on {name}")
+            out = attr(*a, **k)
+            hook = self.after.get(name)
+            if hook is not None:
+                hook(*a)
+            return out
+        return call
+
+
+def _reset_shared_epoch(client, how):
+    if how == "flushdb":
+        db = int(client.connection_pool.connection_kwargs.get("db", 0) or 0)
+        if db == 0:
+            pytest.skip("FLUSHDB only on a non-default test db (env5.sh uses db 5)")
+        client.flushdb()
+    else:   # eviction of the epoch keys, or a restart without persistence
+        for k in list(client.scan_iter(match=f"{llm_cache._NS}:*")):
+            client.delete(k)
+
+
+@pytest.mark.parametrize("backend", ["redis_on"], indirect=True)
+@pytest.mark.parametrize("how", ["evict_epoch_keys", "flushdb"])
+def test_epoch_counter_reset_never_revives_an_old_token(backend, how):
+    """Guards P2-1 (ABA): the shared counters vanish (restart without persistence,
+    FLUSHDB, allkeys-* eviction) and climb back; a token read before the reset, at 0 or
+    at a later count, must never be current again."""
+    main, client = backend
+    at_zero = _key(main, "question at epoch 0")
+    main._set_cached_query(at_zero, _VAL)
+    for _ in range(3):
+        _other_worker_bump(client)                 # another worker deletes documents
+    later = _key(main, "question at epoch 3")
+    main._set_cached_query(later, _VAL)
+    assert main._get_cached_query(later) is not None
+    _other_worker_bump(client)
+    assert main._get_cached_query(at_zero) is None
+    assert main._get_cached_query(later) is None
+
+    _reset_shared_epoch(client, how)
+    assert main._get_cached_query(at_zero) is None, "token from before the reset revived"
+    for _ in range(3):
+        _other_worker_bump(client)                 # counters climb back to the old values
+        assert main._get_cached_query(at_zero) is None
+    assert main._get_cached_query(later) is None, "token from before the reset revived"
+    assert not main._cache_key_is_current(later)
+    # the cache works again under the new nonce
+    fresh = _key(main, "question after the reset")
+    main._set_cached_query(fresh, _VAL)
+    assert main._get_cached_query(fresh) == _VAL
+
+
+def test_epoch_counter_reset_on_fakeredis_never_revives_an_old_token(monkeypatch, tmp_path):
+    """Guards P2-1 against a second Redis implementation (skipped without fakeredis)."""
+    fakeredis = pytest.importorskip("fakeredis")
+    import app.main as main
+    idx = tmp_path / "index"
+    idx.mkdir()
+    (idx / "index.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("INDEX_DIR", str(idx))
+    monkeypatch.setenv("MEMORY_DIR", str(tmp_path / "memory"))
+    monkeypatch.setattr(llm_cache, "encode_query_cached", lambda q: np.ones(8, dtype=np.float32))
+    monkeypatch.setattr(llm_cache, "_NS", f"r3t{uuid.uuid4().hex[:10]}")
+    monkeypatch.setattr(llm_cache, "_local_busy", 0, raising=False)
+    fake = fakeredis.FakeRedis(decode_responses=True)
+    redis_client.reset_for_tests(fake)
+    main._query_cache.clear()
+    try:
+        k = _key(main)
+        main._set_cached_query(k, _VAL)
+        _other_worker_bump(fake)
+        assert main._get_cached_query(k) is None
+        fake.flushall()
+        assert main._get_cached_query(k) is None
+    finally:
+        main._query_cache.clear()
+        redis_client.reset_for_tests(None)
+
+
+@pytest.mark.parametrize("backend", ["redis_on"], indirect=True)
+@pytest.mark.parametrize("fault", ["read_error", "unavailable_window"])
+def test_redis_read_failure_means_no_cache_read_or_write(backend, fault):
+    """Guards P2-2: Redis is configured but the epoch cannot be read. Until Redis answers
+    again there is no token (no L1/L2 read or write), never a local token that another
+    worker's delete cannot move."""
+    main, client = backend
+    faulty = _Faulty(client)
+    redis_client.reset_for_tests(faulty)
+    cached = _key(main, "cached before the outage")
+    main._set_cached_query(cached, _VAL)
+    assert main._get_cached_query(cached) == _VAL
+
+    if fault == "read_error":
+        faulty.fail |= {"get", "hmget", "hsetnx"}
+        assert llm_cache.read_epoch("public") is None
+        faulty.fail.clear()                        # Redis is fine, window still open
+    else:
+        redis_client.mark_unavailable()            # e.g. a failed metrics INCRBY
+    assert redis_client.get_redis() is None
+    assert llm_cache.read_epoch("public") is None
+    k = _key(main, "asked during the outage")
+    assert json.loads(k)["epoch"] is None
+    main._set_cached_query(k, _VAL)
+    assert k not in main._query_cache
+    assert main._get_cached_query(k) is None
+    assert main._get_cached_query(cached) is None
+    _other_worker_bump(client)                     # another worker deletes meanwhile
+
+    redis_client.reset_for_tests(faulty)           # Redis answers again
+    assert main._get_cached_query(cached) is None
+    again = _key(main, "asked during the outage")
+    main._set_cached_query(again, _VAL)
+    assert main._get_cached_query(again) == _VAL
+
+
+@pytest.mark.parametrize("backend", ["redis_on"], indirect=True)
+def test_redis_bump_failure_means_no_cache_until_the_bump_is_replayed(backend):
+    """Guards P2-2: the epoch bump of a delete cannot reach Redis. No token until Redis
+    answers again, and then the bump is replayed first, so a token read before the
+    delete is never current."""
+    main, client = backend
+    faulty = _Faulty(client)
+    redis_client.reset_for_tests(faulty)
+    before = _key(main, "cached before the delete")
+    main._set_cached_query(before, _VAL)
+    t0 = llm_cache.read_epoch("public")
+
+    faulty.fail |= {"incr", "hincrby"}
+    llm_cache.bump_epoch("public")                 # the delete's bump fails
+    faulty.fail.clear()
+    assert llm_cache.read_epoch("public") is None
+    k = _key(main, "asked after the failed bump")
+    main._set_cached_query(k, _VAL)
+    assert k not in main._query_cache
+    assert main._get_cached_query(before) is None
+
+    redis_client.reset_for_tests(faulty)           # Redis answers again
+    t1 = llm_cache.read_epoch("public")
+    assert t1 is not None and t1 != t0
+    assert main._get_cached_query(before) is None
+    assert not main._cache_key_is_current(before)
+
+
+@pytest.mark.parametrize("backend", ["redis_on"], indirect=True)
+def test_busy_marker_has_a_ttl_even_if_the_process_dies_after_incr(backend):
+    """Guards P2-3: INCR and EXPIRE are one step. Simulated crash: the client fails on
+    EXPIRE right after INCR (head 1489a5df left a marker with no TTL, so every worker's
+    cache stayed closed until some later end_invalidation)."""
+    main, client = backend
+    faulty = _Faulty(client)
+    faulty.fail.add("expire")
+    redis_client.reset_for_tests(faulty)
+    try:
+        llm_cache.begin_invalidation("public")
+        assert client.exists(_BUSY()) == 1
+        assert client.ttl(_BUSY()) > 0
+    finally:
+        faulty.fail.clear()
+        redis_client.reset_for_tests(faulty)
+        llm_cache.end_invalidation("public")
+
+
+@pytest.mark.parametrize("backend", ["redis_on"], indirect=True)
+def test_closing_a_window_never_deletes_another_workers_marker(backend):
+    """Guards P2-3: worker B opens its window right after worker A's DECR reached 0.
+    A must not delete B's marker (head 1489a5df: DECR, then a separate DEL)."""
+    main, client = backend
+    faulty = _Faulty(client)
+    redis_client.reset_for_tests(faulty)
+    llm_cache.begin_invalidation("public")
+
+    def worker_b_begins(*args):
+        client.incr(_BUSY())
+        client.expire(_BUSY(), 60)
+
+    faulty.after["decr"] = worker_b_begins
+    faulty.after["eval"] = lambda *a: ("DECR" in str(a[0])) and worker_b_begins()
+    llm_cache.end_invalidation("public")
+    faulty.after.clear()
+
+    assert llm_cache._local_busy == 0
+    assert client.get(_BUSY()) == "1", "worker B's marker was deleted"
+    assert client.ttl(_BUSY()) > 0
+    assert llm_cache.read_epoch("public") is None   # B's window is still visible here
+
+
+@pytest.mark.parametrize("backend", ["redis_on"], indirect=True)
+def test_busy_marker_always_has_a_ttl_under_concurrent_begin_end(backend):
+    """P2-3 stress: many concurrent begin/end pairs. The marker never exists without a
+    TTL, is never missing while a window is open, and is gone after the last close.
+    (Timing-based; the deterministic guards are the two tests above.)"""
+    main, client = backend
+    stop = threading.Event()
+    problems: list = []
+
+    def observer():
+        while not stop.is_set():
+            if client.ttl(_BUSY()) == -1:          # exists, no expiry
+                problems.append("marker without TTL")
+
+    def worker():
+        for _ in range(40):
+            llm_cache.begin_invalidation("public")
+            try:
+                if int(client.get(_BUSY()) or 0) < 1:
+                    problems.append("marker missing inside an open window")
+            finally:
+                llm_cache.end_invalidation("public")
+
+    obs = threading.Thread(target=observer)
+    obs.start()
+    threads = [threading.Thread(target=worker) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    stop.set()
+    obs.join()
+    assert redis_client.get_redis() is not None
+    assert problems == []
+    assert client.exists(_BUSY()) == 0
+    assert llm_cache._local_busy == 0

@@ -20,7 +20,8 @@ Redis and HITL stay off in production config; nothing here turns either on.
   every answer bucket and retrieval key. `semantic_store` and `retrieval_put` take the epoch
   and index version the query STARTED with, refuse when either changed, and build the bucket
   from those same values, so a write that races past the check lands in a bucket no reader
-  computes. `invalidate_all()` skips epoch keys (a reset counter would revive old tokens).
+  computes. `invalidate_all()` skips epoch keys (a reset counter would revive old tokens;
+  an external reset is handled by the nonce, CACHE-E5).
 - **Prevention:** a cache write carries the versions read at lookup time and is checked
   against the live ones at write time; never recompute a write key from live versions.
 
@@ -55,6 +56,47 @@ Redis and HITL stay off in production config; nothing here turns either on.
   failing mutation still closes it (`finally`).
 - **Ceiling:** hard deletes (`delete_source`, `delete_source_v2`) are not bracketed; they rewrite
   `index.json`, which changes the index version in every key immediately.
+
+## CACHE-E5 — review of PR #308: epoch reset (ABA), local fallback in an outage, busy-marker races
+
+Base: `1489a5df` (PR #308 head). Found by the AI review `claude-review-pr308.md` (P2-1..P2-3),
+P2-1 and P2-2 confirmed with a probe against a real Redis.
+
+- **P2-1 root cause:** the Redis token `r<g>.<s>` came from two plain counters. A restart
+  without persistence, `FLUSHDB` or `allkeys-*` eviction (the compose Redis runs
+  `allkeys-lru`, no AOF/RDB) reset them, and as they climbed back an old token became
+  current again: another worker's L1 served a deleted document's answer.
+- **P2-1 fix:** nonce and counters in ONE hash `<ns>:<env>:epoch:state` (`nonce`, `g`,
+  `s:<tag>`; `HMGET`, `HINCRBY`). A missing nonce is created with `HSETNX` and read back, so
+  a reset always yields a new nonce. Token `r<nonce>.<g>.<s>`.
+- **P2-2 root cause:** after any Redis error, `mark_unavailable()` made `get_redis()` return
+  None for 60 s and `read_epoch` handed out the LOCAL token, which another worker's delete
+  never moves.
+- **P2-2 fix:** when Redis is configured (`REDIS_URL` set and cache enabled, or a test client
+  injected) and the epoch cannot be read, `read_epoch` returns None (no cache read or write).
+  A failed bump sets a pending flag that the next successful `read_epoch` replays first.
+  Redis not configured: local tokens, unchanged.
+- **P2-3 root cause:** `INCR` then `EXPIRE`, and `DECR` then `DEL`, were separate calls: a
+  crash between the first two left a marker with no TTL, and a worker's `DEL` could delete
+  a marker another worker had just raised.
+- **P2-3 fix:** two Lua scripts (`INCR`+`EXPIRE`; `DECR` and `DEL` if <= 0).
+- **Prevention:** a version counter in a store that can lose data must carry an identity
+  that is lost with it (nonce in the same key). A shared-state guard must never fall back to
+  a per-process value. Multi-step marker updates go in one script.
+- **Regression tests (`BE/tests/test_mr_r3_cache_epoch.py`, all fail on `1489a5df`):**
+  `test_epoch_counter_reset_never_revives_an_old_token` (evict, FLUSHDB),
+  `test_redis_read_failure_means_no_cache_read_or_write` (error, unavailable window),
+  `test_redis_bump_failure_means_no_cache_until_the_bump_is_replayed`,
+  `test_busy_marker_has_a_ttl_even_if_the_process_dies_after_incr`,
+  `test_closing_a_window_never_deletes_another_workers_marker`,
+  `test_busy_marker_always_has_a_ttl_under_concurrent_begin_end`. A fakeredis variant is
+  skipped when fakeredis is not installed.
+- **Trap:** with P2-2, a test that relies on L1 while `REDIS_URL` is set inherits any open
+  unavailable window from an earlier test and sees no caching. Pin Redis off in such a
+  fixture (`test_mr_pr1a_correctness.py` `be`). Redis doubles need `hsetnx`/`hmget`/`hincrby`.
+- **Still open:** a bump lost when the process exits before Redis returns, or read around by
+  another worker before the replay (bounded by the entry TTL); P2-4 (round trips), P2-5
+  (rejected cached answer stays cached), N1-N6. See CACHE-CONSISTENCY.md "Limitations".
 
 ## HITL-C1 (SEC-07) — single-flight served cached answers past ReviewGate
 
