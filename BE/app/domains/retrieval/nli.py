@@ -26,6 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeout
 from typing import Dict, List, Optional, Protocol, Tuple, runtime_checkable
 
+from app.log_privacy import exception_kind
 from shared.config import get_settings
 
 logger = logging.getLogger(__name__)
@@ -138,7 +139,7 @@ def get_nli() -> NliEngine:
     try:
         _nli_cache = MDebertaNli(s.nli_model)
     except Exception as exc:  # pragma: no cover - phòng thủ
-        logger.warning("get_nli: build thất bại (%s) → null.", exc)
+        logger.warning("get_nli: build thất bại (%s) → null.", exception_kind(exc))
         _nli_cache = _NULL
     _nli_key = key
     return _nli_cache
@@ -151,7 +152,7 @@ def classify(premise: str, hypothesis: str) -> Dict[str, float]:
         if out:
             return out[0]
     except Exception as exc:
-        logger.warning("classify: predict thất bại (%s) → neutral.", exc)
+        logger.warning("classify: predict thất bại (%s) → neutral.", exception_kind(exc))
     return {"entailment": 0.0, "neutral": 1.0, "contradiction": 0.0}
 
 
@@ -200,7 +201,7 @@ def detect_conflicts(
                 conflicts.append({"i": i, "j": j, "score": best})
         return conflicts
     except Exception as exc:
-        logger.warning("detect_conflicts: thất bại (%s) → không xung đột.", exc)
+        logger.warning("detect_conflicts: thất bại (%s) → không xung đột.", exception_kind(exc))
         return []
 
 
@@ -255,7 +256,7 @@ def warmup(timeout_sec: float = 120.0) -> None:
             try:
                 _load()
             except Exception as exc:
-                logger.warning("nli.warmup: bỏ qua (%s).", exc)
+                logger.warning("nli.warmup: bỏ qua (%s).", exception_kind(exc))
             return
 
         # KHÔNG dùng `with ThreadPoolExecutor` (shutdown(wait=True) sẽ chặn tới khi load
@@ -267,7 +268,7 @@ def warmup(timeout_sec: float = 120.0) -> None:
         except FuturesTimeout:
             logger.warning("nli.warmup: nạp model quá %ss → nạp tiếp ở nền, node tự xử lý.", timeout_sec)
         except Exception as exc:
-            logger.warning("nli.warmup: bỏ qua (%s).", exc)
+            logger.warning("nli.warmup: bỏ qua (%s).", exception_kind(exc))
         finally:
             ex.shutdown(wait=False)
 

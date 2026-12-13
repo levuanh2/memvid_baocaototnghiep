@@ -41,6 +41,8 @@ try:
 except Exception:
     pass
 
+from app.log_privacy import exception_kind
+
 logger = logging.getLogger(__name__)
 
 # Root logger của app không config level/handler (repo log vận hành bằng print) →
@@ -296,7 +298,7 @@ def _redis_configured() -> bool:
 def _redis_epoch_error(op: str, e: Exception) -> None:
     redis_client.mark_unavailable()
     METRICS["errors"] += 1
-    logger.warning("[cache] event=redis_error op=%s fail-closed err=%s", op, type(e).__name__)
+    logger.warning("[cache] event=redis_error op=%s fail-closed err=%s", op, exception_kind(e))
 
 
 def read_epoch(cache_scope: Optional[str] = "public") -> Optional[str]:
@@ -627,12 +629,11 @@ def judge_reuse(
         ok = bool(data.get("same_intent")) and bool(data.get("safe_to_reuse"))
         if not ok:
             METRICS["judge_denied"] += 1
-            logger.info("[cache] event=cache_borderline_judge verdict=deny reason=%s",
-                        str(data.get("reason", ""))[:80])
+            logger.info("[cache] event=cache_borderline_judge verdict=deny reason=model_denied")
         return ok
     except Exception as e:
         METRICS["judge_errors"] += 1
-        logger.info("[cache] event=cache_borderline_judge verdict=deny reason=judge_error err=%s", e)
+        logger.info("[cache] event=cache_borderline_judge verdict=deny reason=judge_error error_class=%s", exception_kind(e))
         return False
 
 
@@ -644,7 +645,7 @@ def _answer_ok(entry: dict) -> bool:
     ok = isinstance(p, dict) and bool(str(p.get("answer") or "").strip())
     if not ok:
         METRICS["empty_cached_answer"] += 1
-        logger.info("[cache] event=cache_miss_empty_cached_answer cached_q=%r", str(entry.get("q", ""))[:80])
+        logger.info("[cache] event=cache_miss_empty_cached_answer")
     return ok
 
 
@@ -652,9 +653,8 @@ def _hit(entry: dict, kind: str, bucket: str, sim: Optional[float] = None) -> di
     METRICS[f"hits_{kind}"] += 1
     METRICS["saved_llm_calls"] += 1
     METRICS["latency_saved_ms"] += _LLM_AVG_MS
-    logger.info("[cache] event=cache_hit kind=%s sim=%s bucket=%s cached_q=%r",
-                kind, f"{sim:.4f}" if sim is not None else "exact", bucket,
-                str(entry.get("q", ""))[:80])
+    logger.info("[cache] event=cache_hit kind=%s sim=%s",
+                kind, f"{sim:.4f}" if sim is not None else "exact")
     return {"payload": entry.get("payload"), "status": int(entry.get("status", 200))}
 
 
@@ -740,7 +740,7 @@ def semantic_lookup(
                     if judge_ok:
                         return accept_candidate(entry, "exact_nodia")
                     METRICS["misses"] += 1
-                    logger.info("[cache] event=cache_miss reason=nodia_judge_denied q=%r", q[:80])
+                    logger.info("[cache] event=cache_miss reason=nodia_judge_denied")
                     return None
 
         # 3) semantic scan: embed rồi so cosine trong bucket
@@ -754,7 +754,7 @@ def semantic_lookup(
         ids = list(r.smembers(_ids_key(bucket)))[:_BUCKET_SCAN_CAP]
         if not ids:
             METRICS["misses"] += 1
-            logger.info("[cache] event=cache_miss reason=empty_bucket bucket=%s", bucket)
+            logger.info("[cache] event=cache_miss reason=empty_bucket")
             return None
         keys = [_entry_key(bucket, i) for i in ids]
         raws = r.mget(keys)
@@ -780,7 +780,7 @@ def semantic_lookup(
             try:
                 r.srem(_ids_key(bucket), *dead)
                 METRICS["expired_cleaned"] += len(dead)
-                logger.info("[cache] event=cache_expired cleaned=%d bucket=%s", len(dead), bucket)
+                logger.info("[cache] event=cache_expired cleaned=%d", len(dead))
             except Exception:
                 pass
 
@@ -802,23 +802,23 @@ def semantic_lookup(
                     if judge_ok:
                         return accept_candidate(best_entry, "semantic_judged", best_sim)
                     METRICS["misses"] += 1
-                    logger.info("[cache] event=cache_miss reason=judge_denied sim=%.4f q=%r",
-                                best_sim, q[:80])
+                    logger.info("[cache] event=cache_miss reason=judge_denied sim=%.4f",
+                                best_sim)
                     return None
             elif best_sim >= THRESHOLD:
                 return accept_candidate(best_entry, "semantic", best_sim)
 
         if best_entry is not None and best_sim >= THRESHOLD - _NEAR_THRESHOLD_MARGIN:
-            logger.info("[cache] semantic near-threshold sim=%.4f (threshold=%.2f) q=%r",
-                        best_sim, THRESHOLD, q[:80])
+            logger.info("[cache] semantic near-threshold sim=%.4f (threshold=%.2f)",
+                        best_sim, THRESHOLD)
         METRICS["misses"] += 1
-        logger.info("[cache] event=cache_miss reason=below_threshold best_sim=%.4f q=%r",
-                    best_sim, q[:80])
+        logger.info("[cache] event=cache_miss reason=below_threshold best_sim=%.4f",
+                    best_sim)
         return None
     except Exception as e:
         redis_client.mark_unavailable()
         METRICS["errors"] += 1
-        logger.info("[cache] event=redis_error op=semantic_lookup fail-open err=%s", e)
+        logger.info("[cache] event=redis_error op=semantic_lookup fail-open error_class=%s", exception_kind(e))
         return None
 
 
@@ -841,13 +841,13 @@ def semantic_store(cache_key: str, value: dict) -> None:
     _p = value.get("payload")
     if not (isinstance(_p, dict) and str(_p.get("answer") or "").strip()):
         METRICS["write_skipped_empty"] += 1
-        logger.info("[cache] event=cache_write_skipped_empty_answer q=%r", q[:80])
+        logger.info("[cache] event=cache_write_skipped_empty_answer")
         return
 
     cacheable, risk_class = classify_risk(q)
     if not cacheable:
         METRICS["bypass_risk"] += 1
-        logger.info("[cache] event=cache_unsafe reason=risk_%s q=%r", risk_class, q[:80])
+        logger.info("[cache] event=cache_unsafe reason=risk_%s", risk_class)
         return
 
     vec = encode_query_cached(q)
@@ -907,12 +907,12 @@ def semantic_store(cache_key: str, value: dict) -> None:
             logger.info("[cache] event=cache_write_undone_stale layer=l2")
             return
         METRICS["writes"] += 1
-        logger.info("[cache] event=cache_write_success bucket=%s risk=%s ttl=%ds", bucket, risk_class, _SEMANTIC_TTL)
+        logger.info("[cache] event=cache_write_success risk=%s ttl=%ds", risk_class, _SEMANTIC_TTL)
     except Exception as e:
         redis_client.mark_unavailable()
         METRICS["errors"] += 1
         METRICS["write_failed"] += 1
-        logger.info("[cache] event=redis_error op=semantic_store fail-open err=%s", e)
+        logger.info("[cache] event=redis_error op=semantic_store fail-open error_class=%s", exception_kind(e))
 
 
 # --- Tier 3: retrieval result cache ------------------------------------------
@@ -965,7 +965,7 @@ def retrieval_get(query: str, sources: List[str], top_k: int,
     except Exception as e:
         redis_client.mark_unavailable()
         METRICS["errors"] += 1
-        logger.debug("[cache] retrieval_get fail-open: %s", e)
+        logger.debug("[cache] retrieval_get fail-open error_class=%s", exception_kind(e))
         return None
 
 
@@ -997,7 +997,7 @@ def retrieval_put(query: str, sources: List[str], top_k: int,
     except Exception as e:
         redis_client.mark_unavailable()
         METRICS["errors"] += 1
-        logger.debug("[cache] retrieval_put fail-open: %s", e)
+        logger.debug("[cache] retrieval_put fail-open error_class=%s", exception_kind(e))
 
 
 # --- Invalidation + stats -----------------------------------------------------
@@ -1027,7 +1027,7 @@ def invalidate_all() -> int:
     except Exception as e:
         redis_client.mark_unavailable()
         METRICS["errors"] += 1
-        logger.debug("[cache] invalidate_all fail-open: %s", e)
+        logger.debug("[cache] invalidate_all fail-open error_class=%s", exception_kind(e))
     return deleted
 
 

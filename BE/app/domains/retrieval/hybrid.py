@@ -21,6 +21,7 @@ from app.clients.llm_factory import (
 )
 from app.domains.retrieval import scoped_faiss
 from app.domains.vectorstore.store import _use_lc_vector_store
+from app.log_privacy import exception_kind
 from shared.source_id import canonical_source_stem
 logger = logging.getLogger(__name__)
 
@@ -346,7 +347,7 @@ class HybridRetriever:
                     ch = self.retrieve_faiss_only(query, selected_sources=selected_sources, top_k=10)
                     faiss_ids = [c.chunk_id for c in ch]
             except Exception as exc:
-                logger.warning("HybridRetriever.retrieve: LC vector / retrieve_faiss_only failed: %s", exc)
+                logger.warning("HybridRetriever.retrieve: LC vector / retrieve_faiss_only failed: %s", exception_kind(exc))
                 faiss_ids = []
         if not faiss_ids and self.index_path.exists():
             model_name = os.environ.get("EMBEDDING_MODEL_NAME", DEFAULT_MODEL_NAME)
@@ -366,7 +367,7 @@ class HybridRetriever:
                         _, I = idx.search(qv, 10)
                         faiss_ids = [int(iid) for iid in I[0].tolist() if iid != -1]
                 except Exception as exc:
-                    logger.warning("HybridRetriever.retrieve: legacy FAISS search failed: %s", exc)
+                    logger.warning("HybridRetriever.retrieve: legacy FAISS search failed: %s", exception_kind(exc))
 
         merged = _rrf_merge(faiss_ids, bm25_ids, top_k=top_k)
 
@@ -484,7 +485,7 @@ class HybridRetriever:
                             break
                     return out[:top_k]
             except Exception as exc:
-                logger.warning("HybridRetriever.retrieve_faiss_only: LC path failed: %s", exc)
+                logger.warning("HybridRetriever.retrieve_faiss_only: LC path failed: %s", exception_kind(exc))
 
         if not self.index_path.exists():
             return []
@@ -511,7 +512,7 @@ class HybridRetriever:
                 D, I = idx.search(qv, max(10, top_k * 2))
                 raw = [(float(d), int(i)) for d, i in zip(D[0].tolist(), I[0].tolist()) if i != -1]
         except Exception as exc:
-            logger.warning("HybridRetriever.retrieve_faiss_only: legacy FAISS read/search failed: %s", exc)
+            logger.warning("HybridRetriever.retrieve_faiss_only: legacy FAISS read/search failed: %s", exception_kind(exc))
             return []
 
         out_legacy: list[RetrievedChunk] = []
