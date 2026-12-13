@@ -62,7 +62,7 @@ Not in Round 3: #313 (Round 4 offline prototype, Draft), #320 (Master SPEC, Dot 
 - #316: window when the gate is off, L1 gap, no metrics, fakeredis-only tests.
 - #314: `setsid` escape (P2-4); SIGCHLD reap can leave group members (P2-5).
 - #302: per-run aggregates lack the metric version; `tinh_lai_aggregate.py --ghi` rewrites archives.
-- #301: user id `"public"` collides with the public scope name; no #316 test.
+- #301: possible lower-level namespace collision between a raw user id `"public"` and the public cache scope name. On the current ingress `AuthorizedScope` rejects that id (`BE/shared/interfaces/rag.py`) and the route builds the scope before cache keying, so reachability through `/query` is unverified. Typed, disjoint namespaces stay an open follow-up (SEC-03 in the Master SPEC). D3 is a separate blocker for anonymous and public retrieval. No #316 test.
 - XB-4: the touch-selection fixture test fails on desktop Firefox and WebKit (no touch emulation); known, open, unchanged by Round 3.
 - Seven documented detector limits stay strict xfails in `test_mr_r3_evidence_gate_detection.py` (citations with no keyword, locator, label, chip link or footnote). Accepted for development and local testing only (D2).
 - With auth off and a public scope, nothing enforces `selected_sources`. With the gate off, a retriever that ignored the scope would still be served. The owner rejected this (D3 below), so it is an open finding to fix, not an accepted limit.
