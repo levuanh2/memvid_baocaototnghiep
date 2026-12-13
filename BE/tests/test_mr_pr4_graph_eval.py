@@ -122,7 +122,8 @@ def test_production_defaults_preserve_dependencies_and_node_set(tmp_path, monkey
     assert sig.parameters["log_sink"].default is None
     assert sig.parameters["retrieval_cache_get"].default is None
     assert sig.parameters["retrieval_cache_put"].default is None
-    assert sig.parameters["cache_facade"].default is llm_cache
+    # Round 3 PR-R3-04: late-bound like log_sink (None -> llm_cache at call time).
+    assert sig.parameters["cache_facade"].default is None
     g1, _ = build()
     g2, _ = build(log_sink=log_node_event, retrieval_cache_get=llm_cache.retrieval_get,
                   retrieval_cache_put=llm_cache.retrieval_put, cache_facade=llm_cache,
@@ -206,14 +207,14 @@ def test_store_paths_env_and_chunk_handle_are_restored(tmp_path, monkeypatch):
 
     def gen(*a, **k):
         seen["vs"] = os.environ.get("USE_LC_VECTOR_STORE")
-        seen["path"] = store.INDEX_PATH
+        seen["path"] = str(store.active_index_dir())
         return "answer"
 
     GraphEvaluationAdapter(index, run_dir, generator=gen).run(
         {"query": "q", "selected_sources": []}, _cfg(), _trace())
     assert (store.INDEX_DIR, store.META_PATH, store.INDEX_PATH) == before
     assert os.environ["USE_LC_VECTOR_STORE"] == "1"
-    assert chunk_text_store._conn is None
+    assert not any(str(run_dir) in p for p in chunk_text_store.open_paths())
     if seen:  # generator runs only when retrieval found something
         assert seen["vs"] == "0" and str(run_dir) in seen["path"]
 
@@ -241,7 +242,23 @@ def test_non_numeric_evidence_ids_do_not_crash(tmp_path, monkeypatch):
     base_env(monkeypatch)
     run_dir = tmp_path / "run"
     run_dir.mkdir()
-    adapter = GraphEvaluationAdapter(tmp_path, run_dir, retriever=StubRetriever([StubChunk("s", "doc", "legacy:x")]),
+    # The adapter keeps non-numeric ids from a successful graph run (e.g. Memory Tree).
+    class _Graph:
+        def invoke(self, *args, **kwargs):
+            return {"status_code": 200, "payload": {"answer": "a"}, "error": None,
+                    "retrieved_chunk_ids": ["legacy:x", "7"], "retrieved_sources": ["doc"]}
+
+    monkeypatch.setattr(qg, "build_query_graph", lambda **kwargs: _Graph())
+    adapter = GraphEvaluationAdapter(tmp_path, run_dir, retriever=StubRetriever([]),
                                      generator=lambda *a, **k: "a")
     trace = adapter.run({"query": "q", "selected_sources": ["doc"]}, _cfg(), _trace())
-    assert trace.final_evidence_ids in ([], ["legacy:x"])
+    assert trace.final_evidence_ids == ["legacy:x", 7]
+    monkeypatch.undo()
+    base_env(monkeypatch)
+    # The real graph's FAISS node cannot parse such an id and ends in ErrorHandler
+    # (status 500). That used to become an empty trace scored as a miss; since
+    # EVAL-GRAPH-AUTH-01 it is a terminal error the runner marks INVALID.
+    adapter = GraphEvaluationAdapter(tmp_path, run_dir, retriever=StubRetriever([StubChunk("s", "doc", "legacy:x")]),
+                                     generator=lambda *a, **k: "a")
+    with pytest.raises(RuntimeError, match="terminal error"):
+        adapter.run({"query": "q", "selected_sources": ["doc"]}, _cfg(), _trace())

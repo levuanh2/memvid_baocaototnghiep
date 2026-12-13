@@ -233,9 +233,15 @@ def be(client, tmp_path, monkeypatch):
     monkeypatch.setenv("MEMORY_DIR", str(mem))
     monkeypatch.setattr(llm_cache, "semantic_lookup", lambda *a, **k: None)
     monkeypatch.setattr(llm_cache, "semantic_store", lambda *a, **k: None)
+    # L1-only tests: pin Redis off. With REDIS_URL set, an earlier test's Redis error
+    # leaves the unavailable window open, and the epoch is then None (no caching at all).
+    from app.clients import redis_client
+    monkeypatch.setenv("REDIS_URL", "")
+    redis_client.reset_for_tests(None)
     main._query_cache.clear()
     yield main, idx, mem
     main._query_cache.clear()
+    redis_client.reset_for_tests(None)
 
 
 def _val(ans="cached answer"):

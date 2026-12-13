@@ -98,3 +98,19 @@ def init_state(q: str, **over) -> dict:
     }
     s.update(over)
     return s
+
+
+def user_state(q: str, user_id: str, *stems: str, **over) -> dict:
+    """A state shaped like /query builds it under AUTH_PROTECT_APP_APIS (PR-R3-02):
+    the route resolves the user's owned stems into ``selected_sources`` and attaches
+    the matching AuthorizedScope. ``check_sources_node`` fails closed on a non-public
+    ``cache_scope`` without it, so graph tests that set a user must use this."""
+    from app.domains.auth.query_scope import build_query_scope
+
+    stems = stems or ("doc",)
+    scope = build_query_scope(user_id=user_id, raw_sources=list(stems),
+                              resolved_sources=list(stems), auth_protected=True)
+    base = {"selected_sources": list(stems), "cache_scope": user_id,
+            "authorized_scope": scope.to_dict()}
+    base.update(over)
+    return init_state(q, **base)

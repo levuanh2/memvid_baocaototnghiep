@@ -14,7 +14,10 @@ from typing import Any, Callable, List, Optional, Tuple
 from langgraph.graph import END, StateGraph
 
 from app.graphs.logger import _Timer, ctx_submit, log_node_event
+from app.graphs import local_trace as _local_trace
 from app.graphs.rag_adapters import HybridRetrieverAdapter, LegacyRerankerAdapter, LegacyMemoryAnswer
+from app.graphs import evidence_parity as _evidence_parity
+from app.domains.auth import query_scope as _query_scope
 from app.graphs.sqlite_checkpointer import sqlite_saver_from_path
 from app.graphs.state import QueryState
 from app.domains.cache import llm_cache
@@ -129,6 +132,13 @@ def _valid_unique_indices(ranked, n: int) -> list[int]:
     return idxs
 
 
+class _LateBoundCacheFacade:
+    """Looks up `llm_cache` (this module's global) on every attribute access."""
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(llm_cache, name)
+
+
 def build_query_graph(
     *,
     data_dir: Path,
@@ -157,9 +167,14 @@ def build_query_graph(
     retrieval_cache_get: Callable[..., Any] | None = None,
     retrieval_cache_put: Callable[..., Any] | None = None,
     checkpointer_factory: Callable[[Path], Any] | None = None,
-    cache_facade: Any = llm_cache,
+    cache_facade: Any = None,
     usage_context_factory: Callable[[Any], Any] | None = None,
     token_sink: Callable[..., Any] | None = None,
+    # Round 3 (EVAL-GRAPH-AUTH-01): auth policy for THIS graph instance. None keeps the
+    # production behaviour (read AUTH_PROTECT_APP_APIS on every request). Evaluation
+    # passes False for its own isolated graph instead of touching the process-wide env,
+    # so concurrent production graphs still enforce auth.
+    auth_required: Callable[[], bool] | bool | None = None,
 ) -> Any:
     """
     LangGraph Query pipeline:
@@ -175,12 +190,24 @@ def build_query_graph(
     if log_sink is None:
         def log_sink(*a: Any, **k: Any) -> Any:
             return log_node_event(*a, **k)
+    if cache_facade is None:
+        # Round 3 PR-R3-04: same late binding for the cache facade. A module object as
+        # the parameter default froze the identity at import time, so a reloaded or
+        # monkeypatched llm_cache was invisible to graphs built with the default.
+        cache_facade = _LateBoundCacheFacade()
     if retrieval_cache_get is None:
         def retrieval_cache_get(*a: Any, **k: Any) -> Any:
             return llm_cache.retrieval_get(*a, **k)
     if retrieval_cache_put is None:
         def retrieval_cache_put(*a: Any, **k: Any) -> Any:
             return llm_cache.retrieval_put(*a, **k)
+    # PR-R3-10: local opt-in trace (RAG_LOCAL_TRACE=1 + RAG_LOCAL_TRACE_PATH). Read once at
+    # build time; off (the default) leaves the sink, the cache getter, every node and the
+    # compiled graph exactly as before.
+    _trace_on = _local_trace.enabled()
+    if _trace_on:
+        log_sink = _local_trace.tee_sink(log_sink)
+        retrieval_cache_get = _local_trace.wrap_retrieval_cache_get(retrieval_cache_get)
 
     def _usage_context(state: dict):
         from app.domains.usage import UsageReservationContext
@@ -254,10 +281,52 @@ def build_query_graph(
         except Exception:
             pass
 
+    def _env_auth_required() -> bool:
+        return (os.getenv("AUTH_PROTECT_APP_APIS", "false") or "").strip().lower() in (
+            "1", "true", "yes", "on")
+
+    if auth_required is None:
+        _auth_required = _env_auth_required
+    elif callable(auth_required):
+        _auth_policy = auth_required
+
+        def _auth_required() -> bool:
+            return bool(_auth_policy())
+    elif isinstance(auth_required, bool):
+        _auth_fixed = auth_required
+
+        def _auth_required() -> bool:
+            return _auth_fixed
+    else:
+        raise TypeError("auth_required must be None, a bool or a callable returning bool")
+
     def check_sources_node(state: dict) -> dict:
         t = _Timer()
         try:
             _set_job(state["job_id"], status="running", progress=1, current_node="CheckSources")
+            # Round 3 PR-R3-02: retrieval may only search inside the route-built scope.
+            # Fail closed BEFORE the cache, Memory Tree or FAISS run; no fallback to a
+            # wider source set. The reason is a fixed code, never document text.
+            _scope, _scope_err = _query_scope.check_state_scope(state, auth_required=_auth_required())
+            if _scope_err:
+                log_sink(state["job_id"], "CheckSources", "error", t.ms(),
+                         {"status": "invalid_scope", "reason": _scope_err})
+                logging.getLogger(__name__).warning("query_scope_rejected reason=%s", _scope_err)
+                payload = {"error": "Không thể xác minh phạm vi tài liệu cho câu hỏi này.",
+                           "answer": None, "scope_status": "INVALID_SCOPE"}
+                return {**state, "payload": payload, "status_code": 403, "done": True,
+                        "cache_write_allowed": False, "runtime_path": "invalid_scope",
+                        "retrieved_chunks": [], "retrieved_chunk_ids": [], "retrieved_stems": [],
+                        "retrieved_sources": [], "progress": 2, "current_node": "CheckSources"}
+            if _scope is not None and _query_scope.scope_is_empty(_scope):
+                # The user owns no sources: answer "not found" here instead of sending the
+                # sentinel stem down to every retriever (review P2-4 on #299).
+                log_sink(state["job_id"], "CheckSources", "ok", t.ms(), {"status": "empty_scope"})
+                payload = {"answer": "Không tìm thấy dữ liệu phù hợp trong file đã chọn."}
+                return {**state, "payload": payload, "status_code": 200, "done": True,
+                        "cache_write_allowed": False, "runtime_path": "empty_scope",
+                        "retrieved_chunks": [], "retrieved_chunk_ids": [], "retrieved_stems": [],
+                        "retrieved_sources": [], "progress": 2, "current_node": "CheckSources"}
             selected_sources = state.get("selected_sources") or []
             processing_message = None
 
@@ -434,8 +503,17 @@ def build_query_graph(
             def _do_hybrid_retrieve():
                 # Tier 3: retrieval cache (Redis, fail-open) — key theo retrieve_q tại
                 # thời điểm gọi nên đúng cả khi CRAG/rewrite đổi câu hỏi. Xem docs/SEMANTIC_CACHE_SPEC.md.
+                # PR-R3-07: read the data version (index + epoch) BEFORE retrieving and hand
+                # the same value to get and put. A delete while the retriever runs changes
+                # it, so the put is refused instead of caching chunks of a deleted document.
+                _dv = getattr(cache_facade, "data_version", None) or llm_cache.data_version
+                try:
+                    ret_version = _dv(cache_scope)
+                except Exception:
+                    ret_version = None   # unknown version: no cache read, no cache write
                 cached = retrieval_cache_get(
-                    retrieve_q, selected_sources, RETRIEVE_TOP_K, f_category, f_language, cache_scope
+                    retrieve_q, selected_sources, RETRIEVE_TOP_K, f_category, f_language, cache_scope,
+                    ret_version,
                 )
                 if cached is not None:
                     return cached
@@ -457,7 +535,8 @@ def build_query_graph(
                         language=f_language,
                     )
                 retrieval_cache_put(
-                    retrieve_q, selected_sources, RETRIEVE_TOP_K, f_category, f_language, out, cache_scope
+                    retrieve_q, selected_sources, RETRIEVE_TOP_K, f_category, f_language, out, cache_scope,
+                    ret_version,
                 )
                 return out
 
@@ -1185,26 +1264,47 @@ def build_query_graph(
                             "payload": {"answer": None, "cancelled": True},
                             "current_node": ten}
             return fn(state)
-        return _chay
+        return _local_trace.wrap_node(ten, _chay) if _trace_on else _chay
 
-    def _project_after(fn: Callable[[dict], dict], adapter: Any) -> Callable[[dict], dict]:
+    def _project_after(fn: Callable[[dict], dict], adapter: Any,
+                       parity_stage: str | None = None) -> Callable[[dict], dict]:
         def _run(state: dict) -> dict:
             out = fn(state)
             # Project the merged state, so a node returning a partial update still has
             # authorized_scope and rerank_status (review agy Nit-1).
-            patch = adapter.project({**state, **out})
-            return {**out, **patch} if patch is not None else out
+            merged = {**state, **out}
+            patch = adapter.project(merged)
+            if patch is None:
+                return out
+            if parity_stage is not None and _evidence_parity.enabled():
+                # PR-R3-05 shadow consumer: derive this stage's set from the PREVIOUS set
+                # (`state`), check it against the legacy lists. Legacy keys never change.
+                patch = _evidence_parity.run_stage(parity_stage, state, {**merged, **patch})
+            return {**out, **patch}
+        return _run
+
+    def _parity_after(fn: Callable[[dict], dict], stage: str) -> Callable[[dict], dict]:
+        """For nodes with no PR-3 projection (GradeDocuments, ContextBuilder, Finalize).
+        Off, or without an evidence_set key in state: the node output, unchanged."""
+        def _run(state: dict) -> dict:
+            out = fn(state)
+            if not _evidence_parity.enabled() or "evidence_set" not in state:
+                return out
+            if out.get("error") or out.get("cancelled"):
+                return out
+            merged = {**state, **out}
+            return {**out, **_evidence_parity.run_stage(stage, state, merged)}
         return _run
 
     g.add_node("CheckSources", _boc_huy("CheckSources", check_sources_node))
     g.add_node("CacheLookup", _boc_huy("CacheLookup", cache_lookup_node))
-    g.add_node("RetrieveMemory", _boc_huy("RetrieveMemory", _project_after(retrieve_memory_node, LegacyMemoryAnswer)))
-    g.add_node("RetrieveFAISS", _boc_huy("RetrieveFAISS", _project_after(retrieve_faiss_node, HybridRetrieverAdapter)))
-    g.add_node("ContextBuilder", _boc_huy("ContextBuilder", context_builder_node))
+    g.add_node("RetrieveMemory", _boc_huy("RetrieveMemory", _project_after(retrieve_memory_node, LegacyMemoryAnswer, "construction")))
+    g.add_node("RetrieveFAISS", _boc_huy("RetrieveFAISS", _project_after(retrieve_faiss_node, HybridRetrieverAdapter, "construction")))
+    g.add_node("ContextBuilder", _boc_huy("ContextBuilder", _parity_after(context_builder_node, "context")))
     g.add_node("GenerateAnswer", _boc_huy("GenerateAnswer", generate_answer_node))
     g.add_node("Evaluate", _boc_huy("Evaluate", evaluate_node))
     g.add_node("FeedbackLoop", _boc_huy("FeedbackLoop", feedback_loop_node))
-    g.add_node("Finalize", _boc_huy("Finalize", finalize_node))
+    g.add_node("Finalize", _boc_huy("Finalize", _parity_after(finalize_node, "serialization")))
     g.add_node("ErrorHandler", _boc_huy("ErrorHandler", error_handler_node))
     if hitl_on:
         g.add_node("ReviewGate", _boc_huy("ReviewGate", review_gate_node))
@@ -1244,7 +1344,7 @@ def build_query_graph(
         )
 
     if RERANK_ENABLED:
-        g.add_node("RerankDocuments", _boc_huy("RerankDocuments", _project_after(rerank_documents_node, LegacyRerankerAdapter)))
+        g.add_node("RerankDocuments", _boc_huy("RerankDocuments", _project_after(rerank_documents_node, LegacyRerankerAdapter, "rerank")))
         nxt = post_retrieve_chain[post_retrieve_chain.index("RerankDocuments") + 1]
         g.add_conditional_edges(
             "RerankDocuments",
@@ -1252,7 +1352,7 @@ def build_query_graph(
             {"ErrorHandler": "ErrorHandler", "Continue": nxt},
         )
     if NLI_ENABLED:
-        g.add_node("VerifyContext", _boc_huy("VerifyContext", _project_after(verify_context_node, LegacyRerankerAdapter)))
+        g.add_node("VerifyContext", _boc_huy("VerifyContext", _project_after(verify_context_node, LegacyRerankerAdapter, "filter")))
         nxt = post_retrieve_chain[post_retrieve_chain.index("VerifyContext") + 1]
         g.add_conditional_edges(
             "VerifyContext",
@@ -1268,7 +1368,7 @@ def build_query_graph(
         {"ErrorHandler": "ErrorHandler", "Continue": "GenerateAnswer"},
     )
     if CRAG_ENABLED:
-        g.add_node("GradeDocuments", _boc_huy("GradeDocuments", grade_documents_node))
+        g.add_node("GradeDocuments", _boc_huy("GradeDocuments", _parity_after(grade_documents_node, "grade")))
         g.add_node("RewriteQuery", _boc_huy("RewriteQuery", rewrite_query_node))
         g.add_node("CRAGFallback", _boc_huy("CRAGFallback", crag_fallback_node))
         g.add_conditional_edges(
@@ -1314,7 +1414,6 @@ def build_query_graph(
     g.add_edge("Finalize", END)
     g.add_edge("ErrorHandler", END)
 
-    if checkpointer is not None:
-        return g.compile(checkpointer=checkpointer)
-    return g.compile()
+    compiled = g.compile(checkpointer=checkpointer) if checkpointer is not None else g.compile()
+    return _local_trace.TracedGraph(compiled) if _trace_on else compiled
 

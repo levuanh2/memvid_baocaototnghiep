@@ -82,7 +82,14 @@ def export_review(dataset_root: Path, output: Path | None = None) -> dict:
             if qid in seen:
                 raise ValueError(f"duplicate candidate query_id: {qid}")
             seen.add(qid)
-            evidence = candidate.get("candidate_evidence_spans") or []
+            evidence = list(candidate.get("candidate_evidence_spans") or [])
+            # Cross-document evidence (multi-document items) is shown with its document ID,
+            # so the reviewer approves exactly the evidence that import_review imports.
+            evidence += [
+                {**e, "evidence_text": f"[{e.get('doc_id', '')}] {e.get('evidence_text', '')}",
+                 "locator_label": f"[{e.get('doc_id', '')}] {e.get('locator_label') or e.get('locator') or ''}"}
+                for e in candidate.get("candidate_cross_document_evidence_spans") or []
+            ]
             row = dict(candidate)
             row.update({
                 "document": candidate.get("document_filename", ""),
@@ -260,8 +267,39 @@ def _require_exact_ids(kind: str, rows: list[dict], id_field: str, expected_ids:
         )
 
 
+def _span_key(span: dict) -> tuple:
+    """Identity of an evidence span: document and source-unit offsets (bridging keeps both)."""
+    return (span.get("doc_id"), span.get("source_start_offset", span.get("start_offset")),
+            span.get("source_end_offset", span.get("end_offset")))
+
+
+def _candidate_import_evidence(candidate: dict, table_rows: list[dict]) -> list[dict]:
+    """The candidate's whole evidence, own and cross-document, keeping candidate span numbers.
+
+    ``{qid}_candidate_sNN`` becomes ``{qid}_sNN``, so claims and contradiction pairs that cite
+    candidate spans still point at the same quote after import.
+    """
+    qid = candidate["query_id"]
+    proposed = [{**s, "doc_id": candidate["document_id"]} for s in candidate.get("candidate_evidence_spans") or []]
+    proposed += [dict(s) for s in candidate.get("candidate_cross_document_evidence_spans") or []]
+    if not table_rows:
+        return [{**s, "span_id": f"{qid}_s{n:02d}"} for n, s in enumerate(proposed, 1)]
+    if sorted(map(_span_key, proposed)) != sorted(map(_span_key, table_rows)):
+        raise ValueError(f"query {qid}: candidate evidence does not match candidate_canonical_evidence_spans.jsonl")
+    by_key = {_span_key(s): s for s in proposed}
+    prefix = f"{qid}_candidate_s"
+    evidence = []
+    for row in table_rows:
+        span_id = str(row.get("span_id") or "")
+        if not span_id.startswith(prefix):
+            raise ValueError(f"query {qid}: unexpected candidate span id {span_id!r}")
+        evidence.append({**by_key[_span_key(row)], "span_id": f"{qid}_s{span_id[len(prefix):]}"})
+    return evidence
+
+
 def _reviewed_citations(sheet_root: Path, approved_query_ids: set[str], final_span_ids: dict[str, list[str]],
-                        expected_claim_ids: set[str], package_reviewer: str) -> list[dict]:
+                        candidate_claims: dict[str, dict], package_reviewer: str, resolve_span) -> list[dict]:
+    expected_claim_ids = set(candidate_claims)
     rows = _read_csv(sheet_root / "human_review_citations.csv")
     _require_exact_ids("citation", rows, "claim_id", expected_claim_ids)
     by_query: dict[str, list[dict]] = {}
@@ -289,25 +327,38 @@ def _reviewed_citations(sheet_root: Path, approved_query_ids: set[str], final_sp
             if label not in allowed_support:
                 raise ValueError(f"query {qid}: invalid claim support label {label!r}")
             corrected_ids = str(row.get("corrected_supporting_span_ids_json") or "").strip()
-            ids = json.loads(corrected_ids) if corrected_ids else final_span_ids[qid]
-            if isinstance(ids, list):
-                ids = [
-                    value.replace(f"{qid}_candidate_s", f"{qid}_s", 1)
-                    if isinstance(value, str) and value.startswith(f"{qid}_candidate_s") else value
-                    for value in ids
-                ]
-            if not isinstance(ids, list) or any(i not in final_span_ids[qid] for i in ids):
+            if corrected_ids:
+                try:
+                    refs = json.loads(corrected_ids)
+                except json.JSONDecodeError as exc:
+                    raise ValueError(f"query {qid}: corrected_supporting_span_ids_json is invalid") from exc
+                source = "reviewer_corrected"
+            else:
+                # Never re-cite a claim to spans it did not cite: keep the candidate claim's own spans.
+                refs = candidate_claims[row["claim_id"]].get("supporting_span_ids") or []
+                source = "candidate"
+            if not isinstance(refs, list) or any(not isinstance(ref, str) for ref in refs):
                 raise ValueError(f"query {qid}: claim references unknown final evidence span")
+            ids = []
+            for ref in refs:
+                final_id = resolve_span(qid, ref)
+                if final_id is None:
+                    raise ValueError(
+                        f"query {qid}: claim {row['claim_id']} references span {ref!r}, which is not in the "
+                        "imported evidence; reject the claim or give corrected_supporting_span_ids_json")
+                ids.append(final_id)
             result.append({
                 "query_id": qid, "answer_or_claim_id": row["claim_id"], "claim": claim,
                 "supporting_span_ids": ids, "support_label": label,
+                "supporting_span_ids_source": source, "review_decision": decision,
                 "annotation_status": "human_validated", "reviewer_id": reviewer,
                 "reviewed_at": datetime.now(timezone.utc).isoformat(),
             })
     return result
 
 
-def _import_required_review_sheets(root: Path, sheet_root: Path, package_reviewer: str) -> tuple[list[dict], list[dict]]:
+def _import_required_review_sheets(root: Path, sheet_root: Path, package_reviewer: str,
+                                   resolve_span) -> tuple[list[dict], list[dict]]:
     contradictions = []
     allowed_labels = {"contradiction", "not contradiction", "conditional difference", "temporal difference", "scope difference"}
     label_aliases = {
@@ -319,8 +370,10 @@ def _import_required_review_sheets(root: Path, sheet_root: Path, package_reviewe
         "not_contradiction": "not contradiction",
     }
     contradiction_rows = _read_csv(sheet_root / "human_review_contradictions.csv")
-    expected_pairs = {p["pair_id"] for p in load_jsonl(root / "candidate_contradictions.jsonl")}
-    _require_exact_ids("contradiction", contradiction_rows, "pair_id", expected_pairs)
+    candidate_pairs = {p["pair_id"]: p for p in load_jsonl(root / "candidate_contradictions.jsonl")}
+    candidate_span_query = {s["span_id"]: s["query_id"]
+                            for s in load_jsonl(root / "candidate_canonical_evidence_spans.jsonl")}
+    _require_exact_ids("contradiction", contradiction_rows, "pair_id", set(candidate_pairs))
     for row in contradiction_rows:
         decision = str(row.get("review_decision") or "").strip().lower()
         reviewer = str(row.get("reviewer_id") or "").strip()
@@ -332,10 +385,23 @@ def _import_required_review_sheets(root: Path, sheet_root: Path, package_reviewe
         label = label_aliases.get(label, label)
         if label not in allowed_labels or not str(row.get("human_rationale") or "").strip():
             raise ValueError(f"contradiction {row.get('pair_id')}: valid label and human_rationale required")
+        pair = candidate_pairs[row["pair_id"]]
+        final_ids = {}
+        for field in ("span_a_id", "span_b_id"):
+            ref = str(pair.get(field) or "")
+            if str(row.get(field) or "").strip() != ref:
+                raise ValueError(f"contradiction {row['pair_id']}: {field} differs from the candidate pair")
+            owner = candidate_span_query.get(ref) or str(pair.get("query_id") or "")
+            final_ids[field] = resolve_span(owner, ref)
+            if final_ids[field] is None:
+                raise ValueError(
+                    f"contradiction {row['pair_id']}: {field} {ref!r} is not in the imported evidence "
+                    f"(query {owner} was rejected or not answerable, or its evidence was corrected without "
+                    "this span); reject the pair or keep the span")
         contradictions.append({
-            "pair_id": row["pair_id"],
-            "span_a_id": row["span_a_id"].replace("_candidate_s", "_s"),
-            "span_b_id": row["span_b_id"].replace("_candidate_s", "_s"),
+            "pair_id": row["pair_id"], "query_id": pair.get("query_id", ""),
+            "span_a_id": final_ids["span_a_id"],
+            "span_b_id": final_ids["span_b_id"],
             "label": label, "notes": row.get("notes", ""), "human_rationale": row["human_rationale"],
             "annotation_status": "human_validated", "reviewer_id": reviewer,
             "reviewed_at": datetime.now(timezone.utc).isoformat(),
@@ -418,6 +484,12 @@ def import_review(dataset_root: Path, review_csv: Path) -> dict:
         package_reviewer, corpus_reviewed_at,
     )
     candidates = {r["query_id"]: r for r in load_jsonl(root / "query_candidates.jsonl")}
+    candidate_span_rows = load_jsonl(root / "candidate_canonical_evidence_spans.jsonl")
+    candidate_spans_by_query: dict[str, list[dict]] = {}
+    for span in candidate_span_rows:
+        candidate_spans_by_query.setdefault(span["query_id"], []).append(span)
+    candidate_span_by_id = {s["span_id"]: s for s in candidate_span_rows}
+    reviewed_by_id = {d["doc_id"]: d for d in reviewed_documents}
     existing_queries = load_jsonl(root / "queries.jsonl")
     existing_ids = {q["query_id"] for q in existing_queries}
     imported_queries: list[dict] = []
@@ -463,15 +535,22 @@ def import_review(dataset_root: Path, review_csv: Path) -> dict:
         if answerability not in ANSWERABILITY:
             raise ValueError(f"review row {line_no}: invalid answerability {answerability!r}")
 
-        evidence = candidate.get("candidate_evidence_spans") or []
+        primary_doc = candidate["document_id"]
         corrected_json = str(row.get("corrected_evidence_json") or "").strip()
         if corrected_json:
             try:
                 evidence = json.loads(corrected_json)
             except json.JSONDecodeError as exc:
                 raise ValueError(f"review row {line_no}: corrected_evidence_json is invalid") from exc
-            if not isinstance(evidence, list):
+            if not isinstance(evidence, list) or any(not isinstance(span, dict) for span in evidence):
                 raise ValueError(f"review row {line_no}: corrected_evidence_json must be a list")
+            # A corrected span may name another document with "doc_id"; it defaults to the item's own.
+            evidence = [{**span, "doc_id": span.get("doc_id") or primary_doc, "span_id": f"{qid}_s{n:02d}"}
+                        for n, span in enumerate(evidence, 1)]
+            evidence_source = "reviewer_corrected"
+        else:
+            evidence = _candidate_import_evidence(candidate, candidate_spans_by_query.get(qid, []))
+            evidence_source = "candidate"
 
         answer = (row.get("corrected_answer") if decision == "edit" else "") or candidate.get("candidate_answer", "")
         if answerability == "answerable":
@@ -479,15 +558,28 @@ def import_review(dataset_root: Path, review_csv: Path) -> dict:
                 raise ValueError(f"review row {line_no}: explicit answer and evidence approval required")
             if not answer or not evidence:
                 raise ValueError(f"review row {line_no}: answerable query needs answer and evidence")
-            evidence = _validate_evidence(root, candidate["document_id"], evidence)
+            if not any(span["doc_id"] == primary_doc for span in evidence):
+                raise ValueError(f"review row {line_no}: answerable query needs evidence from its own document")
+            primary_split = (reviewed_by_id.get(primary_doc) or {}).get("split")
+            for span in evidence:
+                document = reviewed_by_id.get(span["doc_id"]) or {}
+                if not document.get("eligible_for_study"):
+                    raise ValueError(f"review row {line_no}: evidence document {span['doc_id']} is not in the approved corpus")
+                if document.get("split") != primary_split:
+                    raise ValueError(f"review row {line_no}: evidence document {span['doc_id']} is in another split")
+            evidence = [{**_validate_evidence(root, span["doc_id"], [span])[0], "span_id": span["span_id"]}
+                        for span in evidence]
         else:
             answer = ""
             evidence = []
+            evidence_source = "none"
 
         imported_queries.append({
             "query_id": qid, "query": query, "query_type": qtype,
             "language": candidate["language"],
-            "relevant_doc_ids": [candidate["document_id"]] if answerability != "insufficient_evidence" else [],
+            "relevant_doc_ids": (sorted({span["doc_id"] for span in evidence}) if answerability == "answerable"
+                                 else [primary_doc] if answerability == "ambiguous" else []),
+            "evidence_source": evidence_source,
             "gold_status": answerability, "gold_answer": answer,
             "difficulty": candidate["difficulty"],
             "ambiguity": candidate.get("ambiguity_reason", "") if answerability == "ambiguous" else "",
@@ -497,10 +589,10 @@ def import_review(dataset_root: Path, review_csv: Path) -> dict:
             "split": candidate["split"], "annotation_status": "human_validated",
             "reviewer_id": reviewer, "reviewed_at": now,
         })
-        for number, span in enumerate(evidence, 1):
+        for span in evidence:
             imported_spans.append({
-                "span_id": f"{qid}_s{number:02d}", "query_id": qid,
-                "doc_id": candidate["document_id"], "locator": span["locator"],
+                "span_id": span["span_id"], "query_id": qid,
+                "doc_id": span["doc_id"], "locator": span["locator"],
                 "start_offset": span["start_offset"], "end_offset": span["end_offset"],
                 "evidence_text": span["evidence_text"],
                 "evidence_text_sha256": span["evidence_text_sha256"],
@@ -515,12 +607,25 @@ def import_review(dataset_root: Path, review_csv: Path) -> dict:
         final_span_ids.setdefault(span["query_id"], []).append(span["span_id"])
     answerable_ids = {q["query_id"] for q in imported_queries if q["gold_status"] == "answerable"}
     sheet_root = Path(review_csv).parent
-    candidate_claim_ids = {c["answer_or_claim_id"] for c in load_jsonl(root / "candidate_citation_annotations.jsonl")}
+    final_id_by_key: dict[str, dict[tuple, str]] = {}
+    for span in imported_spans:
+        final_id_by_key.setdefault(span["query_id"], {})[_span_key(span)] = span["span_id"]
+
+    def resolve_span(qid: str, ref: str) -> str | None:
+        """Map a cited span (final ID, or candidate ID by quote identity) to an imported span."""
+        if ref in final_span_ids.get(qid, ()):
+            return ref
+        candidate_span = candidate_span_by_id.get(ref)
+        if candidate_span is None or candidate_span.get("query_id") != qid:
+            return None
+        return final_id_by_key.get(qid, {}).get(_span_key(candidate_span))
+
+    candidate_claims = {c["answer_or_claim_id"]: c for c in load_jsonl(root / "candidate_citation_annotations.jsonl")}
     imported_citations = _reviewed_citations(
-        sheet_root, answerable_ids, final_span_ids, candidate_claim_ids, package_reviewer,
+        sheet_root, answerable_ids, final_span_ids, candidate_claims, package_reviewer, resolve_span,
     )
     imported_contradictions, imported_artifacts = _import_required_review_sheets(
-        root, sheet_root, package_reviewer,
+        root, sheet_root, package_reviewer, resolve_span,
     )
 
     from evaluation.evidence import COORDINATE_BRIDGE_VERSION, bridge_imported_spans

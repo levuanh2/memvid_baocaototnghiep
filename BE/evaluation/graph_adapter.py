@@ -1,10 +1,12 @@
 """Isolated evaluation through the compiled production query graph."""
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import shutil
 import tempfile
+import threading
 import time
 import uuid
 from collections import defaultdict
@@ -15,7 +17,34 @@ from typing import Any, Callable
 from langgraph.checkpoint.memory import MemorySaver
 
 from evaluation.trace import QueryTrace
-from shared.interfaces.rag import AuthorizedScope
+from app.domains.auth.query_scope import build_query_scope
+
+
+# Round 3 PR-R3-04: os.environ and shared.config are process-wide. Two evaluations in
+# one process used to interleave their flag sets; they now run one at a time. Store paths
+# no longer need the lock: they are overridden per context (read_only_index_override).
+_RUN_LOCK = threading.RLock()  # re-entrant: a callback may call run() on the same thread
+
+
+def _raise_on_graph_failure(out: Any) -> None:
+    """A rejected or failed graph run is an invalid evaluation, never a retrieval miss.
+
+    EVAL-GRAPH-AUTH-01: an auth rejection (401/403, scope_status INVALID_SCOPE) used to
+    come back as an empty trace that the runner scored as zero recall and published as
+    official aggregates. Raising here makes the runner mark the run INVALID. Messages
+    are fixed codes: graph payloads may contain document text.
+    """
+    if not isinstance(out, dict):
+        raise RuntimeError("graph evaluation returned no state")
+    payload = out.get("payload") if isinstance(out.get("payload"), dict) else {}
+    try:
+        status = int(out.get("status_code") or 200)
+    except (TypeError, ValueError):
+        status = 500
+    if status in (401, 403) or payload.get("scope_status") == "INVALID_SCOPE":
+        raise PermissionError(f"graph evaluation rejected by authorization (status {status})")
+    if out.get("error") or out.get("cancelled") or status >= 400:
+        raise RuntimeError(f"graph evaluation ended with a terminal error (status {status})")
 
 
 class GraphEvaluationAdapter:
@@ -32,9 +61,6 @@ class GraphEvaluationAdapter:
         self.tokens: list[tuple] = []
 
     def run(self, query: dict, cfg: dict, trace: QueryTrace) -> QueryTrace:
-        from app.graphs.query_graph import build_query_graph
-        from shared import config as shared_config
-
         if cfg.get("memory_tree", {}).get("enabled") and self.memory_answer is None:
             raise ValueError("graph evaluation requires an isolated memory_answer callback")
         mode = cfg.get("retrieval", {}).get("mode", "hybrid")
@@ -68,8 +94,17 @@ class GraphEvaluationAdapter:
             "CRAG_REWRITE_MAX": str(cfg.get("crag", {}).get("rewrite_max", 2)),
             "SKIP_MODEL_LOAD": "1" if self.retriever is not None else os.getenv("SKIP_MODEL_LOAD", "0"),
         }
+        with _RUN_LOCK:
+            return self._run_locked(query, cfg, trace, flags, generator)
+
+    def _run_locked(self, query: dict, cfg: dict, trace: QueryTrace, flags: dict,
+                    generator: Callable[..., str]) -> QueryTrace:
+        from app.graphs.query_graph import build_query_graph
+        from shared import config as shared_config
+
         old = {key: os.environ.get(key) for key in flags}
-        old_store_paths = None
+        private_index = None
+        override = contextlib.ExitStack()
         try:
             os.environ.update(flags)  # inside try: always restored (review agy Nit-1)
             shared_config.reload()
@@ -86,10 +121,9 @@ class GraphEvaluationAdapter:
                     if src.is_file():
                         shutil.copyfile(src, private_index / name)
                 from app.domains.vectorstore import store
-                old_store_paths = (store.INDEX_DIR, store.META_PATH, store.INDEX_PATH)
-                store.INDEX_DIR = private_index
-                store.META_PATH = str(private_index / "index.json")
-                store.INDEX_PATH = str(private_index / "index.faiss")
+                # Context-local and read-only: other threads keep the production paths,
+                # and any write into the index refuses to run (PR-R3-04).
+                override.enter_context(store.read_only_index_override(private_index))
                 from app.domains.retrieval.hybrid import HybridRetriever
                 retriever = HybridRetriever(index_path=private_index / "index.faiss",
                                             meta_path=private_index / "index.json")
@@ -114,10 +148,17 @@ class GraphEvaluationAdapter:
                 cache_facade=cache,
                 usage_context_factory=lambda value: None,
                 token_sink=lambda *args: self.tokens.append(args),
+                # EVAL-GRAPH-AUTH-01: this isolated graph searches a frozen evaluation
+                # index with a public scope, so auth is off for THIS instance only. The
+                # process-wide AUTH_PROTECT_APP_APIS is never read or changed here, so
+                # production graphs in the same process keep enforcing it.
+                auth_required=False,
             )
             sources = list(query.get("selected_sources") or [])
-            scope = AuthorizedScope.from_authorized(None, sources, all_sources=not sources,
-                                                   auth_protected=False).to_dict()
+            # Same factory as the /query route (PR-R3-02). Evaluation has no user, so
+            # the scope is public; it is still built once here, never inside the graph.
+            scope = build_query_scope(user_id=None, raw_sources=sources, resolved_sources=sources,
+                                      auth_protected=False).to_dict()
             state = {
                 "job_id": uuid.uuid4().hex, "session_id": "", "conversation_history": [],
                 "q": query["query"], "selected_sources": sources,
@@ -133,6 +174,7 @@ class GraphEvaluationAdapter:
             if cfg.get("hitl", {}).get("enabled"):
                 out = graph.get_state(graph_cfg).values
                 trace.hitl = {"state": "awaiting_real_human_review", "reviewer_action": None}
+            _raise_on_graph_failure(out)
             trace.timing_ms["total"] = (time.perf_counter() - started) * 1000
             trace.effective_query = out.get("rewritten_query") or query["query"]
             trace.selected_sources = sources
@@ -147,10 +189,11 @@ class GraphEvaluationAdapter:
             trace.evidence_set = out.get("evidence_set")
             return trace
         finally:
-            if old_store_paths is not None:
-                from app.domains.vectorstore import chunk_text_store, store
-                chunk_text_store.reset_cache()  # close the handle on the private copy (P2-1b)
-                store.INDEX_DIR, store.META_PATH, store.INDEX_PATH = old_store_paths
+            override.close()
+            if private_index is not None:
+                from app.domains.vectorstore import chunk_text_store
+                # Close only the handle on the private copy; production handles stay open.
+                chunk_text_store.reset_cache(private_index)
             for key, value in old.items():
                 if value is None:
                     os.environ.pop(key, None)

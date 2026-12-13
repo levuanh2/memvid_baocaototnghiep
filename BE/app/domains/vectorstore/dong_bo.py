@@ -85,6 +85,8 @@ def ghi_phien_ban_cuc_bo(version: str, thu_muc: Optional[Path] = None) -> None:
     cả thư mục, thay index là thay luôn mốc — không có cửa sổ nào mốc nói một đằng mà
     file nằm một nẻo. Ghi hỏng thì thôi (mất mốc = hỏi lại kho, không phải hỏng dữ liệu).
     """
+    from app.domains.vectorstore import store as _ro_store
+    _ro_store.refuse_writes("ghi_phien_ban_cuc_bo")
     try:
         p = _duong_dan_moc(thu_muc)
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -124,6 +126,8 @@ def dong_bo(*, bat_buoc: bool = False, storage: Any = None,
     trong thư mục staging rồi mới thăng cấp, nên một bản từ xa hỏng không bao giờ chạm
     tới bản đang phục vụ.
     """
+    from app.domains.vectorstore import store as _ro_store
+    _ro_store.refuse_writes("dong_bo")
     from app.domains.vectorstore import persistence as _ps
 
     if not _ps.enabled():
@@ -179,6 +183,8 @@ def dong_bo_truoc_khi_ghi(*, storage: Any = None, slug: Optional[str] = None) ->
     lượt ingest này sẽ là bản đầu tiên. Phân biệt bằng `exists()` chứ không bằng cách
     đoán mã lỗi của `download()` — timeout và 404 không được lẫn vào nhau ở đây.
     """
+    from app.domains.vectorstore import store as _ro_store
+    _ro_store.refuse_writes("dong_bo_truoc_khi_ghi")
     from app.domains.vectorstore import persistence as _ps
 
     if not _ps.enabled():

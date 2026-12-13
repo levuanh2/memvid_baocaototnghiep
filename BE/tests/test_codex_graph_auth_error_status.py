@@ -1,8 +1,6 @@
 """Authorization failures are invalid evaluations, never zero-recall quality runs."""
 import json
 
-import pytest
-
 from tests._codex_offline import codex_offline_network  # noqa: F401
 from tests._qg_build import StubChunk, StubRetriever, base_env
 from tests.test_evaluation_integrity import _fixture
@@ -22,7 +20,6 @@ def _prepare(tmp_path, monkeypatch):
     return runner, config, dataset, reports
 
 
-@pytest.mark.xfail(strict=True, reason="EVAL-GRAPH-AUTH-01: graph authorization status is not propagated into invalid run")
 def test_graph_403_never_publishes_official_aggregate(tmp_path, monkeypatch):
     from app.graphs import query_graph
     runner, config, dataset, reports = _prepare(tmp_path, monkeypatch)
