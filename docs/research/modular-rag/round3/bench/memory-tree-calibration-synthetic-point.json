@@ -1,0 +1,106 @@
+{
+  "status": "CALIBRATED",
+  "threshold": 0.3232371825716314,
+  "accepted": 26,
+  "precision": 0.9615,
+  "precision_wilson_lb95": 0.8111,
+  "recall": 1.0,
+  "false_memory_rate": 0.0097,
+  "n": 128,
+  "positives": 25,
+  "identity": "synthetic/gaussian-v0/numpy",
+  "split": "development",
+  "label_rule": "rule_v0_ai",
+  "labels_human_validated": false,
+  "deployable": false,
+  "target_precision": 0.95,
+  "bound": "point",
+  "min_support": 5,
+  "items_sha256": "aeed69db3ca29fb1525eb63d9951eb11bbb3b8496b8e59e9b57ec6851f08c56b",
+  "n_dev_items": 150,
+  "n_non_dev_rows_skipped": 150,
+  "excluded_by_label_rule": 22,
+  "no_candidate": 0,
+  "missing_scores": 0,
+  "similarity_quantiles_p10_p25_p50_p75_p90": [
+    0.111465,
+    0.129679,
+    0.161834,
+    0.248596,
+    0.711971
+  ],
+  "curve": [
+    {
+      "cut": 0.111465,
+      "accepted": 116,
+      "precision": 0.2155,
+      "recall": 1.0
+    },
+    {
+      "cut": 0.129679,
+      "accepted": 97,
+      "precision": 0.2577,
+      "recall": 1.0
+    },
+    {
+      "cut": 0.161834,
+      "accepted": 65,
+      "precision": 0.3846,
+      "recall": 1.0
+    },
+    {
+      "cut": 0.248596,
+      "accepted": 33,
+      "precision": 0.7576,
+      "recall": 1.0
+    },
+    {
+      "cut": 0.711971,
+      "accepted": 14,
+      "precision": 1.0,
+      "recall": 0.56
+    }
+  ],
+  "routed_by_category_at_threshold": {
+    "compare": {
+      "n": 15,
+      "routed_to_memory": 0
+    },
+    "detail": {
+      "n": 10,
+      "routed_to_memory": 0
+    },
+    "fact": {
+      "n": 25,
+      "routed_to_memory": 1
+    },
+    "how": {
+      "n": 10,
+      "routed_to_memory": 0
+    },
+    "main_points": {
+      "n": 10,
+      "routed_to_memory": 10
+    },
+    "multi_doc": {
+      "n": 15,
+      "routed_to_memory": 0
+    },
+    "out_of_scope_topic_summary": {
+      "n": 10,
+      "routed_to_memory": 0
+    },
+    "overview": {
+      "n": 15,
+      "routed_to_memory": 15
+    },
+    "unanswerable": {
+      "n": 10,
+      "routed_to_memory": 0
+    },
+    "why": {
+      "n": 8,
+      "routed_to_memory": 0
+    }
+  }
+}

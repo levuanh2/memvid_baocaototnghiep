@@ -81,3 +81,37 @@
 2. **Järvelin, K., & Kekäläinen, J. (2000 / 2002)** — *IR evaluation methods for retrieving highly relevant documents* (`SIGIR 2000`) / *Cumulated gain-based evaluation of IR techniques* (`ACM TOIS 2002`): bị chặn paywall ACM / nhà xuất bản, không tìm được bản PDF mở trực tiếp. Cách dùng `nDCG@k` được đối chiếu qua `[19]`, `[22]`, `[30]` và so sánh trực tiếp với cài đặt `BE/evaluation/metrics.py` của StudyMap.
 3. **Voorhees, E. M. (1999)** — *The TREC-8 Question Answering Track Report* (`NIST SP 500-246`): tệp PDF gốc là bản scan ảnh không chứa lớp text (`95 chars` ký tự phân trang). Được thay thế hợp lệ bằng bài báo đồng tác giả về cùng kỳ TREC-8 tại `LREC 2000` (`[24]`, Voorhees & Tice, đọc toàn văn 8 trang / 40.979 ký tự).
 4. **LlamaIndex HTML Documentation (`docs.llamaindex.ai` `small_big_retrieval`)**: URL tài liệu HTML trả HTTP `404`. Đã thay thế bằng mã nguồn chính thức `AutoMergingRetriever` trên GitHub của LlamaIndex (`[36]`).
+
+---
+
+## Round 3 additions (`[39]`–`[54]`), 2026-12-12
+
+> Added by Claude (Round 3 helper) for `round3/RESEARCH-UPDATE.md`, branch `docs/mr-r3-calibration-research`. Same convention as above, with one difference stated plainly: each entry was opened through the fetch tool on 2026-12-12, and several were served from the tool's stored copy (copy date given when reported). Entries marked *abstract* were read at abstract level only.
+
+### Nhóm 9 — Scoped/filtered vector search & ACL-aware retrieval (`[39]`–`[46]`)
+
+- **[39]** FAISS Wiki. *Setting search parameters for one query — Case studies* (IDSelector subsets). **Trạng thái**: `Official technical documentation` *(stored copy, date unknown)*. URL: https://github.com/facebookresearch/faiss/wiki/Setting-search-parameters-for-one-query/Case-studies
+- **[40]** FAISS C++ API. *File IDSelector.h*. **Trạng thái**: `Official technical documentation`. URL: https://faiss.ai/cpp_api/file/IDSelector_8h.html
+- **[41]** Mocheng Li, Xiao Yan, Baotong Lu, Yue Zhang, James Cheng, and Chenhao Ma. *Attribute Filtering in Approximate Nearest Neighbor Search: An In-depth Experimental Study*. `arXiv:2508.16263v2` (20 Sep 2025), to appear at SIGMOD 2026. **Trạng thái**: `Accepted (SIGMOD 2026), arXiv version read` *(abstract/conclusions; stored copy 2026-12-01)*. URL: https://arxiv.org/pdf/2508.16263
+- **[42]** Liana Patel, Peter Kraft, Carlos Guestrin, and Matei Zaharia. *ACORN: Performant and Predicate-Agnostic Search Over Vector Embeddings and Structured Data*. `arXiv:2403.04871v1` (7 Mar 2024). **Trạng thái**: `arXiv preprint` *(abstract; a Crossref DOI 10.1145/3654923 appeared in search results, venue not verified)*. URL: https://arxiv.org/abs/2403.04871v1
+- **[43]** Sabrina Aquino and David Myriel (Qdrant). *Filtering in Vector Search: When to Use What*. **Trạng thái**: `Vendor documentation` *(page date not shown)*. URL: https://qdrant.tech/articles/vector-search-filtering/
+- **[44]** Pinecone. *Implement multitenancy*. **Trạng thái**: `Vendor documentation`. URL: https://docs.pinecone.io/guides/index-data/implement-multitenancy
+- **[45]** Microsoft Azure Architecture Center. *Design a secure multitenant RAG inferencing solution*. **Trạng thái**: `Vendor documentation` *(page date 2026-08-21; stored copy 2026-12-05)*. URL: https://learn.microsoft.com/azure/architecture/ai-ml/guide/secure-multitenant-rag
+- **[46]** Shashank Shreedhar Bhatt et al. *Enterprise AI Must Enforce Participant-Aware Access Control*. `arXiv:2509.14608v1` (18 Sep 2025). **Trạng thái**: `arXiv preprint` *(abstract; stored copy 2026-10-07)*. URL: https://arxiv.org/abs/2509.14608v1
+
+### Nhóm 10 — Evidence anchoring & citation evaluation (`[47]`–`[48]`)
+
+- **[47]** W3C. *Web Annotation Data Model* (TextQuoteSelector, TextPositionSelector). W3C Recommendation, 23 Feb 2017. **Trạng thái**: `Official standard` *(first 100 000 of 120 000 characters read; stored copy 2026-12-12)*. URL: https://www.w3.org/TR/annotation-model/
+- **[48]** Tianyu Gao, Howard Yen, Jiatong Yu, and Danqi Chen. *Enabling Large Language Models to Generate Text with Citations* (ALCE). In *EMNLP 2023*, pp. 6465–6488. **Trạng thái**: `Peer-reviewed (EMNLP, 2023)` *(metric definitions read in the arXiv PDF, stored copy 2026-12-03)*. URL: https://aclanthology.org/2023.emnlp-main.398
+
+### Nhóm 11 — Cache invalidation & semantic caching (`[49]`–`[51]`)
+
+- **[49]** R. Fielding, M. Nottingham, and J. Reschke (Eds.). *RFC 9111: HTTP Caching* (STD 98), June 2022, §4.4. **Trạng thái**: `IETF Internet Standard`. URL: https://rfc-editor.org/rfc/rfc9111
+- **[50]** M. Nottingham. *RFC 9875: HTTP Cache Groups*, October 2025. **Trạng thái**: `IETF Standards Track`. URL: https://www.rfc-editor.org/rfc/rfc9875.html
+- **[51]** Luis Gaspar Schroeder et al. *vCache: Verified Semantic Prompt Caching*. `arXiv:2502.03771v4` (26 Sep 2025). **Trạng thái**: `arXiv preprint` *(abstract; stored copy 2026-10-10; an ICLR 2026 poster page appeared in search results, not opened)*. URL: https://arxiv.org/abs/2502.03771v4
+
+### Nhóm 12 — Threshold calibration & small-sample statistics (`[52]`–`[54]`)
+
+- **[52]** Lawrence D. Brown, T. Tony Cai, and Anirban DasGupta. *Interval Estimation for a Binomial Proportion*. *Statistical Science* 16(2):101–133, 2001. DOI 10.1214/ss/1009213286. **Trạng thái**: `Peer-reviewed (Statistical Science, 2001)` *(abstract; stored copy, date unknown)*. URL: https://projecteuclid.org/euclid.ss/1009213286
+- **[53]** Anastasios N. Angelopoulos, Stephen Bates, Emmanuel J. Candès, Michael I. Jordan, and Lihua Lei. *Learn then Test: Calibrating Predictive Algorithms to Achieve Risk Control*. `arXiv:2110.01052v4` (27 Apr 2022). **Trạng thái**: `arXiv preprint` *(abstract; formal assumptions not verified; stored copy 2026-10-07)*. URL: https://arxiv.org/abs/2110.01052v4
+- **[54]** Shuo Li, Sangdon Park, Insup Lee, and Osbert Bastani. *TRAQ: Trustworthy Retrieval Augmented Question Answering via Conformal Prediction*. In *NAACL-HLT 2024*, pp. 3799–3821. **Trạng thái**: `Peer-reviewed (NAACL-HLT, 2024)` *(abstract: stored copy 2026-12-05; full text §1, §3.2 Eq. 3–4, Theorem 3: PDF stored copy 2026-11-15)*. URL: https://aclanthology.org/2024.naacl-long.210 (PDF: https://aclanthology.org/2024.naacl-long.210.pdf)
