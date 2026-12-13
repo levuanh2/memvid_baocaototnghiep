@@ -36,7 +36,7 @@ Bản đặc tả để review. Gate hiện hành và quyết định owner đư
 
 - Composition phải hỗ trợ thay module với contract và regression tests. Shadow mode chỉ ghi dự đoán; legacy vẫn thực thi, không chạy thêm LLM trả phí hoặc đổi serving behavior. Absent evidence không được tự biến thành route chính xác, và shadow agreement không phải causal evidence.
 - Tách authorization, provenance, sufficiency, citation validity, semantic support, contradiction và abstention. Chỉ nói verifier đã chứng minh lớp nào; trích dẫn hợp lệ chưa chứng minh claim đúng. Test budget và cancellation; đo latency và coverage trước khi đề xuất rollout. Không bật production routing.
-- Research acceptance yêu cầu versioned corpus/dataset/index/model/config và metric, held-out tách khỏi tuning, labels người thật phân biệt máy, cùng tái lập được kết quả. Local fixture pass, acceptance kỹ thuật hoặc chưa có budget đánh giá không cho phép tuyên bố production hoặc chất lượng mô hình.
+- Research acceptance yêu cầu versioned corpus/dataset/index/model/config và metric, tách candidate test đã commit khỏi tuning và không coi đó là blind; dùng nó chỉ cho đánh giá có nêu giới hạn. Blinded confirmatory cần nguồn/câu hỏi mới, custody độc lập, split digest và khóa scope/model/index/metric trước unseal. Nhãn người thật phải phân biệt nhãn máy, công bố số cụm và phạm vi suy luận. Local fixture pass, acceptance kỹ thuật hoặc chưa có budget đánh giá không cho phép tuyên bố production hoặc chất lượng mô hình.
 
 ## 3. Production readiness và rollback
 

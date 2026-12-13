@@ -23,4 +23,4 @@ Chỉ ghi những việc đang chặn một mốc nghiệm thu hoặc một kế
 
 ## Nghiên cứu tiếp tục trong lúc bị chặn
 
-[Giao thức nghiên cứu](RESEARCH-PROTOCOL.md) giữ frozen held-out split, ngăn dùng gold evidence/answer để suy scope, và tách human annotation khỏi nhãn AI/provisional. So sánh hợp lệ đã nêu cho development là **80/135 so với 69/135 của v0 trên cùng corrected subset**. Không trình bày **95/150** là router accuracy độc lập trên toàn dataset. Chưa có câu trả lời về chất lượng RAG thực tế từ số liệu router hoặc synthetic fixtures.
+[Giao thức nghiên cứu](RESEARCH-PROTOCOL.md) yêu cầu freeze candidate test đã commit trước qualified evaluation; để claim blinded confirmatory cần nguồn/câu hỏi mới và custody độc lập, ngăn dùng gold evidence/answer để suy scope, và tách human annotation khỏi nhãn AI/provisional. So sánh hợp lệ đã nêu cho development là **80/135 so với 69/135 của v0 trên cùng corrected subset**. Không trình bày **95/150** là router accuracy độc lập trên toàn dataset. Chưa có câu trả lời về chất lượng RAG thực tế từ số liệu router hoặc synthetic fixtures.

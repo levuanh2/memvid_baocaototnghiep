@@ -12,3 +12,5 @@ Snapshot: 2026-12-13 ICT. See [TASK-QUEUE](TASK-QUEUE.md) for work ordering, [CU
 | Round 8 | No specific release approved or verified. | Signed candidate/backups, rollback, migrations, smoke and approval. |
 
 Resume from the highest READY task whose dependencies are met. Refresh refs and reviews first, avoid rerunning completed work without reason, and record test evidence and next unblock in the corresponding handoff.
+
+**Independent research SPEC review:** SPEC-PD-001/002/003 incorporated: label candidate test exposure and future blind custody; register Fixed D only as retrieval control paired to B; retain optional verification bundle vs mandatory safety distinction. Follow-up review and exact docs CI pending; no training/test material read or edited.
