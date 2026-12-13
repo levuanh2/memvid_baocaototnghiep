@@ -184,3 +184,7 @@ flowchart LR
 ```
 
 Không đổi Cloudflare, Render, EC2, Supabase, quota hoặc flags trong prototype. Restore/cutover chỉ trên môi trường và dữ liệu được phép, không dùng backup hết hạn/manifest lệch SHA. Giữ API shape additive trước, không đổi thứ tự deploy. Xem [RELEASE-GATES](RELEASE-GATES.md), [Roadmap](ROADMAP.md), [Security invariants](../14-SECURITY-INVARIANTS.md), [module contracts](../12-MODULE-CONTRACTS.md), [rollout order](../../../release/v9.6/DEPLOY_ORDERING.md) và [backup gate](../../../release/v9.5/DEPLOY_BACKUP_GATE.md).
+
+## Serving design review boundary
+
+The [Adaptive Serving Contract](ADAPTIVE-SERVING-CONTRACT.md) distinguishes the current legacy carrier and optional Supervisor from proposed adaptive routing. It is authoritative for migration order, cache eligibility, closed transitions, API budget/envelope and HITL checkpoint compatibility; it does not activate any runtime path.

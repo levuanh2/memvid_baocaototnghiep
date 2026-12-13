@@ -1,0 +1,81 @@
+# Adaptive serving contract · proposed, not enabled
+
+Scope of this document: architecture guardrails before any serving adapter.
+R4-03 on #313 remains offline even when its fixtures pass. Exact AS-IS:
+`integ/modular-rag@9918580a12f42c095ad89358e33b65ac34862681`.
+Review trace: CL-SPEC-003–008 and CL-SPEC-010. These are requirements to prove
+in isolated environments, not current runtime behavior or release approval.
+
+## Evidence authority and migration
+
+| Path | Authoritative evidence | Consumers and boundary |
+| --- | --- | --- |
+| Legacy A on the integration baseline | Validated legacy chunks/IDs/stems under the server's existing AuthorizedScope. `EvidenceSet` is an opt-in shadow projection, not interchangeable. Legacy row identities are local to exact index revision. | Do not replace current context, output or gate behavior simply to measure shadow agreement. |
+| B/D target | Exactly one immutable `EvidenceSet` bound to request scope and index version; rank, context and provenance originate there. | If an old consumer still needs lists, use a one-way derived read-only projection of the same snapshot; never independently write both. Canonical IDs cannot be positional FAISS rows. |
+| G | No generation context. Fixed abstention only when authorized; authorization rejection and cancellation remain distinct. | No cached A/B/D answer, citations, or generated content can override the route. |
+
+Migration order and owners: backend first threads a revision-bound carrier from
+retrieval/rerank through context and pre-generation checks; publication owner
+pins the same version for gate and citation projection; delivery owner wires
+cache and both history writes and verifies HITL preview/resume and serialized
+poll/SSE. Complete those boundary checks before adaptive serving. Test source,
+order and reference equality, one-way projection (a modified copy is not
+authoritative), stage parity and no legacy ID use in B/D. Missing proof prevents
+publication. Do not claim atomicity across stores.
+
+## Admission, rewrite, routing and cache
+
+- Start one request envelope at API admission before a provider call, and
+  establish server-owned authorization before rewrite, routing and retrieval.
+  Deterministic router input is original question plus versioned deterministic
+  follow-up/context features on authorized history. A provider rewrite may
+  serve retrieval only after reservation; it is not an authorization source
+  and is not the default routing feature. Count rewrite, semantic cache judge,
+  and every attempted provider call within the same deadline, cancellation,
+  retry and token caps. For isolated replay, use approved fixture inputs and
+  record the test's normalized features, version and rewrite-use identity;
+  production telemetry records safe reason/version/usage fields, not text.
+- **Future adaptive dispatch only:** compute/fix pipeline after authorization
+  and before lookup. Cache eligibility binds actor/scope, data/index/epoch,
+  pipeline, router, prompt and verification/publication policy version.
+  Semantic reuse stays inside the same route and policy; G cannot reuse an
+  answer. Treat old/unversioned entries as cache misses in the new adaptive
+  namespace. Do not migrate, invalidate or use production caches for this
+  assessment. Shadow records actual cache outcome and proposed route where
+  observable, runs legacy once, and must not call a second retrieval, rewrite,
+  generator or judge. Future instrumentation must include legacy-hit paths
+  without changing their disposition.
+- LangGraph remains the only serving executor. The registry is an immutable
+  typed binding map for A/B/D/G read by graph nodes, not a runtime plugin
+  executor; one conditional dispatch. Current optional keyword Supervisor
+  (`SUPERVISOR_ENABLED`) is a separate AS-IS route shim. Never combine it with
+  adaptive serving; reject both enabled in future startup/config checks and
+  keep the shim out of controlled experimental arms. Offline fixture runners
+  are not the serving topology.
+
+## Closed transitions and resume
+
+| Transition | Eligibility | Outcome |
+| --- | --- | --- |
+| Uncertain → A or clarification | At initial deterministic selection, before retrieval; no weaker policy | Preserve same scope/envelope; no task resubmission |
+| D → B | Known hierarchy miss before generation; sufficient budget; allowed only by the reviewed comparison/policy | Same grant, remaining budget and at least same publication checks; disabled in primary Fixed B/D retrieval-only contrast |
+| A/B/D → G | Safe insufficiency before generation, if still authorized | Fixed abstention, no generation/citation reuse |
+| Timeout, cancel, or denied scope | Any stage | Terminal safe typed outcome; not a different generating route |
+| Anything else | Never | No fallback once generation has started; no retry that resets budget, changes scope or weakens policy |
+
+Store one versioned decision and accounting ledger before any interrupt.
+Re-authorize current scope and verify revisions on HITL resume; do not
+recompute route or recharge a completed reservation. Any genuinely new allowed
+attempt is charged under the original remainder, with idempotency; a legacy
+checkpoint resumes only on its compatible A path or ends safely. Unknown
+schema/version, missing proof or exhausted deadline cannot widen access.
+Keep checkpoint copies read-only for input and use disposable local copies for
+replay; do not delete, VACUUM or rewrite production checkpoints.
+
+Pre-serving acceptance: pin compiled topology; swap B's binding without
+affecting A/D/G; check mutually exclusive route authorities and bounded API
+admission including a fake rewrite/judge; verify pinned cache equality and
+separation, no answer from G, and terminal results; independently check every
+allowed transition and representative forbidden ones plus resume with a copy of
+an old checkpoint, accounting unchanged and re-auth enforced. Tests can prove
+an isolated contract, not authorization to enable it.

@@ -22,17 +22,39 @@ export function ensureErrMsg(msg, fb = QUERY_SSE_ERR_FALLBACK) {
   return t.length > 0 ? t : base;
 }
 
-/** Văn bản hiển thị cho một kết quả job /query: ưu tiên phần đã stream được,
- * rồi `payload.answer`/`payload.error`, rồi `jobResult.answer` — ba nơi khác
- * nhau BE có thể đặt câu trả lời tuỳ đường job đi qua. */
+// Checked messages must never render an earlier token buffer or legacy result field.
+export function hasEvidencePublication(payload) {
+  return payload != null && typeof payload.evidence_status === "string";
+}
+
+export function checkedAnswerCitations(payload) {
+  if (payload?.evidence_status !== "VERIFIED_PROVENANCE" ||
+      payload?.answer_render_mode !== "checked_plaintext_v2" ||
+      !Array.isArray(payload.answer_citations)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of payload.answer_citations) {
+    if (typeof item?.stem !== "string" || !item.stem || [...item.stem].length > 256 ||
+        item.stem.trim() !== item.stem || typeof item.chunk_id !== "string" ||
+        !/^[0-9]{1,12}$/.test(item.chunk_id)) continue;
+    const key = JSON.stringify([item.stem, item.chunk_id]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ stem: item.stem, chunkId: item.chunk_id });
+  }
+  return out;
+}
+
 export function pickQueryDisplayText(jobResult, streamedText) {
-  const st = streamedText != null ? String(streamedText).trim() : "";
-  if (st) return st;
   const p = jobResult && typeof jobResult === "object" ? jobResult.payload : null;
+  const checked = hasEvidencePublication(p);
+  const st = streamedText != null ? String(streamedText).trim() : "";
+  if (!checked && st) return st;
   if (p && typeof p === "object") {
     if (p.answer != null && String(p.answer).trim()) return String(p.answer).trim();
     if (p.error != null && String(p.error).trim()) return String(p.error).trim();
   }
+  if (checked) return "";
   if (jobResult && typeof jobResult === "object" && jobResult.answer != null && String(jobResult.answer).trim()) {
     return String(jobResult.answer).trim();
   }

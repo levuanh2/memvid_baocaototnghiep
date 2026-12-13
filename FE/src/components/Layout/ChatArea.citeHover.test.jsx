@@ -74,13 +74,13 @@ async function mount(props = {}) {
   });
   await flush();
 }
-async function ask(text, n) {
+async function ask(text, n, result = answer(n)) {
   const textarea = container.querySelector("textarea");
   const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
   await act(async () => { setValue.call(textarea, text); textarea.dispatchEvent(new Event("input", { bubbles: true })); });
   await act(async () => { container.querySelector('button[aria-label="Gửi câu hỏi"]').click(); });
   await flush();
-  await act(async () => { streams[`job-${n}`].emit({ status: "done", result: answer(n) }); });
+  await act(async () => { streams[`job-${n}`].emit({ status: "done", result }); });
   await flush();
 }
 
@@ -116,5 +116,29 @@ describe("ChatArea: hovering a citation keeps the same chip element", () => {
     await act(async () => { first.click(); });
     expect(onOpenReaderCitation).toHaveBeenCalledTimes(1);
     expect(onOpenReaderCitation.mock.calls[0][0]).toMatchObject({ kind: "chat", stem: "a", id: "1" });
+  });
+});
+
+describe("ChatArea: checked citation publication boundary", () => {
+  it("renders strict answers literally and opens only structured checked citation chips", async () => {
+    const onOpenReaderCitation = vi.fn();
+    await mount({ onOpenReaderCitation });
+    await ask("Xem nguồn ở đâu?", 1, { payload: {
+      answer: "**Nội dung trong hợp đồng giao diện**",
+      answer_render_mode: "checked_plaintext_v2",
+      evidence_status: "VERIFIED_PROVENANCE",
+      answer_citations: [{ stem: "a", chunk_id: "5" }],
+      sources: ["a"],
+      chunks: [{ stem: "a", chunk_id: "5", snippet: "Đoạn đã đối chiếu" }],
+    } });
+    const turn = container.querySelector(".chat-turn__answer");
+    expect(turn.textContent).toContain("**Nội dung trong hợp đồng giao diện**");
+    expect(turn.querySelector("strong")).toBeNull();
+    const chips = turn.querySelectorAll(".cite-chip");
+    expect(chips.length).toBe(1);
+    await act(async () => { chips[0].click(); });
+    expect(onOpenReaderCitation).toHaveBeenCalledWith({
+      kind: "chat", stem: "a", id: "5", text: "Đoạn đã đối chiếu",
+    });
   });
 });

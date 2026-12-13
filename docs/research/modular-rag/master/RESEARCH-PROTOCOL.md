@@ -37,6 +37,12 @@ Tại prototype [#313 `8331959b4370ed3a8a8a4868594e6a5a35ccb975`](https://github
 
 **Ablation giới hạn và có quyết định:** ưu tiên E0–E3/fixed/adaptive/verifier; thay RRF weighting, reranker, hierarchical summary/late chunking, verifier và scope-safe hybrid strategy từng yếu tố riêng sau khi prereg. Nếu so sánh single, parallel-decomposition hoặc iterative retrieval ở R5, dùng cùng benchmark case multi-hop có scope độc lập, cùng deadline và caps; chỉ thêm arm C/E khi đủ dữ liệu. Không có ablation làm yếu scope, cache fencing hoặc publication gate. Dừng thử nghiệm khi điều kiện safety không đạt, không đổi baseline sau khi xem test.
 
+### RQ1: grader, abstention và design sensitivity
+
+- Corpus v2's previously committed candidate-test is **qualified/exploratory**, even if outputs are arm-masked. Separate human answer grading from the 156 dataset annotations. Before registration, name rolefully assigned graders (not presumed available), lock the ordinal rubric, randomize order per query, mask arm/route/timing and record if an output could reveal its arm. Independent human grades and adjudication are primary. Any local LLM judge is secondary and must report agreement on reviewed overlap.
+- Keep a common mandatory preflight and insufficient-evidence rule for matched adaptive-vs-Fixed B policy comparisons. If the actual policy differs, preserve all paired cases, report G separately including coverage and false abstention, and label the contrast as a policy bundle, not routing-only. Do not drop non-answer outcomes or report a post hoc G-only effect as causal.
+- Before opening data, preregister a meaningful effect target and cluster-aware power assumptions. Illustrative idealized two-sided exact McNemar power with 78 independent pairs, alpha 0.05 and discordance 20% is ~42% for +10 percentage points (pp); it reaches ≥85% at about 16 pp on a 1-pp grid. At 30% discordance, the corresponding threshold is ~19 pp. Computation sums (M\sim\mathrm{Binomial}(78,d)) and (K\mid M\sim\mathrm{Binomial}(M,(1+\Delta/d)/2)) over outcomes rejected by the exact null binomial test. This is sensitivity, not corpus power: sparse connected clusters can reduce information, and no held-out rows were read. Choose a preregistered MDE from cost/usefulness and fresh independent pilot assumptions for the actual confirmation. Holm/multiplicity and confirmatory language apply only to a separately frozen, independently held confirmatory study.
+
 ## 4. Chỉ số và phân tích
 
 | Nhóm | Định nghĩa và reporting |
@@ -53,6 +59,8 @@ Metric code: [`BE/evaluation/metrics.py`](../../../../BE/evaluation/metrics.py),
 **Phân tích theo cặp.** Ghép bằng query ID và cùng trạng thái annotation/scope, không so hai trung bình từ hai tập khác nhau. Ghi n pairs đủ điều kiện và thiếu, n theo document/split/category, và run ID từng arm; mismatch input/phần mềm/metric phải loại *run* thay vì bỏ case bất tiện. Báo effect size và CI 95% (paired bootstrap ≥10.000 lượt với seed khóa; block theo cụm tài liệu nếu đủ cụm, giữ nguyên cặp và dùng nhóm liên thông cho case đa tài liệu). Với ít cụm, ghi CI query-level là conditional trên corpus và không diễn giải như suy rộng; báo sensitivity theo tài liệu và chênh lệch thô. Binary discordance có thể dùng McNemar chính xác khi prereg và phù hợp giả định; dùng paired randomization/cluster-aware analysis nếu phụ thuộc theo tài liệu. Khóa phép so sánh chính và điều chỉnh Holm nếu kiểm định nhiều contrast xác nhận. Chi phí và p95 cần bootstrap lại cả batch/pairs theo cấu trúc lặp, không coi các lần đo lặp là câu hỏi độc lập. Công bố cả kết quả null, bất lợi và bất định. Nếu CI qua 0/qua biên hoặc cỡ mẫu không đủ, ghi chưa kết luận; không tuyên bố “có ý nghĩa” từ point estimate hay từ 80/135 vs 69/135.
 
 ## 5. Artifact, status và cổng chạy lại
+
+Không benchmark trên production EC2. OD-R4-05 cho phép môi trường miễn phí hiện có và publisher-pinned model sau preflight RAM/GPU/disk/cache, loader safety, freeze và isolation; thiếu điều kiện thì NOT RUN.
 
 | Artifact | Hợp đồng tối thiểu và trạng thái hiện tại |
 | --- | --- |
