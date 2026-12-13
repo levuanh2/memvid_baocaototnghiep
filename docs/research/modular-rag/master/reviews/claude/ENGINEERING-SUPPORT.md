@@ -26,3 +26,9 @@ Limits: no merge to main, no deploy, no production flags, no paid API, no hosted
 | SEC-03 · P1 | Claude Duet, after the SEC-04 design is reviewed |
 | COR-02 · P1 | Claude Duet, isolated normal-worker timeout/cleanup fixture only |
 | SEC-01, SEC-02 | Dot Business, already in Draft #324; Claude withdraws and may review #324 at its exact head |
+
+## Work log
+
+| Date (UTC) | Item | Where | State |
+|---|---|---|---|
+| 2026-12-13 | SEC-04 design + contract checks | Draft [#325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325), branch `claude/sec-04-public-authz` @ `16225e58` | Waiting for design review (Dot Business, Personal Dot) and owner answers Q1-Q3; 5 strict xfails + 5 guards, local 5 passed / 5 xfailed |
