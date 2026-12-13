@@ -45,3 +45,14 @@ sync only the Draft #313 feature branch to that SHA without rewriting its histor
 rerun the offline checks, and prepare an independent reviewer to inspect the delta.
 Keep #313 out of the Round 3 merge queue; do not widen runtime or model use without
 separate review.
+
+## Master SPEC execution checkpoint
+
+The [Master SPEC review PR #320](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320) is separate from this offline draft. This delta starts on exact parent 8331959b4370ed3a8a8a4868594e6a5a35ccb975; it does **not** sync or merge the integration branch.
+
+- R4-01 adds an opt-in fake-token envelope covering the query across provider attempts and permitted fallback. Quotes are checked before the call, and usage exceeding the reservation is discarded before verification or publication. An unmeasured attempt charges the quote. These are fixture estimates, not provider billing or remote cancellation.
+- R4-01b carries typed intent/complexity and the admitted deadline, with a distinct fixed fallback reason on observation failures. It changes no route selection; Legacy A still executes exactly once in the shadow observability path, with no other provider/retriever activity.
+- [RES-PD-001](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6320480681): paired fixtures now compare realized route/admission/context/fallback and generator configuration. Retain the explicit **verification-policy bundle** estimand until target-runtime parity is established; no verifier-only causal claim, no benchmark registration or real-model run. Keep all paired rows, including abstention/skips/failures; B/D and A control are separate diagnostics.
+- **102 combined offline tests passed** with networking disabled. The backend entrypoint invoking the same suite passed, not an additional 102 tests. Shadow aggregate still executes A once per case (150 development including forced-legacy unknowns, 135 declared-primary on its own diagnostic, and 14 synthetic). The comparable development metric remains 80/135 vs the v0 69/135; held-out was not evaluated/tuned.
+
+Resume only after final Round 3 integration is confirmed before feature-branch synchronization and independent review. This draft is not a production rollout or study result.

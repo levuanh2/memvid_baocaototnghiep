@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from math import isfinite
 from time import perf_counter_ns
@@ -49,6 +49,24 @@ class ShadowObservation:
     route_reason: ShadowReason
     router_version: str
     elapsed_ms: float | None
+    intent: router.Intent
+    complexity: router.QueryComplexity
+    deadline_monotonic_s: float | None
+    fallback_reason: router.ShadowFallbackReason | None
+
+
+def _fallback(reason: ShadowReason, code: router.ShadowFallbackReason) -> ShadowObservation:
+    return ShadowObservation(
+        would_route=ShadowRoute.LEGACY,
+        actual_route=ShadowRoute.LEGACY,
+        route_reason=reason,
+        router_version=router.ROUTER_VERSION,
+        elapsed_ms=None,
+        intent=router.Intent.UNKNOWN,
+        complexity=router.QueryComplexity.UNKNOWN,
+        deadline_monotonic_s=None,
+        fallback_reason=code,
+    )
 
 
 def _recommend(
@@ -56,27 +74,46 @@ def _recommend(
     selected_source_count: int,
     rewritten_query: str | None,
     evidence_state: router.EvidenceState,
-) -> tuple[ShadowRoute, ShadowReason]:
+    admitted: router.AdmittedQueryMetadata | None,
+) -> ShadowObservation:
     try:
         decision = router.choose_route(
             router.extract_features(query, rewritten_query=rewritten_query),
             selected_source_count=selected_source_count,
             evidence_state=evidence_state,
+            admitted=admitted,
         )
     except (TypeError, ValueError, AttributeError):
-        return ShadowRoute.LEGACY, ShadowReason.INVALID_INPUT
+        return _fallback(ShadowReason.INVALID_INPUT, router.ShadowFallbackReason.INVALID_INPUT)
     except Exception:
-        return ShadowRoute.LEGACY, ShadowReason.CLASSIFIER_ERROR
+        return _fallback(ShadowReason.CLASSIFIER_ERROR, router.ShadowFallbackReason.CLASSIFIER_ERROR)
 
     # No arbitrary classifier output (including errors and text) becomes metadata.
     try:
         route = ShadowRoute(decision.pipeline_id)
         reason = ShadowReason(decision.route_reason)
-        if _ROUTE_FOR_REASON.get(reason) == route:
-            return route, reason
+        expected_deadline = admitted.deadline_monotonic_s if admitted is not None else None
+        if (
+            _ROUTE_FOR_REASON.get(reason) == route
+            and isinstance(decision.intent, router.Intent)
+            and isinstance(decision.complexity, router.QueryComplexity)
+            and decision.deadline_monotonic_s == expected_deadline
+            and decision.router_version == router.ROUTER_VERSION
+        ):
+            return ShadowObservation(
+                would_route=route,
+                actual_route=ShadowRoute.LEGACY,
+                route_reason=reason,
+                router_version=router.ROUTER_VERSION,
+                elapsed_ms=None,
+                intent=decision.intent,
+                complexity=decision.complexity,
+                deadline_monotonic_s=expected_deadline,
+                fallback_reason=None,
+            )
     except Exception:
         pass
-    return ShadowRoute.LEGACY, ShadowReason.CLASSIFIER_ERROR
+    return _fallback(ShadowReason.CLASSIFIER_ERROR, router.ShadowFallbackReason.CLASSIFIER_ERROR)
 
 
 def _tick() -> int | None:
@@ -104,6 +141,7 @@ def run_legacy_with_shadow(
     selected_source_count: int,
     rewritten_query: str | None = None,
     evidence_state: router.EvidenceState = router.EvidenceState.NOT_ASSESSED,
+    admitted: router.AdmittedQueryMetadata | None = None,
 ) -> tuple[T, ShadowObservation]:
     """Return the same legacy result; observe a decision without calling another route.
 
@@ -113,11 +151,5 @@ def run_legacy_with_shadow(
     """
     result = legacy()
     started = _tick()
-    route, reason = _recommend(query, selected_source_count, rewritten_query, evidence_state)
-    return result, ShadowObservation(
-        would_route=route,
-        actual_route=ShadowRoute.LEGACY,
-        route_reason=reason,
-        router_version=router.ROUTER_VERSION,
-        elapsed_ms=_elapsed_ms(started, _tick()),
-    )
+    observation = _recommend(query, selected_source_count, rewritten_query, evidence_state, admitted)
+    return result, replace(observation, elapsed_ms=_elapsed_ms(started, _tick()))

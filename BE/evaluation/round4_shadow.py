@@ -8,7 +8,7 @@ import unicodedata
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from enum import StrEnum
-from time import perf_counter
+from math import isfinite
 from typing import TypeVar
 
 ROUTER_VERSION = "r4-shadow-v0.2"
@@ -104,6 +104,38 @@ class QueryStructure(StrEnum):
     UNKNOWN = "unknown"
 
 
+class QueryComplexity(StrEnum):
+    SIMPLE = "simple"
+    COMPLEX = "complex"
+    AMBIGUOUS = "ambiguous"
+    UNKNOWN = "unknown"
+
+
+class ShadowFallbackReason(StrEnum):
+    INVALID_INPUT = "invalid_input"
+    CLASSIFIER_ERROR = "classifier_error"
+
+
+@dataclass(frozen=True, slots=True)
+class AdmittedQueryMetadata:
+    """Trusted offline orchestration context; never parsed from a query.
+
+    The upstream admitting caller owns this absolute deadline and its monotonic
+    clock domain. Routing only carries it; it does not start or replenish a budget.
+    """
+
+    deadline_monotonic_s: float
+
+    def __post_init__(self) -> None:
+        value = self.deadline_monotonic_s
+        try:
+            valid = type(value) in (int, float) and isfinite(value) and value >= 0
+        except OverflowError:
+            valid = False
+        if not valid:
+            raise ValueError("deadline must be a finite nonnegative monotonic timestamp")
+
+
 class EvidenceState(StrEnum):
     """A trusted fixture outcome, not a classification inferred from words."""
 
@@ -137,6 +169,9 @@ class RouteDecision:
     intent: Intent
     required_evidence: str
     fallback_policy: str
+    complexity: QueryComplexity = QueryComplexity.UNKNOWN
+    deadline_monotonic_s: float | None = None
+    router_version: str = ROUTER_VERSION
 
 
 @dataclass(frozen=True)
@@ -145,7 +180,11 @@ class ShadowTrace:
     actual_route: str
     route_reason: str
     router_version: str
-    elapsed_ms: float
+    elapsed_ms: float | None
+    intent: Intent
+    complexity: QueryComplexity
+    deadline_monotonic_s: float | None
+    fallback_reason: ShadowFallbackReason | None
 
 
 _T = TypeVar("_T")
@@ -285,14 +324,29 @@ def extract_features(query: str, *, rewritten_query: str | None = None) -> Query
     )
 
 
-def _decision(pipeline: str, reason: str, intent: Intent) -> RouteDecision:
+def _decision(
+    pipeline: str, reason: str, intent: Intent, complexity: QueryComplexity, deadline: float | None,
+) -> RouteDecision:
     evidence, fallback = {
         "A": ("legacy_contract", "legacy_unchanged"),
         "B": ("scoped_text_passages", "legacy_on_unassessed_or_error"),
         "D": ("scoped_hierarchy_with_linked_passages", "fast_factual_on_hierarchy_miss"),
         "G": ("trusted_scoped_retrieval_empty", "legacy_when_evidence_is_unassessed"),
     }[pipeline]
-    return RouteDecision(pipeline, "v0", reason, intent, evidence, fallback)
+    return RouteDecision(pipeline, "v0", reason, intent, evidence, fallback, complexity, deadline)
+
+
+def _query_complexity(features: QueryFeatures, selected_source_count: int) -> QueryComplexity:
+    if features.ambiguous or features.negated:
+        return QueryComplexity.AMBIGUOUS
+    if (
+        features.intent == Intent.COMPARISON or features.multi_intent or features.multiple_sources
+        or features.entity_signal_count > 1 or selected_source_count > 1
+    ):
+        return QueryComplexity.COMPLEX
+    if features.intent == Intent.UNKNOWN and features.structure == QueryStructure.UNKNOWN:
+        return QueryComplexity.UNKNOWN
+    return QueryComplexity.SIMPLE
 
 
 def choose_route(
@@ -300,29 +354,38 @@ def choose_route(
     *,
     selected_source_count: int,
     evidence_state: EvidenceState = EvidenceState.NOT_ASSESSED,
+    admitted: AdmittedQueryMetadata | None = None,
 ) -> RouteDecision:
     """Decide with existing scope cardinality, without creating or changing scope."""
     if type(selected_source_count) is not int or selected_source_count < 0:
         raise ValueError("selected_source_count must be a non-negative integer")
     if not isinstance(evidence_state, EvidenceState):
         raise TypeError("evidence_state must be a trusted EvidenceState")
+    if admitted is not None and type(admitted) is not AdmittedQueryMetadata:
+        raise TypeError("admitted metadata must come from the trusted offline caller")
+    complexity = _query_complexity(features, selected_source_count)
+    deadline = admitted.deadline_monotonic_s if admitted is not None else None
+
+    def decision(pipeline: str, reason: str) -> RouteDecision:
+        return _decision(pipeline, reason, features.intent, complexity, deadline)
+
     intent = features.intent
     if selected_source_count and evidence_state == EvidenceState.EMPTY:
-        return _decision("G", "scoped_retrieval_empty", intent)
+        return decision("G", "scoped_retrieval_empty")
     if features.negated or features.ambiguous or not selected_source_count:
-        return _decision("A", "ambiguous_or_unsupported_context", intent)
+        return decision("A", "ambiguous_or_unsupported_context")
     if intent == Intent.COMPARISON or features.multi_intent or features.multiple_sources or features.entity_signal_count > 1:
-        return _decision("A", "complex_request", intent)
+        return decision("A", "complex_request")
     summary_shape = features.resolved_structure if features.followup else features.structure
     if (
         intent == Intent.SUMMARY
         and selected_source_count == 1
         and summary_shape in {QueryStructure.DOCUMENT_OVERVIEW, QueryStructure.CHAPTER_SUMMARY}
     ):
-        return _decision("D", "single_source_summary", intent)
+        return decision("D", "single_source_summary")
     if intent in {Intent.DEFINITION, Intent.FACTOID, Intent.NUMERICAL} and selected_source_count == 1:
-        return _decision("B", "single_source_factual", intent)
-    return _decision("A", "legacy_default", intent)
+        return decision("B", "single_source_factual")
+    return decision("A", "legacy_default")
 
 
 def run_shadow(
@@ -332,27 +395,30 @@ def run_shadow(
     selected_source_count: int,
     rewritten_query: str | None = None,
     evidence_state: EvidenceState = EvidenceState.NOT_ASSESSED,
+    admitted: AdmittedQueryMetadata | None = None,
 ) -> tuple[_T, ShadowTrace]:
-    """Execute only legacy, once. Do not include query, scope IDs, or answer in trace."""
-    started = perf_counter()
-    try:
-        choice = choose_route(
-            extract_features(query, rewritten_query=rewritten_query),
-            selected_source_count=selected_source_count,
-            evidence_state=evidence_state,
-        )
-    except (TypeError, ValueError, AttributeError):
-        choice = _decision("A", "invalid_shadow_input", Intent.UNKNOWN)
-    except Exception:  # A shadow-only fault must never affect the legacy callback.
-        choice = _decision("A", "shadow_classifier_error", Intent.UNKNOWN)
-    trace = ShadowTrace(
-        would_route=choice.pipeline_id,
-        actual_route="A",
-        route_reason=choice.route_reason,
-        router_version=ROUTER_VERSION,
-        elapsed_ms=(perf_counter() - started) * 1000,
+    """Compatibility entry point built on the one-callback shadow executor."""
+    from evaluation.round4_shadow_execution import run_legacy_with_shadow
+
+    result, observation = run_legacy_with_shadow(
+        legacy,
+        query=query,
+        selected_source_count=selected_source_count,
+        rewritten_query=rewritten_query,
+        evidence_state=evidence_state,
+        admitted=admitted,
     )
-    return legacy(), trace
+    return result, ShadowTrace(
+        would_route=observation.would_route.value,
+        actual_route=observation.actual_route.value,
+        route_reason=observation.route_reason.value,
+        router_version=observation.router_version,
+        elapsed_ms=observation.elapsed_ms,
+        intent=observation.intent,
+        complexity=observation.complexity,
+        deadline_monotonic_s=observation.deadline_monotonic_s,
+        fallback_reason=observation.fallback_reason,
+    )
 
 
 def main() -> None:
@@ -375,4 +441,8 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    # The executor imports the canonical module; keep the CLI's typed enums and
+    # admitted metadata identical to its classes when running with python -m.
+    from evaluation.round4_shadow import main as cli_main
+
+    cli_main()

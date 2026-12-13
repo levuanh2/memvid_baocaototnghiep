@@ -71,6 +71,28 @@ class BenchmarkPlanTest(unittest.TestCase):
                     validate_plan(plan, expected_plan_sha256=original["plan_sha256"])
                 validate_plan(plan, expected_plan_sha256=plan["plan_sha256"])
 
+    def test_preregistration_does_not_allow_a_verifier_only_causal_claim(self) -> None:
+        plan = build_plan(_identity())
+        contract = plan["comparison_contract"]
+        self.assertEqual(contract["adaptive_verification"], "verification_policy_bundle")
+        self.assertEqual(contract["adaptive_vs_fixed"], "adaptive_vs_fixed_b")
+        self.assertEqual(contract["primary_denominator"], "all_paired_queries")
+        self.assertEqual(contract["outcomes"], ["answered", "abstained", "skipped", "failed"])
+        self.assertEqual(contract["secondary_stratum"], ["B", "D"])
+        self.assertEqual(contract["negative_control"], "A")
+        self.assertEqual(contract["uncertainty_unit"], "source_document_cluster")
+
+        # Even a newly calculated lock cannot turn this into a valid canonical plan.
+        from evaluation.round4_benchmark import _digest
+
+        tampered = copy.deepcopy(plan)
+        tampered["comparison_contract"]["adaptive_verification"] = "verifier_only"
+        tampered.pop("plan_sha256")
+        edited_sha = _digest(tampered)
+        with self.assertRaisesRegex(ValueError, "canonical"):
+            validate_plan({**tampered, "plan_sha256": edited_sha},
+                          expected_plan_sha256=edited_sha)
+
     def test_identity_accepts_only_opaque_pinned_metadata(self) -> None:
         for changes in (
             {"evaluation_set_path": "/do-not-open"},

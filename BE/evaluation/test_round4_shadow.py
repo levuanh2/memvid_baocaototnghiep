@@ -177,7 +177,10 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(trace.router_version, ROUTER_VERSION)
         self.assertGreaterEqual(trace.elapsed_ms, 0)
         self.assertEqual(
-            set(asdict(trace)), {"would_route", "actual_route", "route_reason", "router_version", "elapsed_ms"}
+            set(asdict(trace)), {
+                "would_route", "actual_route", "route_reason", "router_version", "elapsed_ms",
+                "intent", "complexity", "deadline_monotonic_s", "fallback_reason",
+            }
         )
         self.assertNotIn("unique_marker", json.dumps(asdict(trace)))
 

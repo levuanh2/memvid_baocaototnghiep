@@ -11,14 +11,54 @@ protocol identity. Their configurations differ only in the treatment:
 | `adaptive` | Adaptive dispatch | Selected by the pinned router | Off |
 | `adaptive_with_verification` | Same adaptive dispatch as `adaptive` | Selected by the same pinned router | On |
 
-Authorization, scope and mandatory publication safety are not experimental
-switches. The additional verifier is the research treatment only; it must
-not modify route selection or widen authorization. The non-verifier tracks
-must not bypass a required production or evaluation guard. The verifier
-contrast isolates the extra check by comparing the two adaptive tracks.
-The adaptive-versus-fixed contrast estimates the dispatch treatment, not
-the benefit of any one module. The fixed-versus-legacy contrast changes
-pipeline, not routing.
+Authorization, scope and mandatory publication safety are fixed across all
+arms. “Off” retains the control's existing checks; it does not disable a
+required safety check. The additional research treatment applies to B/D
+retrieval paths. A and G remain legacy and abstention paths respectively.
+The current B/D fixture adds a pre-generation evidence preflight and
+changes post-generation publication. The adaptive comparison is therefore
+a **verification-policy bundle**, not the effect of only a claim verifier.
+A shared configuration or equal outputs on selected cases does not establish
+equal admission in a future execution. Adaptive vs fixed B answers whether
+adaptive dispatch beats that fixed-B comparator, not every fixed route.
+
+## Paired estimands and evidence
+
+- **Primary denominator:** all registered eligible query pairs. Preserve
+  one record per query per arm even when an arm skipped, failed, or abstained;
+  do not compare two independent sets of completed answers. Report counts by
+  outcome (answered, abstained, skipped, failed); for answer-conditional
+  scoring, state its denominator separately. A missing record is an integrity
+  failure, not an abstention. Define the evaluation eligibility and paired
+  failure policy before seeing outcomes.
+- **Secondary B/D analysis:** prespecify eligibility with independent
+  authorized scope and B/D selected by the common locked dispatcher before
+  seeing any arm output. Keep all outcomes in this subset, including fallback
+  and failed or denied generation. Count cross-arm realized routing
+  discrepancies and fallback explicitly; do not remove cases to manufacture
+  parity or redefine the primary cohort. **A-route negative control:** the
+  legacy callback should run exactly once and yield unchanged admission and
+  behavior under both flags, with no additional verifier.
+- **Uncertainty:** keep pairs together and resample source-document clusters.
+  Use connected components for queries sharing documents (including
+  multi-source queries). Report the number of independent clusters. With
+  too few clusters, describe paired effects without population-level claims;
+  query-level intervals, if shown, are conditional on this corpus.
+- **Verifier-only eligibility for a later protocol:** record and compare
+  realized route and fallback path, pre-generation admission decisions and
+  stage stops, ordered selected context/evidence, and the effective generator
+  revision/config/attempts, with immutable plans and inputs for *every* pair.
+  Any unexplained difference or missing observation leaves the bundle
+  estimand in place. To isolate the claim verifier, factor any preflight out
+  into a common policy and get independent review of the revised protocol.
+  This planner does not allow a verifier-only declaration.
+- **Fixture evidence here:** a paired instrumented offline test exercises the
+  real prototype dispatcher and budget wrapper with deterministic fake
+  callbacks. It records route, retrieval sequence, ordered context, provider
+  admission and fake generator identity for B/D, D→B, and the A control. It
+  keeps G, a budget skip and a fake provider failure paired. Matched fixture
+  observations are mechanical sanity checks only; they do not prove runtime
+  equality or an answer-quality effect.
 
 ## Prepare one configuration
 
@@ -42,11 +82,13 @@ describes the claimed content.
 python -m evaluation.round4_benchmark prepare identity.json > plan.json
 # Record plan_sha256 in the reviewed protocol/run record before evaluation.
 python -m evaluation.round4_benchmark validate plan.json --expected-plan-sha256 <recorded-digest>
-python -m unittest -v evaluation.test_round4_benchmark
+python -m unittest -v evaluation.test_round4_benchmark evaluation.test_round4_benchmark_parity
 ```
 
 Do not compute the expected digest from the plan being validated during
-a real comparison. The digest must come from the separately reviewed
+a real comparison. Schema v2 adds the registered comparison contract. Keep
+v1 artifacts historical and re-register a new lock for v2, rather than rewriting
+old records. The expected digest must come from the separately reviewed
 preregistration. This guards against manual changes, including a valid but
 different shared identity regenerated after the experiment. A future
 executor must verify the actual artifact hashes against the approved

@@ -7,7 +7,7 @@ import json
 import re
 from pathlib import Path
 
-PLAN_SCHEMA = "studymap-round4-benchmark-plan-v1"
+PLAN_SCHEMA = "studymap-round4-benchmark-plan-v2"
 DIGEST_FIELDS = (
     "corpus_manifest_sha256",
     "evaluation_set_manifest_sha256",
@@ -60,6 +60,17 @@ def build_plan(identity: dict) -> dict:
         "state": "PREPARED_NOT_RUN",
         "shared_identity": identity,
         "shared_identity_sha256": shared_sha,
+        # A shared config lock does not observe stage-level execution parity.
+        # Do not convert synthetic successes into a verifier-only estimand.
+        "comparison_contract": {
+            "adaptive_vs_fixed": "adaptive_vs_fixed_b",
+            "adaptive_verification": "verification_policy_bundle",
+            "primary_denominator": "all_paired_queries",
+            "outcomes": ["answered", "abstained", "skipped", "failed"],
+            "secondary_stratum": ["B", "D"],
+            "negative_control": "A",
+            "uncertainty_unit": "source_document_cluster",
+        },
         "arms": [
             {
                 "arm_id": arm,
