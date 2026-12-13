@@ -11,7 +11,7 @@ from enum import StrEnum
 from time import perf_counter
 from typing import TypeVar
 
-ROUTER_VERSION = "r4-shadow-v0.1"
+ROUTER_VERSION = "r4-shadow-v0.2"
 
 _PATTERNS = {
     key: re.compile(r"\b(?:" + phrase + r")\b")
@@ -21,8 +21,9 @@ _PATTERNS = {
         "factoid": r"o dau|khi nao|nam nao|nguoi nao|which|who|where|when",
         "explanation": r"vi sao|tai sao|giai thich|nhu the nao|co che|^cac buoc|why|explain|how",
         "comparison": r"so sanh|khac nhau|khac biet|giong nhau|phan biet|compare|versus|vs|difference",
+        "formula": r"^(?:(?:hay|vui long) )?(?:viet|lap|neu|cho biet|tim) (?:cong thuc|phuong trinh)|^(?:cong thuc|phuong trinh) (?:tinh |cua )?.+ (?:la gi|nhu the nao)$",
         "numerical": r"bao nhieu|may phan tram|ti le|ty le|so luong|how (?:many|much)|percentage",
-        "followup": r"^(?:(?:the (?:thi|con|neu)|vay|con|and|what about|how about)\b)|(?:no|dieu do|cai do|it|that) thi sao",
+        "followup": r"^(?:(?:the (?:thi|con|neu)|vay|con (?:ve|phan|chuong|muc|tai lieu|van ban|bao cao|file|tep|doi voi)|and|what about|how about)\b)|(?:no|dieu do|cai do|it|that) thi sao",
         "source": r"tai lieu|van ban|bai bao|bao cao|tep|file|document|paper|report|bai giang|nguon (?:nay|da chon)|phan|chuong(?! trinh\b)|muc|chapter|section|doan van|passage",
         "negated": r"khong (?:can|duoc|muon|phai|tom tat|tom luoc|giai thich|so sanh)|do not|don t|not (?:summari[sz]e|explain|compare)|without",
         "multiple_sources": r"ca hai tai lieu|hai tai lieu|nhieu tai lieu|cac tai lieu|tat ca tai lieu|nhieu nguon|cac nguon|both (?:files|documents|sources)|multiple (?:files|documents|sources)|all (?:files|documents|sources)",
@@ -40,11 +41,30 @@ _REFERENCE_KINDS = {
     "file": "tep",
 }
 _QUESTION_MARKS = re.compile(r"\?+")
+_DOCUMENT_REFERENCE = (
+    r"tai lieu|van ban|bai bao|bao cao|tep|file|bai giang|document|report|paper|nguon (?:nay|da chon)"
+)
+_DOCUMENT_TARGET = re.compile(r"\b(?:" + _DOCUMENT_REFERENCE + r")\b")
+_SECTION_REFERENCE = (
+    r"(?:chuong(?! trinh\b)|muc|phan|chapter|section) (?:[0-9]+(?: [0-9]+)*|[ivxlcdm]+|nay|da chon)"
+)
+_SECTION_TARGET = re.compile(r"\b" + _SECTION_REFERENCE + r"\b")
 _DEICTIC_SOURCE = r"(?:tai lieu|van ban|bao cao|tep|file|bai giang|nguon) (?:nay|da chon)"
-_SUMMARY_TOPIC_QUESTION = re.compile(_DEICTIC_SOURCE + r" noi ve (?:gi|dieu gi)")
+_EXPLICIT_SUMMARY_TARGET = r"(?:" + _DEICTIC_SOURCE + r"|" + _SECTION_REFERENCE + r")"
+_SUMMARY_TOPIC_QUESTION = re.compile(
+    _EXPLICIT_SUMMARY_TARGET + r" (?:noi ve (?:gi|dieu gi)|gom nhung (?:phan|muc|chuong) nao)"
+)
+_DURATION_SHAPE = re.compile(r"\b(?:bao lau|may (?:ngay|gio|phut|lan))\b")
+_UNRESOLVED_REFERENCE = re.compile(r"(?:no|cai do|dieu do|it|that) (?:la gi|nhu the nao|o dau)")
+_ACCENTED_FOLLOWUP = re.compile(r"^\W*còn\b")
+_WRAPPER_FRAME = {
+    "comparison": re.compile(r"(?:su |diem )?(?:khac biet|khac nhau|giong nhau) giua .+ la gi"),
+    "explanation": re.compile(r"(?:co che|cac buoc) .+ la gi"),
+    "formula": re.compile(r"(?:cong thuc|phuong trinh) .+ (?:la gi|nhu the nao)"),
+}
 _SUMMARY_DEFINITION_FRAME = re.compile(
     r"(?:(?:cac )?(?:y chinh|noi dung chinh|diem chinh) (?:cua |trong )?|tong quan (?:ve |cua )?)"
-    + _DEICTIC_SOURCE + r" la gi"
+    + _EXPLICIT_SUMMARY_TARGET + r" la gi"
 )
 _ACCENTED_IMPERATIVE_NEGATION = re.compile(r"\bđừng\b")
 _BARE_IMPERATIVE = re.compile(r"^\W*dung\b")
@@ -61,9 +81,26 @@ class Intent(StrEnum):
     SUMMARY = "summary"
     DEFINITION = "definition"
     FACTOID = "factoid"
+    FORMULA = "formula"
     EXPLANATION = "explanation"
     COMPARISON = "comparison"
     NUMERICAL = "numerical"
+    UNKNOWN = "unknown"
+
+
+class QueryStructure(StrEnum):
+    DOCUMENT_OVERVIEW = "document_overview"
+    CHAPTER_SUMMARY = "chapter_summary"
+    SUMMARY_UNSPECIFIED = "summary_unspecified"
+    DEFINITION = "definition"
+    EXPLANATION = "explanation"
+    NUMBER = "number"
+    FORMULA = "formula"
+    COMPARISON = "comparison"
+    FACTOID = "factoid"
+    FOLLOW_UP = "follow_up"
+    MULTI_INTENT = "multi_intent"
+    AMBIGUOUS = "ambiguous"
     UNKNOWN = "unknown"
 
 
@@ -88,6 +125,8 @@ class QueryFeatures:
     entity_signal_count: int
     multiple_sources: bool
     source_reference: bool
+    structure: QueryStructure = QueryStructure.UNKNOWN
+    resolved_structure: QueryStructure | None = None
 
 
 @dataclass(frozen=True)
@@ -137,9 +176,27 @@ def _intent_signals(normalized: str, original: str) -> set[Intent]:
         # A definition-shaped suffix in a direct summary question is not a second task.
         signals.add(Intent.SUMMARY)
         signals.discard(Intent.DEFINITION)
+    if normalized.count(" la gi") <= 1:
+        # A generic question suffix does not introduce a separate definition task.
+        for wrapper_intent, frame in _WRAPPER_FRAME.items():
+            if Intent(wrapper_intent) in signals and frame.fullmatch(normalized):
+                signals.discard(Intent.DEFINITION)
+                if wrapper_intent == "formula" and not re.search(r"\b(?:giai thich|vi sao|tai sao|explain|why)\b", normalized):
+                    signals.discard(Intent.EXPLANATION)
     # Keep the uppercase acronym AI distinct from Vietnamese "ai" (who).
     if _VIETNAMESE_WHO.search(unicodedata.normalize("NFKC", original)):
         signals.add(Intent.FACTOID)
+    return signals
+
+
+def _query_signals(normalized: str, original: str) -> set[Intent]:
+    signals = _intent_signals(normalized, original)
+    # Inspect separated questions before folding their punctuation away. This catches
+    # structural summary questions that otherwise look like one long comparison.
+    clauses = [part.strip() for part in _QUESTION_MARKS.split(unicodedata.normalize("NFKC", original)) if part.strip()]
+    if len(clauses) > 1:
+        for part in clauses:
+            signals.update(_intent_signals(_fold(part), part))
     return signals
 
 
@@ -153,17 +210,40 @@ def _negated(normalized: str, original: str) -> bool:
     )
 
 
+def _is_followup(normalized: str, original: str) -> bool:
+    return bool(_ACCENTED_FOLLOWUP.search(unicodedata.normalize("NFC", original).casefold())) or _matched(
+        "followup", normalized,
+    )
+
+
+def _structure(intent: Intent, text: str, *, ambiguous: bool, composite: bool) -> QueryStructure:
+    if composite:
+        return QueryStructure.MULTI_INTENT
+    if ambiguous:
+        return QueryStructure.AMBIGUOUS
+    if intent == Intent.SUMMARY:
+        if _SECTION_TARGET.search(text):
+            return QueryStructure.CHAPTER_SUMMARY
+        if _DOCUMENT_TARGET.search(text):
+            return QueryStructure.DOCUMENT_OVERVIEW
+        return QueryStructure.SUMMARY_UNSPECIFIED
+    if intent == Intent.NUMERICAL or (intent == Intent.UNKNOWN and _DURATION_SHAPE.search(text)):
+        return QueryStructure.NUMBER
+    return QueryStructure(intent.value)
+
+
 def extract_features(query: str, *, rewritten_query: str | None = None) -> QueryFeatures:
     """Use an existing rewrite only for follow-ups; never call a rewriting model."""
     original = _fold(query)
-    followup = _matched("followup", original)
-    rewrite = _fold(rewritten_query or "")
-    resolved = followup and bool(rewrite and rewrite != original and not _matched("followup", rewrite))
+    followup = _is_followup(original, query)
+    raw_rewrite = rewritten_query or ""
+    rewrite = _fold(raw_rewrite)
+    resolved = followup and bool(rewrite and rewrite != original and not _is_followup(rewrite, raw_rewrite))
     effective = rewrite if resolved else original
-    effective_query = (rewritten_query or "") if resolved else query
-    signals = _intent_signals(effective, effective_query)
+    effective_query = raw_rewrite if resolved else query
+    signals = _query_signals(effective, effective_query)
     if resolved:
-        signals.update(_intent_signals(original, query))
+        signals.update(_query_signals(original, query))
     # Numerical phrases are more specific than a co-occurring generic factoid.
     if Intent.NUMERICAL in signals:
         signals.discard(Intent.FACTOID)
@@ -171,7 +251,7 @@ def extract_features(query: str, *, rewritten_query: str | None = None) -> Query
         if not re.search(r"\b(why|explain|vi sao|tai sao|giai thich|nhu the nao|co che)\b", effective) and not effective.startswith("cac buoc "):
             signals.discard(Intent.EXPLANATION)
     ordering = (
-        Intent.COMPARISON, Intent.SUMMARY, Intent.DEFINITION,
+        Intent.COMPARISON, Intent.SUMMARY, Intent.FORMULA, Intent.DEFINITION,
         Intent.NUMERICAL, Intent.EXPLANATION, Intent.FACTOID,
     )
     intent = next((value for value in ordering if value in signals), Intent.UNKNOWN)
@@ -180,18 +260,28 @@ def extract_features(query: str, *, rewritten_query: str | None = None) -> Query
         _matched("additional_request", text) or _COMPOUND_INTERROGATIVES.search(text)
         for text in (original, effective)
     ) or len(_QUESTION_MARKS.findall(unicodedata.normalize("NFKC", query))) > 1
+    ambiguous = (
+        token_count < 2
+        or _matched("explicit_ambiguity", original)
+        or _matched("explicit_ambiguity", effective)
+        or bool(_UNRESOLVED_REFERENCE.fullmatch(effective))
+        or (followup and not resolved)
+    )
+    shape = _structure(intent, effective, ambiguous=ambiguous, composite=composite)
     return QueryFeatures(
         intent=intent,
         token_count=token_count,
         has_number=any(c.isdecimal() for c in effective),
         followup=followup,
         rewrite_resolved=resolved,
-        ambiguous=token_count < 2 or _matched("explicit_ambiguity", effective) or (followup and not resolved),
+        ambiguous=ambiguous,
         negated=_negated(original, query) or _negated(effective, effective_query),
         multi_intent=composite,
         entity_signal_count=max(_refs(original), _refs(effective)),
         multiple_sources=any(_matched("multiple_sources", text) for text in (original, effective)),
         source_reference=_matched("source", effective),
+        structure=QueryStructure.FOLLOW_UP if followup else shape,
+        resolved_structure=shape if resolved else None,
     )
 
 
@@ -223,7 +313,12 @@ def choose_route(
         return _decision("A", "ambiguous_or_unsupported_context", intent)
     if intent == Intent.COMPARISON or features.multi_intent or features.multiple_sources or features.entity_signal_count > 1:
         return _decision("A", "complex_request", intent)
-    if intent == Intent.SUMMARY and features.source_reference and selected_source_count == 1:
+    summary_shape = features.resolved_structure if features.followup else features.structure
+    if (
+        intent == Intent.SUMMARY
+        and selected_source_count == 1
+        and summary_shape in {QueryStructure.DOCUMENT_OVERVIEW, QueryStructure.CHAPTER_SUMMARY}
+    ):
         return _decision("D", "single_source_summary", intent)
     if intent in {Intent.DEFINITION, Intent.FACTOID, Intent.NUMERICAL} and selected_source_count == 1:
         return _decision("B", "single_source_factual", intent)

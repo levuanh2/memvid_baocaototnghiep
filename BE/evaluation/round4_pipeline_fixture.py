@@ -4,12 +4,23 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Literal, Protocol
 
 from evaluation.round4_verification_fixture import (
+    AbstentionVerdict,
+    CitationVerdict,
     ClaimAssessment,
     ClaimFixture,
+    ContradictionVerdict,
+    EvidenceVerification,
+    ProvenanceVerdict,
+    ScopeVerdict,
+    SupportVerdict,
+    VerificationVerdict,
     assess_claim_fixtures,
+    verify_claims,
+    verify_evidence,
 )
 
 
@@ -64,6 +75,12 @@ class Verifier(Protocol):
     def __call__(self, draft: FixtureDraft, evidence_ids: frozenset[str]) -> ClaimVerdict: ...
 
 
+class SharedVerifier(Protocol):
+    def __call__(
+        self, claims: tuple[ClaimFixture, ...] | None, *, evidence: EvidenceVerification,
+    ) -> VerificationVerdict: ...
+
+
 class Provenance(StrEnum):
     NOT_CHECKED = "not_checked"
     VERIFIED_FIXTURE = "verified_fixture"
@@ -79,6 +96,7 @@ class PipelineOutcome:
     enough_evidence: bool | None = None
     complete_citations: bool | None = None
     semantic_assessment: ClaimAssessment = ClaimAssessment.UNASSESSED
+    verification: VerificationVerdict | None = None
 
 
 @dataclass(frozen=True)
@@ -106,21 +124,50 @@ class RetrievalPlan:
     trusted_catalog: Mapping[str, FixtureEvidence]
     enough: Callable[[tuple[FixtureEvidence, ...]], bool]
     on_insufficient: RetrievalPlan | None = None
+    shared_verifier: SharedVerifier | None = None
 
     def run(self, request: FixtureRequest) -> PipelineOutcome:
         retrieved = self.retriever(request)
-        evidence_ids = {item.evidence_id for item in retrieved}
-        if len(evidence_ids) != len(retrieved) or any(
-            item.source_id not in request.source_ids or self.trusted_catalog.get(item.evidence_id) != item
-            for item in retrieved
-        ):
-            return PipelineOutcome("G", "invalid_fixture_provenance", provenance=Provenance.INVALID)
+        evidence_options = dict(allowed_source_ids=request.source_ids, trusted_catalog=self.trusted_catalog)
+        initial = verify_evidence(retrieved, **evidence_options)
+        if initial.scope is ScopeVerdict.INVALID or initial.provenance is ProvenanceVerdict.INVALID:
+            return PipelineOutcome(
+                "G", "invalid_fixture_provenance", provenance=Provenance.INVALID,
+                verification=self.shared_verifier(None, evidence=initial) if self.shared_verifier else None,
+            )
         ranked = self.reranker(request, retrieved)
         if len(set(ranked)) != len(ranked) or not set(ranked).issubset(retrieved):
             return PipelineOutcome("G", "invalid_reranker_output", provenance=Provenance.INVALID)
-        if not self.enough(ranked):
-            if self.on_insufficient is not None:
-                return self.on_insufficient.run(request)
+        enough = self.enough(ranked)
+        if not enough and self.on_insufficient is not None:
+            return self.on_insufficient.run(request)
+        if self.shared_verifier is not None:
+            evidence = verify_evidence(ranked, **evidence_options, structurally_sufficient=enough)
+            if not evidence.can_generate:
+                return PipelineOutcome(
+                    "G", "insufficient_fixture_evidence", enough_evidence=False,
+                    verification=self.shared_verifier(None, evidence=evidence),
+                )
+            draft = self.generator(request, self.context_builder(ranked), ranked)
+            proof = self.shared_verifier(draft.claims, evidence=evidence)
+            approved = proof.abstention is AbstentionVerdict.NOT_REQUIRED
+            if proof.contradiction is ContradictionVerdict.PRESENT:
+                semantic = ClaimAssessment.CONTRADICTED
+            else:
+                semantic = {
+                    SupportVerdict.SUPPORTED: ClaimAssessment.SUPPORTED,
+                    SupportVerdict.UNSUPPORTED: ClaimAssessment.UNSUPPORTED,
+                    SupportVerdict.UNKNOWN: ClaimAssessment.UNASSESSED,
+                }[proof.semantic_support]
+            return PipelineOutcome(
+                self.pipeline_id if approved else "G",
+                "verified_fixture_answer" if approved else "unverified_fixture_answer",
+                answer=draft.text if approved else None,
+                provenance=Provenance.VERIFIED_FIXTURE, enough_evidence=True,
+                complete_citations=proof.citations is CitationVerdict.COMPLETE,
+                semantic_assessment=semantic, verification=proof,
+            )
+        if not enough:
             return PipelineOutcome("G", "insufficient_fixture_evidence", enough_evidence=False)
         draft = self.generator(request, self.context_builder(ranked), ranked)
         verdict = self.verifier(draft, frozenset(item.evidence_id for item in ranked))
@@ -137,6 +184,45 @@ class RetrievalPlan:
 
 
 PipelinePlan = LegacyPlan | RetrievalPlan | AbstentionPlan
+
+
+@dataclass(frozen=True)
+class PipelineRegistry:
+    """A snapshot of the four fixture plans. D always falls back to this snapshot's B."""
+
+    legacy: LegacyPlan
+    fast: RetrievalPlan
+    hierarchical: RetrievalPlan
+    abstention: AbstentionPlan
+
+    def __post_init__(self) -> None:
+        if self.fast.pipeline_id != "B" or self.hierarchical.pipeline_id != "D":
+            raise ValueError("fixture registry requires B and D retrieval plans")
+        if self.fast.on_insufficient is not None:
+            raise ValueError("fixture plan B cannot fall back to another retrieval plan")
+        if self.hierarchical.on_insufficient is not self.fast:
+            object.__setattr__(self, "hierarchical", replace(self.hierarchical, on_insufficient=self.fast))
+
+    def as_dict(self) -> dict[str, PipelinePlan]:
+        """Return the legacy A/B/D/G mapping without a mutable internal registry."""
+        return {"A": self.legacy, "B": self.fast, "D": self.hierarchical, "G": self.abstention}
+
+    def with_retrieval_overrides(
+        self,
+        pipeline_id: Literal["B", "D"],
+        *,
+        retriever: Retriever | None = None,
+        reranker: Reranker | None = None,
+    ) -> PipelineRegistry:
+        if pipeline_id not in ("B", "D"):
+            raise ValueError("only B and D accept retrieval overrides")
+        plan = self.fast if pipeline_id == "B" else self.hierarchical
+        updated = replace(
+            plan,
+            retriever=plan.retriever if retriever is None else retriever,
+            reranker=plan.reranker if reranker is None else reranker,
+        )
+        return replace(self, fast=updated) if pipeline_id == "B" else replace(self, hierarchical=updated)
 
 
 def fixture_verifier(draft: FixtureDraft, evidence_ids: frozenset[str]) -> ClaimVerdict:
@@ -195,7 +281,10 @@ def _passage_excerpts(
     del request
     # Copy fixture text and author labels; do not infer support from an arbitrary answer.
     return FixtureDraft(
-        context, tuple(ClaimFixture(ClaimAssessment.SUPPORTED, (item.evidence_id,)) for item in evidence)
+        context, tuple(
+            ClaimFixture(ClaimAssessment.SUPPORTED, (item.evidence_id,), ContradictionVerdict.ABSENT)
+            for item in evidence
+        ),
     )
 
 
@@ -204,8 +293,10 @@ def _contains_linked_hierarchy(evidence: tuple[FixtureEvidence, ...]) -> bool:
     return any(item.kind == "passage" and (item.source_id, item.section_id) in headings for item in evidence)
 
 
-def fixture_plans(legacy: Callable[[FixtureRequest], str]) -> dict[str, PipelinePlan]:
-    catalog = {item.evidence_id: item for item in _FIXTURES}
+def fixture_registry(
+    legacy: Callable[[FixtureRequest], str], *, use_shared_verification: bool = False,
+) -> PipelineRegistry:
+    catalog = MappingProxyType({item.evidence_id: item for item in _FIXTURES})
     fast = RetrievalPlan(
         pipeline_id="B",
         retriever=_fast_retriever,
@@ -215,12 +306,17 @@ def fixture_plans(legacy: Callable[[FixtureRequest], str]) -> dict[str, Pipeline
         verifier=fixture_verifier,
         trusted_catalog=catalog,
         enough=bool,
+        shared_verifier=verify_claims if use_shared_verification else None,
     )
     hierarchical = replace(
         fast, pipeline_id="D", retriever=_hierarchical_retriever,
-        enough=_contains_linked_hierarchy, on_insufficient=fast,
+        enough=_contains_linked_hierarchy,
     )
-    return {"A": LegacyPlan(legacy), "B": fast, "D": hierarchical, "G": AbstentionPlan()}
+    return PipelineRegistry(LegacyPlan(legacy), fast, hierarchical, AbstentionPlan())
+
+
+def fixture_plans(legacy: Callable[[FixtureRequest], str]) -> dict[str, PipelinePlan]:
+    return fixture_registry(legacy).as_dict()
 
 
 def _fixture_context(evidence: tuple[FixtureEvidence, ...]) -> str:

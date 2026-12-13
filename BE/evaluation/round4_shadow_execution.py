@@ -1,0 +1,123 @@
+"""Offline Round 4 shadow execution; predictions are never executable routes."""
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from enum import StrEnum
+from math import isfinite
+from time import perf_counter_ns
+from typing import Literal, TypeVar
+
+from evaluation import round4_shadow as router
+
+
+T = TypeVar("T")
+
+
+class ShadowRoute(StrEnum):
+    LEGACY = "A"
+    FACTUAL = "B"
+    HIERARCHICAL = "D"
+    ABSTAIN = "G"
+
+
+class ShadowReason(StrEnum):
+    AMBIGUOUS_OR_UNSUPPORTED = "ambiguous_or_unsupported_context"
+    COMPLEX = "complex_request"
+    LEGACY_DEFAULT = "legacy_default"
+    SINGLE_SOURCE_FACTUAL = "single_source_factual"
+    SINGLE_SOURCE_SUMMARY = "single_source_summary"
+    SCOPED_RETRIEVAL_EMPTY = "scoped_retrieval_empty"
+    INVALID_INPUT = "invalid_shadow_input"
+    CLASSIFIER_ERROR = "shadow_classifier_error"
+
+
+_ROUTE_FOR_REASON = {
+    ShadowReason.AMBIGUOUS_OR_UNSUPPORTED: ShadowRoute.LEGACY,
+    ShadowReason.COMPLEX: ShadowRoute.LEGACY,
+    ShadowReason.LEGACY_DEFAULT: ShadowRoute.LEGACY,
+    ShadowReason.SINGLE_SOURCE_FACTUAL: ShadowRoute.FACTUAL,
+    ShadowReason.SINGLE_SOURCE_SUMMARY: ShadowRoute.HIERARCHICAL,
+    ShadowReason.SCOPED_RETRIEVAL_EMPTY: ShadowRoute.ABSTAIN,
+}
+
+
+@dataclass(frozen=True, slots=True)
+class ShadowObservation:
+    would_route: ShadowRoute
+    actual_route: Literal[ShadowRoute.LEGACY]
+    route_reason: ShadowReason
+    router_version: str
+    elapsed_ms: float | None
+
+
+def _recommend(
+    query: str,
+    selected_source_count: int,
+    rewritten_query: str | None,
+    evidence_state: router.EvidenceState,
+) -> tuple[ShadowRoute, ShadowReason]:
+    try:
+        decision = router.choose_route(
+            router.extract_features(query, rewritten_query=rewritten_query),
+            selected_source_count=selected_source_count,
+            evidence_state=evidence_state,
+        )
+    except (TypeError, ValueError, AttributeError):
+        return ShadowRoute.LEGACY, ShadowReason.INVALID_INPUT
+    except Exception:
+        return ShadowRoute.LEGACY, ShadowReason.CLASSIFIER_ERROR
+
+    # No arbitrary classifier output (including errors and text) becomes metadata.
+    try:
+        route = ShadowRoute(decision.pipeline_id)
+        reason = ShadowReason(decision.route_reason)
+        if _ROUTE_FOR_REASON.get(reason) == route:
+            return route, reason
+    except Exception:
+        pass
+    return ShadowRoute.LEGACY, ShadowReason.CLASSIFIER_ERROR
+
+
+def _tick() -> int | None:
+    try:
+        value = perf_counter_ns()
+        return value if type(value) is int and value >= 0 else None
+    except Exception:
+        return None
+
+
+def _elapsed_ms(start: int | None, end: int | None) -> float | None:
+    if start is None or end is None or end < start:
+        return None
+    try:
+        value = (end - start) / 1_000_000
+        return value if isfinite(value) else None
+    except OverflowError:
+        return None
+
+
+def run_legacy_with_shadow(
+    legacy: Callable[[], T],
+    *,
+    query: str,
+    selected_source_count: int,
+    rewritten_query: str | None = None,
+    evidence_state: router.EvidenceState = router.EvidenceState.NOT_ASSESSED,
+) -> tuple[T, ShadowObservation]:
+    """Return the same legacy result; observe a decision without calling another route.
+
+    Run the only executable callback first, once. Legacy failures propagate unchanged,
+    with no retry; classifier/clock failures do not replace a successful legacy result.
+    Evidence state, if supplied, is a pre-existing observation, not a retrieval request.
+    """
+    result = legacy()
+    started = _tick()
+    route, reason = _recommend(query, selected_source_count, rewritten_query, evidence_state)
+    return result, ShadowObservation(
+        would_route=route,
+        actual_route=ShadowRoute.LEGACY,
+        route_reason=reason,
+        router_version=router.ROUTER_VERSION,
+        elapsed_ms=_elapsed_ms(started, _tick()),
+    )
