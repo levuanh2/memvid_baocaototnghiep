@@ -13,3 +13,8 @@ Exact head `76a9fa1ddebc1b9bad5df804ae5ea79eea6b5843`, base `5eae795607ee0c4b841
 
 - #320 head `869b042da26e3a9c254ac0203e45b14eb08b86ca`, base `5eae795607ee0c4b841f2a98002d19f55b21fe3b`: independent Git whitespace/diff and ten-file document delta review; [required docs CI](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49125869338) 4 successful, 10 skipped, no runtime.
 - #313 head `b705a878bc7443684fbb5ef74ed0b65b6e837e9a`, base `dc01cb74d7d8fc10ab7d83d754ccd9188a911620`: 16/16 focused unittest tests in `test_round4_benchmark_parity`, `test_round4_routing_metadata`, `test_round4_token_budget` on archived source. Clean environment, Python socket audit guard (not OS-level network isolation), no dataset assets. No paid APIs, real model, held-out rows, or full runtime CI executed here.
+
+## Round 3 integration and Round 4 base-sync
+
+- #311/integration: three offline terminal-contract component checks independently passed on `9918580a12f42c095ad89358e33b65ac34862681`, tree `dd951c077fa5a49bfda65fbd90f0c56563f28cbc`. Actual transaction/transport tests not run independently. [Push CI](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49133309018): exact ref, 14 of 14 jobs, no deployment.
+- #313: `399124e4d720b545cffae11b6f7161bde1ae5382` clean-merge tree `7b697bf4731b80b200ade5765870d1b28fbf0b1f`. Ran 101 fixture unittest tests with a process-level socket guard and no data assets. The CLI development dataset case was not included in the passing selection; initial discovery without assets reached that missing-data error. Not a full 102-run or held-out evaluation. [Exact PR CI](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49136877300): seven successful/seven skipped.

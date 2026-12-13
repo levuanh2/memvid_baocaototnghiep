@@ -10,3 +10,8 @@ This is a docs-only review PR; independent reviewer required before merge.
 
 
 #313 plan/fixture delta now has [independent scoped evidence](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6320578380); keep Draft until Round 3 gates and relevant engineering review.
+
+## Current integration handoff (supersedes earlier #311 item above)
+
+- #311 merged; SI-PD-001 passes the independent component recheck. Keep full-runtime evidence and individual approvals accurately attributed in [#322](https://github.com/levuanh2/memvid_baocaototnghiep/pull/322#pullrequestreview-6321096340). R3-PD-001 targets docs only, not a rollback or code change.
+- #313 latest base-sync [delta reviewed](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6321095935); fake-prototype continuation only. Never treat this as evidence of runtime parity or quality.

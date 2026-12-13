@@ -2,6 +2,9 @@
 
 | PR | Exact head | Exact reported PR base | Technical verdict | GitHub record |
 | --- | --- | --- | --- | --- |
+| #322 | `6ef20aafbd5dd1e392ff2442873b2e95417dd83e` | `9918580a12f42c095ad89358e33b65ac34862681` | REQUEST_CHANGES (evidence attribution in closeout docs) | [Advisory comment](https://github.com/levuanh2/memvid_baocaototnghiep/pull/322#pullrequestreview-6321096340) |
+| #311 integrated | `323aadb69c8050e1a3fa427ee3b491a7e326607f` | `5eae795607ee0c4b841f2a98002d19f55b21fe3b` | SI-PD-001 fixed at `9918580a12f42c095ad89358e33b65ac34862681` (three offline component checks, not full approval) | [Integrated result](https://github.com/levuanh2/memvid_baocaototnghiep/pull/322#pullrequestreview-6321096340) |
+| #313 base-sync | `399124e4d720b545cffae11b6f7161bde1ae5382` | `9918580a12f42c095ad89358e33b65ac34862681` | APPROVE scoped offline sync; benchmark/serving BLOCKED | [Advisory comment](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6321095935) |
 | #320 delta | `869b042da26e3a9c254ac0203e45b14eb08b86ca` | `5eae795607ee0c4b841f2a98002d19f55b21fe3b` | APPROVE docs only; SPEC-PD-001/002/003 closed in docs | [Advisory comment](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#pullrequestreview-6320578171) |
 | #313 delta | `b705a878bc7443684fbb5ef74ed0b65b6e837e9a` | `dc01cb74d7d8fc10ab7d83d754ccd9188a911620` | APPROVE offline fixture/research-contract delta only; benchmark/serving BLOCKED | [Advisory comment](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6320578380) |
 | #320 | `76a9fa1ddebc1b9bad5df804ae5ea79eea6b5843` | `5eae795607ee0c4b841f2a98002d19f55b21fe3b` | REQUEST_CHANGES (SPEC research contract) | [Advisory comment](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#pullrequestreview-6320530078) |

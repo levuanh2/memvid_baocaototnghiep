@@ -5,3 +5,7 @@
 **Blocking correctness / fail-closed contract.** #319 integration plus #311 composed tree `169fa9eff820642c1a19e4298e597b7a955d9a5c`. Static inspection of the rejection, finalization, and publication calls plus an offline, synthetic component check of an **already-rejected terminal state** found 403 becomes 200 / INSUFFICIENT_EVIDENCE. A genuine empty result still gets 200. This is not evidence of data disclosure, production exploitability, or full route behavior.
 
 Verification scope: fixed terminal result, no retrieval, no confidential data, no network. Acceptance: preserve authoritative INVALID_SCOPE/403 through finalization and delivery in both flag modes; normal empty evidence stays distinct at 200. No answer/citation publication and no cache/history persistence on rejection. Require independent fixed-outcome route checks on the same refreshed head.
+
+## SI-PD-001 closure — exact integration
+
+At `9918580a12f42c095ad89358e33b65ac34862681`, identical tree to #311 merge head `323aadb69c8050e1a3fa427ee3b491a7e326607f`, both authoritative terminal markers independently stayed INVALID_SCOPE/403 after publication; ordinary empty evidence stayed INSUFFICIENT_EVIDENCE/200. Rejection was fixed status/error only. This closes the original component-level defect. See [scoped closeout review](https://github.com/levuanh2/memvid_baocaototnghiep/pull/322#pullrequestreview-6321096340); full transport behavior is CI/author evidence, not independently rerun here.
