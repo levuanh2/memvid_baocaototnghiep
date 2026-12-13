@@ -53,7 +53,7 @@ def worker_environment(workdir: Path, seed: int) -> dict[str, str]:
     cache_base = Path(os.getenv("HF_HOME") or (
         Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache") / "huggingface"))
     model_cache = Path(os.getenv("HF_HUB_CACHE") or cache_base / "hub").resolve()
-    for child in ("home", "data", "tmp"):
+    for child in ("home", "data", "tmp", "output"):
         (workdir / child).mkdir()
     env.update({
         # -P stops the caller's current directory from being prepended to sys.path.
@@ -68,6 +68,7 @@ def worker_environment(workdir: Path, seed: int) -> dict[str, str]:
         "TEMP": str(workdir / "tmp"),
         "TMP": str(workdir / "tmp"),
         "DATA_DIR": str(workdir / "data"),
+        "EVAL_WORKER_OUTPUT": str(workdir / "output"),
         "SKIP_DOTENV": "1",
         "PYTHON_DOTENV_DISABLED": "1",
         "HF_HUB_CACHE": str(model_cache),
@@ -113,8 +114,8 @@ def _status(run_dir: Path) -> dict:
 
 
 def _fail(run_dir: Path, reason: str) -> None:
-    # Remove any completed-looking results left by a worker killed during closeout.
-    for name in (*_AGGREGATES, WORKER_COMPLETION):
+    # A failure between aggregate renames and the commit marker is not official.
+    for name in _AGGREGATES:
         (run_dir / name).unlink(missing_ok=True)
     write_status(run_dir, RunStatus.FAILED, reason=reason)
 
@@ -125,6 +126,11 @@ def run_isolated(run_dir: Path, request: dict, *, seed: int, timeout: float) -> 
         with TemporaryDirectory(prefix=".runtime-", dir=run_dir) as tmp:
             env = worker_environment(Path(tmp), seed)
             rc = _wait_worker(request, env, timeout)
+            if rc == 0:
+                count = _promote_outputs(run_dir, Path(env["EVAL_WORKER_OUTPUT"]))
+        if rc == 0:
+            write_status(run_dir, RunStatus.SUCCESS, n_questions=count, n_completed=count)
+            return
     except PreflightError as exc:
         write_status(run_dir, RunStatus(exc.status), reason=str(exc))
         raise
@@ -140,32 +146,29 @@ def run_isolated(run_dir: Path, request: dict, *, seed: int, timeout: float) -> 
 
     outcome = _status(run_dir)
     status = outcome.get("status")
-    completion_path = run_dir / WORKER_COMPLETION
-    if rc != 0:
-        if (rc == 2 and status in (RunStatus.NOT_RUN, RunStatus.INVALID)
-                or rc == 4 and status == RunStatus.INVALID):
-            for name in (*_AGGREGATES, WORKER_COMPLETION):
-                (run_dir / name).unlink(missing_ok=True)
-            reason = outcome.get("reason", "evaluation invalid")
-            if rc == 4:
-                raise InvalidRunError(reason)
-            raise PreflightError(status, reason)
-        if rc == 3 and status in (RunStatus.PARTIAL, RunStatus.FAILED):
-            for name in (*_AGGREGATES, WORKER_COMPLETION):
-                (run_dir / name).unlink(missing_ok=True)
-        else:
-            _fail(run_dir, f"evaluation worker exited without completion (code {rc})")
-        raise EvaluationWorkerError("evaluation worker failed; see run_status.json")
+    if (rc == 2 and status in (RunStatus.NOT_RUN, RunStatus.INVALID)
+            or rc == 4 and status == RunStatus.INVALID):
+        reason = outcome.get("reason", "evaluation invalid")
+        if rc == 4:
+            raise InvalidRunError(reason)
+        raise PreflightError(status, reason)
+    if not (rc == 3 and status in (RunStatus.PARTIAL, RunStatus.FAILED)):
+        _fail(run_dir, f"evaluation worker exited without completion (code {rc})")
+    raise EvaluationWorkerError("evaluation worker failed; see run_status.json")
 
+
+def _promote_outputs(run_dir: Path, staged: Path) -> int:
+    """Promote complete files. An atomic SUCCESS status commits the group to readers."""
     try:
-        completion = json.loads(completion_path.read_text(encoding="utf-8"))
+        completion = json.loads((staged / WORKER_COMPLETION).read_text(encoding="utf-8"))
         count = completion["n_questions"]
         if (type(count) is not int or count < 0 or completion["n_completed"] != count
-                or not all((run_dir / name).is_file() for name in _AGGREGATES)):
+                or not all((staged / name).is_file() for name in _AGGREGATES)):
             raise ValueError("incomplete worker output")
     except (OSError, KeyError, TypeError, ValueError) as exc:
         _fail(run_dir, "evaluation worker did not produce a complete outcome")
         raise EvaluationWorkerError("evaluation worker did not produce a complete outcome") from exc
 
-    completion_path.unlink()
-    write_status(run_dir, RunStatus.SUCCESS, n_questions=count, n_completed=count)
+    for name in _AGGREGATES:
+        (staged / name).replace(run_dir / name)
+    return count

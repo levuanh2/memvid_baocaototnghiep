@@ -7,6 +7,7 @@ import math
 import os
 import re
 import shutil
+import signal
 import sys
 import uuid
 from pathlib import Path
@@ -241,10 +242,11 @@ def _run_worker(config_path: Path, dataset_dir: Path, reports_root: Path, *, run
         for key in (scored[0].keys() - {"query_id", "n_relevant"}) if scored else []:
             values = [r[key] for r in scored]
             aggregate[key] = {**summarize(values), "ci95_bootstrap": bootstrap_ci(values, seed=controls.seed)}
+        output_dir = Path(os.environ["EVAL_WORKER_OUTPUT"]) if _supervised else run_dir
         for name in ("aggregate.json", "aggregate_metrics.json"):
-            (run_dir / name).write_text(json.dumps(aggregate, indent=2), encoding="utf-8")
+            (output_dir / name).write_text(json.dumps(aggregate, indent=2), encoding="utf-8")
         if _supervised:
-            (run_dir / WORKER_COMPLETION).write_text(json.dumps({
+            (output_dir / WORKER_COMPLETION).write_text(json.dumps({
                 "n_questions": len(questions), "n_completed": len(rows),
             }), encoding="utf-8")
         else:
@@ -304,5 +306,24 @@ def main(argv=None) -> int:
         return 3
 
 
+class _Terminated(KeyboardInterrupt):
+    """The CLI supervisor received an orderly termination request."""
+
+
+def _handle_termination(_signum, _frame) -> None:
+    raise _Terminated
+
+
+def _cli() -> int:
+    # Install a process-wide handler only for the actual command, never for API callers.
+    signal.signal(signal.SIGTERM, _handle_termination)
+    try:
+        return main()
+    except _Terminated:
+        return 143
+    except KeyboardInterrupt:
+        return 130
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(_cli())

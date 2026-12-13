@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from enum import StrEnum
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 
 class RunStatus(StrEnum):
@@ -20,5 +21,14 @@ def write_status(run_dir: Path, status: RunStatus, *, n_questions: int = 0,
                "n_completed": n_completed, "n_errors": n_errors}
     if reason:
         payload["reason"] = reason[:240]
-    (Path(run_dir) / "run_status.json").write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    # Readers see either the old verdict or the complete new one, never partial JSON.
+    staged: Path | None = None
+    try:
+        with NamedTemporaryFile(dir=run_dir, prefix=".run-status-", encoding="utf-8",
+                                mode="w", delete=False) as handle:
+            staged = Path(handle.name)
+            handle.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+        staged.replace(Path(run_dir) / "run_status.json")
+    finally:
+        if staged is not None:
+            staged.unlink(missing_ok=True)

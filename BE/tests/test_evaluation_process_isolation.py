@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -37,6 +38,7 @@ request = json.load(sys.stdin)
 rid = request["run_id"]
 root = Path(request["reports_root"])
 out = root / "runs" / rid
+staged = Path(os.environ["EVAL_WORKER_OUTPUT"])
 keys = ("DATA_DIR", "SKIP_DOTENV", "HF_HUB_OFFLINE", "PYTHONHASHSEED")
 record = {k: os.environ[k] for k in keys}
 record["pid"] = os.getpid()
@@ -44,21 +46,21 @@ record["host_keys"] = sorted(k for k in os.environ if k in (
     "AUTH_PROTECT_APP_APIS", "GEMINI_API_KEY", "COHERE_API_KEY", "DATABASE_URL",
     "SUPABASE_URL", "REDIS_URL", "HTTP_PROXY", "SLM_MODEL",
 ))
+for name in ("aggregate.json", "aggregate_metrics.json"):
+    (staged / name).write_text("{}")
 (out / "started.json").write_text(json.dumps(record))
-if rid.startswith("simultaneous"):
+if rid.startswith("simultaneous") or rid == "terminate":
     deadline = time.monotonic() + 5
     while not (root / "release").exists() and time.monotonic() < deadline:
         time.sleep(0.01)
     if not (root / "release").exists():
         sys.exit(3)
-for name in ("aggregate.json", "aggregate_metrics.json"):
-    (out / name).write_text("{}")
 if rid == "timeout":
     time.sleep(30)
 if rid == "crash":
     os._exit(7)
 if rid != "incomplete":
-    (out / ".worker-completion.json").write_text(json.dumps({"n_questions": 1, "n_completed": 1}))
+    (staged / ".worker-completion.json").write_text(json.dumps({"n_questions": 1, "n_completed": 1}))
 """
     )
     original = process_isolation.worker_environment
@@ -102,6 +104,7 @@ def test_parent_serving_config_and_two_evaluations_remain_independent(
             records = _wait_for_records(root, names)
             # Both workers are waiting: the serving-side fixture still sees its own config.
             assert {key: os.environ[key] for key in values} == before
+            assert all(not list((root / "runs" / rid).glob("aggregate*.json")) for rid in names)
         finally:
             (root / "release").touch()
         paths = [future.result(timeout=5) for future in futures]
@@ -125,6 +128,43 @@ def test_abnormal_worker_exit_never_leaves_official_metrics(tmp_path, config, sy
     assert json.loads((out / "run_status.json").read_text())["status"] == "FAILED"
     assert not list(out.glob("aggregate*.json"))
     assert not list(out.glob(".runtime-*"))
+    if os.name == "posix":
+        pid = json.loads((out / "started.json").read_text())["pid"]
+        with pytest.raises(ProcessLookupError):
+            os.kill(pid, 0)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX signal and PID assertions")
+def test_cli_sigterm_reaps_worker_and_does_not_publish(tmp_path, config, synthetic_worker):
+    root = tmp_path / "reports"
+    fixture_path = tmp_path / "modules"
+    script = """
+from evaluation import process_isolation, runner
+import os
+original = process_isolation.worker_environment
+process_isolation.worker_environment = lambda tmp, seed: {
+    **original(tmp, seed), "PYTHONPATH": os.environ["WORKER_FIXTURES"],
+}
+raise SystemExit(runner._cli())
+"""
+    with subprocess.Popen(
+        [sys.executable, "-c", script, "run", "--config", str(config), "--dataset", str(tmp_path),
+         "--reports-root", str(root), "--run-id", "terminate"],
+        env={**os.environ, "WORKER_FIXTURES": str(fixture_path)},
+    ) as supervisor:
+        try:
+            pid = _wait_for_records(root, ["terminate"])[0]["pid"]
+            supervisor.send_signal(signal.SIGTERM)
+            assert supervisor.wait(timeout=5) == 143
+        finally:
+            if supervisor.poll() is None:
+                supervisor.kill()
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+    out = root / "runs" / "terminate"
+    assert not list(out.glob("aggregate*.json"))
+    assert not list(out.glob(".runtime-*"))
+    assert json.loads((out / "run_status.json").read_text())["status"] == "FAILED"
 
 
 def test_actual_cli_loads_real_worker_and_rejects_missing_index(tmp_path, config, monkeypatch):
@@ -171,3 +211,26 @@ def test_worker_copies_manifested_index_without_touching_input(tmp_path):
     assert (target / "index.json").read_text() == "frozen"
     (target / "index.json").write_text("only the worker sees this")
     assert (source / "index.json").read_text() == "frozen"
+
+
+def test_run_status_is_replaced_as_a_complete_commit_marker(tmp_path, monkeypatch):
+    from evaluation.status import RunStatus, write_status
+
+    marker = tmp_path / "run_status.json"
+    write_status(tmp_path, RunStatus.NOT_RUN, reason="worker pending")
+    replace = Path.replace
+    observed = []
+
+    def observe_swap(stage, target):
+        if target == marker:
+            assert stage.parent == marker.parent and stage != marker
+            observed.append((
+                json.loads(marker.read_text())["status"],
+                json.loads(stage.read_text())["status"],
+            ))
+        return replace(stage, target)
+
+    monkeypatch.setattr(Path, "replace", observe_swap)
+    write_status(tmp_path, RunStatus.SUCCESS, n_questions=1, n_completed=1)
+    assert observed == [("NOT_RUN", "SUCCESS")]
+    assert list(tmp_path.iterdir()) == [marker]

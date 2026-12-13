@@ -8,8 +8,12 @@
   cache, and private home/data/temp directories. Project dotenv and ambient production
   credentials are not loaded. It uses its own copies of manifest-listed index artifacts.
   The supervisor alone records success, after the worker exits cleanly and reports a
-  complete result. Timeout, cancellation, worker failure and missing completion do not
-  produce official metrics.
+  complete result. The worker stages aggregates in private scratch. After a clean exit,
+  the supervisor promotes complete files and atomically publishes SUCCESS as the group
+  commit marker; readers should continue to require that marker. Timeout, Ctrl-C,
+  POSIX CLI SIGTERM, worker failure and missing completion do not produce official metrics.
+  The OS cannot guarantee cleanup if the supervisor is killed without signal handlers
+  (for example SIGKILL). On Windows failure cleanup targets the direct worker.
 - **Regression:** `BE/tests/test_evaluation_process_isolation.py` covers simultaneous
   workers with different seeds, stable serving-side config, no inherited sensitive
   settings, CLI preflight, index copying, and failure outcomes.
