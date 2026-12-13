@@ -1158,11 +1158,31 @@ def test_citation_publication_persists_canonical_plain_prose_and_metadata(monkey
     assert result["answer_render_mode"] == "checked_plaintext_v2"
 
 
-def test_unsupported_format_withholds_checked_answer_without_chips(monkeypatch):
+def test_inert_markdown_is_published_literally_without_chips(monkeypatch):
     import app.main as be
 
     out = _run_graph(monkeypatch, "1")
-    out["payload"] = {"answer": "**Một dòng định dạng ngoài hợp đồng**"}
+    out["payload"] = {"answer": "**Một dòng** định dạng: x = 2^3 | `mã` (Nguồn: doc_a, đoạn 5)."}
+    result = _finalize(be, monkeypatch, out)
+    assert result["answer"] == "**Một dòng** định dạng: x = 2^3 | `mã`."
+    assert result["answer_citations"] == [{"stem": "doc_a", "chunk_id": "5"}]
+
+
+@pytest.mark.parametrize("answer", [
+    "Một [liên kết](https://x) ngoài hợp đồng",
+    "Một ![ảnh](https://x) ngoài hợp đồng",
+    "Một <b>thẻ</b> ngoài hợp đồng",
+    "Một &#91;thực thể&#93; ngoài hợp đồng",
+    "Một <https://x> ngoài hợp đồng",
+    "Một {khối} ngoài hợp đồng",
+    "Một \\[ký tự thoát\\] ngoài hợp đồng",
+    "Một #cite:doc_a:5 ngoài hợp đồng",
+])
+def test_unsupported_format_withholds_checked_answer_without_chips(monkeypatch, answer):
+    import app.main as be
+
+    out = _run_graph(monkeypatch, "1")
+    out["payload"] = {"answer": answer}
     result = _finalize(be, monkeypatch, out)
     assert result == eg.blocked_publication(eg.UNVERIFIED)[0]
 

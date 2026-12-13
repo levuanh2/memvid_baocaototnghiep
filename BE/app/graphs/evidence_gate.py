@@ -217,6 +217,15 @@ _ANSWER_CITE_RE = re.compile(
 # Conservative ordinary prose for strict publication, not a Markdown dialect. The
 # UI also renders it literally rather than trying to implement another parser.
 _PLAIN_PUNCTUATION = frozenset(" \t\r\n.,;:!?'\u2018\u2019\"\u201c\u201d%°…()/-+–—")
+# Inert notation: Markdown emphasis, code, strike, heading and table marks and common math
+# symbols. None of them can open a link, an image, an HTML element, a character reference
+# or a citation chip, in the literal checked renderer or in a Markdown renderer (FE
+# processCitations needs "[", a Markdown link "[" or "<", raw HTML "<", an entity "&").
+# Generated answers use them routinely; withholding every bold word made strict mode
+# withhold nearly every answer. "[", "]", "{", "}", "<", ">", "&", "\\" and "@" stay out.
+# "#cite:" in prose is a detected mention (_CITE_LINK_MENTION_RE), so "#" is safe here.
+_INERT_NOTATION = frozenset("*_~`|#=^$×÷±≈≠≤≥→←↔⇒⇔∞√∑∏∫∈∉⊂⊆∪∩∀∃∆∂·•")
+_PUBLISHABLE_MARKS = _PLAIN_PUNCTUATION | _INERT_NOTATION
 # Colon look-alikes (ASCII colon first). NFKC maps the fullwidth, small and vertical
 # colons to ":" before the class is used; they are listed anyway so the class does not
 # depend on the order of the steps. U+FE30 (vertical two-dot leader) becomes ".." under
@@ -472,7 +481,7 @@ def _publication_text(answer: str, result: GateResult) -> Optional[tuple[str, li
         return None
     citations, links, prose, unparsed = _split_answer(normalized)
     if unparsed or links or any(
-        char not in _PLAIN_PUNCTUATION and unicodedata.category(char)[0] not in "LMN"
+        char not in _PUBLISHABLE_MARKS and unicodedata.category(char)[0] not in "LMN"
         for char in prose
     ):
         return None
