@@ -28,9 +28,16 @@ Verdict words: COMMENT reviews posted by agents are technical verdicts, not GitH
 | #301 | Independent scoped retrieval oracle and adversarial QA | `68e71d29` | `38edf619` | 49118883885 pass | Claude: APPROVE |
 | #319 | Close CACHE-RACE-01 and EVIDENCE-CONSUMER-01 strict xfails | `583a5bc9` | `5eae7956` | 49120194233 pass | Fresh-context Claude helper: APPROVE; author also Claude (1) |
 | #318 | Provenance before query publication | `610bdc7f` | merged into #311's branch, not into integ by itself | n/a | Claude: REQUEST CHANGES twice; fixed on #311 |
-| #311 | Deterministic Evidence Safety Gate + publication (PR-R3-06) | `323aadb6` | `9918580a` | 49133309018 pass | Personal Dot: REQUEST CHANGES at `5b690bcf` (SI-PD-001 only); independent delta review: PASS at `323aadb6` |
+| #311 | Deterministic Evidence Safety Gate + publication (PR-R3-06) | `323aadb6` | `9918580a` | 49133309018 pass | Three non-author records, each with its own scope (2) |
 
 (1) These reviews ran in a fresh context with no access to the author's reasoning, but the model is the same as the author's. They are recorded outside the repository and are not GitHub approvals. The owner can ask for an outside review of any of them.
+
+(2) #311 review records, one label each:
+- Personal Dot, [review 6320480316](https://github.com/levuanh2/memvid_baocaototnghiep/pull/311#pullrequestreview-6320480316): advisory REQUEST CHANGES at `5b690bcf` on base `5eae7956`. SI-PD-001 was its one blocking finding.
+- Unsigned delta review comment, [issuecomment-7675409659](https://github.com/levuanh2/memvid_baocaototnghiep/pull/311#issuecomment-7675409659): advisory technical PASS for SI-PD-001 at `323aadb6`, delta `87bbeca5..323aadb6` only, 10 offline function-level controls. It names no reviewer; it was not written by the author session.
+- Personal Dot, [review 6321096340](https://github.com/levuanh2/memvid_baocaototnghiep/pull/322#pullrequestreview-6321096340) on this docs PR: scoped post-merge component verification on tree `dd951c07`, three offline fixed-outcome checks. SI-PD-001 fixed. No Flask, HITL, SSE or full-suite run.
+
+None of these is a GitHub approval or a release approval. CI and the author's local runs are separate evidence, listed in [ROUND3-FINAL-ACCEPTANCE](ROUND3-FINAL-ACCEPTANCE.md).
 
 For #317 and #314/#315, the merged head differs from the reviewed head only by an `integ` merge. Each was checked with `git merge-tree`: the merged tree equals the automatic merge of the reviewed head and the integration base.
 

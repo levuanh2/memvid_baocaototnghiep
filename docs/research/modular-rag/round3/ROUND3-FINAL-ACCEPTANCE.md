@@ -4,16 +4,16 @@
 
 `main` stays at `dd3427e120c80552851236fbe23e99a039761371`. The last deployment GitHub records is for `main` `dd3427e1` on 2026-12-10, before Round 3 ended. No Round 3 push CI run had a deploy job ("Deploy script tests" is a test job).
 
-Each result below is one invocation on one named tree. Results from separate invocations are listed separately and never added up.
+Each result below is one invocation on one named tree, labelled with who ran it. Local runs are the author's evidence and were not rerun by a reviewer. Review records for #311 are listed in the ledger, note (2); none is a GitHub or release approval. Results from separate invocations are listed separately and never added up.
 
 ## Results on the final tree
 
 | Check | Where | Result |
 |---|---|---|
-| Full backend, one invocation, Redis 7 and PostgreSQL 16 running | local, tree `dd951c077fa5a49bfda65fbd90f0c56563f28cbc` | 4528 passed, 103 skipped, 7 xfailed, 0 failed (run on #311 head `323aadb6`, same tree) |
+| Full backend, one invocation, Redis 7 and PostgreSQL 16 running (author evidence) | local, tree `dd951c077fa5a49bfda65fbd90f0c56563f28cbc` | 4528 passed, 103 skipped, 7 xfailed, 0 failed (run on #311 head `323aadb6`, same tree) |
 | Least-privilege PostgreSQL 17 role contract | push CI [49133309018](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49133309018), job "Backend Integration Suite & Migrations" | 150 passed; PostgreSQL 17 restore drill 6 passed |
-| Real Redis service | push CI [49133309018](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49133309018) backend jobs (Redis 7 service), and locally in the full run | CI backend 4574 passed, 103 skipped, 7 xfailed (Redis 7 service); local full run had Redis 7 up |
-| Frontend vitest | local, same FE content | 316 files, 2473 passed (FE content identical to the final tree) |
+| Real Redis service | push CI [49133309018](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49133309018) backend jobs (Redis 7 service), and locally in the full run | Push CI on `9918580a`, job "Backend Integration Suite & Migrations": 4574 passed, 103 skipped, 7 xfailed with the Redis 7 service. The author's local run (row above) had Redis 7 up. |
+| Frontend vitest (author evidence) | local, same FE content | 316 files, 2473 passed (FE content identical to the final tree) |
 | Playwright on Chromium, Firefox, WebKit | push CI [49133309018](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49133309018): E2E Critical Flows, Fixture Smoke (Playwright, Firefox, WebKit) | E2E Critical Flows ran two Playwright invocations: 49 passed and 50 passed; Fixture Smoke Chromium 351 passed, 5 skipped; Firefox 350 passed, 5 skipped, 1 known failure; WebKit 350 passed, 5 skipped, 1 known failure (XB-4, below) |
 | `CI / required` and all 14 push jobs | push CI [49133309018](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49133309018) | 14 of 14 jobs passed, `CI / required` passed |
 
@@ -42,7 +42,7 @@ Rehearsal commit `206441369209a39ed1c6f1df1c801e568ca8f2aa`, tree `47d7587a345c8
 
 | | Rehearsal | Final |
 |---|---|---|
-| Backend | 4329 passed, 103 skipped, 2 xfailed | local 4528 passed, 103 skipped, 7 xfailed; CI (PR head, same tree) 4574 passed, 103 skipped, 7 xfailed |
+| Backend | 4329 passed, 103 skipped, 2 xfailed | Three separate invocations on tree `dd951c07`: author's local run on `323aadb6`, 4528 passed, 103 skipped, 7 xfailed; PR CI [49130227134](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49130227134) on `323aadb6`, 4574 passed, 103 skipped, 7 xfailed; push CI [49133309018](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49133309018) on `9918580a`, 4574 passed, 103 skipped, 7 xfailed |
 | Least-privilege PG | 150 passed | 150 passed (CI) |
 | FE | 2470 passed, 316 files | 2473 passed, 316 files |
 
