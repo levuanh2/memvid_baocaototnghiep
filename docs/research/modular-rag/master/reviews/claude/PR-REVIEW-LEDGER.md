@@ -8,6 +8,7 @@ One row per verdict. A verdict applies only to the exact head/base listed; a new
 | 2026-12-13 | #313 Round 4 prototype | `399124e4d720b545cffae11b6f7161bde1ae5382` | `9918580a12f42c095ad89358e33b65ac34862681` | Router, composition, verification, shadow (offline fixtures) | REQUEST_CHANGES | CL-R4-001..007: P1 ×2, P2 ×3, P3 ×2 | [ARCHITECTURE-FINDINGS.md](ARCHITECTURE-FINDINGS.md) |
 | 2026-12-13 | #313 delta | `1e9602a7fc47e6f506ea308ce2c6803286858b87` | `9918580a12f42c095ad89358e33b65ac34862681` | Canonical fixture adapter (107 tests OK) | REQUEST_CHANGES | CL-R4-003 partly addressed; CL-R4-001/002 open | [ARCHITECTURE-FINDINGS.md](ARCHITECTURE-FINDINGS.md#delta-at-1e9602a7fc47e6f506ea308ce2c6803286858b87-2026-12-13) |
 | 2026-12-13 | #320 delta | `3b3ab6913fc070380f6db09f8d53a01a7e7275b3` | `9918580a12f42c095ad89358e33b65ac34862681` | Master SPEC docs delta, serving contract | APPROVE (advisory) | CL-SPEC-001..011 resolved; residual CL-SPEC-012/013 P2, 014 P3 | [SPEC-REVIEW.md](SPEC-REVIEW.md#delta-review-at-3b3ab6913fc070380f6db09f8d53a01a7e7275b3-2026-12-13) |
+| 2026-12-13 | #320 delta | `2b968e6c15c11d67b69ab4ac00f652eca2a645aa` | `9918580a12f42c095ad89358e33b65ac34862681` | G as terminal outcome, backlog owners | APPROVE (advisory) | CL-SPEC-012/014 resolved; 013 P3 link the owner comment | [SPEC-REVIEW.md](SPEC-REVIEW.md#delta-review-at-2b968e6c15c11d67b69ab4ac00f652eca2a645aa-2026-12-13) |
 
 ## Owner records posted on GitHub
 

@@ -155,3 +155,15 @@ The earlier verdict does not carry over; this one applies only to `3b3ab691`.
 **CL-SPEC-013 · P2 · OD-R4-01..05 have no owner-authored GitHub record.** D1–D8 link to OWNER-DECISIONS; the OD-R4 rows cite no owner source. Agents received the decisions through separate chats, so GitHub has no record written by the owner. Fix: link an owner comment or owner-committed file once it exists, or state where the decisions were given. Only the owner can supply the record itself.
 
 **CL-SPEC-014 · P3 · The new backlog table has no owner column.** SEC-01, SEC-02 and SEC-04 read READY with no owner, so two agents could start the same task. Fix: add an owner column; my ownership proposal is in [ENGINEERING-SUPPORT](ENGINEERING-SUPPORT.md).
+
+---
+
+## Delta review at `2b968e6c15c11d67b69ab4ac00f652eca2a645aa` (2026-12-13)
+
+Head / base `2b968e6c` / `9918580a` (ancestor; all changes under `master/`). Delta `3b3ab691..2b968e6c`: ADAPTIVE-SERVING-CONTRACT, MASTER-SPEC, RESEARCH-PROTOCOL, TASK-QUEUE. Exact-head CI: CI / required, Security & Static and deploy-script tests green; code jobs skipped by path filter.
+
+**Verdict on this head: APPROVE (advisory COMMENT, not a formal approval).**
+
+- CL-SPEC-012: resolved. F-04, the contract and RESEARCH-PROTOCOL make G a terminal outcome after authorized, successful assessment; denied scope keeps INVALID_SCOPE/403 and is never G or abstention; timeout, cancel and internal retrieval errors have their own typed outcome and are never "assessed empty". R4-03 now carries CL-R4-001/002 as open acceptance items.
+- CL-SPEC-014: resolved. The backlog table has an owner column. Claude: SEC-04 (design and isolated checks only), SEC-03 (after SEC-04 design review), COR-02 (isolated fixture). SEC-01/02 are Dot Business's Draft #324.
+- CL-SPEC-013: the owner-authored record now exists as [#320 comment 7678461342](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#issuecomment-7678461342) (the owner's text, posted at the owner's request). Remaining P3: link it from the DECISION-LOG OD-R4 section.
