@@ -1,0 +1,38 @@
+{
+  "mode": "--runxfail; expected nonzero; no failures hidden",
+  "suites": [
+    {
+      "errors": "0",
+      "failures": "6",
+      "skipped": "0",
+      "tests": "6",
+      "time": "1.287"
+    }
+  ],
+  "cases": [
+    {
+      "id": "tests.test_codex_scoped_oracle::test_real_legacy_retriever_recalls_allowed_chunk[40]",
+      "failed": true
+    },
+    {
+      "id": "tests.test_codex_scoped_oracle::test_real_legacy_retriever_recalls_allowed_chunk[1000]",
+      "failed": true
+    },
+    {
+      "id": "tests.test_codex_races::test_invalidation_during_embedding_prevents_late_redis_write",
+      "failed": true
+    },
+    {
+      "id": "tests.test_codex_races::test_old_index_result_cannot_be_stored_in_new_bucket",
+      "failed": true
+    },
+    {
+      "id": "tests.test_codex_security_hitl::test_failed_scope_projection_cannot_reach_generator",
+      "failed": true
+    },
+    {
+      "id": "tests.test_codex_checkpoint_metrics::test_duplicate_result_ids_cannot_inflate_recall",
+      "failed": true
+    }
+  ]
+}

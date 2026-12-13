@@ -1,0 +1,364 @@
+{
+  "observed_at": "2026-12-13 Asia/Saigon; point-in-time, not continuous monitoring",
+  "integration_sha": "62673b2d1c5c4196e164e45b7d53291328bc8e33",
+  "exact_integration_runs": 0,
+  "round2_prs": [
+    {
+      "number": 285,
+      "title": "fix(rag): Round 2 PR-1a — evidence alignment, rerank status, versioned cache, fail-closed history, no per-query embedding probe",
+      "head_sha": "74b2be19dbcf677db30e7d257f4de990892ae844",
+      "base_sha": "0e0064a03682d54c2ece29a4d966692807c3c187",
+      "merge_sha": "2ee4ccf244a7267928c4e876ef0155b6419a401b",
+      "merged": true
+    },
+    {
+      "number": 286,
+      "title": "fix(eval): Round 2 PR-1b — honest run statuses, preflight gate, no aggregate on error, F1@K script",
+      "head_sha": "a8acf8c634b59dd47d10c85a403cbc949931b225",
+      "base_sha": "0e0064a03682d54c2ece29a4d966692807c3c187",
+      "merge_sha": "eabbe96dec201b113994d323520b03b9618b0df2",
+      "merged": true
+    },
+    {
+      "number": 287,
+      "title": "docs(audit): Round 2 — node_logs root cause, checkpoint lifecycle report (read-only, dry-run)",
+      "head_sha": "f6b7c0c8fd54420607c830df08db2c916b3135d6",
+      "base_sha": "0e0064a03682d54c2ece29a4d966692807c3c187",
+      "merge_sha": "f2b2425894de8932e9e5e28b73f582717ee971f8",
+      "merged": true
+    },
+    {
+      "number": 288,
+      "title": "feat(rag): Round 2 PR-2 — minimal module contracts (AuthorizedScope, EvidenceItem, EvidenceSet)",
+      "head_sha": "e59824326083c433a9f4eee11ee7937c998260e8",
+      "base_sha": "0e0064a03682d54c2ece29a4d966692807c3c187",
+      "merge_sha": "babb4f1df6b8382b5c54ed3d2d4d59aba4d4d08d",
+      "merged": true
+    },
+    {
+      "number": 289,
+      "title": "fix(rag): Round 2 PR-1c — Memory Tree relevance gate, scoped visible evidence, no duplicate generation",
+      "head_sha": "ed5a45d7903cd1d2811cce5f895130514b199d99",
+      "base_sha": "0e0064a03682d54c2ece29a4d966692807c3c187",
+      "merge_sha": "f35888ae94d4f91a5a4fe6a5c3327963cd38bbc5",
+      "merged": true
+    },
+    {
+      "number": 290,
+      "title": "ci: run CI on PRs into integ/modular-rag",
+      "head_sha": "9921c201bfefafb6ca8e5e68e6d2c556229a7420",
+      "base_sha": "dd3427e120c80552851236fbe23e99a039761371",
+      "merge_sha": "0e0064a03682d54c2ece29a4d966692807c3c187",
+      "merged": true
+    },
+    {
+      "number": 291,
+      "title": "feat(rag): PR-3 legacy adapters + flagged EvidenceSet projection (Round 2)",
+      "head_sha": "a5c5a7f6afa64a3e78e0316b5b85d00c0a26c24a",
+      "base_sha": "f35888ae94d4f91a5a4fe6a5c3327963cd38bbc5",
+      "merge_sha": "7c8a5f5db707e53adb6cdd286cde9bf5151e05e6",
+      "merged": true
+    },
+    {
+      "number": 292,
+      "title": "feat(eval): PR-4 graph DI seam + isolated GraphEvaluationAdapter (Round 2, stacked on #291)",
+      "head_sha": "210f2982a4f68ef928b361451f4cd9f499e41095",
+      "base_sha": "f35888ae94d4f91a5a4fe6a5c3327963cd38bbc5",
+      "merge_sha": "16ee8b84d74e0cb3c5367cd48da5ba094261a01c",
+      "merged": true
+    },
+    {
+      "number": 293,
+      "title": "docs(research): Round 1 Modular RAG audit into integ (docs only)",
+      "head_sha": "18602f02de33eed4e2bf8f56824f5ef95f6f46c7",
+      "base_sha": "f35888ae94d4f91a5a4fe6a5c3327963cd38bbc5",
+      "merge_sha": "18a6b662de76ecd0b057f5fdea3927d1bd2af593",
+      "merged": true
+    },
+    {
+      "number": 294,
+      "title": "docs(round2): Round 2 deliverables, ledger, reviews",
+      "head_sha": "096924cdc10c14375cd3474e8d79d7d5640c62f9",
+      "base_sha": "f35888ae94d4f91a5a4fe6a5c3327963cd38bbc5",
+      "merge_sha": "87048218ede1b64f6d14b46abc9387182be8ef6f",
+      "merged": true
+    },
+    {
+      "number": 295,
+      "title": "fix(eval): allow pinned bge-m3 .bin weights only in eval env (torch >= 2.6)",
+      "head_sha": "22a9680ad3eb8fe228e7126dab3a0c5c6753f734",
+      "base_sha": "87048218ede1b64f6d14b46abc9387182be8ef6f",
+      "merge_sha": "4c04c4427dfa581772e6fd47d9228a018887f841",
+      "merged": true
+    },
+    {
+      "number": 296,
+      "title": "docs(round2): ledger rows #294/#295 and final review files",
+      "head_sha": "cd42cb2d4ee7fb8ababb3c3c914d6822b247c76f",
+      "base_sha": "4c04c4427dfa581772e6fd47d9228a018887f841",
+      "merge_sha": "658b40b0fdab7320565dcad785ea8beeed7e735b",
+      "merged": true
+    },
+    {
+      "number": 297,
+      "title": "docs(round2): final progress and readiness at integ 658b40b0",
+      "head_sha": "c4ac5205b59e829e533adb870a02c855da791b96",
+      "base_sha": "658b40b0fdab7320565dcad785ea8beeed7e735b",
+      "merge_sha": "62673b2d1c5c4196e164e45b7d53291328bc8e33",
+      "merged": true
+    }
+  ],
+  "ci": [
+    {
+      "label": "runs-298",
+      "total": 1,
+      "items": [
+        {
+          "id": 49007235414,
+          "name": "CI",
+          "head_sha": "5a30d5967ffeb0503d7acca8843cdc5fe885b98f",
+          "event": "pull_request",
+          "status": "in_progress",
+          "conclusion": null
+        }
+      ]
+    },
+    {
+      "label": "runs-299",
+      "total": 1,
+      "items": [
+        {
+          "id": 49007237442,
+          "name": "CI",
+          "head_sha": "f961f59a7a58af037b6187f77235503e79646e24",
+          "event": "pull_request",
+          "status": "in_progress",
+          "conclusion": null
+        }
+      ]
+    },
+    {
+      "label": "jobs-295",
+      "total": 14,
+      "items": [
+        {
+          "id": 150709663978,
+          "name": "Security & Static Checks",
+          "head_sha": "22a9680ad3eb8fe228e7126dab3a0c5c6753f734",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 150709664182,
+          "name": "Detect Changed Paths",
+          "head_sha": "22a9680ad3eb8fe228e7126dab3a0c5c6753f734",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 150709664234,
+          "name": "Deploy script tests",
+          "head_sha": "22a9680ad3eb8fe228e7126dab3a0c5c6753f734",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 150709725238,
+          "name": "E2E Critical Flows (Playwright)",
+          "head_sha": "22a9680ad3eb8fe228e7126dab3a0c5c6753f734",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 150709725256,
+          "name": "Backend Unit & Contract Tests",
+          "head_sha": "22a9680ad3eb8fe228e7126dab3a0c5c6753f734",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 150709726228,
+          "name": "Frontend Tests (Node 22)",
+          "head_sha": "22a9680ad3eb8fe228e7126dab3a0c5c6753f734",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "id": 150709726368,
+          "name": "Fixture Smoke (WebKit)",
+          "head_sha": "22a9680ad3eb8fe228e7126dab3a0c5c6753f734",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "id": 150709726508,
+          "name": "Fixture Smoke (Playwright)",
+          "head_sha": "22a9680ad3eb8fe228e7126dab3a0c5c6753f734",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "id": 150709726569,
+          "name": "Docker Build Test",
+          "head_sha": "22a9680ad3eb8fe228e7126dab3a0c5c6753f734",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "id": 150709727175,
+          "name": "Frontend Production Build",
+          "head_sha": "22a9680ad3eb8fe228e7126dab3a0c5c6753f734",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "id": 150709727271,
+          "name": "Fixture Smoke (Firefox)",
+          "head_sha": "22a9680ad3eb8fe228e7126dab3a0c5c6753f734",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "id": 150709727453,
+          "name": "Docker Compose Run Test",
+          "head_sha": "22a9680ad3eb8fe228e7126dab3a0c5c6753f734",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "id": 150710416225,
+          "name": "Backend Integration Suite & Migrations",
+          "head_sha": "22a9680ad3eb8fe228e7126dab3a0c5c6753f734",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 150712771407,
+          "name": "CI / required",
+          "head_sha": "22a9680ad3eb8fe228e7126dab3a0c5c6753f734",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "label": "jobs-297",
+      "total": 14,
+      "items": [
+        {
+          "id": 150722288603,
+          "name": "Security & Static Checks",
+          "head_sha": "c4ac5205b59e829e533adb870a02c855da791b96",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 150722288842,
+          "name": "Detect Changed Paths",
+          "head_sha": "c4ac5205b59e829e533adb870a02c855da791b96",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 150722288865,
+          "name": "Deploy script tests",
+          "head_sha": "c4ac5205b59e829e533adb870a02c855da791b96",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 150722339582,
+          "name": "Fixture Smoke (Firefox)",
+          "head_sha": "c4ac5205b59e829e533adb870a02c855da791b96",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "id": 150722339745,
+          "name": "Backend Unit & Contract Tests",
+          "head_sha": "c4ac5205b59e829e533adb870a02c855da791b96",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "id": 150722339925,
+          "name": "Fixture Smoke (Playwright)",
+          "head_sha": "c4ac5205b59e829e533adb870a02c855da791b96",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "id": 150722339947,
+          "name": "E2E Critical Flows (Playwright)",
+          "head_sha": "c4ac5205b59e829e533adb870a02c855da791b96",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "id": 150722340122,
+          "name": "Frontend Tests (Node 22)",
+          "head_sha": "c4ac5205b59e829e533adb870a02c855da791b96",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "id": 150722340192,
+          "name": "Docker Build Test",
+          "head_sha": "c4ac5205b59e829e533adb870a02c855da791b96",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "id": 150722340426,
+          "name": "Frontend Production Build",
+          "head_sha": "c4ac5205b59e829e533adb870a02c855da791b96",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "id": 150722340566,
+          "name": "Fixture Smoke (WebKit)",
+          "head_sha": "c4ac5205b59e829e533adb870a02c855da791b96",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "id": 150722340586,
+          "name": "Backend Integration Suite & Migrations",
+          "head_sha": "c4ac5205b59e829e533adb870a02c855da791b96",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "id": 150722340901,
+          "name": "Docker Compose Run Test",
+          "head_sha": "c4ac5205b59e829e533adb870a02c855da791b96",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "id": 150723300176,
+          "name": "CI / required",
+          "head_sha": "c4ac5205b59e829e533adb870a02c855da791b96",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    }
+  ],
+  "write_attempts": [
+    {
+      "action": "ownership comment on #284",
+      "status": 403
+    },
+    {
+      "action": "REQUEST_CHANGES review on #299 @ f961f59a",
+      "status": 403
+    },
+    {
+      "action": "create QA Git blob",
+      "status": 403
+    }
+  ],
+  "git_push_dry_run": "no git credentials"
+}
