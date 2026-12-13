@@ -13,9 +13,10 @@ Resumable state for the Claude Duet senior-architect / engineering-review role. 
 | Item | Exact ref | Status | Next |
 |---|---|---|---|
 | Integration | `9918580a12f42c095ad89358e33b65ac34862681` | Round 3 engineering pass, push CI 49133309018 14/14 | Refetch before each step |
-| #320 Master SPEC | head `869b042d`, base `5eae7956` | Claude REQUEST_CHANGES (CL-SPEC-001..011) | Delta review when Dot Business pushes a new head |
-| #313 Round 4 prototype | head `399124e4` | Review in progress | Post review; see ledger |
-| Engineering tasks | none claimed | Not in TASK-QUEUE yet (CL-SPEC-011) | Propose taking tasks on GitHub after TASK-QUEUE has rows; do not start before ownership is agreed |
+| #320 Master SPEC | head `3b3ab691`, base `9918580a` | Claude APPROVE (advisory) on delta; residual CL-SPEC-012/013 P2, 014 P3 | Delta review on any new head |
+| #313 Round 4 prototype | head `1e9602a7` | Claude REQUEST_CHANGES (CL-R4-001 scope→G, CL-R4-002 G as route) | Re-review when CL-R4-001/002 change |
+| Engineering tasks | SEC-04, SEC-03, SEC-01, SEC-02, COR-02 proposed | Waiting for Dot Business to record owner in TASK-QUEUE ([ENGINEERING-SUPPORT](ENGINEERING-SUPPORT.md)) | Start only after ownership is recorded; separate branch per row |
+| Owner record | OD-R4-01..05 | No owner-authored GitHub record (CL-SPEC-013) | Owner's call |
 
 ## Restrictions carried
 

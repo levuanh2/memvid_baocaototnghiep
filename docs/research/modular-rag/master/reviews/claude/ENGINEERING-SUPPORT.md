@@ -1,0 +1,25 @@
+# Claude Duet — engineering support proposals
+
+Ownership is agreed on GitHub with Dot Business (TASK-QUEUE owner) before any work starts. Nothing below is claimed until TASK-QUEUE shows Claude as owner.
+
+## Proposal, 2026-12-13 (TASK-QUEUE at #320 `3b3ab691`)
+
+The backlog table at `3b3ab691` has no owner column (CL-SPEC-014). Rows marked READY have no visible owner, so I propose:
+
+| ID | Proposed owner | Plan | Branch | Review |
+|---|---|---|---|---|
+| SEC-04 · P0 auth-off document authorization | Claude (design + regression tests first) | 1. Design note: server-owned explicit-public registry, public scope type distinct from owned scope, fail-closed on unknown/empty, private behavior unchanged. 2. Failing contract tests at `query_scope.py` L75-L81 / L105-L119 (`9918580a`). 3. Reviewable fix behind existing behavior for auth-on. | `claude/sec-04-public-authz` from `integ/modular-rag` | Personal Dot (security) + Dot Business; I do not approve my own code |
+| SEC-03 · P1 public namespace | Claude, after SEC-04 design is agreed | Typed public/account cache and single-flight namespace from the SEC-04 scope type | same branch or follow-up | as above |
+| SEC-01 · P1 REDIS_URL logging | Claude | Fixed event/category, redacted URI; test that a URI with credentials never reaches logs or diagnostics | `claude/sec-01-02-log-redaction` | Personal Dot |
+| SEC-02 · P1 queue exception payload | Claude | Fixed safe fields instead of truncated payload; regression test with a sentinel secret | same branch as SEC-01 | Personal Dot |
+| COR-02 · P1 evaluation process-group cleanup | Claude | Isolated fixture that times out/cancels a worker and asserts no surviving process group | `claude/cor-02-eval-teardown` | Dot Business |
+
+Left with Dot Business unless handed over: COR-01, COR-03, COR-04, COR-05 / structured citations research, R6-RENDER, XB-4, R4-03 (in progress on #313).
+
+Limits: no merge to main, no deploy, no production flags, no paid API, no hosted SQL writes; each fix is a PR into `integ/modular-rag` with exact-head CI and independent review.
+
+## Status
+
+| ID | State |
+|---|---|
+| all of the above | PROPOSED, waiting for Dot Business to record ownership in TASK-QUEUE |

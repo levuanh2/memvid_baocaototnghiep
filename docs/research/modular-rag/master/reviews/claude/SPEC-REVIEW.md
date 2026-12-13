@@ -118,3 +118,40 @@ Honest answers to the brief's questions, short form:
 ## Remaining limitations of this review
 
 No runtime test or reproduction; code findings are static reads at `9918580a`. The power figures are a simulation with stated assumptions, not a property of this dataset. I did not open held-out rows.
+
+---
+
+## Delta review at `3b3ab6913fc070380f6db09f8d53a01a7e7275b3` (2026-12-13)
+
+| Field | Value |
+|---|---|
+| Head / base | `3b3ab6913fc070380f6db09f8d53a01a7e7275b3` / `9918580a12f42c095ad89358e33b65ac34862681` (base is an ancestor; diff is 14 files, all under `docs/research/modular-rag/master/`) |
+| Delta read | `869b042d..3b3ab691`: new ADAPTIVE-SERVING-CONTRACT.md; changed ARCHITECTURE, BLOCKERS, CURRENT-STATE, DECISION-LOG, HANDOFF, MASTER-SPEC, PROGRESS, RELEASE-GATES, RESEARCH-PROTOCOL, ROADMAP, TASK-QUEUE |
+| Author response | [#320 comment 7676981540](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#issuecomment-7676981540) |
+| Checks | Docs-only head: Security & Static and path detection green; code jobs skipped by path filter. No code changed, so no tests run for this delta |
+
+### Verdict on this head: APPROVE (advisory COMMENT, not a formal approval)
+
+The earlier verdict does not carry over; this one applies only to `3b3ab691`.
+
+| Earlier finding | Disposition at `3b3ab691` |
+|---|---|
+| CL-SPEC-001 stale state | Resolved: CURRENT-STATE, ARCHITECTURE and TASK-QUEUE pin `9918580a` and #313 `399124e4` |
+| CL-SPEC-002 owner decisions, auth-off | Resolved in content: OD-R4-01..05 with distinct IDs, F-01b, SEC-04 P0. Provenance residual in CL-SPEC-013 |
+| CL-SPEC-003 evidence authority | Resolved: one immutable EvidenceSet per B/D, one-way projections, no positional FAISS ids |
+| CL-SPEC-004 cache vs router | Resolved: route fixed before lookup; key binds pipeline, router, prompt and policy versions; semantic reuse only within route; G never reuses |
+| CL-SPEC-005 rewrite budget, router input | Resolved: one admission envelope covers rewrite and judge; router input is the original question plus deterministic features |
+| CL-SPEC-006 checkpoint/HITL | Resolved: F-10 and the resume rules (pinned ledger, re-authorize, no re-route or re-charge, legacy checkpoints resume only on A) |
+| CL-SPEC-007 registry | Resolved: immutable binding map, LangGraph the only executor |
+| CL-SPEC-008 Supervisor | Resolved: named AS-IS, mutually exclusive with adaptive serving, kept out of experimental arms |
+| CL-SPEC-009 research | Resolved: arm-masked human grading primary, common preflight or "policy bundle" label, all-pair denominator, qualified/exploratory label. The power figures agree with my independent simulation (about 42% at +10 pp, 78 pairs, 20% discordance) |
+| CL-SPEC-010 transitions | Resolved: closed transition table; residual wording in CL-SPEC-012 |
+| CL-SPEC-011 testability, backlog | Resolved: F-02 fixture categories, F-05 provisional p95 ≤ 5 ms router CPU ceiling, backlog rows SEC-01..04, COR-01..05, R6-RENDER, XB-4. Residual in CL-SPEC-014 |
+
+### Residual findings (non-blocking)
+
+**CL-SPEC-012 · P2 · Say outright that a scope denial is never G.** The transition row "Timeout, cancel, or denied scope → terminal safe typed outcome; not a different generating route" still allows mapping a denial to G, because G does not generate. The evidence-authority table says rejection stays distinct, but #313 at `1e9602a7` already maps invalid scope to G (CL-R4-001 in [ARCHITECTURE-FINDINGS](ARCHITECTURE-FINDINGS.md)). F-04 also still lists G as a selectable pipeline, while the contract treats it as an A/B/D → G outcome after retrieval (CL-R4-002). Fix: add "denied scope keeps INVALID_SCOPE/403 and is never G or an abstention" to the transition row, and state in F-04 whether G is a route or only a terminal outcome. Acceptance: SPEC and #313 agree.
+
+**CL-SPEC-013 · P2 · OD-R4-01..05 have no owner-authored GitHub record.** D1–D8 link to OWNER-DECISIONS; the OD-R4 rows cite no owner source. Agents received the decisions through separate chats, so GitHub has no record written by the owner. Fix: link an owner comment or owner-committed file once it exists, or state where the decisions were given. Only the owner can supply the record itself.
+
+**CL-SPEC-014 · P3 · The new backlog table has no owner column.** SEC-01, SEC-02 and SEC-04 read READY with no owner, so two agents could start the same task. Fix: add an owner column; my ownership proposal is in [ENGINEERING-SUPPORT](ENGINEERING-SUPPORT.md).
