@@ -66,6 +66,48 @@ class QueryFeaturesTests(unittest.TestCase):
                 self.assertTrue(extract_features(text).multi_intent)
                 self.assertEqual(choose_route(extract_features(text), selected_source_count=1).pipeline_id, "A")
 
+    def test_accent_folding_does_not_treat_non_negative_homographs_as_negation(self) -> None:
+        for query in (
+            "Áp dụng quy trình vào lúc nào?",
+            "Dung dịch được dùng bao nhiêu lít?",
+            "Nội dung đúng là gì?",
+            "Ap dung quy trinh vao khi nao?",
+        ):
+            features = extract_features(query)
+            self.assertFalse(features.negated, query)
+        for query in (
+            "Dung tom luoc file nay", "Dung tóm lược file này",
+            "Đừng tóm tắt file này", "Đừng tóm tắt file này",
+        ):
+            self.assertTrue(extract_features(query).negated, query)
+
+    def test_direct_selected_source_summary_questions(self) -> None:
+        for query in (
+            "Tài liệu này nói về điều gì?",
+            "Các ý chính trong bài giảng này là gì?",
+            "Nội dung chính của nguồn này là gì?",
+            "Hãy tóm tắt nguồn đã chọn.",
+        ):
+            features = extract_features(query)
+            self.assertEqual(features.intent, Intent.SUMMARY, query)
+            self.assertFalse(features.multi_intent, query)
+            self.assertEqual(choose_route(features, selected_source_count=1).pipeline_id, "D", query)
+            self.assertEqual(choose_route(features, selected_source_count=2).pipeline_id, "A", query)
+
+    def test_summary_scope_and_compound_request_guards(self) -> None:
+        for query in (
+            "Tóm tắt chương trình nghiên cứu về sao Hỏa.",
+            "Mô tả nguồn gốc của phong trào [fixture].",
+            "Tóm tắt tài liệu này và cho biết hệ số an toàn là gì.",
+            "Đừng tóm tắt tài liệu đã chọn.",
+            "Khác biệt giữa phương án X và Y là gì?",
+            "Các bước triển khai mô hình thử nghiệm là gì?",
+            "Chi phí bao nhiêu và sẽ triển khai ra sao?",
+            "Thiết bị tiêu tốn bao nhiêu điện và tiết kiệm bao nhiêu nước?",
+        ):
+            features = extract_features(query)
+            self.assertEqual(choose_route(features, selected_source_count=1).pipeline_id, "A", query)
+
     def test_numbered_entities_and_source_signals_are_conservative(self) -> None:
         for text, count in (
             ("Chương 1 và 2 khác nhau thế nào?", 2),

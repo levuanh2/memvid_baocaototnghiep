@@ -11,20 +11,20 @@ from enum import StrEnum
 from time import perf_counter
 from typing import TypeVar
 
-ROUTER_VERSION = "r4-shadow-v0"
+ROUTER_VERSION = "r4-shadow-v0.1"
 
 _PATTERNS = {
     key: re.compile(r"\b(?:" + phrase + r")\b")
     for key, phrase in {
-        "summary": r"tom tat|tom luoc|tong quan|y chinh|summari[sz]e|summary|overview",
+        "summary": r"tom tat|tom luoc|tong quan|y chinh|noi dung chinh|diem chinh|gioi thieu khai quat|summari[sz]e|summary|overview",
         "definition": r"la gi|dinh nghia|khai niem|define|what (?:is|are)",
         "factoid": r"o dau|khi nao|nam nao|nguoi nao|which|who|where|when",
-        "explanation": r"vi sao|tai sao|giai thich|nhu the nao|co che|why|explain|how",
-        "comparison": r"so sanh|khac nhau|giong nhau|phan biet|compare|versus|vs|difference",
+        "explanation": r"vi sao|tai sao|giai thich|nhu the nao|co che|^cac buoc|why|explain|how",
+        "comparison": r"so sanh|khac nhau|khac biet|giong nhau|phan biet|compare|versus|vs|difference",
         "numerical": r"bao nhieu|may phan tram|ti le|ty le|so luong|how (?:many|much)|percentage",
         "followup": r"^(?:(?:the (?:thi|con|neu)|vay|con|and|what about|how about)\b)|(?:no|dieu do|cai do|it|that) thi sao",
-        "source": r"tai lieu|van ban|bai bao|bao cao|tep|file|document|paper|report|phan|chuong|muc|chapter|section|doan van|passage",
-        "negated": r"dung|khong (?:can|duoc|muon|phai|tom tat|tom luoc|giai thich|so sanh)|do not|don t|not (?:summari[sz]e|explain|compare)|without",
+        "source": r"tai lieu|van ban|bai bao|bao cao|tep|file|document|paper|report|bai giang|nguon (?:nay|da chon)|phan|chuong(?! trinh\b)|muc|chapter|section|doan van|passage",
+        "negated": r"khong (?:can|duoc|muon|phai|tom tat|tom luoc|giai thich|so sanh)|do not|don t|not (?:summari[sz]e|explain|compare)|without",
         "multiple_sources": r"ca hai tai lieu|hai tai lieu|nhieu tai lieu|cac tai lieu|tat ca tai lieu|nhieu nguon|cac nguon|both (?:files|documents|sources)|multiple (?:files|documents|sources)|all (?:files|documents|sources)",
         "explicit_ambiguity": r"khong ro|khong chac|nao do|something|not sure",
         "additional_request": r"dong thoi|sau do|ngoai ra|va cho biet|va phan tich|also|then|as well as|and tell me",
@@ -40,6 +40,21 @@ _REFERENCE_KINDS = {
     "file": "tep",
 }
 _QUESTION_MARKS = re.compile(r"\?+")
+_DEICTIC_SOURCE = r"(?:tai lieu|van ban|bao cao|tep|file|bai giang|nguon) (?:nay|da chon)"
+_SUMMARY_TOPIC_QUESTION = re.compile(_DEICTIC_SOURCE + r" noi ve (?:gi|dieu gi)")
+_SUMMARY_DEFINITION_FRAME = re.compile(
+    r"(?:(?:cac )?(?:y chinh|noi dung chinh|diem chinh) (?:cua |trong )?|tong quan (?:ve |cua )?)"
+    + _DEICTIC_SOURCE + r" la gi"
+)
+_ACCENTED_IMPERATIVE_NEGATION = re.compile(r"\bđừng\b")
+_BARE_IMPERATIVE = re.compile(r"^\W*dung\b")
+_COMPOUND_INTERROGATIVES = re.compile(
+    r"\b(?:bao nhieu|bao lau|khi nao|o dau|la gi)\b.*?\b(?:va|con|and)\b"
+    r".*?\b(?:bao nhieu|bao lau|khi nao|o dau|la gi|ra sao|nhu the nao)\b"
+)
+_UNACCENTED_IMPERATIVE_NEGATION = re.compile(
+    r"^dung (?:co )?(?:tom tat|tom luoc|giai thich|so sanh|phan tich|viet|doc|liet ke)\b"
+)
 
 
 class Intent(StrEnum):
@@ -118,10 +133,24 @@ def _refs(text: str) -> int:
 
 def _intent_signals(normalized: str, original: str) -> set[Intent]:
     signals = {intent for intent in Intent if intent != Intent.UNKNOWN and _matched(intent, normalized)}
+    if _SUMMARY_TOPIC_QUESTION.fullmatch(normalized) or _SUMMARY_DEFINITION_FRAME.fullmatch(normalized):
+        # A definition-shaped suffix in a direct summary question is not a second task.
+        signals.add(Intent.SUMMARY)
+        signals.discard(Intent.DEFINITION)
     # Keep the uppercase acronym AI distinct from Vietnamese "ai" (who).
     if _VIETNAMESE_WHO.search(unicodedata.normalize("NFKC", original)):
         signals.add(Intent.FACTOID)
     return signals
+
+
+def _negated(normalized: str, original: str) -> bool:
+    # Accent folding alone conflates "đừng" with dùng, dụng, đúng and dung.
+    original = unicodedata.normalize("NFC", original).casefold()
+    return (
+        _matched("negated", normalized)
+        or bool(_ACCENTED_IMPERATIVE_NEGATION.search(original))
+        or bool(_BARE_IMPERATIVE.match(original) and _UNACCENTED_IMPERATIVE_NEGATION.search(normalized))
+    )
 
 
 def extract_features(query: str, *, rewritten_query: str | None = None) -> QueryFeatures:
@@ -131,14 +160,15 @@ def extract_features(query: str, *, rewritten_query: str | None = None) -> Query
     rewrite = _fold(rewritten_query or "")
     resolved = followup and bool(rewrite and rewrite != original and not _matched("followup", rewrite))
     effective = rewrite if resolved else original
-    signals = _intent_signals(effective, (rewritten_query or "") if resolved else query)
+    effective_query = (rewritten_query or "") if resolved else query
+    signals = _intent_signals(effective, effective_query)
     if resolved:
         signals.update(_intent_signals(original, query))
     # Numerical phrases are more specific than a co-occurring generic factoid.
     if Intent.NUMERICAL in signals:
         signals.discard(Intent.FACTOID)
         # "How many/much" is numerical rather than explanatory.
-        if not re.search(r"\b(why|explain|vi sao|tai sao|giai thich|nhu the nao|co che)\b", effective):
+        if not re.search(r"\b(why|explain|vi sao|tai sao|giai thich|nhu the nao|co che)\b", effective) and not effective.startswith("cac buoc "):
             signals.discard(Intent.EXPLANATION)
     ordering = (
         Intent.COMPARISON, Intent.SUMMARY, Intent.DEFINITION,
@@ -147,7 +177,8 @@ def extract_features(query: str, *, rewritten_query: str | None = None) -> Query
     intent = next((value for value in ordering if value in signals), Intent.UNKNOWN)
     token_count = len(effective.split())
     composite = len(signals) > 1 or any(
-        _matched("additional_request", text) for text in (original, effective)
+        _matched("additional_request", text) or _COMPOUND_INTERROGATIVES.search(text)
+        for text in (original, effective)
     ) or len(_QUESTION_MARKS.findall(unicodedata.normalize("NFKC", query))) > 1
     return QueryFeatures(
         intent=intent,
@@ -156,7 +187,7 @@ def extract_features(query: str, *, rewritten_query: str | None = None) -> Query
         followup=followup,
         rewrite_resolved=resolved,
         ambiguous=token_count < 2 or _matched("explicit_ambiguity", effective) or (followup and not resolved),
-        negated=any(_matched("negated", text) for text in (original, effective)),
+        negated=_negated(original, query) or _negated(effective, effective_query),
         multi_intent=composite,
         entity_signal_count=max(_refs(original), _refs(effective)),
         multiple_sources=any(_matched("multiple_sources", text) for text in (original, effective)),

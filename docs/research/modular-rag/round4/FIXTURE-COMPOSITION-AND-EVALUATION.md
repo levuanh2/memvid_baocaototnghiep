@@ -58,3 +58,7 @@ One local run (Python 3.12.16, 30 warm repeats) measured per-decision p50/p95 of
 These are indicative host-local timings including measurement overhead, with no retrieval,
 generation or serving. This is neither a model benchmark nor evidence of quality improvement.
 Keep this draft out of the Round 3 release and keep the production router unchanged.
+
+The numbers above record the original v0 baseline. See the
+[development disagreement audit](DEVELOPMENT-ROUTE-DISAGREEMENT-AUDIT.md)
+for v0.1, unchanged-label comparisons, and the individual adjudications.
