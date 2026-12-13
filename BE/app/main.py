@@ -2099,6 +2099,21 @@ def _attach_evidence(payload: dict, out: dict, max_chunks: int = 12) -> None:
             payload["chunks"] = ev
 
 
+def _evidence_citation_parity(payload: dict, out: dict, had_sources: bool, had_chunks: bool) -> None:
+    """PR-R3-05 shadow check (RAG_EVIDENCE_SET=1 + RAG_EVIDENCE_PARITY=1): the citations
+    `_attach_evidence` just put in the payload must match, and stay inside, the graph's
+    EvidenceSet. Records a code in `out["evidence_parity"]`; never changes the payload."""
+    try:
+        from app.graphs import evidence_parity
+        parity = evidence_parity.citation(payload, out, had_sources=had_sources,
+                                          had_chunks=had_chunks)
+        if parity is not None:
+            out["evidence_parity"] = parity
+    except Exception as exc:  # a shadow check must never fail the answer
+        logging.getLogger(__name__).warning("evidence_parity_failed stage=citation exception=%s",
+                                            type(exc).__name__)
+
+
 def _conversation_enabled() -> bool:
     """Feature gate for the Conversation Context Layer (default OFF)."""
     try:
@@ -2187,10 +2202,12 @@ def _finalize_query_job(jid: str, session_id: str, question: str, out: dict,
     if not has_ans and not has_err:
         payload["error"] = out.get("error") or "Unknown error"
     if has_ans:
+        _had_sources, _had_chunks = bool(payload.get("sources")), bool(payload.get("chunks"))
         try:
             _attach_evidence(payload, out)
         except Exception:
             pass
+        _evidence_citation_parity(payload, out, _had_sources, _had_chunks)
     status = int(out.get("status_code") or 200)
     result_obj = {"payload": payload, "status": status}
 
