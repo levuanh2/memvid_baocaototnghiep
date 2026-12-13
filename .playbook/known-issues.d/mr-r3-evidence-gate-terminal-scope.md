@@ -18,7 +18,7 @@ has neither marker and stays a separate 200 outcome.
 
 **Tests:** `BE/tests/test_mr_r3_evidence_gate_terminal_scope.py`, in both flag modes: the
 gate verdict, Finalize and the stored job result, `_query_delivery_result`, and the route
-contract `/query` → `/query-status` and `/query-stream` with auth on. They also check that no
+contract `/query` → `/query-status`, `/query-stream` and `/api/jobs/<id>` with auth on. They also check that no
 answer, citation, snippet or foreign stem is published and that nothing enters the cache or
 history. With the fix reverted, three of them fail.
 

@@ -180,6 +180,10 @@ def test_route_keeps_the_scope_rejection_on_status_and_stream(client, monkeypatc
     assert not [e for e in events if e.get("type") == "token"]
     results += [e["result"] for e in events if e.get("type") == "status"]
     assert len(results) == 2, body
+    # The shared job API reads the same stored row.
+    rj = client.get(f"/api/jobs/{jid}")
+    assert rj.status_code == 200, rj.get_json()
+    results.append(rj.get_json()["result"])
     for result in results:
         dumped = json.dumps(result, ensure_ascii=False)
         assert result["status"] == 403, result
