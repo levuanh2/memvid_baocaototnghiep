@@ -16,6 +16,7 @@ from langgraph.graph import END, StateGraph
 from app.graphs.logger import _Timer, ctx_submit, log_node_event
 from app.graphs import local_trace as _local_trace
 from app.graphs.rag_adapters import HybridRetrieverAdapter, LegacyRerankerAdapter, LegacyMemoryAnswer
+from app.graphs import evidence_gate as _evidence_gate
 from app.domains.auth import query_scope as _query_scope
 from app.graphs.sqlite_checkpointer import sqlite_saver_from_path
 from app.graphs.state import QueryState
@@ -136,6 +137,17 @@ class _LateBoundCacheFacade:
 
     def __getattr__(self, name: str) -> Any:
         return getattr(llm_cache, name)
+
+
+def _gate_data_version(cache_facade: Any, cache_scope: str) -> Any:
+    """PR-R3-06: index version + cache epoch (PR-R3-07 `data_version`) for the evidence
+    gate's STALE_EVIDENCE check; None when it cannot be read (the gate then cannot decide
+    and never reports STALE_EVIDENCE). Called only with RAG_EVIDENCE_GATE=1."""
+    try:
+        dv = getattr(cache_facade, "data_version", None) or llm_cache.data_version
+        return dv(cache_scope)
+    except Exception:
+        return None
 
 
 def build_query_graph(
@@ -391,6 +403,11 @@ def build_query_graph(
             # ở RetrieveFAISS (nơi áp được filter); memory tree chỉ lọc theo nguồn.
             if state.get("category") or state.get("language"):
                 return {**state, "progress": 15, "current_node": "RetrieveMemory", "error": None}
+            # PR-R3-06: data version read BEFORE the Memory Tree reads its evidence.
+            mem_gate_patch = {}
+            if _evidence_gate.enabled():
+                mem_gate_patch["index_version_at_retrieval"] = _gate_data_version(
+                    cache_facade, state.get("cache_scope") or "public")
 
             # Ch\u1ea1y memory tree v\u1edbi timeout ri\u00eang \u2014 n\u1ebfu v\u01b0\u1ee3t th\u00ec fallback FAISS
             def _query_mem():
@@ -451,7 +468,7 @@ def build_query_graph(
                         "retrieved_stems": stems,
                         "retrieved_sources": list(dict.fromkeys(s for s in stems if s)),
                     }
-                return {**state, "payload": mem_result, "status_code": 200, **ev_patch,
+                return {**state, "payload": mem_result, "status_code": 200, **ev_patch, **mem_gate_patch,
                         "retrieved_chunk_ids": list(mem_result.get("evidence_chunk_ids") or []),
                         "runtime_path": "memory_tree", "done": True, "progress": 15, "current_node": "RetrieveMemory"}
 
@@ -478,6 +495,7 @@ def build_query_graph(
                 or state["q"]
             )
             cache_scope = state.get("cache_scope") or "public"  # Phase E: user-scoped retrieval cache
+            _ret_versions: list = []  # PR-R3-06: the version this retrieval read
 
             def _do_hybrid_retrieve():
                 # Tier 3: retrieval cache (Redis, fail-open) — key theo retrieve_q tại
@@ -490,6 +508,7 @@ def build_query_graph(
                     ret_version = _dv(cache_scope)
                 except Exception:
                     ret_version = None   # unknown version: no cache read, no cache write
+                _ret_versions.append(ret_version)
                 cached = retrieval_cache_get(
                     retrieve_q, selected_sources, RETRIEVE_TOP_K, f_category, f_language, cache_scope,
                     ret_version,
@@ -563,8 +582,13 @@ def build_query_graph(
                     sources_seen.append(stem)
 
             log_sink(state["job_id"], "RetrieveFAISS", "ok", t.ms(), {"chunks": len(chunks_with_citation)})
+            gate_patch = {}
+            if _evidence_gate.enabled():
+                # PR-R3-06: Finalize compares this with the live version (STALE_EVIDENCE).
+                gate_patch["index_version_at_retrieval"] = _ret_versions[-1] if _ret_versions else None
             return {
                 **state,
+                **gate_patch,
                 "retrieved_chunks": chunks_with_citation,
                 "retrieved_chunk_ids": chunk_ids,
                 "retrieved_stems": chunk_stems,
@@ -978,7 +1002,16 @@ def build_query_graph(
                 cache_facade.METRICS["write_skipped_empty"] += 1
                 cache_facade.logger.info("[cache] event=cache_write_skipped_empty_answer q=%r", str(state.get("q", ""))[:80])
         log_sink(state["job_id"], "Finalize", "ok", 0.0)
-        return {**state, "progress": 100, "current_node": "Finalize"}
+        out = {**state, "progress": 100, "current_node": "Finalize"}
+        if _evidence_gate.enabled():
+            # PR-R3-06: record the gate's verdict as codes only. It changes nothing above
+            # (cache write, payload); /query applies it to the payload it shows.
+            cache_scope = state.get("cache_scope") or "public"
+            gate = _evidence_gate.evaluate_query_state(
+                state, payload, auth_enabled=_auth_required() or cache_scope != "public",
+                live_index_version=lambda: _gate_data_version(cache_facade, cache_scope))
+            out["evidence_gate"] = gate.to_state()
+        return out
 
     def error_handler_node(state: dict) -> dict:
         """Dịch lỗi kỹ thuật sang thông điệp cho người dùng, THEO MÃ chứ không theo chuỗi.

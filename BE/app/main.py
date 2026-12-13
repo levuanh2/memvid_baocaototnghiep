@@ -630,11 +630,19 @@ def _sf_nonempty(cached: Optional[dict]) -> bool:
 def _finalize_from_cache(jid: str, session_id: str, question: str, cached: dict,
                          *, source_ids: Optional[list] = None,
                          source_context_hash: Optional[str] = None,
-                         user_id: Optional[str] = None, enforce_owner: bool = False) -> None:
+                         user_id: Optional[str] = None, enforce_owner: bool = False,
+                         authorized_scope: Optional[dict] = None,
+                         cache_scope: str = "public") -> None:
     """Mark a follower job done using the leader's cached result. Atomic done+result
     (mirrors _finalize_query_job) — never sets done without the payload."""
     payload = cached.get("payload") if isinstance(cached, dict) else None
     payload = dict(payload) if isinstance(payload, dict) else {}
+    if (payload.get("answer") or "").strip():
+        # PR-R3-06: the follower serves a cached answer; the gate sees it as one.
+        _apply_evidence_gate(payload, {
+            "runtime_path": "cache", "authorized_scope": authorized_scope,
+            "cache_scope": cache_scope, "retrieved_chunks": [], "retrieved_sources": [],
+            "evaluation_provenance": cached.get("evaluation_provenance") if isinstance(cached, dict) else None})
     status = int(cached.get("status") or 200) if isinstance(cached, dict) else 200
     result_obj = {"payload": payload, "status": status}
     with query_jobs_lock:
@@ -674,7 +682,7 @@ def _single_flight_try(jid: str, question: str, sources: list, use_mem: bool,
                        category: Optional[str], language: Optional[str],
                        session_id: str, *, user_id: Optional[str] = None,
                        enforce_owner: bool = False, cache_scope: str = "public",
-                       release_for_wait=None) -> dict:
+                       release_for_wait=None, authorized_scope: Optional[dict] = None) -> dict:
     """Decide leader/follower/bypass for one query job. Returns:
       {"served": True}                    -> follower finalized from cache (skip graph)
       {"served": False, "lock": (k, tok)} -> leader (run graph, release lock after)
@@ -740,7 +748,7 @@ def _single_flight_try(jid: str, question: str, sources: list, use_mem: bool,
         _SF_METRICS["follower_hit"] += 1
         _SF_METRICS["dup_avoided"] += 1
         _sf_log("singleflight_follower_cache_hit", kind="warm")
-        _finalize_from_cache(jid, session_id, question, cached, source_ids=sources, source_context_hash=_sf_sch, user_id=user_id, enforce_owner=enforce_owner)
+        _finalize_from_cache(jid, session_id, question, cached, source_ids=sources, source_context_hash=_sf_sch, user_id=user_id, enforce_owner=enforce_owner, authorized_scope=authorized_scope, cache_scope=cache_scope)
         return {"served": True}
 
     token = uuid.uuid4().hex
@@ -774,7 +782,7 @@ def _single_flight_try(jid: str, question: str, sources: list, use_mem: bool,
             _SF_METRICS["follower_hit"] += 1
             _SF_METRICS["dup_avoided"] += 1
             _sf_log("singleflight_follower_cache_hit", kind="leader")
-            _finalize_from_cache(jid, session_id, question, cached, source_ids=sources, source_context_hash=_sf_sch, user_id=user_id, enforce_owner=enforce_owner)
+            _finalize_from_cache(jid, session_id, question, cached, source_ids=sources, source_context_hash=_sf_sch, user_id=user_id, enforce_owner=enforce_owner, authorized_scope=authorized_scope, cache_scope=cache_scope)
             return {"served": True}
         # Leader vanished (errored/released) without a cached answer → fail open early,
         # but re-check cache once to close the write-then-release race.
@@ -789,7 +797,7 @@ def _single_flight_try(jid: str, question: str, sources: list, use_mem: bool,
                 _SF_METRICS["follower_hit"] += 1
                 _SF_METRICS["dup_avoided"] += 1
                 _sf_log("singleflight_follower_cache_hit", kind="leader_race")
-                _finalize_from_cache(jid, session_id, question, cached, source_ids=sources, source_context_hash=_sf_sch, user_id=user_id, enforce_owner=enforce_owner)
+                _finalize_from_cache(jid, session_id, question, cached, source_ids=sources, source_context_hash=_sf_sch, user_id=user_id, enforce_owner=enforce_owner, authorized_scope=authorized_scope, cache_scope=cache_scope)
                 return {"served": True}
             break
 
@@ -2174,6 +2182,44 @@ def _attach_evidence(payload: dict, out: dict, max_chunks: int = 12) -> None:
             payload["chunks"] = ev
 
 
+def _apply_evidence_gate(payload: dict, state: dict) -> None:
+    """PR-R3-06 (RAG_EVIDENCE_GATE=1, default off): show evidence only under
+    VERIFIED_PROVENANCE, add `evidence_status`, label Memory Tree answers.
+
+    Flag off: returns before touching the payload, so it stays byte-identical. The gate
+    re-checks the final payload (which now carries `chunks`) and keeps the stricter of
+    that result and the one Finalize recorded. Any error, here or in the gate, withholds
+    the evidence (status INVALID_SCOPE, as inside the gate) and never fails the job.
+    """
+    if (os.getenv("RAG_EVIDENCE_GATE", "0") or "").strip() != "1" or not isinstance(payload, dict):
+        return
+    try:
+        from app.graphs import evidence_gate
+        st = state if isinstance(state, dict) else {}
+        cache_scope = st.get("cache_scope") or "public"
+        evidence_gate.apply_to_payload(
+            payload, st,
+            auth_enabled=bool(_auth_protect_enabled()) or cache_scope != "public",
+            live_index_version=lambda: _gate_live_data_version(cache_scope))
+    except Exception as exc:  # noqa: BLE001 - fail closed, never fail the answer
+        logging.warning("evidence_gate_error stage=payload exception=%s", type(exc).__name__)
+        for key in _GATE_EVIDENCE_KEYS:
+            payload.pop(key, None)
+        payload["evidence_status"] = "INVALID_SCOPE"
+
+
+# Mirrors evidence_gate.EVIDENCE_PAYLOAD_KEYS for the case where that module cannot load.
+_GATE_EVIDENCE_KEYS = ("chunks", "sources", "evidence", "evidence_chunk_ids", "memory_nodes")
+
+
+def _gate_live_data_version(cache_scope: str):
+    """Same token the graph recorded before retrieval (index version + cache epoch)."""
+    try:
+        return llm_cache.data_version(cache_scope)
+    except Exception:
+        return None
+
+
 def _conversation_enabled() -> bool:
     """Feature gate for the Conversation Context Layer (default OFF)."""
     try:
@@ -2266,6 +2312,7 @@ def _finalize_query_job(jid: str, session_id: str, question: str, out: dict,
             _attach_evidence(payload, out)
         except Exception:
             pass
+        _apply_evidence_gate(payload, out)
     status = int(out.get("status_code") or 200)
     result_obj = {"payload": payload, "status": status}
 
@@ -5005,7 +5052,7 @@ def query():
             # flag because A and B get different single-flight + bucket keys, so they never
             # share a leader or an answer. Same user + same resolved sources still coalesce.
             try:
-                _sf = _single_flight_try(jid, question, sources, use_mem, category, language, session_id, user_id=req_user_id, enforce_owner=conv_enforce, cache_scope=cache_scope, release_for_wait=_release_for_wait)
+                _sf = _single_flight_try(jid, question, sources, use_mem, category, language, session_id, user_id=req_user_id, enforce_owner=conv_enforce, cache_scope=cache_scope, release_for_wait=_release_for_wait, authorized_scope=query_scope.to_dict())
             except Exception:
                 _sf = {"served": False, "lock": None}  # single-flight must never break the answer path
             if _sf.get("served"):
