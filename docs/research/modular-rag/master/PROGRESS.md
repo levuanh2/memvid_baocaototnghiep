@@ -5,11 +5,13 @@ Snapshot: 2026-12-13 ICT. See [TASK-QUEUE](TASK-QUEUE.md) for work ordering, [CU
 | Workstream | Verified | Next |
 |---|---|---|
 | Round 1–2 | Audit integrated via #293; #284 remains Draft against main. #285–#297 integrated into integ only. Reused artifacts, not repeated full audit. | Retain owner D7 research-only qualifier. |
-| Round 3 | #302/#316/#317/#314/#315/#301/#319 actual integration pushes passed; #319 at 5eae7956 [14/14](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49120194233), no Deploy. #318 is on #311 feature only. | Preserve scope rejection with #319 combined and validate new #311 exact head. Full isolated acceptance on final integrated SHA. |
-| Round 4 | #313 Draft 8331959b, 85 offline tests and exact PR CI pass, no serving change. Comparable provisional dev 80/135 vs v0 69/135; 15 multi-doc unknown scope excluded from this comparison. | Latest draft b705a878 adds token bounds, typed shadow metadata and parity contracts. 102 combined offline tests; exact CI and independent delta review pending. Sync only after final R3 evidence. |
+| Round 3 | Accepted engineering `9918580a12f42c095ad89358e33b65ac34862681`; [exact push CI](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49133309018) 14/14; no Deploy. | [#322](https://github.com/levuanh2/memvid_baocaototnghiep/pull/322) docs advisory review; open limits tracked in queue. |
+| Round 4 | #313 Draft 399124e synced; 102 author-cloud offline + 101 independent data-free; required CI pass. Comparable provisional dev 80/135 vs v0 69/135; 15 multi-doc unknown scope excluded. | R4-03 offline only: typed scope/evidence adapter and narrow parity evidence; runtime/benchmark separate. |
 | Round 5–6 | No implementation accepted. | Evidence-triggered bounded complex retrieval; stable claims and citations. |
 | Round 7 | Historical metrics not production; v2 AI candidates await genuine review, independently scoped tasks and freeze. | Pinned models and matched real-model protocol; quality NOT RUN. |
 | Round 8 | No specific release approved or verified. | Signed candidate/backups, rollback, migrations, smoke and approval. |
+**Owner-decision delta:** #313 `399124e4d720b545cffae11b6f7161bde1ae5382` synced and advisory offline review passed; R4-03 fixture work ready independently, without activation. Public-release, detector and research gates are explicit in [TASK-QUEUE](TASK-QUEUE.md).
+
 
 Resume from the highest READY task whose dependencies are met. Refresh refs and reviews first, avoid rerunning completed work without reason, and record test evidence and next unblock in the corresponding handoff.
 

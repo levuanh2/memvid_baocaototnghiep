@@ -1,6 +1,6 @@
 # Release gates
 
-Bản đặc tả để review. Gate hiện hành và quyết định owner được ghi riêng với đề xuất; tài liệu này không cho phép merge, deploy, chạy production smoke hoặc đổi feature flag.
+**Hiện tại: production NO-GO; real-model benchmark NOT RUN.** Bản đặc tả để review. Gate hiện hành và quyết định owner được ghi riêng với đề xuất; tài liệu này không cho phép merge, deploy, chạy production smoke hoặc đổi feature flag.
 
 ## 1. Tách bốn mức nghiệm thu
 
@@ -25,12 +25,17 @@ Bản đặc tả để review. Gate hiện hành và quyết định owner đư
 
 ## 2. Acceptance theo phạm vi StudyMap
 
-### Round 3: Evidence Safety Gate và QA
+### Round 3: Engineering baseline đã nghiệm thu
 
-- #311: bằng chứng từ đường phát hành thực tế, bao gồm HTTP, SSE, polling, HITL/resume, cache/single-flight, Memory Tree, Hybrid và conversation persistence. Giữ `INVALID_SCOPE`/403 xuyên suốt; không sinh, phát, lưu hoặc cache nội dung không thuộc phạm vi đã xác minh. Không đổi authorization failure thành thiếu evidence. Nếu chưa xác minh được trạng thái, giữ fail-closed theo contract. CI xanh một mình không đóng finding.
-- Scope authorization do hệ thống kiểm soát cho từng request. Router, reranker, verifier, dataset và reviewer không thay thế quyền này. Hành vi hợp lệ từ cache phải vẫn thỏa scope và version contract tại ranh giới tương ứng; không viện dẫn cache recheck như chứng minh Redis linearizability, atomic write fencing, hay bảo đảm xuyên SQL và transport.
-- #319: xác minh assertion gốc, kết quả regression và giới hạn concurrency; chỉ thực hiện defensive tests phù hợp và giữ mọi dữ liệu test riêng tư, mô phỏng. Nếu không xác minh được một điều kiện, ghi rõ giới hạn, không đổi thành pass. Ghi exact final integration SHA, full-regression evidence và kết quả hai nhánh engineering/research trong `ROUND3-FINAL-ACCEPTANCE.md`.
-- Thông báo lỗi public dùng thông điệp cố định/safe structured fields. Log, traces, SQLite node logs và diagnostics không mang nguyên văn đầu vào, payload nhà cung cấp hoặc secrets. Không xóa log lịch sử như một phần của release này; review các đường khả nghi riêng và gắn owner cho tồn đọng.
+- `9918580a12f42c095ad89358e33b65ac34862681`, [exact push CI](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49133309018) **14/14**; backend **4.574 pass / 103 skip / 7 strict xfail**, frontend **2.473 pass**. Không cộng test invocations, số role/restore hay số local với CI; không coi same-author fresh-context là independent approval. [#322](https://github.com/levuanh2/memvid_baocaototnghiep/pull/322) ghi closeout riêng; advisory doc review không tự cho phép merge.
+- Giữ scope rejection `INVALID_SCOPE`/403 độc lập với provenance, mọi đường phát/lưu phải fail-closed nếu mất scope. Giữ CACHE-RACE-01 và EVIDENCE-CONSUMER-01 theo scoped evidence của #319; không suy ra fixed Redis atomicity. [CURRENT-STATE](CURRENT-STATE.md) và [TASK-QUEUE](TASK-QUEUE.md) ghi limits và XB-4.
+
+### Các hard gate mới từ owner
+
+- **Public retrieval:** auth off không cấp quyền toàn corpus. Anonymous chỉ truy xuất docs explicitly public do server xác định; store/index/cache tách private, unknown scope fail-closed, authorization không phụ thuộc router/verifier/provenance flags. Chặn release đường public đến khi SEC-04 có exact independent acceptance.
+- **Checked rendering và citations:** tiếp tục plain text kể cả inert Markdown/math. Chưa bật rich renderer; R6 cần typed allowlist không I/O, bounded expansion, citation metadata/version/lineage qua live/poll/HITL/reload, hỗ trợ math/code/table/heading/list. Bảy strict xfails vẫn open; synthetic false positives **0,7%** không dự đoán production. Không dùng acceptance dev/local làm risk sign-off.
+- **Affected systems:** Redis/queue rollout chờ diagnostic findings; cache publication cần freshness evidence; XB-4 cần touch verification trước khi nhận định mobile. Không relabel Memory Tree từ kích thước embeddings, rebuild production index, xóa/VACUUM production checkpoint hoặc đổi flags.
+- **Research:** 156 priority reviews chia 78/78, raw ratings độc lập bị khóa trước adjudication, no AI-as-human. Không tune candidate test, không gọi nó blind. Cần custody mới nếu claim confirmatory; nêu giả định/freeze/parity theo [RESEARCH-PROTOCOL](RESEARCH-PROTOCOL.md). 0 đồng paid API, chỉ free environment pinned safe loader; thiếu điều kiện thì NOT RUN.
 
 ### Round 4 trở đi
 

@@ -23,6 +23,20 @@ Nguồn gốc: [Round 2 OWNER-DECISIONS, D1–D8](../round2/OWNER-DECISIONS.md#a
 - **O2** [owner record](../round2/OWNER-DECISIONS.md#o2--memory-tree-routing-changes-at-release-pr-1c): hành vi routing khi release. Cần owner duyệt cho release cụ thể, kèm chi phí và rollback; một flag rollback có sẵn không cho phép tự đổi production.
 - **O3** [owner record](../round2/OWNER-DECISIONS.md#o3--production-verification-of-d1): thực hiện D1 sau khi có release với các sửa chữa phù hợp. Chuẩn bị khác với chạy; review latest explicit owner decision trước khi mở gate.
 
+## Quyết định owner Round 4 · 2026-12-14 ICT
+
+Các ID OD-R4 dưới đây phân biệt với D1–D8 lịch sử. Áp dụng từ engineering baseline `9918580a12f42c095ad89358e33b65ac34862681`, [exact push CI](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49133309018) 14/14. **Production NO-GO; real-model benchmark NOT RUN.** Đây là quyết định về policy/scope, không phải sign-off merge, reviewer approval hay chứng nhận thực thi. Đối chiếu [Personal Dot](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#pullrequestreview-6321143525) cho các finding mở.
+
+| ID | Quyết định | Giới hạn và bằng chứng phải có |
+|---|---|---|
+| OD-R4-01 | **KEEP** commit `4e1f8bc2`: ký hiệu Markdown trơ và toán học trong checked plain text. | Hiện tại render literal, citation chips đi từ metadata riêng. R6: typed blocks cho toán, code, bảng, heading, list và structured citations; allowlist, giới hạn tài nguyên, không I/O hay ngầm nâng markdown thô thành nội dung đáng tin; verify live, polling, HITL và history. Không bật Markdown/HTML renderer chưa kiểm chứng. |
+| OD-R4-02 | Citation detector chỉ được chấp nhận tạm thời cho development/local. | **0,7%** là synthetic false-positive rate, không phải production rate. Bảy forms chưa phát hiện vẫn là finding; giữ **7 strict xfails**. Ưu tiên typed answer blocks/structured citations thay vì mở rộng regex vô hạn. Không chấp nhận rủi ro release. |
+| OD-R4-03 | **REJECT** unchecked public scope khi auth off. Authentication tách khỏi authorization. | Chỉ anonymous vào tài liệu explicitly public, do server xác lập; unknown scope fail-closed, không tự mở toàn corpus. Store/index/cache public tách private; enforce độc lập với provenance/router flags. Evaluation cô lập với scope độc lập. P0 trước mọi release đường truy xuất công khai. |
+| OD-R4-04 | Chuẩn bị 156 human reviews: **78 development / 78 candidate-test**. Owner dự kiến Annotator A; annotator B chưa xác nhận. | Dot Business chuẩn bị tooling; Personal Dot review methodology/integrity. Tách ratings thô, agreement trước adjudication, provenance source-first/AI-assisted, nhãn AI không thành human-validated. Không tune candidate test; corpus v2 đã commit công khai, không gọi blinded. Cần bộ mới custody độc lập cho confirmatory blind. |
+| OD-R4-05 | **0 đồng** paid APIs; chỉ free local/cloud hiện có và model miễn phí từ nguồn chính thức, pin revision. | Preflight RAM/GPU/disk/cache, revision, checksum và loader safety, corpus/index freeze, isolation. Thiếu tài nguyên thì chuẩn bị lệnh tái lập trên máy owner; không mua GPU, không dùng FPT/Gemini trả phí hay production EC2. |
+
+Hai contract #319 chỉ được chấp nhận trong phạm vi review độc lập xác nhận mạnh hơn và bảo toàn invariants; không suy ra atomicity hay readiness cho enablement. Memory Tree embedding identity **UNKNOWN**: không relabel, không rebuild production index. Không xóa/VACUUM production checkpoint; giữ nguyên mọi production flags.
+
 ## ADRs
 
 ### ADR-01 · Authority and exact-SHA gates — ACCEPTED constraints; interim procedure PROPOSED

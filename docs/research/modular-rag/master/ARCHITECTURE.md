@@ -1,6 +1,6 @@
 # Kiến trúc StudyMap Adaptive Modular RAG
 
-**AS-IS:** mã trên `integ/modular-rag@5eae795607ee0c4b841f2a98002d19f55b21fe3b`. **Prototype riêng:** [#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313) @ `8331959b4370ed3a8a8a4868594e6a5a35ccb975`. **TO-BE:** hợp đồng và ranh giới đề xuất; sơ đồ mục tiêu không phải bằng chứng đã bật hoặc đã chạy production.
+**AS-IS:** mã trên `integ/modular-rag@9918580a12f42c095ad89358e33b65ac34862681`. **Prototype riêng:** [#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313) @ `399124e4d720b545cffae11b6f7161bde1ae5382`. **TO-BE:** hợp đồng và ranh giới đề xuất; sơ đồ mục tiêu không phải bằng chứng đã bật hoặc đã chạy production.
 
 Đây là **Advanced Hybrid RAG, partially modular** đang chuyển dần sang **SM-MRAG**. Giữ Flask/Gunicorn, LangGraph, storage và API hiện tại. Hiện không có đồ thị quan hệ truy hồi hay vòng lặp tác tử đáp ứng định nghĩa GraphRAG/Agentic RAG/Self-RAG.
 

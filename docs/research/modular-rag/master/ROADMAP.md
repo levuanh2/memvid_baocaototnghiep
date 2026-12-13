@@ -1,6 +1,6 @@
 # Lộ trình kỹ thuật: cuối Round 3 → Round 8
 
-**Baseline đối chiếu:** `integ/modular-rag@5eae795607ee0c4b841f2a98002d19f55b21fe3b`; Round 4 prototype [#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313) ở `8331959b4370ed3a8a8a4868594e6a5a35ccb975`. Đây là roadmap có cổng nghiệm thu, không phải trạng thái CI hoặc lịch triển khai. Khi bắt đầu mỗi việc, fetch lại GitHub và dùng exact base/head hiện hành. Xem [CURRENT-STATE](CURRENT-STATE.md), [TASK-QUEUE](TASK-QUEUE.md), [RELEASE-GATES](RELEASE-GATES.md) và [PROGRESS](PROGRESS.md).
+**Baseline đối chiếu:** `integ/modular-rag@9918580a12f42c095ad89358e33b65ac34862681`; Round 4 [Draft #313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313) ở `399124e4d720b545cffae11b6f7161bde1ae5382`. Đây là roadmap có cổng nghiệm thu, không phải trạng thái CI hoặc lịch triển khai. Khi bắt đầu mỗi việc, fetch lại GitHub và dùng exact base/head hiện hành. Xem [CURRENT-STATE](CURRENT-STATE.md), [TASK-QUEUE](TASK-QUEUE.md), [RELEASE-GATES](RELEASE-GATES.md) và [PROGRESS](PROGRESS.md).
 
 ## Trình tự và việc có thể chạy độc lập
 
@@ -23,17 +23,9 @@ flowchart LR
 
 Tận dụng audit [Round 1](../00-EXECUTIVE-SUMMARY.md), [Round 2 spec](../17-ROUND2-IMPLEMENTATION-SPEC.md), [seam/security contracts](../14-SECURITY-INVARIANTS.md), và [lộ trình trước](../15-MIGRATION-ROADMAP.md). Dùng kết quả lịch sử theo điều kiện đã ghi, không đánh đồng phiên bản model, index, flag hoặc traffic. Giữ nguyên quyết định không rebuild production index, không lặp audit đã có bằng chứng còn hiệu lực. Sau khi **đưa master spec lên draft branch/PR**, công việc prototype đã được chấp thuận, có test nội bộ và không phụ thuộc ADR mới có thể tiếp tục song song; không cần giả định independent approval đã có. Không chuyển prototype sang serving cho tới khi hợp đồng và dependency gates đạt.
 
-## Round 3 — nghiệm thu correctness, scope và publication
+## Round 3 — nghiệm thu kỹ thuật đã chốt
 
-| Mục | Nội dung |
-| --- | --- |
-| Mục tiêu | Xác nhận an ninh/correctness trên exact integration cuối; tách engineering acceptance với research status. |
-| Điều kiện vào | #319 merged vào SHA baseline đã nêu; #311 còn mở, #318 thuộc nhánh #311 chứ chưa là integration. Giữ Claude phụ trách #311 cho tới khi bàn giao rõ ràng. |
-| Việc và deliverables | Đối chiếu exact head/base của #311, hợp nhất #318 với các thay đổi #319 có review; verify `INVALID_SCOPE`/403 qua HTTP, SSE terminal, polling, cache/single-flight, Memory Tree, hybrid, HITL/resume và persistence. Kiểm hai assertions `CACHE-RACE-01` và `EVIDENCE-CONSUMER-01` cả positive/negative control. Ghi rõ phần nào được test bằng Redis local và các giới hạn giữa nhiều worker. Tạo `ROUND3-FINAL-ACCEPTANCE.md` trên SHA cuối, không coi đó là research result. |
-| Rủi ro | CI xanh không phát hiện đầy đủ đường publication; scope bị chuyển thành thiếu evidence; stale cache cạnh biên invalidation; lặp lại kết luận Redis linearizable không được chứng minh. |
-| Verify / cổng ra | Phản biện độc lập exact #311 delta và regression/API compatibility, gồm checkpoint copy và các cờ liên quan. Sau merge hợp lệ chạy full regression và required CI trên **exact integrated SHA**, kiểm không có production deploy, đối chiếu findings cũ và mới. Chưa đóng Round 3 nếu còn blocker #311 hoặc thiếu kết quả integrated. Benchmarks thiếu model tiếp tục ghi NOT RUN. |
-
-Nguồn có thể dùng lại: [#319 closure](../round3/XFAIL-CLOSURE.md), [HITL regressions](../round3/HITL-REGRESSION.md), [cache consistency](../round3/CACHE-CONSISTENCY.md) và [checkpoint runbook](../round3/CHECKPOINT-RUNBOOK.md). Không đổi flags, hosted SQL, production index hoặc deploy để đóng gate.
+Engineering **ACCEPTED** tại `9918580a12f42c095ad89358e33b65ac34862681`, [exact push CI](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49133309018) 14/14 và không deploy. Không chạy lại các việc đã hoàn tất. [#322](https://github.com/levuanh2/memvid_baocaototnghiep/pull/322) là closeout docs riêng; provenance review/test, 103 skips, 7 strict xfails, XB-4 và local-vs-CI collection vẫn phải được ghi. Các giới hạn này không biến thành production acceptance. NEXT: #313 chỉ thực hiện task offline có dependency hợp lệ. Cổng release auth-off/public docs, citations, logging và freshness xem [TASK-QUEUE](TASK-QUEUE.md).
 
 ## Round 4 — Adaptive Modular RAG, không bật production
 
@@ -59,13 +51,13 @@ Dùng [handoff B1–B6 và scope correction](https://github.com/levuanh2/memvid_
 | Rủi ro | Diễn giải nhu cầu không có dữ liệu; truy vấn con mở scope/nhân chi phí; nhãn bị lẫn giữa multi-document, multi-hop và comparison. |
 | Verify / cổng ra | Scoped retrieval contract, cancellation/fallback và câu khó khó phân rã; paired comparisons trên cohort đã định trước, evidence coverage/quality so với cost/latency, báo uncertainty. Không đưa C/E vào serving khi thiếu dữ liệu, lợi ích không rõ hoặc không qua review. |
 
-## Round 6 — citation và claim-level grounding
+## Round 6 — citation, claim grounding và Safe Markdown/Math
 
 | Mục | Nội dung |
 | --- | --- |
 | Mục tiêu | Câu trả lời dựa trên tài liệu cho phép người dùng kiểm tra evidence thật; phân biệt tồn tại, đúng, đầy đủ, support và faithfulness. |
 | Điều kiện vào | Stable scope/evidence và publication gate của R3/R4. R5 không phải blocker cho B/D; bổ sung C/E chỉ nếu đã nhận vào pipeline. |
-| Việc và deliverables | Định danh document/chunk/locator versioned, claim-to-evidence map và citation validation; UI Reader/Library/Workspace chỉ additive: nguồn, trích đoạn, trang/section nếu có, notice thiếu evidence và nhãn summary. Không đổi bố cục toàn hệ thống; không dùng row FAISS như identity qua rebuild. |
+| Việc và deliverables | Định danh document/chunk/locator versioned, claim-to-evidence map và citation validation; UI Reader/Library/Workspace chỉ additive: nguồn, trích đoạn, trang/section nếu có, notice thiếu evidence và nhãn summary. Không đổi bố cục toàn hệ thống; không dùng row FAISS như identity qua rebuild. OD-R4-01/02: typed blocks cho toán, code, bảng, headings, lists; structured citations tách riêng; renderer allowlist, bounded/no-I/O, verify live/poll/HITL/history. Không bật raw Markdown/HTML; giữ 7 strict xfails cho đến khi có chứng cứ và review phù hợp. |
 | Rủi ro | Cùng tên khác tài liệu, stale version/cache/navigation, liên kết sai hoặc quote không support, mất compatibility với các payload cũ và replay. |
 | Verify / cổng ra | Contract cho thiếu metadata/unknown support, index revision/restore, title fallback không giả, browser E2E mở đúng đoạn và không lộ out-of-scope. Đo riêng existence/correctness/completeness/claim support; mất certainty thì không gắn citation/verified label. Review security + FE/API compatibility. |
 
