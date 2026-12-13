@@ -1,0 +1,73 @@
+# Round 3 final ledger
+
+Branch `integ/modular-rag`. Final integration SHA: `9918580a12f42c095ad89358e33b65ac34862681` (see [ROUND3-FINAL-ACCEPTANCE](ROUND3-FINAL-ACCEPTANCE.md)). `main` stays at `dd3427e120c80552851236fbe23e99a039761371`. Nothing in Round 3 was merged to `main` or deployed. **Production release: NO-GO.**
+
+Verdict words: COMMENT reviews posted by agents are technical verdicts, not GitHub approvals. "Independent" means the reviewer is not the PR's author.
+
+## PRs
+
+| PR | Work | Head reviewed / merged | Integration merge | Push CI on the merge | Independent review |
+|---|---|---|---|---|---|
+| #298 | Full CI on integ pushes (PR-R3-01) | `30709b51` | `800fd846` | 49014306808 pass | Fresh-context Claude helper; author also Claude (1) |
+| #299 | AuthorizedScope in the graph, fail closed (PR-R3-02) | `3fa4cd45` | `1a466235` | 49016567394 pass | Fresh-context Claude helper (1); Codex independent QA |
+| #300 | Scoped FAISS retrieval (PR-R3-03) | `c08cc971` | `08a088a1` | 49019234067 pass | Fresh-context Claude helper; author also Claude (1) |
+| #303 | Evaluation store-path isolation (PR-R3-04) | `d65762cf` | `52f923ad` | 49025700995 pass | Fresh-context Claude helper; author also Claude (1) |
+| #304 | Checkpoint lifecycle dry-run and runbook (PR-R3-09) | `5955cfa8` | `15962674` | 49028984209 pass | Fresh-context Claude helper; author also Claude (1) |
+| #305 | Opt-in local query trace (PR-R3-10) | `052dea11` | `256c9af7` | 49033968760 pass | Fresh-context Claude helper; author also Claude (1) |
+| #306 | Dataset v2 draft, 300 questions, AI-drafted, not human-validated | `3bdca478` | `841a05ad` | 49035017846 pass | Fresh-context Claude helper; author also Claude (1) |
+| #307 | torch floor for `.bin` weights; baseline NOT RUN | `ba673f0b` | `3477adf8` | 49036088873 pass | Fresh-context Claude helper; author also Claude (1) |
+| #308 | Cache epoch and HITL cache bypass (PR-R3-07) | `5c1925a5` | `81386762` | 49039191656 pass | Fresh-context Claude helper; author also Claude (1) |
+| #309 | Memory Tree calibration protocol (NOT RUN), IDX-06 withdrawn (PR-R3-08) | `4d8ac594` | `c40aa2cd` | 49057816935 pass | Fresh-context Claude helper; author also Claude (1) |
+| #310 | EvidenceSet shadow consumers (PR-R3-05) | `757528ae` | `48047a66` | 49059935947 pass | Fresh-context Claude helper; author also Claude (1) |
+| #312 | Evaluation auth isolation (#299 follow-up) | `845773f7` | `dc01cb74` | 49063437565 pass | Fresh-context Claude helper; author also Claude (1) |
+| #302 | Retrieval metric v2 for duplicate ranked ids | `9ca2f0c6` | `7eab0720` | 49088088276 pass | Claude: APPROVE |
+| #316 | Cache read confirmation | `5cdacb32` | `08ea5f24` | 49110962236 pass | Claude: APPROVE |
+| #317 | Allowlisted query and evaluation diagnostics | `9ace9071` reviewed, `22bd903d` merged | `dc6e739c` | 49113345899 pass | Claude: APPROVE |
+| #314 | Evaluation worker process isolation | `c43078d0` reviewed, `9564de81` merged | `100001dd` | 49116382394 pass | Claude: REQUEST CHANGES, then APPROVE on delta |
+| #315 | Corpus v2 scope and multi-document audit | `254aef95` / `9b84a9a1` | `0c5d6f62` | 49117903062 pass | Claude: REQUEST CHANGES, then APPROVE on two deltas |
+| #301 | Independent scoped retrieval oracle and adversarial QA | `68e71d29` | `38edf619` | 49118883885 pass | Claude: APPROVE |
+| #319 | Close CACHE-RACE-01 and EVIDENCE-CONSUMER-01 strict xfails | `583a5bc9` | `5eae7956` | 49120194233 pass | Fresh-context Claude helper: APPROVE; author also Claude (1) |
+| #318 | Provenance before query publication | `610bdc7f` | merged into #311's branch, not into integ by itself | n/a | Claude: REQUEST CHANGES twice; fixed on #311 |
+| #311 | Deterministic Evidence Safety Gate + publication (PR-R3-06) | `323aadb6` | `9918580a` | 49133309018 pass | Personal Dot: REQUEST CHANGES at `5b690bcf` (SI-PD-001 only); independent delta review: PASS at `323aadb6` |
+
+(1) These reviews ran in a fresh context with no access to the author's reasoning, but the model is the same as the author's. They are recorded outside the repository and are not GitHub approvals. The owner can ask for an outside review of any of them.
+
+For #317 and #314/#315, the merged head differs from the reviewed head only by an `integ` merge. Each was checked with `git merge-tree`: the merged tree equals the automatic merge of the reviewed head and the integration base.
+
+Not in Round 3: #313 (Round 4 offline prototype, Draft), #320 (Master SPEC, Dot Business), #321 (Personal Dot review ledger).
+
+## Findings fixed during final acceptance
+
+| ID | Where | Fix | Evidence |
+|---|---|---|---|
+| #318 P1-1 | Citation spellings published as VERIFIED (42 probes) | Combined detector in `_split_answer`, bounded regexes | 84/84 probes withheld; synthetic false positives 0.7% |
+| #318 P2-4 | CRAG not-found notice returned 422 | Fixed notice path | `test_mr_r3_evidence_gate_delivery.py` |
+| #314 P1 | A grandchild process survived and could forge `aggregate.json` | Codex fix at `c43078d0` | Delta review |
+| #315 P1-1, P1-2 | AI labels imported as human-validated; scope derived from gold | Codex fix at `254aef95` | Delta review |
+| SI-PD-001 | Terminal INVALID_SCOPE/403 published as INSUFFICIENT/200 under the gate | `terminal_scope_rejection` in `evidence_gate.py` | `test_mr_r3_evidence_gate_terminal_scope.py`, both flag modes |
+| CACHE-RACE-01, EVIDENCE-CONSUMER-01 | Two strict xfails | #319, with the original assertions kept | Negative controls: 4, 5 and 16 failures with each fix reverted |
+
+## Open follow-ups (P2, not blocking Round 3 engineering acceptance)
+
+- `redis_client.py` logs `REDIS_URL` at INFO, and `jobs/queue.py` logs `str(exc)` (#317 review P2-4).
+- Cache epoch bump failure skips the purge (#319 P2-1). A poisoned retrieval-cache entry gives 403 until its TTL (#319 P2-3). Old entries are not re-checked (#319 P2-5).
+- `test_epoch_counter_reset_on_fakeredis_never_revives_an_old_token` skips locally and on CI: `fakeredis` is not in the requirements.
+- #316: window when the gate is off, L1 gap, no metrics, fakeredis-only tests.
+- #314: `setsid` escape (P2-4); SIGCHLD reap can leave group members (P2-5).
+- #302: per-run aggregates lack the metric version; `tinh_lai_aggregate.py --ghi` rewrites archives.
+- #301: user id `"public"` collides with the public scope name; no #316 test.
+- XB-4: the touch-selection fixture test fails on desktop Firefox and WebKit (no touch emulation); known, open, unchanged by Round 3.
+- Seven documented detector limits stay strict xfails in `test_mr_r3_evidence_gate_detection.py` (citations with no keyword, locator, label, chip link or footnote).
+- With auth off and a public scope, nothing enforces `selected_sources`. With the gate off, a retriever that ignored the scope would still be served.
+- Recheck happens near egress. No atomic guarantee across graph, jobs store, Redis and network. Old history is not re-evaluated. Private checkpoint retention is unchanged.
+
+## Owner decisions still open
+
+1. Keep or drop `4e1f8bc2` on #311 (inert Markdown and math accepted as prose).
+2. Accept the detector false-positive rate (0.7% synthetic) and the seven documented limits.
+3. #319 replaced two earlier test contracts (#308, PR-R3-02) with stricter ones. Confirm.
+4. Auth-off public scope stays unchecked (above).
+5. Human annotators for the 156 priority items of Dataset v2. Nothing is human-validated yet.
+6. A benchmark environment with pinned models, index and dataset. Benchmark: **NOT RUN**.
+7. Memory Tree embedding identity stays UNKNOWN. No relabel, no production index rebuild.
+8. Earlier decisions carried from #304–#312 (checkpoint retention, paid API budget 0, Redis/HITL/NLI/CRAG off in production).
