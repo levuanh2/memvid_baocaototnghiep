@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  QUERY_SSE_ERR_FALLBACK, stripInvisible, ensureErrMsg, pickQueryDisplayText, sseErrorToMessage,
+  QUERY_SSE_ERR_FALLBACK, checkedAnswerCitations, stripInvisible, ensureErrMsg, pickQueryDisplayText, sseErrorToMessage,
 } from "./queryText";
 
 describe("stripInvisible", () => {
@@ -57,4 +57,22 @@ describe("sseErrorToMessage", () => {
     expect(sseErrorToMessage(null, "Dự phòng")).toBe("Dự phòng");
     expect(sseErrorToMessage({ weird: true }, "Dự phòng")).toBe("Dự phòng");
   });
+});
+
+it("uses the checked terminal outcome instead of previously buffered fixture text", () => {
+  expect(pickQueryDisplayText({ payload: {
+    evidence_status: "UNVERIFIED", error: "Không thể xác minh nguồn.",
+  } }, "Unreleased fixture draft")).toBe("Không thể xác minh nguồn.");
+});
+
+
+it("requires a verified v2 contract and validated citation shape", () => {
+  const evidence = {
+    evidence_status: "VERIFIED_PROVENANCE",
+    answer_render_mode: "checked_plaintext_v2",
+    answer_citations: [{ stem: "doc_a", chunk_id: "5" }, { stem: "doc_a", chunk_id: 5 }],
+  };
+  expect(checkedAnswerCitations(evidence)).toEqual([{ stem: "doc_a", chunkId: "5" }]);
+  expect(checkedAnswerCitations({ ...evidence, answer_render_mode: "legacy" })).toEqual([]);
+  expect(checkedAnswerCitations({ ...evidence, evidence_status: "UNVERIFIED" })).toEqual([]);
 });

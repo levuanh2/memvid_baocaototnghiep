@@ -44,6 +44,7 @@ from typing import List, Dict, Optional, Tuple, Any
 from flask import Flask, request, jsonify, Response, stream_with_context
 from flask_cors import CORS
 
+from app.log_privacy import QUERY_FAILURE_MESSAGE, exception_kind
 from app.domains.ingest.ingest_utils import extract_text, split_text
 from app.domains.vectorstore.store import (
     append_to_index,
@@ -120,7 +121,7 @@ except Exception:
 
 # Debug log AI mode (không in ra API key thật)
 print("=== AI MODE ===")
-print("OLLAMA_HOST:", os.getenv("OLLAMA_HOST"))
+print("OLLAMA_HOST:", "SET" if os.getenv("OLLAMA_HOST") else "MISSING")
 print("GEMINI_API_KEY:", "SET" if os.getenv("GEMINI_API_KEY") else "MISSING")
 
 # DATA_DIR quyết định index FAISS, cây nhớ, node log, checkpoint và hội thoại nằm
@@ -630,13 +631,20 @@ def _sf_nonempty(cached: Optional[dict]) -> bool:
 def _finalize_from_cache(jid: str, session_id: str, question: str, cached: dict,
                          *, source_ids: Optional[list] = None,
                          source_context_hash: Optional[str] = None,
-                         user_id: Optional[str] = None, enforce_owner: bool = False) -> None:
+                         user_id: Optional[str] = None, enforce_owner: bool = False,
+                         authorized_scope: Optional[dict] = None,
+                         cache_scope: str = "public") -> None:
     """Mark a follower job done using the leader's cached result. Atomic done+result
     (mirrors _finalize_query_job) — never sets done without the payload."""
     payload = cached.get("payload") if isinstance(cached, dict) else None
     payload = dict(payload) if isinstance(payload, dict) else {}
-    status = int(cached.get("status") or 200) if isinstance(cached, dict) else 200
-    result_obj = {"payload": payload, "status": status}
+    if _evidence_gate_on():
+        # Rejected legacy path, including a worker already holding a legacy entry.
+        result_obj = _blocked_query_result("UNVERIFIED")
+        payload = result_obj["payload"]
+    else:
+        status = int(cached.get("status") or 200) if isinstance(cached, dict) else 200
+        result_obj = {"payload": payload, "status": status}
     with query_jobs_lock:
         if jid in query_jobs:
             query_jobs[jid]["status"] = "done"
@@ -674,7 +682,7 @@ def _single_flight_try(jid: str, question: str, sources: list, use_mem: bool,
                        category: Optional[str], language: Optional[str],
                        session_id: str, *, user_id: Optional[str] = None,
                        enforce_owner: bool = False, cache_scope: str = "public",
-                       release_for_wait=None) -> dict:
+                       release_for_wait=None, authorized_scope: Optional[dict] = None) -> dict:
     """Decide leader/follower/bypass for one query job. Returns:
       {"served": True}                    -> follower finalized from cache (skip graph)
       {"served": False, "lock": (k, tok)} -> leader (run graph, release lock after)
@@ -686,7 +694,7 @@ def _single_flight_try(jid: str, question: str, sources: list, use_mem: bool,
     slot (follower ngủ không được đốt slot của query thật). Leader/bypass/warm-hit
     KHÔNG gọi (các đường đó hoặc chạy graph ngay hoặc trả kết quả ngay).
     """
-    if not _sf_enabled():
+    if _evidence_gate_on() or not _sf_enabled():
         _SF_METRICS["bypass_disabled"] += 1
         _sf_log("singleflight_disabled")
         return {"served": False, "lock": None}
@@ -740,7 +748,7 @@ def _single_flight_try(jid: str, question: str, sources: list, use_mem: bool,
         _SF_METRICS["follower_hit"] += 1
         _SF_METRICS["dup_avoided"] += 1
         _sf_log("singleflight_follower_cache_hit", kind="warm")
-        _finalize_from_cache(jid, session_id, question, cached, source_ids=sources, source_context_hash=_sf_sch, user_id=user_id, enforce_owner=enforce_owner)
+        _finalize_from_cache(jid, session_id, question, cached, source_ids=sources, source_context_hash=_sf_sch, user_id=user_id, enforce_owner=enforce_owner, authorized_scope=authorized_scope, cache_scope=cache_scope)
         return {"served": True}
 
     token = uuid.uuid4().hex
@@ -749,7 +757,7 @@ def _single_flight_try(jid: str, question: str, sources: list, use_mem: bool,
     except Exception as exc:
         _redis_client.mark_unavailable()
         _SF_METRICS["redis_error_fail_open"] += 1
-        _sf_log("singleflight_redis_error_fail_open", err=str(exc)[:80])
+        _sf_log("singleflight_redis_error_fail_open", error_class=exception_kind(exc))
         return {"served": False, "lock": None}
 
     if got:
@@ -774,7 +782,7 @@ def _single_flight_try(jid: str, question: str, sources: list, use_mem: bool,
             _SF_METRICS["follower_hit"] += 1
             _SF_METRICS["dup_avoided"] += 1
             _sf_log("singleflight_follower_cache_hit", kind="leader")
-            _finalize_from_cache(jid, session_id, question, cached, source_ids=sources, source_context_hash=_sf_sch, user_id=user_id, enforce_owner=enforce_owner)
+            _finalize_from_cache(jid, session_id, question, cached, source_ids=sources, source_context_hash=_sf_sch, user_id=user_id, enforce_owner=enforce_owner, authorized_scope=authorized_scope, cache_scope=cache_scope)
             return {"served": True}
         # Leader vanished (errored/released) without a cached answer → fail open early,
         # but re-check cache once to close the write-then-release race.
@@ -789,7 +797,7 @@ def _single_flight_try(jid: str, question: str, sources: list, use_mem: bool,
                 _SF_METRICS["follower_hit"] += 1
                 _SF_METRICS["dup_avoided"] += 1
                 _sf_log("singleflight_follower_cache_hit", kind="leader_race")
-                _finalize_from_cache(jid, session_id, question, cached, source_ids=sources, source_context_hash=_sf_sch, user_id=user_id, enforce_owner=enforce_owner)
+                _finalize_from_cache(jid, session_id, question, cached, source_ids=sources, source_context_hash=_sf_sch, user_id=user_id, enforce_owner=enforce_owner, authorized_scope=authorized_scope, cache_scope=cache_scope)
                 return {"served": True}
             break
 
@@ -810,7 +818,7 @@ def _single_flight_release(key: str, token: str) -> None:
         _sf_log("singleflight_lock_release_success", key=key[-24:])
     except Exception as exc:
         _SF_METRICS["release_fail"] += 1
-        _sf_log("singleflight_lock_release_failed", err=str(exc)[:80])
+        _sf_log("singleflight_lock_release_failed", error_class=exception_kind(exc))
 
 
 # ============================================================================
@@ -903,14 +911,14 @@ def _rate_limit_check(scope_id: str) -> tuple[bool, int]:
         _OVERLOAD_METRICS["rate_limit_redis_error"] += 1
         if require_redis:
             return False, ttl
-        _ovl_log("rate_limit_redis_error_fail_open", err=str(exc)[:60])
+        _ovl_log("rate_limit_redis_error_fail_open", error_class=exception_kind(exc))
         return True, 0
     if int(allowed) == 1:
         _OVERLOAD_METRICS["rate_limit_allowed"] += 1
-        _ovl_log("rate_limit_allowed", scope=scope_id[:48])
+        _ovl_log("rate_limit_allowed")
         return True, 0
     _OVERLOAD_METRICS["rate_limit_rejected"] += 1
-    _ovl_log("rate_limit_rejected", scope=scope_id[:48], retry=int(retry))
+    _ovl_log("rate_limit_rejected", retry=int(retry))
     return False, int(retry)
 
 
@@ -955,7 +963,7 @@ def _queue_stats_safe() -> dict:
         from app.jobs.queue import queue_stats
         return queue_stats()
     except Exception as exc:  # noqa: BLE001
-        return {"enabled": False, "error": str(exc)[:80]}
+        return {"enabled": False, "error": "queue_stats_unavailable"}
 
 
 def _queue_depth_max() -> int:
@@ -1953,11 +1961,11 @@ def _warmup_ollama_background() -> list[str]:
                     timeout=timeout,
                 )
                 if r.status_code == 200:
-                    print(f"[warmup] Ollama model {model!r} ready")
+                    logging.info("warmup stage=ollama status=ready")
                 else:
-                    print(f"[warmup] Ollama model {model!r} HTTP {r.status_code}")
+                    logging.warning("warmup stage=ollama http_status=%d", r.status_code)
             except Exception as e:
-                print(f"[warmup] Ollama model {model!r} failed: {e}")
+                logging.warning("warmup stage=ollama error_class=%s", exception_kind(e))
 
         # Embedding warmup OPT-IN: bge-m3 ~2GB nạp RAM MỖI gunicorn worker →
         # mặc định OFF; bật ở deploy muốn trả giá RAM để first-query nhanh.
@@ -1967,7 +1975,7 @@ def _warmup_ollama_background() -> list[str]:
                 get_embeddings().embed_query("warmup")
                 print("[warmup] embedding model ready")
             except Exception as e:
-                print(f"[warmup] embedding warmup failed: {e}")
+                logging.warning("warmup stage=embedding error_class=%s", exception_kind(e))
 
         # Rerank/NLI cũng nạp lười, và giá nạp rơi TRỌN vào câu hỏi đầu tiên của
         # người dùng: đo được rerank 21.9s ở câu đầu so với 8.8s ở câu sau trong
@@ -1988,14 +1996,14 @@ def _warmup_ollama_background() -> list[str]:
                     _rr.warmup()
                     print("[warmup] rerank model ready")
                 except Exception as e:
-                    print(f"[warmup] rerank warmup failed: {e}")
+                    logging.warning("warmup stage=rerank error_class=%s", exception_kind(e))
             if _s.nli_enabled:
                 try:
                     from app.domains.retrieval import nli as _nli
                     _nli.warmup()
                     print("[warmup] NLI model ready")
                 except Exception as e:
-                    print(f"[warmup] NLI warmup failed: {e}")
+                    logging.warning("warmup stage=nli error_class=%s", exception_kind(e))
 
     threading.Thread(target=_run, daemon=True).start()
     return models
@@ -2112,22 +2120,48 @@ def _detect_query_interrupt(graph: Any, thread_id: str) -> Optional[dict]:
     return pending_review(graph, thread_id)
 
 
-def _mark_query_interrupted(jid: str, review: dict) -> None:
-    """HITL: đánh dấu job chờ người duyệt (SSE coi 'interrupted' là terminal)."""
-    review = review or {}
-    result_obj = {"payload": {"review": review}, "status": 200}
+def _mark_query_interrupted(jid: str, review: dict, *, thread_id: Optional[str] = None,
+                            user_id: Optional[str] = None) -> None:
+    """Publish a review preview only after rechecking the actual paused evidence."""
+    job_status = "interrupted"
+    if not _evidence_gate_on():
+        result_obj = {"payload": {"review": review or {}}, "status": 200}
+    else:
+        try:
+            config = {"configurable": {"thread_id": thread_id or jid}}
+            values = QUERY_GRAPH.get_state(config).values or {}
+            result_obj = _publish_query_answer(values.get("payload") or {}, values, user_id=user_id)
+            if result_obj.get("_publication", {}).get("proof"):
+                payload = result_obj["payload"]
+                result_obj["payload"] = {
+                    "review": {"type": "review", "job_id": jid, "answer": payload["answer"]},
+                    "evidence_status": payload["evidence_status"],
+                    "answer_render_mode": payload["answer_render_mode"],
+                }
+            else:
+                job_status = "done"
+        except Exception as exc:
+            logging.warning("evidence_gate_error stage=preview exception=%s", type(exc).__name__)
+            result_obj = _blocked_query_result("INVALID_SCOPE")
+            job_status = "done"
     with query_jobs_lock:
         if jid in query_jobs:
-            query_jobs[jid]["status"] = "interrupted"
+            query_jobs[jid]["status"] = job_status
             query_jobs[jid]["result"] = result_obj
     if _jobs_update_job:
         try:
-            _jobs_update_job(jid, status="interrupted", current_node="ReviewGate", result=result_obj)
+            kw = {"token_buffer": ""} if _evidence_gate_on() else {}
+            _jobs_update_job(jid, status=job_status, current_node="ReviewGate", result=result_obj, **kw)
         except Exception:
             pass
 
 
-_CITE_PREFIX_RE = re.compile(r"^\s*\[\s*Nguồn\s*:\s*(.+?)\s*,\s*đoạn\s*(\d+)\s*\]\s*", re.IGNORECASE)
+# The whitespace runs next to the stem and the stem itself are bounded: the unbounded
+# "\s*(.+?)\s*," form was cubic on a failing match ("[Nguồn: " + 5000 spaces: ~50 s).
+# Differs only for a stem over 256 characters (no file name is that long) or a
+# whitespace run of more than 8 characters that includes a line break next to it.
+_CITE_PREFIX_RE = re.compile(
+    r"^\s*\[\s*Nguồn\s*:\s{0,8}([^\n]{1,256}?)\s{0,8},\s*đoạn\s*(\d+)\s*\]\s*", re.IGNORECASE)
 
 
 def _attach_evidence(payload: dict, out: dict, max_chunks: int = 12) -> None:
@@ -2153,25 +2187,185 @@ def _attach_evidence(payload: dict, out: dict, max_chunks: int = 12) -> None:
     chunk_ids = out.get("retrieved_chunk_ids")
     if isinstance(chunks, list) and chunks and not payload.get("chunks"):
         ev: list[dict] = []
+        verify = _evidence_gate_on()
+        if verify:
+            from app.graphs.evidence_gate import strip_chunk_citation_prefix
         for i, c in enumerate(chunks[:max_chunks]):
             text = str(c) if c is not None else ""
             stem, chunk_id = "", ""
             if isinstance(chunk_ids, list) and i < len(chunk_ids) and chunk_ids[i] is not None:
                 chunk_id = str(chunk_ids[i]).strip()
-            m = _CITE_PREFIX_RE.match(text)
-            if m:
-                stem = m.group(1).strip()
-                if not chunk_id:
-                    chunk_id = m.group(2)
-                text = text[m.end():]
-            elif isinstance(stems, list) and i < len(stems) and stems[i]:
-                stem = str(stems[i]).strip()
+            if verify:
+                # Canonical source/identity come only from the retrieval state, not
+                # from text. The bounded prefix parser is solely for display.
+                text = strip_chunk_citation_prefix(text)
+                if isinstance(stems, list) and i < len(stems) and stems[i]:
+                    stem = str(stems[i]).strip()
+            else:
+                m = _CITE_PREFIX_RE.match(text)
+                if m:
+                    stem = m.group(1).strip()
+                    if not chunk_id:
+                        chunk_id = m.group(2)
+                    text = text[m.end():]
+                elif isinstance(stems, list) and i < len(stems) and stems[i]:
+                    stem = str(stems[i]).strip()
             snippet = text.strip().replace("\x00", "")
             if len(snippet) > 600:
                 snippet = snippet[:600].rstrip() + "…"
             ev.append({"stem": stem, "chunk_id": chunk_id, "snippet": snippet})
         if ev:
             payload["chunks"] = ev
+
+
+def _evidence_gate_on() -> bool:
+    """RAG_EVIDENCE_GATE=1 (same rule as evidence_gate.enabled, without importing it)."""
+    return (os.getenv("RAG_EVIDENCE_GATE", "0") or "").strip() == "1"
+
+
+# Private result metadata, never returned to the client. A legacy result without
+# this contract marker has no release authority in verification mode.
+_PUBLICATION_CONTRACT = "evidence-publication-v2"
+_SCOPE_ERROR = "Không thể xác minh phạm vi tài liệu cho câu hỏi này."
+
+
+def _blocked_query_result(status: str) -> dict:
+    if status == "INVALID_SCOPE":
+        # The safe fallback works even if the evidence module cannot load.
+        payload, code = {"error": _SCOPE_ERROR, "evidence_status": status}, 403
+    else:
+        from app.graphs.evidence_gate import blocked_publication
+        payload, code = blocked_publication(status)
+    return {"payload": payload, "status": code, "_publication": {"contract": _PUBLICATION_CONTRACT}}
+
+
+def _live_scope_ok(proof: dict, user_id: Optional[str]) -> bool:
+    from app.domains.auth.query_scope import recheck_scope_for_resume
+    protected = _auth_protect_enabled() or proof["cache_scope"] != "public"
+    return proof.get("scope") is not None and not recheck_scope_for_resume(
+        proof["scope"], user_id=user_id, owned=owned_stems(user_id) if protected else (),
+        evidence_stems=proof["stems"], auth_protected=protected, runtime_path=proof["path"])
+
+
+def _publish_query_answer(payload: dict, state: dict, *, user_id: Optional[str]) -> dict:
+    """Single publication boundary for finished and interrupted query results."""
+    try:
+        from app.graphs import evidence_gate
+        cache_scope = state.get("cache_scope") or "public"
+        proof = {"scope": state.get("authorized_scope"), "cache_scope": cache_scope,
+                 "stems": list(state.get("retrieved_stems") or []) + list(state.get("retrieved_sources") or []),
+                 "path": state.get("runtime_path"), "version": state.get("index_version_at_retrieval")}
+        if not _live_scope_ok(proof, user_id):
+            return _blocked_query_result("INVALID_SCOPE")
+        projected, verdict = evidence_gate.publishable_payload(
+            payload, state, auth_enabled=_auth_protect_enabled() or cache_scope != "public",
+            live_index_version=lambda: _gate_live_data_version(cache_scope))
+        if verdict.status != evidence_gate.VERIFIED_PROVENANCE:
+            blocked = _blocked_query_result(verdict.status)
+            if (verdict.status == evidence_gate.UNVERIFIED and state.get("crag_fallback")
+                    and not state.get("gen_fallback")):
+                # CRAG's own fixed "not found" notice (no model text), not an error.
+                blocked["payload"] = evidence_gate.crag_not_found_publication(payload)
+                blocked["status"] = 200
+            elif verdict.status == evidence_gate.INSUFFICIENT_EVIDENCE:
+                blocked["payload"].update(evidence_gate.fixed_notice_fields(payload))
+            return blocked
+        if (state.get("review_decision") or {}).get("action") == "reject":
+            # The system message is not an answer and must never enter history.
+            return {"payload": {"answer": "Câu trả lời đã bị người duyệt từ chối."}, "status": 200,
+                    "_publication": {"contract": _PUBLICATION_CONTRACT}}
+        return {"payload": projected, "status": int(state.get("status_code") or 200),
+                "_publication": {"contract": _PUBLICATION_CONTRACT, "proof": proof}}
+    except Exception as exc:
+        logging.warning("evidence_gate_error stage=payload exception=%s", type(exc).__name__)
+        return _blocked_query_result("INVALID_SCOPE")
+
+
+def _query_delivery_result(result, user_id: Optional[str]):
+    """Recheck stored publication at serialized egress, including delayed polls."""
+    if not isinstance(result, dict):
+        return result if not _evidence_gate_on() else None
+    public = {k: v for k, v in result.items() if k != "_publication"}
+    if not _evidence_gate_on():
+        return public
+    if public.get("payload") == {"answer": None, "cancelled": True}:
+        return {"payload": public["payload"], "status": 499}
+    try:
+        meta = result.get("_publication") or {}
+        if meta.get("contract") != _PUBLICATION_CONTRACT:
+            return _query_public_block("UNVERIFIED")
+        proof = meta.get("proof")
+        if proof is None:
+            # Unproved outcomes are precisely fixed messages, not arbitrary payloads.
+            return public if _is_fixed_unproved_outcome(public) else _query_public_block("UNVERIFIED")
+        payload = public.get("payload")
+        if (not isinstance(proof, dict) or not isinstance(payload, dict)
+                or payload.get("evidence_status") != "VERIFIED_PROVENANCE"
+                or payload.get("answer_render_mode") != "checked_plaintext_v2"):
+            return _query_public_block("UNVERIFIED")
+        if not _live_scope_ok(proof, user_id):
+            return _query_public_block("INVALID_SCOPE")
+        live = _gate_live_data_version(proof["cache_scope"])
+        if live is None or proof.get("version") is None:
+            return _query_public_block("UNVERIFIED")
+        if live != proof["version"]:
+            return _query_public_block("STALE_EVIDENCE")
+        return public
+    except Exception as exc:
+        logging.warning("evidence_gate_error stage=delivery exception=%s", type(exc).__name__)
+        return _query_public_block("INVALID_SCOPE")
+
+
+def _is_fixed_unproved_outcome(public: dict) -> bool:
+    """A stored result without a release proof may only be one of the fixed outcomes: the
+    reviewer-reject message, a blocked status, or CRAG's "not found" notice, each with at most
+    the fixed "documents still processing" notice. Compared by value, never trusted."""
+    from app.graphs import evidence_gate
+    payload = public.get("payload")
+    if not isinstance(payload, dict) or set(public) != {"payload", "status"}:
+        return False
+    notice = {"processing_message": evidence_gate.PENDING_SOURCES_NOTICE}
+    if public == {"payload": {"answer": "Câu trả lời đã bị người duyệt từ chối."}, "status": 200}:
+        return True
+    crag = evidence_gate.crag_not_found_publication(None)
+    if public["status"] == 200 and payload in (crag, {**crag, **notice}):
+        return True
+    for status in ("INVALID_SCOPE", "STALE_EVIDENCE", "INSUFFICIENT_EVIDENCE", "UNVERIFIED"):
+        block = _query_public_block(status)
+        if public == block:
+            return True
+        if (status == "INSUFFICIENT_EVIDENCE" and public["status"] == block["status"]
+                and payload == {**block["payload"], **notice}):
+            return True
+    return False
+
+
+def _query_public_block(status: str) -> dict:
+    result = _blocked_query_result(status)
+    return {"payload": result["payload"], "status": result["status"]}
+
+
+def _query_delivery_state(status, result):
+    if (status == "interrupted" and _evidence_gate_on() and isinstance(result, dict)
+            and not (result.get("payload") or {}).get("review")):
+        # The current preview failed release; let existing terminal-response clients
+        # render the safe error rather than treating a missing preview as a cancel.
+        return "done"
+    return status
+
+
+def _query_delivery_error(error):
+    if error and _evidence_gate_on():
+        return "Không thể hoàn tất truy vấn."
+    return error
+
+
+def _gate_live_data_version(cache_scope: str):
+    """Same token the graph recorded before retrieval (index version + cache epoch)."""
+    try:
+        return llm_cache.data_version(cache_scope)
+    except Exception:
+        return None
 
 
 def _evidence_citation_parity(payload: dict, out: dict, had_sources: bool, had_chunks: bool) -> None:
@@ -2269,13 +2463,19 @@ def _finalize_query_job(jid: str, session_id: str, question: str, out: dict,
 
     raw_pl = out.get("payload")
     payload = dict(raw_pl) if isinstance(raw_pl, dict) else {}
-    ans_state = (out.get("answer") or "").strip()
-    if ans_state and not (payload.get("answer") or "").strip():
-        payload["answer"] = out["answer"]
-    has_ans = bool((payload.get("answer") or "").strip())
-    has_err = bool((payload.get("error") or "").strip())
-    if not has_ans and not has_err:
-        payload["error"] = out.get("error") or "Unknown error"
+    verify = _evidence_gate_on()
+    if verify:
+        if not isinstance(payload.get("answer"), str) and isinstance(out.get("answer"), str):
+            payload["answer"] = out["answer"]
+        has_ans = isinstance(payload.get("answer"), str) and bool(payload["answer"].strip())
+    else:
+        ans_state = (out.get("answer") or "").strip()
+        if ans_state and not (payload.get("answer") or "").strip():
+            payload["answer"] = out["answer"]
+        has_ans = bool((payload.get("answer") or "").strip())
+        has_err = bool((payload.get("error") or "").strip())
+        if not has_ans and not has_err:
+            payload["error"] = out.get("error") or "Unknown error"
     if has_ans:
         _had_sources, _had_chunks = bool(payload.get("sources")), bool(payload.get("chunks"))
         try:
@@ -2283,8 +2483,13 @@ def _finalize_query_job(jid: str, session_id: str, question: str, out: dict,
         except Exception:
             pass
         _evidence_citation_parity(payload, out, _had_sources, _had_chunks)
-    status = int(out.get("status_code") or 200)
-    result_obj = {"payload": payload, "status": status}
+    if verify:
+        result_obj = _publish_query_answer(payload, out, user_id=user_id)
+        payload = result_obj["payload"]
+        retain_answer = bool(result_obj["_publication"].get("proof"))
+    else:
+        result_obj = {"payload": payload, "status": int(out.get("status_code") or 200)}
+        retain_answer = True
 
     with query_jobs_lock:
         if jid in query_jobs:
@@ -2299,7 +2504,7 @@ def _finalize_query_job(jid: str, session_id: str, question: str, out: dict,
 
     # Persist conversation history (best-effort)
     try:
-        if isinstance(payload, dict) and payload.get("answer"):
+        if retain_answer and isinstance(payload, dict) and payload.get("answer"):
             from app.domains.jobs.sessions_store import append_messages as _ss_append
             _ss_append(session_id, [{"role": "user", "content": question}, {"role": "assistant", "content": str(payload.get("answer"))}], user_id=user_id)
     except Exception:
@@ -2307,7 +2512,7 @@ def _finalize_query_job(jid: str, session_id: str, question: str, out: dict,
 
     # Conversation Context Layer: structured turn store with source scope (flag-gated).
     try:
-        if isinstance(payload, dict) and payload.get("answer"):
+        if retain_answer and isinstance(payload, dict) and payload.get("answer"):
             src = out.get("selected_sources") or []
             try:
                 import app.domains.cache.llm_cache as _lc
@@ -3756,7 +3961,7 @@ def api_documents_file(document_id: str):
         ttl = max(60, min(3600, int(request.args.get("ttl", 600))))
         return jsonify({"url": _storage.signed_url(path, ttl=ttl), "expires_in": ttl})
     except Exception as exc:
-        print(f"⚠️ [Storage] ký URL thất bại: {exc}")
+        logging.warning("storage_sign_url_failed error_class=%s", exception_kind(exc))
         return jsonify({"error": "Không tạo được link tải"}), 502
 
 
@@ -4773,8 +4978,12 @@ def api_job_get(job_id: str):
         return err
     _run_jobs_maintenance()
     try:
-        return jsonify(jobs_uc.xem(
-            job_id, uid, bat_buoc_chu_so_huu=_auth_protect_enabled()))
+        record = jobs_uc.xem(job_id, uid, bat_buoc_chu_so_huu=_auth_protect_enabled())
+        if record.get("job_type") in ("query", None):
+            record["result"] = _query_delivery_result(record.get("result"), uid)
+            record["status"] = _query_delivery_state(record.get("status"), record["result"])
+            record["error"] = _query_delivery_error(record.get("error"))
+        return jsonify(record)
     except attempts_uc.AttemptError as exc:
         return _attempt_err(exc)
 
@@ -4856,9 +5065,8 @@ def list_indexed():
 
         return jsonify({'sources': sources})
     except Exception as e:
-        import traceback
-        traceback.print_exc()
-        return jsonify({'error': str(e), 'sources': []})
+        logging.error("list_video_sources_failed error_class=%s", exception_kind(e))
+        return jsonify({'error': QUERY_FAILURE_MESSAGE, 'sources': []})
 
 
 # -------------------------
@@ -5022,7 +5230,7 @@ def query():
             # flag because A and B get different single-flight + bucket keys, so they never
             # share a leader or an answer. Same user + same resolved sources still coalesce.
             try:
-                _sf = _single_flight_try(jid, question, sources, use_mem, category, language, session_id, user_id=req_user_id, enforce_owner=conv_enforce, cache_scope=cache_scope, release_for_wait=_release_for_wait)
+                _sf = _single_flight_try(jid, question, sources, use_mem, category, language, session_id, user_id=req_user_id, enforce_owner=conv_enforce, cache_scope=cache_scope, release_for_wait=_release_for_wait, authorized_scope=query_scope.to_dict())
             except Exception:
                 _sf = {"served": False, "lock": None}  # single-flight must never break the answer path
             if _sf.get("served"):
@@ -5131,8 +5339,7 @@ def query():
                     context_mode = decide_context_mode(_rw)
                     if context_mode == "contextual":
                         standalone_q = (_rw.get("standalone_question") or question)
-                        print(f"conversation_rewrite mode={context_mode} conf={_rw.get('confidence')} "
-                              f"q={question[:40]!r} -> {standalone_q[:60]!r}", flush=True)
+                        logging.info("conversation_rewrite mode=contextual")
                 except Exception:
                     pass
 
@@ -5186,7 +5393,7 @@ def query():
             out = _langgraph_invoke(QUERY_GRAPH, init_state, thread_id=jid)
             review = _detect_query_interrupt(QUERY_GRAPH, jid)
             if review is not None:
-                _mark_query_interrupted(jid, review)
+                _mark_query_interrupted(jid, review, thread_id=jid, user_id=req_user_id)
                 return
             if usage_context is not None:
                 if out.get("usage_cache_hit"):
@@ -5212,7 +5419,7 @@ def query():
                 user_id=req_user_id, enforce_owner=conv_enforce,
             )
         except Exception as exc:
-            err_txt = _job_error_text(exc)
+            err_txt = QUERY_FAILURE_MESSAGE
             with query_jobs_lock:
                 if jid in query_jobs:
                     query_jobs[jid]["status"] = "error"
@@ -5222,7 +5429,7 @@ def query():
                     _jobs_update_job(jid, status="error", error_text=err_txt)
                 except Exception:
                     pass
-            logging.exception("[QUERY_JOB] job_id=%s failed: %s", jid, err_txt)
+            logging.error("query_job_failed job_id=%s error_class=%s", jid, exception_kind(exc))
             if usage_context is not None:
                 try:
                     from app.domains.usage import get_operation_usage
@@ -5231,8 +5438,8 @@ def query():
                     )
                     terminal = "failed" if int((current_usage or {}).get("total_tokens") or 0) else "released"
                     _finish_usage_context(usage_context, status=terminal, job_id=jid)
-                except Exception:
-                    logging.exception("[QUERY_USAGE] failed to close reservation job_id=%s", jid)
+                except Exception as usage_exc:
+                    logging.error("query_usage_close_failed job_id=%s error_class=%s", jid, exception_kind(usage_exc))
         finally:
             flush_llm_count(jid, _llm_counter)
             # Release the single-flight lock AFTER finalize (cache already written) so
@@ -5277,10 +5484,11 @@ def query_status(job_id: str):
             from app.domains.jobs.jobs_store import get_job as _js_get
             j = _js_get(job_id)
             if j and j.get("job_type") in ("query", None):
+                result = _query_delivery_result(j.get("result"), uid)
                 return jsonify({
-                    "status": j.get("status"),
-                    "result": j.get("result"),
-                    "error": j.get("error"),
+                    "status": _query_delivery_state(j.get("status"), result),
+                    "result": result,
+                    "error": _query_delivery_error(j.get("error")),
                     "usage": j.get("usage_summary"),
                 }), 200
         except Exception:
@@ -5289,12 +5497,15 @@ def query_status(job_id: str):
         job = query_jobs.get(job_id)
         if not job:
             return jsonify({"error": "Job not found"}), 404
-        return jsonify({
-            "status": job.get("status"),
-            "result": job.get("result"),
-            "error": job.get("error"),
-            "usage": job.get("usage_summary"),
-        }), 200
+        snapshot = dict(job)
+    # Live proof may read local/Redis/SQL state. Never hold the job registry lock across it.
+    result = _query_delivery_result(snapshot.get("result"), uid)
+    return jsonify({
+        "status": _query_delivery_state(snapshot.get("status"), result),
+        "result": result,
+        "error": _query_delivery_error(snapshot.get("error")),
+        "usage": snapshot.get("usage_summary"),
+    }), 200
 
 
 def _query_resume_scope_error(thread_id: str, user_id: Optional[str]) -> Optional[str]:
@@ -5376,7 +5587,7 @@ def query_resume(job_id: str):
             out = _langgraph_invoke(QUERY_GRAPH, None, thread_id=tid, command=Command(resume=decision))
             review = _detect_query_interrupt(QUERY_GRAPH, tid)
             if review is not None:
-                _mark_query_interrupted(job_id, review)
+                _mark_query_interrupted(job_id, review, thread_id=tid, user_id=resume_uid)
                 return
             _finalize_query_job(job_id, session_id, question, out, user_id=resume_uid, enforce_owner=resume_enforce)
             if resume_usage_context is not None:
@@ -5384,7 +5595,7 @@ def query_resume(job_id: str):
                     resume_usage_context, status="committed", job_id=job_id,
                 )
         except Exception as exc:
-            err_txt = _job_error_text(exc)
+            err_txt = QUERY_FAILURE_MESSAGE
             with query_jobs_lock:
                 if job_id in query_jobs:
                     query_jobs[job_id]["status"] = "error"
@@ -5394,7 +5605,7 @@ def query_resume(job_id: str):
                     _jobs_update_job(job_id, status="error", error_text=err_txt)
                 except Exception:
                     pass
-            logging.exception("[QUERY_RESUME] job_id=%s failed: %s", job_id, err_txt)
+            logging.error("query_resume_failed job_id=%s error_class=%s", job_id, exception_kind(exc))
             if resume_usage_context is not None:
                 try:
                     from app.domains.usage import get_operation_usage
@@ -5407,8 +5618,8 @@ def query_resume(job_id: str):
                         status="failed" if int((used or {}).get("total_tokens") or 0) else "released",
                         job_id=job_id,
                     )
-                except Exception:
-                    logging.exception("[QUERY_USAGE] failed to close resumed reservation")
+                except Exception as usage_exc:
+                    logging.error("query_usage_resume_close_failed error_class=%s", exception_kind(usage_exc))
         finally:
             _query_semaphore.release()
 
@@ -5460,14 +5671,15 @@ def query_stream(job_id: str):
             except Exception:
                 j = {}
 
-            buf = j.get("token_buffer") or ""
+            buf = "" if _evidence_gate_on() else (j.get("token_buffer") or "")
             if isinstance(buf, str) and len(buf) > last_token_len:
                 delta = buf[last_token_len:]
                 last_token_len = len(buf)
                 yield f"data: {json.dumps({'type': 'token', 'content': delta, 'job_id': job_id}, ensure_ascii=False)}\n\n"
 
-            st = j.get("status")
-            err_raw = j.get("error")
+            result = _query_delivery_result(j.get("result"), uid)
+            st = _query_delivery_state(j.get("status"), result)
+            err_raw = _query_delivery_error(j.get("error"))
             if isinstance(err_raw, str):
                 err_sse = err_raw.strip()
             elif err_raw is not None:
@@ -5483,7 +5695,7 @@ def query_stream(job_id: str):
                 "status": st,
                 "progress": j.get("progress"),
                 "current_node": j.get("current_node"),
-                "result": j.get("result"),
+                "result": result,
                 "error": err_sse or None,
                 "usage": j.get("usage_summary"),
             }
@@ -5604,7 +5816,7 @@ def clear_conversation_context(conversation_id: str):
             return jsonify({"ok": False, "error": "not_found"}), 404
         return jsonify({"ok": True, "conversation_id": conversation_id, "context_reset_at": reset_at})
     except Exception as e:
-        logging.exception("[conversation] clear-context failed: %s", e)
+        logging.error("conversation_clear_context_failed error_class=%s", exception_kind(e))
         return jsonify({"ok": False, "error": "clear_context_failed"}), 500
 
 
@@ -5625,7 +5837,7 @@ def delete_conversation(conversation_id: str):
         _conv.soft_delete(conversation_id, user_id=uid, enforce_owner=enforce)
         return jsonify({"ok": True, "conversation_id": conversation_id, "removed": removed})
     except Exception as e:
-        logging.exception("[conversation] delete failed: %s", e)
+        logging.error("conversation_delete_failed error_class=%s", exception_kind(e))
         return jsonify({"ok": False, "error": "delete_failed"}), 500
 
 
@@ -5645,7 +5857,7 @@ def get_conversation_messages(conversation_id: str):
         msgs = _conv.get_messages(conversation_id, user_id=uid, enforce_owner=enforce)
         return jsonify({"conversation_id": conversation_id, "messages": msgs})
     except Exception as e:
-        logging.exception("[conversation] get-messages failed: %s", e)
+        logging.error("conversation_get_messages_failed error_class=%s", exception_kind(e))
         return jsonify({"conversation_id": conversation_id, "messages": []}), 500
 
 

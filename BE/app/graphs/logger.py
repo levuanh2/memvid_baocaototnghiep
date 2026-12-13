@@ -9,6 +9,8 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
+from app.log_privacy import node_metadata
+
 _lock = threading.Lock()
 
 # ---------------------------------------------------------------------------
@@ -115,7 +117,7 @@ def read_job_events(job_id: str) -> list[dict]:
                 except Exception:
                     mdd = {}
                 out.append({"node": node, "status": status,
-                            "duration_ms": dur, "ts": ts, "metadata": mdd})
+                            "duration_ms": dur, "ts": ts, "metadata": node_metadata(mdd)})
             return out
         finally:
             conn.close()
@@ -149,7 +151,7 @@ def log_node_event(
     Local observability thay LangSmith.
     status: ok | error | timeout
     """
-    md = metadata or {}
+    md = node_metadata(metadata)
     with _lock:
         p = log_db_path()
         p.parent.mkdir(parents=True, exist_ok=True)

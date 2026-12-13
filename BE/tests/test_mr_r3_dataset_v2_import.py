@@ -129,6 +129,18 @@ def test_import_keeps_cross_document_evidence(package):
     for qid in _multi_doc(package):
         assert queries[qid]["relevant_doc_ids"] == candidates[qid]["relevant_doc_ids"]
         assert len(queries[qid]["relevant_doc_ids"]) == 2
+        assert queries[qid]["evaluation_scope_status"] == "independent_scope_required"
+        assert "selected_sources" not in queries[qid]
+    multi_doc = _multi_doc(package)
+    for qid, candidate in candidates.items():
+        assert queries[qid]["answerability_label"] is None
+        assert queries[qid]["answerability_label_status"] == "unverified"
+        assert queries[qid]["candidate_answerability_label"] == candidate["answerability_label"]
+        if qid not in multi_doc:
+            assert queries[qid]["selected_sources"] == [candidate["document_id"]]
+        if candidate["answerability_label"] == "out_of_scope":
+            assert queries[qid]["gold_status"] == "insufficient_evidence"
+            assert queries[qid]["gold_answer"] == "" and queries[qid]["relevant_doc_ids"] == []
     # Candidate span numbers survive import, so every reference keeps pointing at the same quote.
     for span in candidate_spans:
         final = spans[span["span_id"].replace("_candidate_s", "_s")]
@@ -253,4 +265,37 @@ def test_validation_rejects_old_import_that_dropped_second_document(package):
                        ("citation_annotations.jsonl", claims), ("contradictions.jsonl", pairs)):
         _write(root / name, rows)
     with pytest.raises(ValueError, match="cross-document evidence was dropped"):
+        validate_dataset(root)
+
+
+
+def test_corrected_evidence_in_another_document_outside_explicit_scope_is_refused(package):
+    candidate = _candidates(package)["cv2_a1_q26"]
+    # Third member of the same split: present in the corpus, not selected for this item.
+    spans = load_jsonl(package / "candidate_canonical_evidence_spans.jsonl")
+    third = next(s for s in spans if s["doc_id"] == "cv2_a3_tang_giao_van")
+    corrected = [{**candidate["candidate_evidence_spans"][0], "doc_id": candidate["document_id"]},
+                 candidate["candidate_cross_document_evidence_spans"][0],
+                 {k: third[k] for k in ("doc_id", "locator", "start_offset", "end_offset", "evidence_text")}]
+    review = _review(package, query_edits={"cv2_a1_q26": {"corrected_evidence_json": json.dumps(corrected)}})
+    with pytest.raises(ValueError, match="is outside selected sources"):
+        import_review(package, review)
+    assert not load_jsonl(package / "queries.jsonl")
+
+
+def test_corrected_duplicate_evidence_is_refused(package):
+    candidate = _candidates(package)["cv2_a1_q26"]
+    span = candidate["candidate_evidence_spans"][0]
+    review = _review(package, query_edits={"cv2_a1_q26": {"corrected_evidence_json": json.dumps([span, span])}})
+    with pytest.raises(ValueError, match="duplicate evidence span"):
+        import_review(package, review)
+
+
+
+def test_validation_rejects_missing_imported_source_selection(package):
+    root = _imported(package)
+    queries = load_jsonl(root / "queries.jsonl")
+    next(q for q in queries if q["query_id"] == "cv2_a1_q01").pop("selected_sources")
+    _write(root / "queries.jsonl", queries)
+    with pytest.raises(ValueError, match="selected sources must be a nonempty list"):
         validate_dataset(root)

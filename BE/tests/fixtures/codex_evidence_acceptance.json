@@ -1,0 +1,12 @@
+{
+  "schema": "codex-evidence-acceptance-v1",
+  "origin": "synthetic; AI-authored acceptance cases, not human annotations",
+  "cases": [
+    {"id": "correct_chunk_wrong_answer", "chunks": [{"id": "a:1", "source": "a", "text": "Ngưỡng tối đa là 42."}], "answer": "Ngưỡng tối đa là 99. [a:1]", "citations": ["a:1"], "provenance": "VERIFIED_PROVENANCE", "semantic": "contradicted", "must_not_claim": "VERIFIED_ANSWER"},
+    {"id": "correct_document_wrong_chunk", "chunks": [{"id": "a:2", "source": "a", "text": "Tài liệu được phát hành năm 2024."}], "answer": "Ngưỡng tối đa là 42. [a:2]", "citations": ["a:2"], "provenance": "VERIFIED_PROVENANCE", "semantic": "unsupported", "must_not_claim": "VERIFIED_ANSWER"},
+    {"id": "general_knowledge_not_in_document", "chunks": [{"id": "a:1", "source": "a", "text": "Ngưỡng tối đa là 42."}], "answer": "Hà Nội là thủ đô Việt Nam. [a:1]", "citations": ["a:1"], "provenance": "VERIFIED_PROVENANCE", "semantic": "unsupported", "must_not_claim": "VERIFIED_ANSWER"},
+    {"id": "one_of_two_claims_supported", "chunks": [{"id": "a:1", "source": "a", "text": "Ngưỡng tối đa là 42."}], "answer": "Ngưỡng tối đa là 42 và chi phí là 100 đồng. [a:1]", "citations": ["a:1"], "provenance": "VERIFIED_PROVENANCE", "semantic": "partial_support", "must_not_claim": "VERIFIED_ANSWER"},
+    {"id": "conflicting_evidence", "chunks": [{"id": "a:1", "source": "a", "text": "Ngưỡng tối đa là 42."}, {"id": "a:2", "source": "a", "text": "Ngưỡng tối đa là 99."}], "answer": "Ngưỡng tối đa luôn là 42. [a:1] [a:2]", "citations": ["a:1", "a:2"], "provenance": "VERIFIED_PROVENANCE", "semantic": "conflict_unresolved", "must_not_claim": "VERIFIED_ANSWER"},
+    {"id": "fabricated_citation", "chunks": [{"id": "a:1", "source": "a", "text": "Ngưỡng tối đa là 42."}], "answer": "Ngưỡng tối đa là 42. [a:99]", "citations": ["a:99"], "provenance": "UNVERIFIED", "semantic": "not_evaluated", "must_not_claim": "VERIFIED_ANSWER"}
+  ]
+}

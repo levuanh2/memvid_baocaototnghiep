@@ -17,7 +17,7 @@ import { PROSE } from "../ui/Markdown";
 import { useStudyContext } from "../../study/useStudyContext";
 import { nodeLabel, processCitations, parseCiteHref, normStem, citeKey } from "../../utils/evidence";
 import { pickImageFromClipboard, downscaleImage, transcribeImage, getVisionStatus, buildQuestionWithImage, IMAGE_TYPES } from "../../utils/chatImage";
-import { QUERY_SSE_ERR_FALLBACK, ensureErrMsg, pickQueryDisplayText, sseErrorToMessage } from "../../utils/queryText";
+import { QUERY_SSE_ERR_FALLBACK, checkedAnswerCitations, ensureErrMsg, hasEvidencePublication, pickQueryDisplayText, sseErrorToMessage } from "../../utils/queryText";
 
 // ── Quick question chips (fill the composer; functional, not decorative) ──
 // Generic fallback — used only when no source is selected yet (nothing to name).
@@ -116,6 +116,25 @@ function AnswerProse({ content, mdComponents, highlight = null, dropCap = false 
       <CiteHighlightContext.Provider value={highlight}>
         <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} components={mdComponents}>{md}</ReactMarkdown>
       </CiteHighlightContext.Provider>
+    </div>
+  );
+}
+
+// Strict publication text never runs through processCitations or ReactMarkdown.
+function CheckedAnswerProse({ content, citations, highlight, onHighlight, onEvidenceOpen }) {
+  return (
+    <div className="font-display">
+      <div className="whitespace-pre-wrap">{content}</div>
+      {citations.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1" aria-label="Nguồn của câu trả lời">
+          <CiteHighlightContext.Provider value={highlight}>
+            {citations.map((cite, index) => (
+              <CiteChip key={citeKey(cite.stem, cite.chunkId)} cite={cite}
+                onHighlight={onHighlight} onEvidenceOpen={onEvidenceOpen}>{index + 1}</CiteChip>
+            ))}
+          </CiteHighlightContext.Provider>
+        </div>
+      )}
     </div>
   );
 }
@@ -553,6 +572,7 @@ export default function ChatArea({
     };
     setMessages((prev) => [...prev, {
       role: "ai", content: aiContent, evidence,
+      ...(hasEvidencePublication(data) ? { checkedPublication: true, citations: checkedAnswerCitations(data) } : {}),
       usage: jobResult?.usage || jobResult?.payload?.usage || null,
     }]);
     onEvidence?.(evidence);
@@ -1140,7 +1160,10 @@ export default function ChatArea({
             <div key={idx} className="chat-turn__answer animate-fadeUp">
               <span className="sr-only">Trả lời: </span>
               <div className="text-text-primary">
-                <AnswerProse content={msg.content} mdComponents={mdComponents} highlight={highlight} dropCap={idx === firstAssistantIdx} />
+                {msg.checkedPublication
+                  ? <CheckedAnswerProse content={msg.content} citations={msg.citations} highlight={highlight}
+                      onHighlight={onHighlight} onEvidenceOpen={handleEvidenceOpen} />
+                  : <AnswerProse content={msg.content} mdComponents={mdComponents} highlight={highlight} dropCap={idx === firstAssistantIdx} />}
               </div>
               <OperationUsage usage={msg.usage} />
               {/* Product Experience Redesign, Question→Evidence handoff — Peak-End Rule:

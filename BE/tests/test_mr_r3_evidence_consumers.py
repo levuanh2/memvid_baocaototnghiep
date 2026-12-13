@@ -54,8 +54,12 @@ def _stub_post_retrieval(monkeypatch, *, ranked=None, conflicts=None, keep=None,
 
 
 def _full_env(monkeypatch, **flags):
+    # RAG_EVIDENCE_GATE pinned off: these tests check parity on the ungated payload. With
+    # the gate on, a stub chunk that retrieval_put cannot serialise marks Redis unavailable,
+    # the live data version becomes unknown and the gate withholds evidence (PR-R3-06 P2-1),
+    # which is covered in test_mr_r3_evidence_gate.py.
     env = dict(RAG_EVIDENCE_SET="1", RAG_EVIDENCE_PARITY="1", RERANK_ENABLED="1",
-               NLI_ENABLED="1", CRAG_ENABLED="1", RERANK_TOP_N="3")
+               NLI_ENABLED="1", CRAG_ENABLED="1", RERANK_TOP_N="3", RAG_EVIDENCE_GATE="0")
     env.update(flags)
     base_env(monkeypatch, **env)
     monkeypatch.setattr(llm_cache, "index_version", lambda: "v1")
@@ -152,9 +156,17 @@ def test_context_truncation_parity(monkeypatch):
 def test_memory_hit_construction_and_serialization(monkeypatch):
     base_env(monkeypatch, RAG_EVIDENCE_SET="1", RAG_EVIDENCE_PARITY="1")
     monkeypatch.setattr(llm_cache, "index_version", lambda: "v1")
+    monkeypatch.setattr(llm_cache, "data_version", lambda scope="public": "v1#fixture")
     answer = {"answer": "tree answer", "evidence_chunk_ids": ["7"],
               "evidence": [{"chunk_id": "7", "stem": "doc_b", "text": "memory text"}]}
-    g, _ = build(query_with_memory_tree=lambda *a, **k: answer)
+    g, _ = build(
+        find_memory_candidates=lambda *a, **k: {
+            "route": "memory",
+            "top_nodes": [{"source_stem": "doc_b"}],
+            "evidence_chunks": [{"chunk_id": "7", "source_stem": "doc_b", "text": "memory text"}],
+        },
+        answer_from_memory=lambda *a, **k: answer,
+    )
     out = run(g, user_state("q", "user-1", *STEMS, use_memory_tree=True))
     assert out["runtime_path"] == "memory_tree"
     assert out["evidence_parity"] == {"construction": "ok", "serialization": "ok",

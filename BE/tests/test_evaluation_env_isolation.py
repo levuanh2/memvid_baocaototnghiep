@@ -54,7 +54,7 @@ def test_runner_dat_co_theo_yaml_khong_theo_env(monkeypatch):
     import evaluation.runner as runner_mod
     import inspect
 
-    src = inspect.getsource(runner_mod.run)
+    src = inspect.getsource(runner_mod._run_worker)
     # Khoá bằng nguồn: gọi run() thật cần dataset đóng băng + index manifest.
     assert 'os.environ["NLI_ENABLED"]' in src, "runner khong dat NLI_ENABLED tu cfg"
     assert 'os.environ["RERANK_ENABLED"]' in src, "runner khong dat RERANK_ENABLED tu cfg"

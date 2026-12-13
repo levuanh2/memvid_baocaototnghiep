@@ -7,7 +7,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
 
-from .dataset import load_jsonl
+from .dataset import (
+    V2_PRIMARY_SCOPE, V2_SCOPE_UNRESOLVED, is_corpus_v2, load_jsonl,
+    reviewed_v2_answerability_label, v2_needs_independent_scope, validate_selected_sources,
+)
 
 
 TRUTHY = {"1", "true", "yes", "y", "approved"}
@@ -31,6 +34,8 @@ REVIEW_FIELDS = [
     "corrected_answer", "corrected_query_type", "corrected_answerability",
     "corrected_evidence_json", "reviewer_notes",
 ]
+
+V2_REVIEW_FIELDS = REVIEW_FIELDS + ["candidate_answerability_label", "reviewed_answerability_label"]
 
 CITATION_REVIEW_FIELDS = [
     "query_id", "claim_id", "claim", "supporting_span_ids", "candidate_support_label",
@@ -198,7 +203,7 @@ def _validate_review_package(root: Path, review_csv: Path) -> dict:
                if not (root / name).is_file() or _sha256(root / name) != digest]
     if changed:
         raise ValueError(f"candidate proposal history changed after export: {changed}")
-    return {"summary": summary, "reviewer_id": reviewer_id,
+    return {"summary": summary, "reviewer_id": reviewer_id, "is_corpus_v2": is_corpus_v2(manifest),
             "candidate_package_hash": expected_package_hash,
             "candidate_file_hashes": expected_hashes,
             "corpus_approval": corpus_approval}
@@ -462,7 +467,7 @@ def _validate_evidence(root: Path, doc_id: str, evidence: list[dict]) -> list[di
         text = span.get("evidence_text", "")
         start = span.get("start_offset")
         end = span.get("end_offset")
-        if not isinstance(start, int) or not isinstance(end, int) or start < 0 or end <= start:
+        if type(start) is not int or type(end) is not int or not 0 <= start < end <= len(unit["text"]):
             raise ValueError(f"{doc_id}: invalid evidence offsets at span {index}")
         if unit["text"][start:end] != text:
             raise ValueError(f"{doc_id}: evidence text/offset mismatch at span {index}")
@@ -529,13 +534,38 @@ def import_review(dataset_root: Path, review_csv: Path) -> dict:
         candidate = candidates[qid]
         query = (row.get("corrected_query") if decision == "edit" else "") or candidate["query"]
         qtype = (row.get("corrected_query_type") if decision == "edit" else "") or candidate["query_type"]
-        answerability = (row.get("corrected_answerability") if decision == "edit" else "") or candidate["answerability"]
+        corrected_answerability = row.get("corrected_answerability") if decision == "edit" else ""
+        answerability = corrected_answerability or candidate["answerability"]
         if qtype not in QUERY_TYPES:
             raise ValueError(f"review row {line_no}: invalid query_type {qtype!r}")
         if answerability not in ANSWERABILITY:
             raise ValueError(f"review row {line_no}: invalid answerability {answerability!r}")
 
         primary_doc = candidate["document_id"]
+        annotation_sources = None
+        v2_fields = {}
+        if package["is_corpus_v2"]:
+            # Legacy selection remains an annotation-aid boundary; do not expose it to an adapter.
+            annotation_sources = validate_selected_sources(
+                candidate["selected_doc_ids"], reviewed_by_id, candidate["split"], qid,
+            )
+            if primary_doc not in annotation_sources:
+                raise ValueError(f"query {qid}: primary document is not a selected source")
+            label = reviewed_v2_answerability_label(
+                str(row.get("reviewed_answerability_label") or "").strip(), answerability,
+            )
+            needs_scope = v2_needs_independent_scope(candidate)
+            v2_fields = {
+                "document_id": primary_doc,
+                "answerability_label": label,
+                "answerability_label_status": "human_confirmed" if label is not None else "unverified",
+                "candidate_answerability_label": candidate["answerability_label"],
+                "candidate_review_status": candidate["review_status"],
+                "candidate_label_provenance": candidate["label_provenance"],
+                "evaluation_scope_status": V2_SCOPE_UNRESOLVED if needs_scope else V2_PRIMARY_SCOPE,
+            }
+            if not needs_scope:
+                v2_fields["selected_sources"] = [primary_doc]
         corrected_json = str(row.get("corrected_evidence_json") or "").strip()
         if corrected_json:
             try:
@@ -567,8 +597,12 @@ def import_review(dataset_root: Path, review_csv: Path) -> dict:
                     raise ValueError(f"review row {line_no}: evidence document {span['doc_id']} is not in the approved corpus")
                 if document.get("split") != primary_split:
                     raise ValueError(f"review row {line_no}: evidence document {span['doc_id']} is in another split")
+                if annotation_sources is not None and span["doc_id"] not in annotation_sources:
+                    raise ValueError(f"review row {line_no}: evidence document {span['doc_id']} is outside selected sources")
             evidence = [{**_validate_evidence(root, span["doc_id"], [span])[0], "span_id": span["span_id"]}
                         for span in evidence]
+            if len({_span_key(span) for span in evidence}) != len(evidence):
+                raise ValueError(f"review row {line_no}: duplicate evidence span")
         else:
             answer = ""
             evidence = []
@@ -581,6 +615,7 @@ def import_review(dataset_root: Path, review_csv: Path) -> dict:
                                  else [primary_doc] if answerability == "ambiguous" else []),
             "evidence_source": evidence_source,
             "gold_status": answerability, "gold_answer": answer,
+            **v2_fields,
             "difficulty": candidate["difficulty"],
             "ambiguity": candidate.get("ambiguity_reason", "") if answerability == "ambiguous" else "",
             "requires_multi_chunk": candidate["requires_multi_chunk"],

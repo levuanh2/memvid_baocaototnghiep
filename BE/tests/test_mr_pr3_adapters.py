@@ -118,15 +118,27 @@ def test_memory_hit_parity(monkeypatch):
 
 
 def test_out_of_scope_is_non_fatal_and_redacted(monkeypatch, caplog):
+    # The projection itself stays non-fatal and redacted: it reports, it does not raise.
+    monkeypatch.setenv("RAG_EVIDENCE_SET", "1")
+    state = {"authorized_scope": _scope("doc_alpha"), "retrieved_chunks": ["private chunk text"],
+             "retrieved_chunk_ids": [2], "retrieved_stems": ["doc_beta"],
+             "retrieved_sources": ["doc_beta"], "rerank_scores": []}
+    with caplog.at_level(logging.WARNING):
+        assert HybridRetrieverAdapter.project(state) == {"evidence_set": None}
+    assert "evidence_scope_violation stage=retrieval count=1" in caplog.text
+    assert "private chunk text" not in caplog.text
+    # EVIDENCE-CONSUMER-01 (XFAIL-CLOSURE.md) replaced the graph-level contract: the legacy
+    # lists used to carry the out-of-scope chunk on to generation. Retrieval now fails
+    # closed before any consumer, with or without the projection.
+    caplog.clear()
     base_env(monkeypatch, RAG_EVIDENCE_SET="1")
     g, _ = build(retriever_chunks=[StubChunk("private chunk text", "doc_beta", 2)])
     with caplog.at_level(logging.WARNING):
         out = run(g, _scoped("q", "doc_alpha"))
-    assert out["evidence_set"] is None
-    assert out["retrieved_chunks"] == ["private chunk text"]
-    assert out["retrieved_stems"] == ["doc_beta"]
-    assert "evidence_scope_violation stage=retrieval count=1" in caplog.text
-    assert "private chunk text" not in caplog.text
+    assert out["payload"]["scope_status"] == "INVALID_SCOPE" and out["status_code"] == 403
+    assert out["retrieved_chunks"] == [] and out["retrieved_stems"] == []
+    assert "query_scope_rejected reason=scope_evidence_outside" in caplog.text
+    assert "private chunk text" not in caplog.text and "doc_beta" not in caplog.text
 
 
 def test_negative_control_without_graph_hook(monkeypatch):

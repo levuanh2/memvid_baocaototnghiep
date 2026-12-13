@@ -1,0 +1,75 @@
+{
+  "integration_sha": "dc01cb74d7d8fc10ab7d83d754ccd9188a911620",
+  "result": {
+    "test_seconds": 275.003,
+    "counts": {
+      "skipped": 103,
+      "passed": 3988,
+      "xfailed": 1
+    },
+    "skip_reasons": {
+      "collection skipped": 2,
+      "needs TEST_DATABASE_URL (app role) and TEST_MIGRATION_DATABASE_URL (owner)": 95,
+      "Supabase Storage chưa cấu hình": 1,
+      "Thiếu reports/evaluation/datasets/smoke_v1 — dữ liệu thực nghiệm không theo git": 1,
+      "set RUN_LOAD_TEST=1 to run": 1,
+      "FLUSHDB only on a non-default test db (env5.sh uses db 5)": 1,
+      "could not import 'fakeredis': No module named 'fakeredis'": 1,
+      "dat VISION_LIVE=1 de goi mo hinh that (cham ~20s)": 1
+    },
+    "selected_groups": {
+      "test_mr_r3_cache_epoch": {
+        "passed": 31,
+        "skipped": 2
+      },
+      "test_mr_r3_hitl_regression": {
+        "passed": 13
+      },
+      "test_mr_r3_eval_auth_isolation": {
+        "passed": 20
+      },
+      "test_pg_restore_drill_live": {
+        "passed": 6
+      },
+      "test_production_migration_contract": {
+        "passed": 12
+      },
+      "test_index_khoa_that": {
+        "passed": 16
+      }
+    }
+  },
+  "exit_code": 0,
+  "environment": {
+    "python": "3.12.16",
+    "postgresql": "17.12",
+    "redis": "8.0.2",
+    "network": "separate network namespace; only loopback; nonloopback ENETUNREACH",
+    "local_services_only": true,
+    "synthetic_credentials": true,
+    "migrations": "upgrade head succeeded",
+    "production_or_paid_calls": false
+  },
+  "environment_controls": {
+    "initial_full_attempt": {
+      "passed": 3965,
+      "skipped": 118,
+      "xfailed": 1,
+      "failed": 2,
+      "errors": 6,
+      "reason": "PostgreSQL client tools absent from PATH and fixture-role defaults did not match"
+    },
+    "corrected_restore_migration_subset": {
+      "passed": 18
+    },
+    "disposable_redis_db5_cache_hitl_only": {
+      "passed": 45,
+      "skipped": 1,
+      "skip_reason": "fakeredis not installed"
+    },
+    "privacy_negative_controls": {
+      "baseline_expected_failures": 7
+    }
+  },
+  "methodology": "Final result is a single complete pytest backend invocation; counts from other runs are not aggregated. No real-model benchmark."
+}

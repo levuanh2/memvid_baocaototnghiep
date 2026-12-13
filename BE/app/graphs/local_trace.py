@@ -36,6 +36,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from app.log_privacy import exception_kind, node_metadata, safe_error_class
+
 _log = logging.getLogger(__name__)
 
 ENV_FLAG = "RAG_LOCAL_TRACE"
@@ -166,6 +168,7 @@ class _Trace:
     def add_event(self, node: Any, status: Any, duration_ms: Any, metadata: Any) -> None:
         md: dict = {}
         if isinstance(metadata, dict):
+            metadata = node_metadata(metadata)
             for k, v in metadata.items():
                 if k not in _EVENT_KEYS:
                     continue
@@ -244,7 +247,7 @@ class _Trace:
         # --- rerank
         rr_ev = [e for e in self._events_for("RerankDocuments") if e["status"] == "ok"]
         rr_md = rr_ev[-1]["md"] if rr_ev else {}
-        rerank_status = _code(state.get("rerank_status")) or ("not_run" if not rr_ev else rr_md.get("status"))
+        rerank_status = node_metadata({"status": state.get("rerank_status")}).get("status") or ("not_run" if not rr_ev else rr_md.get("status"))
         rerank_calls = sum(1 for e in rr_ev if e["md"].get("status") in ("applied", "fallback"))
         rerank_calls += sum(1 for e in self._events_for("RerankDocuments") if e["status"] == "error")
 
@@ -269,7 +272,7 @@ class _Trace:
             fallbacks.add("gen_fallback")
         if rp == "retrieval_empty":
             fallbacks.add("retrieval_empty")
-        ec = _code(state.get("error_code"))
+        ec = node_metadata({"error_code": state.get("error_code")}).get("error_code")
         if ec:
             fallbacks.add(f"error:{ec}")
         timeouts: list[str] = []
@@ -303,8 +306,8 @@ class _Trace:
                       "layer": layer},
             "rerank": {"status": rerank_status, "candidates": rr_md.get("candidates"),
                        "kept": rr_md.get("kept"), "backend": rr_md.get("backend")},
-            "nli_status": _code(state.get("nli_status")) or "not_run",
-            "crag_status": _code(state.get("crag_status")) or "not_run",
+            "nli_status": node_metadata({"status": state.get("nli_status")}).get("status") or "not_run",
+            "crag_status": node_metadata({"status": state.get("crag_status")}).get("status") or "not_run",
             "evidence_count": evidence_count,
             "scope": scope,
             "fallback_codes": sorted(c for c in (_code(x) for x in fallbacks) if c),
@@ -312,7 +315,7 @@ class _Trace:
             "timeouts": timeouts,
             "cancelled": bool(state.get("cancelled")) or cancelled_at is not None,
             "cancelled_at": cancelled_at,
-            "error_type": _code(exc_type) if exc_type else None,
+            "error_type": safe_error_class(exc_type) if exc_type else None,
         }
 
 
@@ -328,7 +331,7 @@ def write_record(record: dict) -> None:
             with open(p, "a", encoding="utf-8") as fh:
                 fh.write(line + "\n")
     except Exception as exc:
-        _warn_once("write", "trace write failed: %s", type(exc).__name__)
+        _warn_once("write", "trace write failed: %s", exception_kind(exc))
 
 
 # ---------------------------------------------------------------- hooks
@@ -386,7 +389,7 @@ def wrap_node(name: str, fn: Callable[[dict], dict]) -> Callable[[dict], dict]:
             return fn(state)
         except BaseException as exc:
             # GraphInterrupt (HITL) is an exception too; record its class, not its text.
-            status = _code(type(exc).__name__) or "exception"
+            status = exception_kind(exc)
             raise
         finally:
             try:
@@ -427,7 +430,7 @@ class TracedGraph:
             try:
                 write_record(trace.build(out, exc_type))
             except Exception as exc:
-                _warn_once("build", "trace build failed: %s", type(exc).__name__)
+                _warn_once("build", "trace build failed: %s", exception_kind(exc))
 
 
 def record_pre_graph(job_id: Any, path: str) -> None:
@@ -439,4 +442,4 @@ def record_pre_graph(job_id: Any, path: str) -> None:
         t.pre_graph_path = path if path in RUNTIME_PATHS else "error"
         write_record(t.build({}, None))
     except Exception as exc:
-        _warn_once("pre_graph", "trace pre-graph record failed: %s", type(exc).__name__)
+        _warn_once("pre_graph", "trace pre-graph record failed: %s", exception_kind(exc))
