@@ -1175,6 +1175,15 @@ def clear_embeddings_cache() -> None:
     _EMB_QUERY_VEC_CACHE.clear()
 
 
+def _note_trace(kind: str) -> None:
+    """PR-R3-10 local trace counter; a no-op unless a traced query job is running."""
+    try:
+        from app.graphs.local_trace import note_provider_call
+        note_provider_call(kind)
+    except Exception:
+        pass
+
+
 def encode_query_cached(query: str, model_name: Optional[str] = None) -> Optional[np.ndarray]:
     """
     Cache embedding vector cho một câu query (retrieve). LRU theo md5(query_normalized).
@@ -1191,11 +1200,13 @@ def encode_query_cached(query: str, model_name: Optional[str] = None) -> Optiona
     with _provider_cache_lock:
         if key in _EMB_QUERY_VEC_CACHE:
             _EMB_QUERY_VEC_CACHE.move_to_end(key)
+            _note_trace("embedding_cache_hit")
             return _EMB_QUERY_VEC_CACHE[key]
 
     m = get_embedding_model(model_name)
     if m is None:
         return None
+    _note_trace("embedding")
     v = m.encode([q], convert_to_numpy=True).astype("float32")
     with _provider_cache_lock:
         _EMB_QUERY_VEC_CACHE[key] = v

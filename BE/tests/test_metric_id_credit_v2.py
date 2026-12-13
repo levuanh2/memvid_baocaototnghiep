@@ -1,6 +1,7 @@
 import csv
 import json
 import math
+from itertools import combinations, product
 
 import pytest
 
@@ -63,12 +64,18 @@ def test_export_marks_old_and_new_versions_without_rewriting_runs(tmp_path):
         (root / "run_status.json").write_text(json.dumps({"status": "SUCCESS"}))
         (root / "retrieval.jsonl").write_text(json.dumps({"query_id": "q1", "recall@3": 3 if name == "legacy" else 1}) + "\n")
         (root / "qa.jsonl").write_text('{}\n')
+        (root / "aggregate_metrics.json").write_text('{}')
         for path in root.iterdir():
             originals[path] = path.read_bytes()
     result = aggregate(tmp_path)
     with (result / "retrieval_results.csv").open() as handle:
         rows = list(csv.DictReader(handle))
-    assert {r["retrieval_metric_version"] for r in rows} == {LEGACY_RETRIEVAL_METRIC_VERSION, RETRIEVAL_METRIC_VERSION}
+    expected = {"legacy": LEGACY_RETRIEVAL_METRIC_VERSION, "v2": RETRIEVAL_METRIC_VERSION}
+    assert {r["run_id"]: r["retrieval_metric_version"] for r in rows} == expected
+    with (result / "ablation_results.csv").open() as handle:
+        assert {r["run_id"]: r["retrieval_metric_version"] for r in csv.DictReader(handle)} == expected
+    aggregates = json.loads((result / "aggregate_metrics.json").read_text())
+    assert {run_id: row["retrieval_metric_version"] for run_id, row in aggregates.items()} == expected
     assert all(path.read_bytes() == value for path, value in originals.items())
 
 
@@ -94,5 +101,73 @@ def test_f1_preserves_version_and_refuses_mixed_versions_within_run(tmp_path):
     assert summarize_csv(path, samples=10)[0]["retrieval_metric_version"] == RETRIEVAL_METRIC_VERSION
     with path.open("a", newline="") as handle:
         csv.DictWriter(handle, fieldnames=fields).writerow(rows[1])
+    with pytest.raises(ValueError, match="mix"):
+        summarize_csv(path, samples=10)
+
+
+
+def test_v2_metrics_match_rank_oracle_over_small_rankings():
+    ids = range(3)
+    gold_sets = [set(gold) for n in range(4) for gold in combinations(ids, n)]
+    for size in range(5):
+        for ranking in product(ids, repeat=size):
+            for gold in gold_sets:
+                for k in range(6):
+                    top = ranking[:k]
+                    positions = sorted(top.index(doc) + 1 for doc in gold if doc in top)
+                    dcg = math.fsum(1 / math.log2(rank + 1) for rank in positions)
+                    idcg = math.fsum(1 / math.log2(rank + 1)
+                                     for rank in range(1, min(k, len(gold)) + 1))
+                    result = retrieval_metrics(list(ranking), gold, k)
+                    assert result[f"precision@{k}"] == (len(positions) / k if k else 0)
+                    assert result[f"recall@{k}"] == (len(positions) / len(gold) if gold else 0)
+                    assert result["mrr"] == (1 / positions[0] if positions else 0)
+                    assert result[f"ndcg@{k}"] == pytest.approx(dcg / idcg if idcg else 0)
+                    assert result["n_relevant"] == len(gold)
+                    assert all(0 <= score <= 1 for name, score in result.items()
+                               if name != "n_relevant")
+
+
+@pytest.mark.parametrize("manifest_version,row_version,match", [
+    (RETRIEVAL_METRIC_VERSION, LEGACY_RETRIEVAL_METRIC_VERSION, "does not match"),
+    (None, RETRIEVAL_METRIC_VERSION, "does not match"),
+    ("unknown", "unknown", "unknown retrieval metric version"),
+])
+def test_aggregate_refuses_conflicting_run_versions(tmp_path, manifest_version, row_version, match):
+    from evaluation.aggregate import aggregate
+
+    root = tmp_path / "runs" / "mixed"
+    root.mkdir(parents=True)
+    manifest = {"config": {"experiment_id": "fixture_R1"}}
+    if manifest_version is not None:
+        manifest["retrieval_metric_version"] = manifest_version
+    (root / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (root / "run_status.json").write_text('{"status":"SUCCESS"}', encoding="utf-8")
+    (root / "retrieval.jsonl").write_text(
+        json.dumps({"query_id": "q1", "retrieval_metric_version": row_version}) + "\n",
+        encoding="utf-8",
+    )
+    (root / "qa.jsonl").write_text("{}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=match):
+        aggregate(tmp_path)
+    assert not (tmp_path / "results" / "retrieval_results.csv").exists()
+
+
+def test_f1_checks_no_gold_row_version_without_scoring_it(tmp_path):
+    from evaluation.scripts.f1_at_k import summarize_csv
+
+    path = tmp_path / "fixture.csv"
+    path.write_text(
+        "experiment_id,run_id,n_relevant,precision@6,recall@6,retrieval_metric_version\n"
+        f"fixture_R1,run,1,0.5,1,{RETRIEVAL_METRIC_VERSION}\n"
+        f"fixture_R1,run,0,,,{RETRIEVAL_METRIC_VERSION}\n",
+        encoding="utf-8",
+    )
+    result, = summarize_csv(path, samples=10)
+    assert result["n_scored"] == 1
+    assert result["macro_f1@6"] == pytest.approx(2 / 3)
+    path.write_text(path.read_text(encoding="utf-8")
+                    + f"fixture_R1,run,0,,,{LEGACY_RETRIEVAL_METRIC_VERSION}\n",
+                    encoding="utf-8")
     with pytest.raises(ValueError, match="mix"):
         summarize_csv(path, samples=10)

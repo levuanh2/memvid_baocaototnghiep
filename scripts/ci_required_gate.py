@@ -29,8 +29,8 @@ import sys
 # Always run (no `if:`), plus the job whose outputs drive every other job.
 ALWAYS = ("detect-changes", "security-and-static", "deploy-script-tests")
 # job -> path-filter outputs; any one 'true' makes the job required on a PR.
-# On a push to main every job is required (each `if:` starts with
-# `github.ref == 'refs/heads/main' ||`).
+# On a push to main or to integ/modular-rag every job is required (each `if:` starts
+# with `github.ref == 'refs/heads/main' || github.ref == 'refs/heads/integ/modular-rag' ||`).
 REQUIRED_WHEN = {
     "frontend-tests": ("frontend", "shared"),
     "frontend-build": ("frontend", "shared"),
@@ -47,6 +47,9 @@ REQUIRED_WHEN = {
 }
 OUTPUTS = ("frontend", "backend", "shared")
 MAIN_REF = "refs/heads/main"
+# Round 3 PR-R3-01: refs whose push runs the full suite (exact integrated SHA evidence).
+# Only MAIN_REF deploys; that is decided by deploy.yml + scripts/deploy_gate.sh, not here.
+FULL_RUN_REFS = (MAIN_REF, "refs/heads/integ/modular-rag")
 
 
 def evaluate(needs, ref):
@@ -70,8 +73,8 @@ def evaluate(needs, ref):
     else:
         paths = {o for o in OUTPUTS if outputs[o] == "true"}
 
-    on_main = ref == MAIN_REF
-    lines.append(f"ref={ref or '?'} main={on_main} changed={sorted(paths) if paths is not None else 'unknown'}")
+    on_main = ref in FULL_RUN_REFS
+    lines.append(f"ref={ref or '?'} full_run={on_main} changed={sorted(paths) if paths is not None else 'unknown'}")
     for job in list(ALWAYS) + list(REQUIRED_WHEN):
         entry = needs.get(job)
         result = entry.get("result") if isinstance(entry, dict) else None

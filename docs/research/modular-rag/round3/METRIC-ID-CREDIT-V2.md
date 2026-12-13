@@ -8,6 +8,6 @@ Semantics: relevant ID chỉ nhận credit ở occurrence đầu trong top-K; du
 
 Default `RETRIEVAL_METRIC_VERSION=unique-credit-original-ranks-v2`. Replay lịch sử bằng keyword `metric_version=LEGACY_RETRIEVAL_METRIC_VERSION` (`occurrence-credit-v1`). Các ranking không trùng ID giữ nguyên số đo. Không sửa artifacts benchmark cũ.
 
-New manifests ghi `retrieval_metric_version`. Aggregator gắn version vào retrieval CSV, ablation CSV và per-run aggregate metadata; manifest cũ thiếu version được gắn v1. Aggregator xuất từng run riêng, không pool versions. Downstream analysis phải group theo version và run identity; không gọi v1/v2 là cùng metric semantics.
+New manifests ghi `retrieval_metric_version`. Aggregator gắn version vào retrieval CSV, ablation CSV và per-run aggregate metadata; manifest cũ thiếu version được gắn v1. Aggregator xuất từng run riêng, không pool versions; từ chối version lạ hoặc row khai báo version khác manifest. F1 kiểm tra nhất quán version kể cả row không có gold (không đưa row đó vào điểm). Downstream analysis phải group theo version và run identity; không gọi v1/v2 là cùng metric semantics.
 
 PR này cần Claude/agy review độc lập, không tự approve/merge. Dataset/model benchmark thật không được chạy trong thay đổi này.

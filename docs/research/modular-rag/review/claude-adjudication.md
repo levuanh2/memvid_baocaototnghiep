@@ -77,5 +77,6 @@
   - tách RET-04;
   - RET-06 (Memory Tree không ngưỡng);
   - RET-01, RET-02, POST-02, IDX-06, IDX-07.
+    > **Correction (2026-12-12): IDX-06 is WITHDRAWN.** Owner decision in the Round 3 brief: do not rebuild the index. Round 2 (`round2/INDEX-INTEGRITY.md`) found that "460 metadata vs 459 vectors" was a counting error: `index.json` has 459 numeric chunk ids plus the `__meta__` key, and FAISS has 459 vectors. Accepting IDX-06 here no longer stands, and the proposed repair of production index entries/vectors is not to be done. RET-01 scoped retrieval was fixed without a rebuild: see `round3/SCOPED-RETRIEVAL-BENCHMARK.md`. RET-01, RET-02, POST-02 and IDX-07 in the same line are not affected. The original text is kept unchanged above as history.
 - **Nhận có điều kiện:** hệ quả của POST-07 chỉ đúng khi FPT trả điểm trong khoảng 0–1 và rerank thành công.
 - **Codex bác:** "CRAG không bao giờ kích hoạt với FPT". Codex có lý, vì hợp đồng điểm chưa được xác minh. Claude chấp nhận bác bỏ.

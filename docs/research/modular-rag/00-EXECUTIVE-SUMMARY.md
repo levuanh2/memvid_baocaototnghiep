@@ -63,6 +63,8 @@ Nguồn: [08](08-PRODUCTION-RUNTIME-MATRIX.md), đọc read-only từ container 
 | P2 (tiềm ẩn) | SEC-07 (agy) | Single-flight trả kết quả cache **trước** ReviewGate, bỏ qua HITL. Chỉ xảy ra khi Redis và HITL cùng bật; prod hiện không có cả hai |
 | P1 | (review Codex) | GenerateAnswer chỉ chuyển sang Gemini khi *dựng* model FPT hỏng; lỗi lúc gọi FPT không có dự phòng |
 
+> **Correction (2026-12-12): IDX-06 is WITHDRAWN.** Owner decision in the Round 3 brief: do not rebuild the index. Round 2 (`round2/INDEX-INTEGRITY.md`) found that "460 metadata vs 459 vectors" was a counting error: `index.json` has 459 numeric chunk ids plus the `__meta__` key, and FAISS has 459 vectors. The proposed repair of production index entries/vectors is not to be done. RET-01 scoped retrieval was fixed without a rebuild: see `round3/SCOPED-RETRIEVAL-BENCHMARK.md`. IDX-02 and IDX-07 in the same row are not affected. The original text is kept unchanged above as history.
+
 ## 6. So với Modular RAG trong nghiên cứu
 
 Đạt:

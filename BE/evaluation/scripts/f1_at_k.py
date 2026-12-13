@@ -8,7 +8,11 @@ import statistics
 from collections import defaultdict
 from pathlib import Path
 
-from evaluation.metrics import LEGACY_RETRIEVAL_METRIC_VERSION, bootstrap_ci
+from evaluation.metrics import (
+    LEGACY_RETRIEVAL_METRIC_VERSION,
+    bootstrap_ci,
+    validate_retrieval_metric_version,
+)
 
 
 def summarize_csv(path: Path, *, k: int = 6, seed: int = 20260811,
@@ -17,15 +21,19 @@ def summarize_csv(path: Path, *, k: int = 6, seed: int = 20260811,
     versions: dict[tuple[str, str], str] = {}
     with Path(path).open("r", encoding="utf-8-sig", newline="") as handle:
         for row in csv.DictReader(handle):
-            if not row["experiment_id"].endswith("_R1") or int(row["n_relevant"]) <= 0:
+            if not row["experiment_id"].endswith("_R1"):
                 continue
-            p, r = float(row[f"precision@{k}"]), float(row[f"recall@{k}"])
-            f1 = 2 * p * r / (p + r) if p + r else 0.0
             key = (row["experiment_id"], row["run_id"])
-            version = row.get("retrieval_metric_version") or LEGACY_RETRIEVAL_METRIC_VERSION
+            version = validate_retrieval_metric_version(
+                row.get("retrieval_metric_version") or LEGACY_RETRIEVAL_METRIC_VERSION
+            )
             if key in versions and versions[key] != version:
                 raise ValueError("one run cannot mix retrieval metric versions")
             versions[key] = version
+            if int(row["n_relevant"]) <= 0:
+                continue
+            p, r = float(row[f"precision@{k}"]), float(row[f"recall@{k}"])
+            f1 = 2 * p * r / (p + r) if p + r else 0.0
             groups[key].append((p, r, f1))
     output = []
     for (experiment, run_id), values in sorted(groups.items()):

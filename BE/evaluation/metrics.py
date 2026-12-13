@@ -7,6 +7,14 @@ from typing import Callable, Iterable
 
 LEGACY_RETRIEVAL_METRIC_VERSION = "occurrence-credit-v1"
 RETRIEVAL_METRIC_VERSION = "unique-credit-original-ranks-v2"
+_RETRIEVAL_METRIC_VERSIONS = (LEGACY_RETRIEVAL_METRIC_VERSION, RETRIEVAL_METRIC_VERSION)
+
+
+def validate_retrieval_metric_version(metric_version: object) -> str:
+    """Reject unknown labels rather than publishing scores under guessed semantics."""
+    if not isinstance(metric_version, str) or metric_version not in _RETRIEVAL_METRIC_VERSIONS:
+        raise ValueError("unknown retrieval metric version")
+    return metric_version
 
 
 def retrieval_metrics(ranked_ids: list[int], relevant_ids: set[int], k: int, *,
@@ -23,8 +31,7 @@ def retrieval_metrics(ranked_ids: list[int], relevant_ids: set[int], k: int, *,
     bằng thước khác (tỷ lệ từ chối), nên `n_relevant` phải theo hàng ra tới bảng
     gộp để tầng trên tách được hai nhóm.
     """
-    if metric_version not in {LEGACY_RETRIEVAL_METRIC_VERSION, RETRIEVAL_METRIC_VERSION}:
-        raise ValueError("unknown retrieval metric version")
+    validate_retrieval_metric_version(metric_version)
     if metric_version == RETRIEVAL_METRIC_VERSION and (type(k) is not int or k < 0):
         raise ValueError("k must be a nonnegative integer")
     ranked = ranked_ids[:k]

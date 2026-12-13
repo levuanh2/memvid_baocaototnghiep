@@ -65,6 +65,11 @@ def mo_ta() -> str:
         return d
 
 
+# Lowest torch with the known weights_only unpickler fixes (CVE-2025-32434 in 2.6.0,
+# CVE-2026-24747 in 2.10.0). Newer bypasses may exist; verify weight hashes regardless.
+_BIN_WEIGHTS_MIN_TORCH = "2.10.0"
+
+
 def use_safetensors_flag() -> bool | None:
     """`use_safetensors` value for the two embedding loaders.
 
@@ -73,17 +78,22 @@ def use_safetensors_flag() -> bool | None:
 
     Evaluation only: `EVAL_ALLOW_BIN_WEIGHTS=1` returns None, which lets transformers
     pick the checkpoint. This is needed because the pinned BAAI/bge-m3 commit ships
-    only `pytorch_model.bin`. Even then, None is returned only when torch >= 2.6
+    only `pytorch_model.bin`. Even then, None is returned only when torch >= 2.10
     (transformers then loads `.bin` with `weights_only=True`). Otherwise the flag is
-    ignored and True stays. Preflight does NOT check model weights: verify the pinned
-    revision and the `pytorch_model.bin` sha256 from LOCAL-BASELINE-RESULTS before a run.
+    ignored and True stays. The floor is 2.10, not 2.6: the `weights_only` unpickler
+    itself is exploitable before 2.10.0 (CVE-2026-24747, GHSA-63cw-57p8-fm3p), so 2.6
+    to 2.9 only fix CVE-2025-32434 (Round 3 baseline track). Preflight does NOT check
+    model weights: verify the pinned revision and every file hash with
+    `evaluation/scripts/verify_model_snapshot.py` before a run.
     Never set this flag in production `.env`.
     """
     if os.getenv("EVAL_ALLOW_BIN_WEIGHTS", "0").strip() != "1":
         return True
     try:
         import torch
-        major, minor = (int(x) for x in torch.__version__.split("+")[0].split(".")[:2])
+        from packaging.version import Version
+        # PEP 440 order: 2.10.0a0+git... (a build before the fix) < 2.10.0 <= 2.10.0+cpu.
+        patched = Version(str(torch.__version__)) >= Version(_BIN_WEIGHTS_MIN_TORCH)
     except Exception:
         return True
-    return None if (major, minor) >= (2, 6) else True
+    return None if patched else True

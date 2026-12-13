@@ -165,6 +165,8 @@ def publish(thu_muc: Optional[Path] = None, *, storage: Any = None,
     trước là cách để một lần đứt mạng biến thành một con trỏ trỏ vào artifact thiếu
     file, và lần khôi phục sau đó sẽ mang về một index hỏng.
     """
+    from app.domains.vectorstore import store as _ro_store
+    _ro_store.refuse_writes("publish")
     if storage is None:
         storage = get_storage()
     from app.domains.vectorstore import store as _store
@@ -346,6 +348,8 @@ def restore(*, thu_muc: Optional[Path] = None, storage: Any = None,
     là thứ đang phục vụ; thay nó bằng một bản tải về chỉ vì kho có bản khác là quyết
     định của người vận hành, không phải của một hàm khởi động.
     """
+    from app.domains.vectorstore import store as _ro_store
+    _ro_store.refuse_writes("restore")
     from app.domains.vectorstore import store as _store
 
     active = Path(thu_muc) if thu_muc is not None else Path(_store.INDEX_DIR)
@@ -448,6 +452,8 @@ def cong_bo_sau_ingest(thu_muc: Optional[Path] = None) -> Dict[str, Any]:
 
     Bật rồi mà chưa cấu hình kho → NÉM. Đó là cấu hình sai, không phải chế độ chạy.
     """
+    from app.domains.vectorstore import store as _ro_store
+    _ro_store.refuse_writes("cong_bo_sau_ingest")
     if not enabled():
         return {"published": False, "ly_do": "INDEX_PERSISTENCE_ENABLED chưa bật",
                 "bat_buoc": False}
@@ -465,6 +471,8 @@ def publish_sau_rebuild(thu_muc: Optional[Path] = None) -> Dict[str, Any]:
     Dựng lại index thành công rồi mà upload hỏng thì index cục bộ vẫn dùng được —
     không được biến một lỗi mạng thành một lượt rebuild thất bại.
     """
+    from app.domains.vectorstore import store as _ro_store
+    _ro_store.refuse_writes("publish_sau_rebuild")
     if not enabled():
         return {"published": False, "ly_do": "INDEX_PERSISTENCE_ENABLED chưa bật"}
     try:
