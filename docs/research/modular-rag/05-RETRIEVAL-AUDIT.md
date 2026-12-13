@@ -45,6 +45,8 @@ Runtime báo `AUTH_PROTECT_APP_APIS=true`, `RERANK_ENABLED=1`, `HYBRID_TOP_K=6`;
 
 `REDIS_URL` rỗng, không có Redis container: semantic cache L2, retrieval cache và Redis single-flight chỉ **CONFIGURED** theo default nhưng **không ENABLED hiệu dụng**; `retrieval_get` thành miss khi Redis client không có. L1 exact cache `main.py` là cache hoạt động, mặc định 200 entries/TTL 1800 giây (prod runtime, Claude, read-only EC2; `BE/app/domains/cache/llm_cache.py:658`, `BE/app/domains/cache/llm_cache.py:659`, `BE/app/main.py:303`, `BE/app/main.py:304`, `BE/app/main.py:305`). Snapshot index có 460 numeric metadata entries và 459 FAISS vectors; mismatch có thể khiến BM25 và FAISS trả candidate từ tập khác nhau, cần so ID trước khi kết luận ID nào hỏng (prod runtime, Claude, read-only EC2; `BE/app/domains/retrieval/hybrid.py:183`, `BE/app/domains/retrieval/hybrid.py:207`).
 
+> **Correction (2026-12-12): IDX-06 is WITHDRAWN.** Owner decision in the Round 3 brief: do not rebuild the index. Round 2 (`round2/INDEX-INTEGRITY.md`) found that "460 metadata vs 459 vectors" was a counting error: `index.json` has 459 numeric chunk ids plus the `__meta__` key, and FAISS has 459 vectors. The proposed repair of production index entries/vectors is not to be done. RET-01 scoped retrieval was fixed without a rebuild: see `round3/SCOPED-RETRIEVAL-BENCHMARK.md`. The sentence above about 460 metadata entries and 459 FAISS vectors (the IDX-06 finding) is kept unchanged as history.
+
 ## Inferences
 
 - Global top-K rồi lọc source/metadata gây false negative có hệ thống với tenant có ít chunk; ưu tiên prefilter hoặc adaptive overfetch có bound theo số vector được phép (`BE/app/domains/retrieval/hybrid.py:374`, `BE/app/domains/retrieval/hybrid.py:381`).

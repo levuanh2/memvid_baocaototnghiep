@@ -98,6 +98,33 @@ class FakeRedis:
     def mget(self, names):
         return [self.get(name) for name in names]
 
+    # epoch hash (PR-R3-07): HSETNX / HMGET / HINCRBY
+    def _hash(self, name):
+        self._purge_if_expired(name)
+        cur = self._values.get(name)
+        if not isinstance(cur, dict):
+            cur = {}
+            self._values[name] = cur
+        return cur
+
+    def hsetnx(self, name, key, value):
+        h = self._hash(name)
+        if key in h:
+            return 0
+        h[key] = str(value)
+        return 1
+
+    def hmget(self, name, keys, *args):
+        self._purge_if_expired(name)
+        cur = self._values.get(name)
+        names = list(keys) + list(args)
+        return [cur.get(k) if isinstance(cur, dict) else None for k in names]
+
+    def hincrby(self, name, key, amount=1):
+        h = self._hash(name)
+        h[key] = str(int(h.get(key) or 0) + int(amount))
+        return int(h[key])
+
     def scan_iter(self, match=None):
         pattern = match or "*"
         for name in list(self._values):

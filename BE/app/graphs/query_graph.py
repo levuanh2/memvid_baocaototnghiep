@@ -483,8 +483,17 @@ def build_query_graph(
             def _do_hybrid_retrieve():
                 # Tier 3: retrieval cache (Redis, fail-open) — key theo retrieve_q tại
                 # thời điểm gọi nên đúng cả khi CRAG/rewrite đổi câu hỏi. Xem docs/SEMANTIC_CACHE_SPEC.md.
+                # PR-R3-07: read the data version (index + epoch) BEFORE retrieving and hand
+                # the same value to get and put. A delete while the retriever runs changes
+                # it, so the put is refused instead of caching chunks of a deleted document.
+                _dv = getattr(cache_facade, "data_version", None) or llm_cache.data_version
+                try:
+                    ret_version = _dv(cache_scope)
+                except Exception:
+                    ret_version = None   # unknown version: no cache read, no cache write
                 cached = retrieval_cache_get(
-                    retrieve_q, selected_sources, RETRIEVE_TOP_K, f_category, f_language, cache_scope
+                    retrieve_q, selected_sources, RETRIEVE_TOP_K, f_category, f_language, cache_scope,
+                    ret_version,
                 )
                 if cached is not None:
                     return cached
@@ -506,7 +515,8 @@ def build_query_graph(
                         language=f_language,
                     )
                 retrieval_cache_put(
-                    retrieve_q, selected_sources, RETRIEVE_TOP_K, f_category, f_language, out, cache_scope
+                    retrieve_q, selected_sources, RETRIEVE_TOP_K, f_category, f_language, out, cache_scope,
+                    ret_version,
                 )
                 return out
 

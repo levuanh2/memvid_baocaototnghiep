@@ -76,6 +76,8 @@
 
 Lệch 460 với 459 và 118 nguồn với 104 cây được giao cho 03 (Codex) điều tra.
 
+> **Correction (2026-12-12): IDX-06 is WITHDRAWN.** Owner decision in the Round 3 brief: do not rebuild the index. Round 2 (`round2/INDEX-INTEGRITY.md`) found that the "**460** entry" count in the `index.json` row above and the "460 vs 459" mismatch in this line were a counting error: `index.json` has 460 top-level keys = 459 numeric chunk ids + `__meta__` (`__meta__.num_chunks = 459`, ids 0–458 contiguous), and FAISS has 459 vectors, so the chunk index is consistent. The proposed repair of production index entries/vectors is not to be done. RET-01 scoped retrieval was fixed without a rebuild: see `round3/SCOPED-RETRIEVAL-BENCHMARK.md`. The 118 sources vs 104 trees difference in this line is not covered by this note. The original text is kept unchanged above as history.
+
 ## 4. Ma trận thành phần
 
 Viết tắt: I = IMPLEMENTED, C = CONFIGURED, E = ENABLED, X = EXECUTED, T = TESTED, PV = PRODUCTION VERIFIED. "?" = UNKNOWN.
