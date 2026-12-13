@@ -45,7 +45,6 @@ nothing here runs.
 """
 from __future__ import annotations
 
-import functools
 import logging
 import os
 import re
@@ -129,6 +128,34 @@ _REASON_ORDER = {code: i for i, code in enumerate(_REASON_STATUS)}
 # Keys of the /query payload that show evidence or citations to the user.
 EVIDENCE_PAYLOAD_KEYS = ("chunks", "sources", "evidence", "evidence_chunk_ids", "memory_nodes")
 
+
+def blocked_publication(status: str) -> tuple[dict, int]:
+    """Fixed public outcomes. Never echo an answer, citation, or exception."""
+    if status == INVALID_SCOPE:
+        return {"error": "Không thể xác minh phạm vi tài liệu cho câu hỏi này.",
+                "evidence_status": status}, 403
+    if status == STALE_EVIDENCE:
+        return {"error": "Tài liệu đã thay đổi. Vui lòng gửi lại câu hỏi.",
+                "evidence_status": status}, 409
+    if status == INSUFFICIENT_EVIDENCE:
+        return {"answer": "Không đủ căn cứ trong tài liệu để trả lời.",
+                "evidence_status": status}, 200
+    return {"error": "Không thể xác minh nguồn của câu trả lời.",
+            "evidence_status": UNVERIFIED}, 422
+
+
+def publishable_payload(payload: dict, state: Mapping[str, Any], *,
+                        auth_enabled: bool, live_index_version: Any) -> tuple[dict, GateResult]:
+    """Select a publishable payload. VERIFIED_PROVENANCE is not answer verification."""
+    projected = dict(payload)
+    result = apply_to_payload(projected, state, auth_enabled=auth_enabled,
+                              live_index_version=live_index_version)
+    if result.status != VERIFIED_PROVENANCE:
+        return blocked_publication(result.status)[0], result
+    # Publish only fields covered by this contract, not arbitrary model/provider metadata.
+    allowed = set(EVIDENCE_PAYLOAD_KEYS) | {"answer", "answer_label", "evidence_status"}
+    return {k: v for k, v in projected.items() if k in allowed}, result
+
 # Answers longer than this are not scanned for citations: UNVERIFIED (fail safe).
 ANSWER_SCAN_MAX_CHARS = 200_000
 _STEM_MAX_CHARS = 256
@@ -186,8 +213,7 @@ def fold_for_detection(text: str) -> str:
     return _COMBINING_RE.sub("", folded).replace("\u0111", "d")
 
 
-@functools.lru_cache(maxsize=16)
-def _scan_answer_cached(answer: str) -> tuple[tuple[tuple[str, str], ...], bool]:
+def _scan_answer(answer: str) -> tuple[tuple[tuple[str, str], ...], bool]:
     text = normalize_answer(answer)
     parsed: list[tuple[str, str]] = []
     rest: list[str] = []
@@ -206,13 +232,12 @@ def scan_answer(answer: str) -> tuple[tuple[tuple[str, str], ...], bool, bool]:
     """(parsed (stem, id) citations, any unparsed mention, too long to scan).
 
     Linear in the answer length; an answer longer than ANSWER_SCAN_MAX_CHARS (before or
-    after NFKC) is not scanned. Results are memoised (small LRU) so Finalize and /query
-    parse each answer once per request."""
+    after NFKC) is not scanned. Full generated answers are not retained in a cache."""
     if len(answer) > ANSWER_SCAN_MAX_CHARS:
         return (), False, True
     if not answer.isascii() and len(normalize_answer(answer)) > ANSWER_SCAN_MAX_CHARS:
         return (), False, True
-    parsed, unparsed = _scan_answer_cached(answer)
+    parsed, unparsed = _scan_answer(answer)
     return parsed, unparsed, False
 
 

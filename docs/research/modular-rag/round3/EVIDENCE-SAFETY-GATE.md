@@ -1,5 +1,8 @@
 # Round 3 — Evidence Safety Gate (PR-R3-06)
 
+The original gate design and test history below are superseded for answer delivery
+by the [publication-contract proposal](EVIDENCE-PUBLICATION-CONTRACT.md).
+
 Base: `origin/integ/modular-rag` at `c40aa2cd1d75ed8537efbf32a8c8918c35d908f3` (after #308 cache epoch and #309);
 first PR head `5f5a1c0f`. Then merged with `origin/integ/modular-rag` at
 `48047a662d5f64992375318517be3c149ffa0266` (includes #310, PR-R3-05 EvidenceSet consumers;

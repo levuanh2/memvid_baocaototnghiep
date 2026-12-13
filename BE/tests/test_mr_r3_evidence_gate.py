@@ -260,14 +260,13 @@ def test_apply_to_payload_withholds_evidence_when_the_gate_raises(monkeypatch):
 
 def test_main_wiring_fails_closed_and_still_finishes_the_job(monkeypatch):
     import app.main as be
-    assert be._GATE_EVIDENCE_KEYS == eg.EVIDENCE_PAYLOAD_KEYS
     monkeypatch.setenv("RAG_EVIDENCE_GATE", "1")
     monkeypatch.setattr(eg, "apply_to_payload", lambda *a, **k: 1 / 0)
     out = {"payload": {"answer": "a"}, "status_code": 200, "cache_scope": "A",
            "authorized_scope": _scope().to_dict(), "retrieved_chunks": [SECRET_TEXT],
            "retrieved_chunk_ids": [1], "retrieved_stems": ["doc_a"], "retrieved_sources": ["doc_a"]}
     payload = _finalize(be, monkeypatch, out)
-    assert payload == {"answer": "a", "evidence_status": eg.INVALID_SCOPE}
+    assert payload == eg.blocked_publication(eg.INVALID_SCOPE)[0]
 
 
 def test_deterministic_same_input_same_output():
@@ -321,7 +320,7 @@ def _run_graph(monkeypatch, flag, *, memory=None, chunks=None, state_over=None):
     qb.base_env(monkeypatch, RAG_EVIDENCE_GATE=flag)
     build_kw = {}
     if memory is not None:
-        build_kw["query_with_memory_tree"] = lambda *a, **k: copy.deepcopy(memory)
+        build_kw.update(_memory_adapters(memory))
     if chunks is None:
         chunks = [qb.StubChunk(SECRET_TEXT, "doc_a", 5)]
     g, _ = qb.build(retriever_chunks=chunks, **build_kw)
@@ -339,9 +338,11 @@ def test_finalize_records_gate_only_when_flag_on(monkeypatch):
     assert "evidence_gate" not in off
     assert "index_version_at_retrieval" not in off
     # the flag changes nothing else in the state
-    gate_keys = ("evidence_gate", "index_version_at_retrieval")
+    # Strict publication doesn't reuse the legacy answer cache.
+    gate_keys = ("evidence_gate", "index_version_at_retrieval", "cache_key")
     strip = lambda s: {k: v for k, v in s.items() if k not in gate_keys}  # noqa: E731
     assert strip(out) == strip(off)
+    assert out.get("cache_key") is None
 
 
 def test_finalize_records_insufficient_for_empty_retrieval(monkeypatch):
@@ -356,6 +357,18 @@ MEMORY_RESULT = {
     "evidence": [{"chunk_id": "7", "stem": "doc_a", "text": SECRET_TEXT}],
     "evidence_chunk_ids": ["7"],
 }
+
+
+def _memory_adapters(memory):
+    # Separate retrieval candidates from actual generated-result evidence.
+    # A model call can use fewer snippets than were candidates for its prompt.
+    return {
+        "find_memory_candidates": lambda *a, **k: {
+            "route": "memory", "query_type": "overview", "top_nodes": copy.deepcopy(memory["memory_nodes"]),
+            "evidence_chunks": [{"chunk_id": "7", "source_stem": "doc_a", "text": SECRET_TEXT}],
+        },
+        "answer_from_memory": lambda *a, **k: copy.deepcopy(memory),
+    }
 
 
 def test_memory_tree_answer_is_labelled_and_evidence_shown_with_provenance(monkeypatch):
@@ -377,7 +390,7 @@ def test_memory_tree_summary_without_chunks_withholds_evidence(monkeypatch):
     assert out["evidence_gate"]["status"] == eg.UNVERIFIED
     assert "memory_summary_without_chunks" in out["evidence_gate"]["reasons"]
     payload = _finalize(be, monkeypatch, out)
-    assert payload["answer_label"] == eg.MEMORY_TREE_LABEL
+    assert "answer" not in payload and "answer_label" not in payload
     assert payload["evidence_status"] == eg.UNVERIFIED
     for key in eg.EVIDENCE_PAYLOAD_KEYS:
         assert key not in payload
@@ -391,17 +404,17 @@ def test_cached_memory_tree_answer_keeps_label_and_withholds_evidence(monkeypatc
              "payload": copy.deepcopy(MEMORY_RESULT), "status_code": 200,
              "retrieved_chunks": [], "retrieved_sources": []}
     payload = _finalize(be, monkeypatch, state)
-    assert payload["answer_label"] == eg.MEMORY_TREE_LABEL
+    assert "answer" not in payload and "answer_label" not in payload
     assert payload["evidence_status"] == eg.UNVERIFIED
-    assert payload["answer"] == MEMORY_RESULT["answer"]
     assert not any(k in payload for k in eg.EVIDENCE_PAYLOAD_KEYS)
 
 
 def _finalize(be, monkeypatch, out, jid="jgate"):
     monkeypatch.setattr(be, "_jobs_update_job", lambda *a, **k: None, raising=False)
+    monkeypatch.setattr(be, "owned_stems", lambda user_id: {"doc_a"} if user_id else set())
     be.query_jobs[jid] = {"status": "running", "result": None, "error": None}
     try:
-        be._finalize_query_job(jid, "", SECRET_Q, out)
+        be._finalize_query_job(jid, "", SECRET_Q, out, user_id=out.get("cache_scope"))
         return be.query_jobs[jid]["result"]["payload"]
     finally:
         be.query_jobs.pop(jid, None)
@@ -429,7 +442,7 @@ def test_flag_on_invalid_scope_withholds_evidence_in_payload(monkeypatch):
            "retrieved_chunks": [SECRET_TEXT], "retrieved_chunk_ids": [3],
            "retrieved_stems": ["doc_b"], "retrieved_sources": ["doc_b"]}
     payload = _finalize(be, monkeypatch, out)
-    assert payload == {"answer": "a", "evidence_status": eg.INVALID_SCOPE}
+    assert payload == eg.blocked_publication(eg.INVALID_SCOPE)[0]
 
 
 def test_flag_on_recorded_verdict_wins_when_stricter(monkeypatch):
@@ -467,9 +480,10 @@ def test_answer_text_citations_are_checked(monkeypatch, answer, status, code):
         assert "chunks" not in payload and "sources" not in payload
         r = eg.evaluate_query_state(out, {"answer": answer}, auth_enabled=True)
         assert code in r.reasons
+        assert "answer" not in payload
     else:
         assert [c["chunk_id"] for c in payload["chunks"]] == ["5"]
-    assert payload["answer"] == answer  # the gate never rewrites the answer text
+        assert payload["answer"] == answer
 
 
 def test_answer_text_citation_stem_with_comma_is_read():
@@ -494,7 +508,7 @@ def test_stale_evidence_when_data_version_moves_during_the_query(monkeypatch):
     payload = _finalize(be, monkeypatch, out)
     assert payload["evidence_status"] == eg.STALE_EVIDENCE
     assert not any(k in payload for k in eg.EVIDENCE_PAYLOAD_KEYS)
-    assert payload["answer"] == "generated answer"
+    assert "answer" not in payload
 
 
 @pytest.mark.parametrize("seq", [["idx#e1"] + [None] * 10,   # live unreadable at Finalize
@@ -542,7 +556,7 @@ def test_follower_served_from_cache_is_gated_only_with_flag(monkeypatch):
     assert json.dumps(results["0"], ensure_ascii=False) == \
         json.dumps(cached["payload"], ensure_ascii=False)
     assert results["1"]["evidence_status"] == eg.UNVERIFIED
-    assert results["1"]["answer_label"] == eg.MEMORY_TREE_LABEL
+    assert "answer" not in results["1"] and "answer_label" not in results["1"]
     assert not any(k in results["1"] for k in eg.EVIDENCE_PAYLOAD_KEYS)
 
 
@@ -612,7 +626,7 @@ def test_route_query_payload(client, monkeypatch, flag):
 def test_route_query_payload_flag_on_auth_on_memory_tree(client, monkeypatch):
     import app.main as be
     qb.base_env(monkeypatch, RAG_EVIDENCE_GATE="1", AUTH_PROTECT_APP_APIS="true")
-    graph, _ = qb.build(query_with_memory_tree=lambda *a, **k: copy.deepcopy(MEMORY_RESULT))
+    graph, _ = qb.build(**_memory_adapters(MEMORY_RESULT))
     monkeypatch.setattr(be, "QUERY_GRAPH", graph)
     monkeypatch.setattr(be, "_reserve_usage_context", lambda *a, **k: None)
     monkeypatch.setattr(be, "_load_source_registry",
@@ -620,6 +634,7 @@ def test_route_query_payload_flag_on_auth_on_memory_tree(client, monkeypatch):
                                  "b": {"source_stem": "doc_b", "user_id": "B"}})
     monkeypatch.setattr(be, "_auth_protect_enabled", lambda: True)
     monkeypatch.setattr(be, "_current_user_id", lambda: "A")
+    monkeypatch.setattr(be, "_stem_owner_map", lambda *a, **k: {"doc_a": {"A"}, "doc_b": {"B"}})
     r = client.post("/query", json={"q": "tóm tắt tài liệu này", "sources": ["doc_a"],
                                     "use_memory_tree": True})
     assert r.status_code == 202
@@ -896,7 +911,7 @@ def test_review_probe3_follower_non_string_cached_answer(monkeypatch, flag, answ
 def test_flag_off_follower_never_reads_the_cached_answer(monkeypatch):
     import app.main as be
     monkeypatch.delenv("RAG_EVIDENCE_GATE", raising=False)
-    monkeypatch.setattr(be, "_apply_evidence_gate", lambda *a, **k: 1 / 0)
+    monkeypatch.setattr(be, "_publish_query_answer", lambda *a, **k: 1 / 0)
     monkeypatch.setattr(be, "_jobs_update_job", lambda *a, **k: None, raising=False)
     be.query_jobs["jsf-off"] = {"status": "running", "result": None, "error": None}
     try:
@@ -920,7 +935,6 @@ def test_review_probe4_5_scan_is_linear(make):
     ~0.15 s at the 200 000-char cap; the bound is generous to avoid flakiness."""
     for n in (1_000, 25_000, 150_000):   # 150 000 x 7 chars ~ 1 MB: beyond the cap
         text = make(n)
-        eg._scan_answer_cached.cache_clear()
         t = time.perf_counter()
         _, unparsed, too_long = eg.scan_answer(text)
         r = _probe(text)
@@ -944,18 +958,10 @@ def test_one_megabyte_answer_is_too_long_for_the_gate():
     assert r.status == V
 
 
-def test_answer_is_parsed_once_per_request(monkeypatch):
-    """P1-2: Finalize and /query share one parse (memoised by answer text)."""
-    import app.main as be
-    out = _run_graph(monkeypatch, "1")
-    answer = "Theo (Nguồn: doc_a, đoạn 5) thì ... " + "x" * 50
-    out["payload"] = {"answer": answer}
-    eg._scan_answer_cached.cache_clear()
-    eg.evaluate_query_state(out, out["payload"], auth_enabled=True, live_index_version="idx#e1")
-    payload = _finalize(be, monkeypatch, out)
-    info = eg._scan_answer_cached.cache_info()
-    assert info.misses == 1 and info.hits >= 1
-    assert payload["evidence_status"] == V
+def test_answer_scan_does_not_cache_full_answer_text():
+    answer = "Theo (Nguồn: doc_a, đoạn 5) thì …"
+    assert eg.scan_answer(answer) == ((("doc_a", "5"),), False, False)
+    assert not hasattr(eg._scan_answer, "cache_info")
 
 
 def test_gate_filters_evidence_when_payload_has_no_answer(monkeypatch):
@@ -971,7 +977,7 @@ def test_gate_filters_evidence_when_payload_has_no_answer(monkeypatch):
            "retrieved_stems": ["doc_a"], "retrieved_sources": ["doc_a"],
            "index_version_at_retrieval": "idx#e1"}
     payload = _finalize(be, monkeypatch, out)
-    assert payload == {"error": "Lỗi sinh câu trả lời", "evidence_status": U}
+    assert payload == eg.blocked_publication(eg.UNVERIFIED)[0]
     r = eg.apply_to_payload({"answer": "\u200b ", "chunks": []}, _probe_state(),
                             auth_enabled=True, live_index_version="v1")
     assert r.status == U and "answer_missing" in r.reasons
@@ -997,3 +1003,137 @@ def test_evidence_set_index_version_from_pr310_does_not_make_every_answer_stale(
     assert isinstance(full.get("evidence_set"), dict) and full["evidence_set"].get("index_version")
     assert full["evidence_set"]["index_version"] != full["index_version_at_retrieval"]
     assert full["evidence_gate"]["status"] == V, full["evidence_gate"]
+
+
+@pytest.mark.parametrize("status,expected", [(eg.INVALID_SCOPE, 403), (eg.STALE_EVIDENCE, 409),
+                                            (eg.INSUFFICIENT_EVIDENCE, 200), (eg.UNVERIFIED, 422)])
+def test_publication_replaces_unreleased_answers_and_skips_both_history_sinks(monkeypatch, status, expected):
+    import app.main as be
+    from app.domains.jobs import sessions_store
+
+    out = _run_graph(monkeypatch, "1")
+    answer = out["payload"]["answer"]
+    out["evidence_gate"] = {"status": status, "reasons": []}
+    writes = []
+    monkeypatch.setattr(sessions_store, "append_messages", lambda *a, **k: writes.append(a))
+    monkeypatch.setattr(be, "_save_conversation_turns", lambda *a, **k: writes.append(a))
+    monkeypatch.setattr(be, "_jobs_update_job", lambda *a, **k: writes.append(k["result"]))
+    monkeypatch.setattr(be, "owned_stems", lambda user_id: {"doc_a"})
+    be._finalize_query_job("publication-matrix", "session", SECRET_Q, out, user_id="A")
+    assert len(writes) == 1  # only the job result, not a conversation write
+    result = writes[0]
+    assert result["status"] == expected
+    assert result["payload"] == eg.blocked_publication(status)[0]
+    assert answer not in json.dumps(result)
+
+
+def test_publication_fault_has_no_generated_payload(monkeypatch):
+    import app.main as be
+
+    out = _run_graph(monkeypatch, "1")
+    monkeypatch.setattr(eg, "publishable_payload", lambda *a, **k: 1 / 0)
+    assert _finalize(be, monkeypatch, out) == eg.blocked_publication(eg.INVALID_SCOPE)[0]
+
+
+def test_verified_graph_uses_non_streaming_provider_and_skips_legacy_answer_cache(monkeypatch):
+    from app.domains.summary import qa_chain
+
+    qb.base_env(monkeypatch, RAG_EVIDENCE_GATE="1", USE_LC_QA_CHAIN="1", QUERY_STREAM_TOKENS="1")
+    calls = []
+    monkeypatch.setattr(qa_chain, "answer_with_document_context",
+                        lambda *a, **k: calls.append("invoke") or "checked fixture answer")
+    monkeypatch.setattr(qa_chain, "answer_with_document_context_stream",
+                        lambda *a, **k: calls.append("stream") or iter(["fixture delta"]))
+    g, _ = qb.build(
+        retriever_chunks=[qb.StubChunk(SECRET_TEXT, "doc_a", 5)],
+        get_cached=lambda *a, **k: calls.append("cache-read"),
+        set_cached=lambda *a, **k: calls.append("cache-write"),
+        token_sink=lambda *a, **k: calls.append("token"),
+    )
+    out = qb.run(g, qb.user_state(SECRET_Q, "A", "doc_a"), thread_id="publication-buffer")
+    assert out["payload"]["answer"] == "checked fixture answer"
+    assert out["evidence_gate"]["status"] == eg.VERIFIED_PROVENANCE
+    assert calls == ["invoke"]
+
+
+def test_single_flight_declines_cache_reuse_in_verification_mode(monkeypatch):
+    import app.main as be
+
+    monkeypatch.setenv("RAG_EVIDENCE_GATE", "1")
+    # Short circuit, including if coalescing's backing service could not be inspected.
+    monkeypatch.setattr(be, "_sf_enabled", lambda: pytest.fail("consulted legacy coalescer"))
+    result = be._single_flight_try("publication-sf", "question", ["doc_a"], False, None, None, "session")
+    assert result == {"served": False, "lock": None}
+
+
+def test_poll_rechecks_approved_answer_freshness_and_scope(monkeypatch):
+    import app.main as be
+
+    out = _run_graph(monkeypatch, "1")
+    current_stems = {"doc_a"}
+    monkeypatch.setattr(be, "owned_stems", lambda user_id: current_stems)
+    projected = be._publish_query_answer(out["payload"], out, user_id="A")
+    first = be._query_delivery_result(projected, "A")
+    assert first["payload"]["answer"]
+    assert "_publication" not in first
+    monkeypatch.setattr(be, "_gate_live_data_version", lambda _: "idx#e2")
+    stale = be._query_delivery_result(projected, "A")
+    assert stale["status"] == 409 and "answer" not in stale["payload"]
+    current_stems.clear()
+    revoked = be._query_delivery_result(projected, "A")
+    assert revoked["status"] == 403 and "answer" not in revoked["payload"]
+
+
+def test_status_only_sse_never_serializes_legacy_token_or_answer(client, monkeypatch):
+    import app.main as be
+    from app.domains.jobs import jobs_store
+
+    monkeypatch.setenv("RAG_EVIDENCE_GATE", "1")
+    monkeypatch.setattr(be, "_auth_protect_enabled", lambda: False)
+    monkeypatch.setenv("USE_SQLITE_JOBS", "1")
+    row = {"job_type": "query", "status": "done", "token_buffer": "fixture buffered delta",
+           "result": {"payload": {"answer": "legacy fixture answer"}, "status": 200}}
+    monkeypatch.setattr(jobs_store, "get_job", lambda _: row)
+    monkeypatch.setattr(be, "_run_jobs_maintenance", lambda: None)
+    response = client.get("/query-stream/publication-legacy")
+    body = response.get_data(as_text=True)
+    assert response.status_code == 200
+    assert '"type": "status"' in body and eg.UNVERIFIED in body
+    assert '"type": "token"' not in body and "fixture" not in body
+    for url in ("/query-status/publication-legacy", "/api/jobs/publication-legacy"):
+        poll = client.get(url).get_json()
+        assert poll["result"]["payload"]["evidence_status"] == eg.UNVERIFIED
+        assert "answer" not in poll["result"]["payload"]
+
+
+def test_verified_hitl_preview_is_not_history_until_resume(client, monkeypatch):
+    import app.main as be
+    from app.domains.jobs import sessions_store
+
+    qb.base_env(monkeypatch, RAG_EVIDENCE_GATE="1", HITL_ENABLED="1")
+    graph, _ = qb.build(retriever_chunks=[qb.StubChunk(SECRET_TEXT, "doc_a", 5)])
+    monkeypatch.setattr(be, "QUERY_GRAPH", graph)
+    monkeypatch.setattr(be, "_reserve_usage_context", lambda *a, **k: None)
+    history = []
+    monkeypatch.setattr(sessions_store, "append_messages", lambda sid, msgs, **k: history.append(msgs))
+    start = client.post("/query", json={"q": "nội dung chính?", "sources": ["doc_a"],
+                                        "use_memory_tree": False})
+    assert start.status_code == 202
+    job_id = start.get_json()["job_id"]
+    for _ in range(200):
+        data = client.get(f"/query-status/{job_id}").get_json()
+        if data.get("status") in ("interrupted", "done", "error"):
+            break
+        time.sleep(0.025)
+    assert data["status"] == "interrupted", data
+    assert data["result"]["payload"]["review"]["answer"] == "generated answer"
+    assert data["result"]["payload"]["evidence_status"] == eg.VERIFIED_PROVENANCE
+    assert not history
+    resumed = client.post(f"/query-resume/{job_id}", json={"action": "approve"})
+    assert resumed.status_code == 202, resumed.get_json()
+    data = _wait_done(client, job_id)
+    assert data["result"]["payload"]["answer"] == "generated answer"
+    deadline = time.monotonic() + 2
+    while not history and time.monotonic() < deadline:
+        time.sleep(0.025)
+    assert history and history[0][-1]["content"] == "generated answer"

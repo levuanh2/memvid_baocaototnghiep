@@ -346,7 +346,8 @@ def build_query_graph(
         t = _Timer()
         try:
             _set_job(state["job_id"], progress=5, current_node="CacheLookup")
-            if state.get("processing_message"):
+            # Legacy answer cache entries do not contain a reusable scope/evidence proof.
+            if _evidence_gate.enabled() or state.get("processing_message"):
                 return {**state, "cache_key": None, "progress": 5, "current_node": "CacheLookup", "error": None}
             # Auth Hardening Phase E: no blanket bypass under the flag anymore — the cache is
             # keyed by cache_scope (user id under enforcement) so cross-user reuse is
@@ -441,12 +442,30 @@ def build_query_graph(
                                   "query_type": cand.get("query_type"),
                                   "best_similarity": round(float(cand.get("best_similarity") or 0.0), 4)}
                     if cand.get("route") == "memory":
+                        if _evidence_gate.enabled():
+                            candidates = cand.get("evidence_chunks") or []
+                            sources = [item.get("source_stem") for item in candidates]
+                            candidate_state = {
+                                **state, **mem_gate_patch, "runtime_path": "memory_tree",
+                                "retrieved_chunks": [item.get("text") for item in candidates],
+                                "retrieved_stems": sources, "retrieved_sources": sources,
+                                "retrieved_chunk_ids": [item.get("chunk_id") for item in candidates],
+                            }
+                            verdict = _publication_verdict(
+                                candidate_state, {"memory_nodes": cand.get("top_nodes") or []})
+                            if verdict.status in (_evidence_gate.INVALID_SCOPE, _evidence_gate.STALE_EVIDENCE):
+                                return _block_generated_answer(state, verdict)
+                            if verdict.status != _evidence_gate.VERIFIED_PROVENANCE:
+                                return {**state, "progress": 15, "current_node": "RetrieveMemory", "error": None}
                         # Pha 2: đúng một lượt sinh, không bọc thêm hạn giờ (provider có
                         # timeout riêng). Lỗi ở đây rơi xuống except cuối node -> hybrid.
                         mem_result = _call_with_usage(
                             answer_from_memory, state["q"], cand,
                             state=state, attempt_id="query-memory-answer:0")
             else:
+                if _evidence_gate.enabled():
+                    # The one-shot legacy Memory adapter cannot be checked before generation.
+                    return {**state, "progress": 15, "current_node": "RetrieveMemory", "error": None}
                 try:
                     # ctx_submit: propagate LLM counter (Phase 0) vào thread của pool.
                     mem_result = run_with_timeout(_query_mem, MEMORY_TREE_TIMEOUT, propagate_ctx=True)
@@ -796,10 +815,29 @@ def build_query_graph(
         # Phase 0: propagate LLM counter contextvar vào pool thread.
         return run_with_timeout(fn, AI_TIMEOUT, propagate_ctx=True)
 
+    def _publication_verdict(state: dict, payload: Optional[dict] = None):
+        cache_scope = state.get("cache_scope") or "public"
+        result = _evidence_gate.evaluate_query_state(
+            state, payload, auth_enabled=_auth_required() or cache_scope != "public",
+            live_index_version=lambda: _gate_data_version(cache_facade, cache_scope))
+        return _evidence_gate.stricter(result, state.get("evidence_gate"))
+
+    def _block_generated_answer(state: dict, verdict) -> dict:
+        payload, status_code = _evidence_gate.blocked_publication(verdict.status)
+        return {**state, "payload": payload, "answer": "", "status_code": status_code,
+                "cache_write_allowed": False, "evidence_gate": verdict.to_state(),
+                "done": True, "error": None}
+
     def generate_answer_node(state: dict) -> dict:
         t = _Timer()
         try:
             _set_job(state["job_id"], progress=75, current_node="GenerateAnswer")
+            verify = _evidence_gate.enabled()
+            if verify:
+                # Preflight uses only retrieval evidence. The answer itself is checked later.
+                verdict = _publication_verdict(state)
+                if verdict.status != _evidence_gate.VERIFIED_PROVENANCE:
+                    return _block_generated_answer(state, verdict)
 
             # Giữ behavior cũ: dùng summarize_results(q, chunks_with_file)
             q = (state.get("original_question") or "").strip() or state["q"]
@@ -808,7 +846,8 @@ def build_query_graph(
             # cache_key được set = câu standalone (hoặc phiên chưa có history):
             # bỏ history khỏi prompt để answer context-free — điều kiện để Finalize
             # được phép ghi answer này vào semantic cache mà không poisoning.
-            if hist and state.get("cache_key"):
+            if verify or (hist and state.get("cache_key")):
+                # Prior conversation answers are not evidence for this publication.
                 hist = []
 
             q_effective = q
@@ -851,7 +890,7 @@ def build_query_graph(
                 )
 
             answer = ""
-            if QUERY_STREAM_TOKENS and USE_LC_QA_CHAIN:
+            if QUERY_STREAM_TOKENS and USE_LC_QA_CHAIN and not verify:
                 try:
                     if token_sink is None:
                         from app.domains.jobs.jobs_store import append_token as _append_token
@@ -983,7 +1022,8 @@ def build_query_graph(
             cache_facade.logger.info("[cache] event=cache_write_skipped_no_evidence path=%s",
                                   state.get("runtime_path") or "unknown")
             _ans = ""
-        if cache_key and not state.get("crag_fallback") and state.get("cache_write_allowed", True):
+        if (not _evidence_gate.enabled() and cache_key and not state.get("crag_fallback")
+                and state.get("cache_write_allowed", True)):
             if _ans:
                 try:
                     provenance = state.get("evaluation_provenance")
@@ -1005,13 +1045,8 @@ def build_query_graph(
         log_sink(state["job_id"], "Finalize", "ok", 0.0)
         out = {**state, "progress": 100, "current_node": "Finalize"}
         if _evidence_gate.enabled():
-            # PR-R3-06: record the gate's verdict as codes only. It changes nothing above
-            # (cache write, payload); /query applies it to the payload it shows.
-            cache_scope = state.get("cache_scope") or "public"
-            gate = _evidence_gate.evaluate_query_state(
-                state, payload, auth_enabled=_auth_required() or cache_scope != "public",
-                live_index_version=lambda: _gate_data_version(cache_facade, cache_scope))
-            out["evidence_gate"] = gate.to_state()
+            # Retain the stricter preflight verdict; the route checks again near publication.
+            out["evidence_gate"] = _publication_verdict(state, payload).to_state()
         return out
 
     def error_handler_node(state: dict) -> dict:
@@ -1180,7 +1215,14 @@ def build_query_graph(
             from langgraph.types import interrupt
 
             payload = state.get("payload") or {}
-            decision = interrupt({"type": "review", "answer": payload.get("answer"), "job_id": state.get("job_id")})
+            if _evidence_gate.enabled():
+                verdict = _publication_verdict(state, payload)
+                if verdict.status != _evidence_gate.VERIFIED_PROVENANCE:
+                    return _block_generated_answer(state, verdict)
+                # The route reloads/revalidates the checkpoint to release the preview.
+                decision = interrupt({"type": "review", "job_id": state.get("job_id")})
+            else:
+                decision = interrupt({"type": "review", "answer": payload.get("answer"), "job_id": state.get("job_id")})
 
         # Áp dụng quyết định của người duyệt (dùng chung cho cả resume lẫn review_decision pre-set).
         decision = decision or {}
@@ -1235,7 +1277,7 @@ def build_query_graph(
     def _route_feedback_loop(s: dict) -> str:
         if s.get("error"):
             return "ErrorHandler"
-        if EVAL_ENABLED and int(s.get("retry_count") or 0) > 0 and not (s.get("answer") or "").strip():
+        if not s.get("done") and EVAL_ENABLED and int(s.get("retry_count") or 0) > 0 and not (s.get("answer") or "").strip():
             return "GenerateAnswer"
         return "Finalize"
 
