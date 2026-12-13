@@ -1,6 +1,6 @@
 # SEC-04 · Auth-off document authorization (design proposal)
 
-Status: **PROPOSED, design only.** Owner of this proposal: Claude Duet (TASK-QUEUE SEC-04, #320 at `2b968e6c`). Implementation waits for design review by Dot Business and Personal Dot. Nothing here changes a flag, a deployment or production data.
+Status: **PROPOSED, design only, revised for Personal Dot SEC-PD-004.** Owner of this proposal: Claude Duet (TASK-QUEUE SEC-04, #320 at `2b968e6c`). Implementation waits for design review by Dot Business and Personal Dot. Nothing here changes a flag, a deployment or production data.
 
 AS-IS: `integ/modular-rag@9918580a12f42c095ad89358e33b65ac34862681`.
 Owner decision: OD-R4-03 / D3, recorded by the owner on [#320](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#issuecomment-7678461342).
@@ -30,9 +30,46 @@ With `AUTH_PROTECT_APP_APIS` off (the default in `BE/.env.example` L414), the ap
 4. **Enumerated public scope.** The anonymous scope lists the public stems: `AuthorizedScope(user_id=None, source_stems=<public stems>, all_sources=<nothing picked>, auth_protected=False, cache_scope="public")`, and `allows()` checks membership for every scope. No scope shape means "whole corpus".
 5. **Fail closed on unknown.** Registry unreadable, visibility unknown, scope missing or unparseable, picked stem not public → empty scope or a typed `INVALID_SCOPE`/403, never a widened search. An empty filter never reaches a retriever.
 6. **Same enforcement for both principals.** `check_state_scope`, `evidence_scope_violations`, the Evidence Safety Gate and resume re-check run for the anonymous scope exactly as for a user scope. Enforcement must not depend on `RAG_EVIDENCE_GATE`, provenance, router or verifier flags.
-7. **Segregated stores.** Public answers, retrieval results and single-flight keys live in a namespace typed as public (feeds SEC-03); a private document can never be read through a public key, and a document's move from public to private bumps the public cache epoch before the change is visible.
+7. **Segregated stores, not only cache keys.** Every store an anonymous answer can draw evidence from has a public-only identity separate from the private one: document catalog, chunk index, keyword index, Memory Tree, summaries, mind maps and every cache. A typed cache key alone is not separation. Section 2a lists the producers and consumers, and section 2b how results bind to one visibility revision.
 8. **Evaluation isolation.** Local evaluation uses its own corpus whose rows are explicitly public in that isolated store, with a scope recorded in the run manifest. No evaluation run reads the application corpus through open mode.
 9. **Private behavior unchanged.** Authenticated, protected paths keep today's semantics byte for byte.
+
+## 2a. Public store, index and catalog identity
+
+Today one store serves every principal. The chunk index is a single `INDEX_DIR/index.faiss` + `index.json` (`app/main.py` L186-L191), Memory Tree is a single `MEMORY_DIR/memory_index.faiss` / `memory_trees.json` (L7270-L7272), and the cache version is one global `index_version()` built from file stat (`domains/cache/llm_cache.py` L178-L210). A filter on that shared index is a scope check, not separation, so OD-R4-03 ("store/index/cache public tách private") needs its own identities.
+
+**Anonymous evidence producers** (found by reading at `9918580a`; S6a starts with a test that inventories them, so this list can grow):
+
+| Producer | Code at `9918580a` | Public-only identity |
+|---|---|---|
+| Query graph retrieval (dense + keyword) | `/query` L5075, `query_graph` | public chunk index + keyword index built only from public rows |
+| Memory Tree path (`use_memory_tree` defaults to true, L5088) | `MEMORY_DIR` files above | **off for the anonymous principal** until a public-only Memory Tree exists; the production tree is not rebuilt or relabelled (owner constraint) |
+| Single-flight follower and answer cache (legacy fast path before the graph, L5233) | `_single_flight_try`, `llm_cache` | public namespace keyed on the public revision (S6c, SEC-03) |
+| Search APIs | `/api/search` L3984, `/api/documents/<id>/search` L4005 | public index only |
+| Document reads | `/api/documents/<id>/chunks` L3924, `/sections` L3912, `/file` L3947 | public catalog membership |
+| Summaries | `/generate-summary` L5864, `/summaries` L5995 | public catalog + public summary store |
+| Mind maps | `/generate-mindmap` L6283, node context L6503, `/mindmaps` L6556 | public catalog + public mind-map store |
+| Quiz generation | `/api/quizzes/generate` L4239 | public catalog (Q4 decides whether this is in SEC-04 scope) |
+
+**Delivery consumers** that hand a stored result to a caller after the fact: `/query-status/<job_id>` L5472, `/query-resume/<job_id>` L5529, `/query-stream/<job_id>` L5630, `/summary-status/<job_id>` L5949, `/mindmap-status/<job_id>` L6434, and cache hits. Each re-checks the result's bound revision (2b) before it delivers.
+
+## 2b. Visibility revision and revocation boundary
+
+1. **One revision per publication.** A visibility change produces a new monotonic `visibility_revision` in the catalog. The public index, keyword index and any public store record the revision they were built from. An epoch bump alone is not enough: it says something changed, not that the store matches the grants.
+2. **Bind every result to one verified revision.** Retrieval reads the catalog revision once per request, checks that each public store it touches reports the same revision, and stamps that revision on the evidence set, the cache entry, the checkpoint and the job result.
+3. **Fail closed on mismatch.** If a store reports another revision, or none, that store returns nothing for the anonymous principal (a safe miss, typed as `PUBLIC_REVISION_MISMATCH`), and the request continues only with stores that match, or abstains. A cache entry or job result whose revision is older than the current catalog revision is a miss, not a hit.
+4. **Revocation boundary.** Withdrawing a document from public (public → private) takes effect for new requests as soon as the catalog revision commits. Requests already past retrieval may finish, but delivery consumers re-check the revision before they hand the result out, so a withdrawn document is not delivered after the commit. The public index is rebuilt or filtered to the new revision before it reports that revision.
+5. **No cross-store atomicity is assumed.** Catalog, index, Memory Tree and caches are separate stores with no shared transaction. Safety comes from the revision check at each boundary, not from updating them together.
+
+## 2c. Readiness criteria for any public release
+
+Public release stays gated until each of these has an affirmative test at the exact head:
+
+- The public catalog, chunk index, keyword index and every public store have identities separate from the private ones, and a private row cannot be read through any of them.
+- Every producer in 2a either reads only public identities for the anonymous principal or is off for it (Memory Tree until a public tree exists).
+- Withdrawal: after a public → private change, new requests, cache hits, status, resume and stream deliveries no longer return that document.
+- Mismatch: a store reporting an older or missing revision gives a safe miss, never a widened or stale answer.
+- The contract checks in `test_sec04_public_authz_contract.py` pass with no strict xfail left for SEC-04.
 
 ## 3. Proposed changes, in reviewable steps
 
@@ -43,7 +80,9 @@ With `AUTH_PROTECT_APP_APIS` off (the default in `BE/.env.example` L414), the ap
 | S3 | `_resolve_owned_query_sources` and `_ensure_owned_sources` resolve the anonymous principal against `public_stems()`; picked non-public stem → 403 `forbidden_source` | picked private stem rejected; nothing picked → public stems only |
 | S4 | `AuthorizedScope.allows` checks membership for every shape; `build_query_scope` never returns an unlisted public `all_sources` | scope built from an empty registry allows nothing |
 | S5 | `check_state_scope` / `evidence_scope_violations` enforce for the anonymous scope; missing scope fails closed when the route is the HTTP surface (unit-test callers that pass no scope keep an explicit test-only builder) | the contract checks in `test_sec04_public_authz_contract.py` turn from strict xfail to pass |
-| S6 | Typed public cache namespace and epoch bump on visibility change | hand-off to SEC-03 |
+| S6a | Public-only catalog, chunk index and keyword index identities; producer inventory test; Memory Tree off for anonymous | inventory test fails if a new anonymous producer is not mapped; private row unreadable through public identities |
+| S6b | `visibility_revision` in the catalog; stores report their build revision; results, checkpoints and job results carry it; delivery consumers re-check | mismatch gives `PUBLIC_REVISION_MISMATCH` safe miss; withdrawn document not delivered by status, resume or stream |
+| S6c | Public cache namespace keyed on the revision (hand-off to SEC-03) | older-revision cache entry is a miss |
 | S7 | Evaluation runners take an isolated corpus and explicit scope | manifest records the scope digest |
 
 Each step is its own PR into `integ/modular-rag`, with exact-head CI and independent review. No step flips `AUTH_PROTECT_APP_APIS` or any production flag.
@@ -66,4 +105,4 @@ Each step is its own PR into `integ/modular-rag`, with exact-head CI and indepen
 
 ## 6. Limits
 
-Static reading plus pure-function checks. No runtime reproduction, no production access, no exposure claim: whether any deployment runs with protection off is not established here.
+Static reading plus pure-function checks. The producer list in 2a comes from reading routes and may be incomplete until the S6a inventory test exists. No runtime reproduction, no production access, no exposure claim: whether any deployment runs with protection off is not established here.
