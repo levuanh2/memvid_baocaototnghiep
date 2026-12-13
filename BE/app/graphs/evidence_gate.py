@@ -28,13 +28,27 @@ read before retrieval or the live one at evaluation time is unknown (None: a del
 reindex is in progress, or Redis is configured but down), stale evidence cannot be ruled
 out, so the result is UNVERIFIED with reason index_version_unknown (evidence withheld).
 
-Answer-text citations: the answer is normalised (NFKC, invisible format characters
-removed). The strict parser reads ``(Nguồn: stem, đoạn N)`` / ``[Nguồn: stem, đoạn N]``;
-each parsed citation is checked against the evidence items exactly. Every other mention of
-``nguồn``/``source`` followed by a colon, found on a casefolded, diacritic-folded copy of
-what the strict parser did not consume, is ``citation_unparsed`` (UNVERIFIED). Answers
-longer than ANSWER_SCAN_MAX_CHARS are not scanned (``answer_too_long_for_gate``,
+Answer-text citations (best-effort detection, not a parser of every possible form): the
+strict parser reads ``(Nguồn: stem, đoạn N)`` / ``[Nguồn: stem, đoạn N]`` on the NFKC text
+and FE chip links ``#cite:<encoded stem>:<id>`` as FE parseCiteHref reads them; each is
+checked against the evidence items exactly. On detection copies of the rest (character
+references decoded, HTML tags and markdown marks removed, look-alike letters mapped to
+Latin, NFKC, Cf removed, casefolded, diacritics folded) any of these is
+``citation_unparsed`` (UNVERIFIED): a ``nguon``/``source`` word followed on the same line
+within 64 characters by a digit or any colon look-alike; any other ``#cite`` + colon; a
+``, doan N`` style locator; a citation label with a colon and a number; a markdown
+footnote definition. Forms with none of these (a bare document name) are not detected.
+Answers longer than ANSWER_SCAN_MAX_CHARS are not scanned (``answer_too_long_for_gate``,
 UNVERIFIED). All patterns are bounded, so the scan is linear in the answer length.
+
+Publication (publishable_payload, checked_plaintext_v2): only a VERIFIED_PROVENANCE answer
+is released, as plain prose with the strict citations detached and returned as structured
+``answer_citations`` records built from the matched evidence items. Chip links, any
+detected mention and characters outside the plain-prose set withhold the answer
+(``unsupported_answer_annotation``, UNVERIFIED). Detection is what keeps citation-like
+prose out; the plain-prose set and the literal FE rendering are what keep any text from
+becoming a link or a citation chip. A false positive withholds a correct answer
+(fail-safe).
 
 Wiring (RAG_EVIDENCE_GATE=1, default off; nothing in production config sets it):
 RetrieveFAISS / RetrieveMemory record ``index_version_at_retrieval`` (llm_cache
@@ -45,6 +59,7 @@ nothing here runs.
 """
 from __future__ import annotations
 
+import html
 import logging
 import os
 import re
@@ -181,14 +196,92 @@ _ANSWER_CITE_RE = re.compile(
 # Conservative ordinary prose for strict publication, not a Markdown dialect. The
 # UI also renders it literally rather than trying to implement another parser.
 _PLAIN_PUNCTUATION = frozenset(" \t\r\n.,;:!?'\u2018\u2019\"\u201c\u201d%°…()/-+–—")
-# Any citation-looking mention, matched on the folded text (casefolded, no diacritics,
-# đ -> d) of what the strict parser did not consume: "nguon" or "source(s)", then a colon
-# of any kind, with or without a bracket. NFKC already maps fullwidth and small colons to
-# ":"; the class lists the colon look-alikes NFKC keeps.
+# Colon look-alikes (ASCII colon first). NFKC maps the fullwidth, small and vertical
+# colons to ":" before the class is used; they are listed anyway so the class does not
+# depend on the order of the steps. U+FE30 (vertical two-dot leader) becomes ".." under
+# NFKC, so it is mapped to ":" before NFKC (_PRE_NFKC).
+_COLON_CLASS = ("[:ː˸׃։܃܄ः፡᛬᠄⁚⁝"
+                "∶⸬ꓽ꞉︓︰﹕：]")
+_PRE_NFKC = {0xFE30: ":"}
+# Citation-looking mention, matched on a detection copy (see _detection_copies) of what
+# the strict parsers did not consume: a "nguon" word (this includes "nguon tham khao",
+# which starts with it, and "ngu on" split by up to two spaces or a line break) or
+# "source(s)", then on the same line within 64 characters a digit or any colon. The
+# window is bounded and lazy and a match can only start at a keyword, so each start costs
+# at most 65 steps: linear in the text length. A false positive ("nguon nuoc ... 3%")
+# only withholds the answer (UNVERIFIED), which is fail-safe.
 _ANSWER_CITE_MENTION_RE = re.compile(
-    "(?:nguon|sources?)\\s*[:\u02f8\u05c3\u0589\u1361\u16ec\u2236\u205d\u2e2c\ua789\ufe13\ufe55\uff1a]")
+    "(?:nguon|ngu\\s{1,2}on|sources?)[^\\n]{0,64}?(?:\\d|%s)" % _COLON_CLASS)
+# "#cite:" is the FE citation-chip link: FE/src/utils/evidence.js processCitations writes
+# "[n](#cite:<encodeURIComponent(stem)>:<chunk>)" and parseCiteHref reads it back (the
+# chunk id is what follows the last colon). Any "#cite" + colon left after
+# _parse_cite_links (unreadable, cut, other case, look-alike letters) is a mention.
+_CITE_LINK_MENTION_RE = re.compile("#\\s{0,2}cite\\s{0,2}%s" % _COLON_CLASS)
+# A chip link on the decoded text: "#cite:" then the href token (no whitespace, quote,
+# bracket, parenthesis, angle bracket, backslash or backtick). Greedy, bounded and last in
+# the pattern, so a match never backtracks and finditer resumes after it: linear.
+_CITE_LINK_RE = re.compile("#cite:([^\\s\"'<>()\\[\\]\\\\`]{1,512})")
+_CITE_LINK_END = frozenset(")\"'>")
+_CITE_CHUNK_RE = re.compile("[0-9]{1,12}")
+_BAD_PERCENT_RE = re.compile("%(?![0-9A-Fa-f]{2})")
+_PERCENT_RUN_RE = re.compile("(?:%[0-9A-Fa-f]{2})+")
+_CHAR_REF_PASSES = 2
+# Citation shapes with no "nguon"/"source" keyword, matched on the same detection copies.
+# A locator: a comma, then "doan"/"chunk"/"para(graph)"/"trang"/"page" and a number
+# ("doc_b, doan 5", "(doc_b, chunk 5)"): the shape the chunk tag and the prompt use, left
+# over after the strict parser consumed the real citations. The comma must come directly
+# before the word, so "giai doan 2" (phase 2) is not one. A citation label ("tai lieu",
+# "tham khao", "trich dan", "reference(s)", "citation(s)", "ref(s)", "cite(d)") followed by
+# a colon and, on the same line within 64 characters, a digit. A markdown footnote
+# definition ("[^1]:"). Every match starts at a fixed token and its window is bounded and
+# lazy: linear in the text length. A false positive withholds the answer (fixed 422
+# notice): fail-safe, not free.
+_LOCATOR_CITE_RE = re.compile(
+    ",\\s{0,3}(?:doan|chunk|paragraph|para|trang|page)\\s{0,3}#?\\s{0,2}[0-9]")
+_LABEL_CITE_RE = re.compile(
+    "(?<![a-z0-9])(?:tai\\s{1,2}lieu|tham\\s{1,2}khao|trich\\s{1,2}dan|references?"
+    "|citations?|refs?|cited?)\\s{0,3}%s[^\\n]{0,64}?[0-9]" % _COLON_CLASS)
+_FOOTNOTE_DEF_RE = re.compile("\\[\\^[^\\]\\n]{1,64}\\]\\s{0,3}%s" % _COLON_CLASS)
+_MENTION_RES = (_ANSWER_CITE_MENTION_RE, _CITE_LINK_MENTION_RE, _LOCATOR_CITE_RE,
+                _LABEL_CITE_RE, _FOOTNOTE_DEF_RE)
+# Markup removed from the detection copy only (the answer itself is never rewritten): HTML
+# tags (bounded, no "<", ">" or newline inside) and markdown emphasis, code, strike,
+# escape and table-pipe characters. Removing a character can only join a keyword with
+# what follows it; removing a whole tag could hide a digit or colon inside it, so the
+# mention search runs on the copy with tags and on the copy without.
+_HTML_TAG_RE = re.compile("<[^<>\\n]{0,256}>")
+_MARKDOWN_MARK_RE = re.compile("[*_~`\\\\|]")
 # Combining marks removed by the fold (after NFD). Vietnamese uses U+0300-U+036F.
 _COMBINING_RE = re.compile("[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]")
+# Look-alike letters that NFKC keeps (Cyrillic, Greek, Armenian, Latin small capitals and
+# IPA forms), mapped to the Latin letter they look like. A small explicit subset of the
+# UTS #39 confusables data (Python's unicodedata has none), covering every letter of
+# "nguon", "tham khao", "source(s)" and "cite" plus the other common ones. Applied to the
+# NFD form (base letters) before and after casefolding.
+_CONFUSABLES = str.maketrans({
+    # Cyrillic lowercase
+    "а": "a", "е": "e", "о": "o", "р": "p", "с": "c",
+    "у": "y", "х": "x", "ѕ": "s", "і": "i", "ј": "j",
+    "һ": "h", "ԁ": "d", "ԛ": "q", "ԝ": "w", "к": "k",
+    "ӏ": "l", "ɡ": "g",
+    # Cyrillic uppercase (mapped directly; casefolding would give the lowercase form)
+    "А": "a", "В": "b", "Е": "e", "К": "k", "М": "m",
+    "Н": "h", "О": "o", "Р": "p", "С": "c", "Т": "t",
+    "Х": "x", "Ѕ": "s", "І": "i", "Ј": "j", "Ү": "y",
+    "Ԍ": "g",
+    # Greek (capital Nu looks like N, small nu like v: mapped before casefolding)
+    "ο": "o", "α": "a", "ι": "i", "κ": "k", "ν": "v",
+    "υ": "u", "ϲ": "c", "ϳ": "j", "ρ": "p",
+    "Α": "a", "Β": "b", "Ε": "e", "Ζ": "z", "Η": "h",
+    "Ι": "i", "Κ": "k", "Μ": "m", "Ν": "n", "Ο": "o",
+    "Ρ": "p", "Τ": "t", "Υ": "y", "Χ": "x", "Ϲ": "c",
+    # Armenian
+    "ո": "n", "ս": "u", "ց": "g", "օ": "o", "հ": "h",
+    # Latin small capitals and IPA letters
+    "ɴ": "n", "ɢ": "g", "ᴜ": "u", "ᴏ": "o", "ꜱ": "s",
+    "ʀ": "r", "ᴄ": "c", "ᴇ": "e", "ı": "i", "ɑ": "a",
+    "ɩ": "i",
+})
 # Default-ignorable code points that are not category Cf (fillers, variation selectors).
 _IGNORABLE_EXTRA = frozenset(
     [chr(c) for c in (0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x3164, 0xFFA0)]
@@ -213,13 +306,73 @@ def strip_invisible(text: str) -> str:
 def normalize_answer(text: str) -> str:
     """Text the strict citation parser reads: invisible characters removed, then NFKC
     (fullwidth brackets, colons and digits, NBSP, NFD-decomposed letters)."""
-    return unicodedata.normalize("NFKC", strip_invisible(text))
+    return unicodedata.normalize("NFKC", strip_invisible(text).translate(_PRE_NFKC))
 
 
 def fold_for_detection(text: str) -> str:
-    """Casefolded, diacritic-free copy for mention detection (đ -> d; NFD alone keeps đ)."""
-    folded = unicodedata.normalize("NFD", normalize_answer(text).casefold())
-    return _COMBINING_RE.sub("", folded).replace("\u0111", "d")
+    """Detection copy: invisible characters removed, NFKC, look-alike letters mapped to
+    Latin, casefolded, diacritics removed (đ -> d; NFD alone keeps đ)."""
+    folded = unicodedata.normalize("NFD", normalize_answer(text)).translate(_CONFUSABLES)
+    folded = unicodedata.normalize("NFD", folded.casefold())
+    return _COMBINING_RE.sub("", folded).replace("\u0111", "d").translate(_CONFUSABLES)
+
+
+def _decode_char_refs(text: str) -> str:
+    """HTML character references decoded as the FE markdown renderer does (twice, for a
+    double-encoded "&amp;#58;"), then invisible characters removed and NFKC again."""
+    for _ in range(_CHAR_REF_PASSES):
+        if "&" not in text:
+            break
+        text = html.unescape(text)
+    return normalize_answer(text)
+
+
+def _decode_uri_component(encoded: str) -> str:
+    """JavaScript decodeURIComponent: every %XX run is UTF-8; invalid UTF-8 raises (the
+    caller has already rejected a "%" not followed by two hex digits)."""
+    return _PERCENT_RUN_RE.sub(
+        lambda m: bytes.fromhex(m.group(0).replace("%", "")).decode("utf-8", "strict"), encoded)
+
+
+def _parse_cite_links(text: str) -> tuple[list[tuple[str, str]], str]:
+    """FE chip links ("#cite:<encoded stem>:<chunk>") read exactly as parseCiteHref reads
+    them: (stem, chunk id) for each link, and the text without the links that parsed. A
+    link is read only when its href token ends where the FE href would end (")", a quote,
+    ">", whitespace or the end), the chunk id is 1 to 12 ASCII digits and the stem
+    percent-decodes (decodeURIComponent would throw otherwise). Anything else stays in the
+    text, where _CITE_LINK_MENTION_RE counts it as an unparsed mention."""
+    links: list[tuple[str, str]] = []
+    rest: list[str] = []
+    last = 0
+    for m in _CITE_LINK_RE.finditer(text):
+        nxt = text[m.end():m.end() + 1]
+        if nxt and nxt not in _CITE_LINK_END and not nxt.isspace():
+            continue
+        token = m.group(1)
+        cut = token.rfind(":")
+        if cut <= 0 or not _CITE_CHUNK_RE.fullmatch(token[cut + 1:]):
+            continue
+        encoded = token[:cut]
+        if _BAD_PERCENT_RE.search(encoded):
+            continue
+        try:
+            stem = _decode_uri_component(encoded)
+        except UnicodeDecodeError:
+            continue
+        if not stem.strip():
+            continue
+        links.append((stem.strip(), token[cut + 1:]))
+        rest.append(text[last:m.start()])
+        last = m.end()
+    rest.append(text[last:])
+    return links, "".join(rest)
+
+
+def _detection_copies(text: str) -> tuple[str, str]:
+    """Folded copies the mention search reads: markdown marks removed, with and without
+    HTML tags. Detection only; nothing here changes the answer that is returned."""
+    unmarked = _MARKDOWN_MARK_RE.sub("", text)
+    return fold_for_detection(unmarked), fold_for_detection(_HTML_TAG_RE.sub("", unmarked))
 
 
 def _valid_delimiters(match: re.Match[str]) -> bool:
@@ -247,7 +400,11 @@ def _bounded_answer(answer: str) -> Optional[str]:
     return text if len(text) <= ANSWER_SCAN_MAX_CHARS else None
 
 
-def _split_answer(text: str) -> tuple[tuple[tuple[str, str], ...], str, bool]:
+def _split_answer(text: str) -> tuple[tuple[tuple[str, str], ...],
+                                     tuple[tuple[str, str], ...], str, bool]:
+    """(strict citations, FE chip links, prose without the strict citations, any
+    unparsed mention). Chip links and mentions are read on detection copies only;
+    the prose returned is the input with the strict citations detached."""
     parsed: list[tuple[str, str]] = []
     rest: list[str] = []
     last = 0
@@ -266,8 +423,11 @@ def _split_answer(text: str) -> tuple[tuple[tuple[str, str], ...], str, bool]:
         rest.append(piece)
     rest.append(text[last:])
     prose = "".join(rest)
-    unparsed = _ANSWER_CITE_MENTION_RE.search(fold_for_detection(prose)) is not None
-    return tuple(parsed), prose, unparsed
+    # Joining without a separator can only create mentions, never hide one.
+    links, remaining = _parse_cite_links(_decode_char_refs(prose))
+    unparsed = any(pattern.search(copy) is not None
+                   for copy in _detection_copies(remaining) for pattern in _MENTION_RES)
+    return tuple(parsed), tuple(links), prose, unparsed
 
 
 def scan_answer(answer: str) -> tuple[tuple[tuple[str, str], ...], bool, bool]:
@@ -275,8 +435,10 @@ def scan_answer(answer: str) -> tuple[tuple[tuple[str, str], ...], bool, bool]:
     text = _bounded_answer(answer)
     if text is None:
         return (), False, True
-    parsed, _, unparsed = _split_answer(text)
-    return parsed, unparsed, False
+    parsed, links, _, unparsed = _split_answer(text)
+    # Chip links are checked against the evidence like strict citations (an out-of-scope
+    # stem is INVALID_SCOPE); publication never releases them as text.
+    return parsed + links, unparsed, False
 
 
 def _publication_text(answer: str, result: GateResult) -> Optional[tuple[str, list[dict[str, str]]]]:
@@ -287,8 +449,8 @@ def _publication_text(answer: str, result: GateResult) -> Optional[tuple[str, li
     normalized = unicodedata.normalize("NFC", answer)
     if len(normalized) > ANSWER_SCAN_MAX_CHARS:
         return None
-    citations, prose, unparsed = _split_answer(normalized)
-    if unparsed or any(
+    citations, links, prose, unparsed = _split_answer(normalized)
+    if unparsed or links or any(
         char not in _PLAIN_PUNCTUATION and unicodedata.category(char)[0] not in "LMN"
         for char in prose
     ):

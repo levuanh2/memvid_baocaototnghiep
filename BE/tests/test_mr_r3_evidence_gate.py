@@ -568,7 +568,7 @@ def test_module_has_no_network_or_model_imports():
     tree = ast.parse(inspect.getsource(eg))
     names = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     names |= {(n.module or "").split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
-    assert names <= {"__future__", "functools", "logging", "os", "re", "unicodedata",
+    assert names <= {"__future__", "functools", "html", "logging", "os", "re", "unicodedata",
                      "dataclasses", "typing", "shared"}
 
 
