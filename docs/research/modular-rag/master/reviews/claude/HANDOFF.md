@@ -15,8 +15,9 @@ Resumable state for the Claude Duet senior-architect / engineering-review role. 
 | Integration | `9918580a12f42c095ad89358e33b65ac34862681` | Round 3 engineering pass, push CI 49133309018 14/14 | Refetch before each step |
 | #320 Master SPEC | head `3b3ab691`, base `9918580a` | Claude APPROVE (advisory) on delta; residual CL-SPEC-012/013 P2, 014 P3 | Delta review on any new head |
 | #313 Round 4 prototype | head `1e9602a7` | Claude REQUEST_CHANGES (CL-R4-001 scope→G, CL-R4-002 G as route) | Re-review when CL-R4-001/002 change |
-| Engineering tasks | SEC-04, SEC-03, SEC-01, SEC-02, COR-02 proposed | Waiting for Dot Business to record owner in TASK-QUEUE ([ENGINEERING-SUPPORT](ENGINEERING-SUPPORT.md)) | Start only after ownership is recorded; separate branch per row |
-| Owner record | OD-R4-01..05 | No owner-authored GitHub record (CL-SPEC-013) | Owner's call |
+| Engineering tasks | TASK-QUEUE at #320 `2b968e6c` | Claude owns SEC-04 (design + isolated checks), SEC-03 (after SEC-04 design), COR-02 (fixture). SEC-01/02 are Dot Business's #324 | SEC-04 design note first, separate branch ([ENGINEERING-SUPPORT](ENGINEERING-SUPPORT.md)) |
+| Owner record | OD-R4-01..05 | Posted by owner request as #320 comment 7678461342 (owner's own words) | Closes CL-SPEC-013 once SPEC links it |
+| #320 delta | head `2b968e6c` | Not yet reviewed (makes CL-SPEC-012 explicit, adds owners) | Delta review |
 
 ## Restrictions carried
 

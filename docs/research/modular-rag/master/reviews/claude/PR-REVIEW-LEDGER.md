@@ -8,3 +8,9 @@ One row per verdict. A verdict applies only to the exact head/base listed; a new
 | 2026-12-13 | #313 Round 4 prototype | `399124e4d720b545cffae11b6f7161bde1ae5382` | `9918580a12f42c095ad89358e33b65ac34862681` | Router, composition, verification, shadow (offline fixtures) | REQUEST_CHANGES | CL-R4-001..007: P1 ×2, P2 ×3, P3 ×2 | [ARCHITECTURE-FINDINGS.md](ARCHITECTURE-FINDINGS.md) |
 | 2026-12-13 | #313 delta | `1e9602a7fc47e6f506ea308ce2c6803286858b87` | `9918580a12f42c095ad89358e33b65ac34862681` | Canonical fixture adapter (107 tests OK) | REQUEST_CHANGES | CL-R4-003 partly addressed; CL-R4-001/002 open | [ARCHITECTURE-FINDINGS.md](ARCHITECTURE-FINDINGS.md#delta-at-1e9602a7fc47e6f506ea308ce2c6803286858b87-2026-12-13) |
 | 2026-12-13 | #320 delta | `3b3ab6913fc070380f6db09f8d53a01a7e7275b3` | `9918580a12f42c095ad89358e33b65ac34862681` | Master SPEC docs delta, serving contract | APPROVE (advisory) | CL-SPEC-001..011 resolved; residual CL-SPEC-012/013 P2, 014 P3 | [SPEC-REVIEW.md](SPEC-REVIEW.md#delta-review-at-3b3ab6913fc070380f6db09f8d53a01a7e7275b3-2026-12-13) |
+
+## Owner records posted on GitHub
+
+| Date (UTC) | Where | What | Provenance |
+|---|---|---|---|
+| 2026-12-13 19:08 | [#320 comment 7678461342](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#issuecomment-7678461342) | OD-R4 D1–D5 and other owner decisions | The owner's own text, copied word for word from Anh's message in the Claude Duet chat (2026-12-13 19:07 UTC), posted from the shared account at Anh's request. Only the Claude Code footer was added. This is the owner-authored record that CL-SPEC-013 asked for. |
