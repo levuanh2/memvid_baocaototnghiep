@@ -103,6 +103,11 @@ class QueryState(TypedDict):
     cache_write_allowed: NotRequired[bool]
     runtime_path: NotRequired[str]
     evaluation_provenance: NotRequired[Optional[dict]]
+    # PR-R3-06 (RAG_EVIDENCE_GATE=1): {"status", "reasons"}, fixed codes only, no text.
+    evidence_gate: NotRequired[Optional[dict]]
+    # PR-R3-06 (RAG_EVIDENCE_GATE=1): llm_cache.data_version read before retrieval (opaque
+    # index-mtime#epoch token, no document data); None = unknown.
+    index_version_at_retrieval: NotRequired[Optional[str]]
     usage_context: NotRequired[Optional[dict[str, Any]]]
     usage_cache_hit: NotRequired[bool]
 

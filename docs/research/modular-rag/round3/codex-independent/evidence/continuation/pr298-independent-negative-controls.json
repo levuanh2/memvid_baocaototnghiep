@@ -1,0 +1,470 @@
+[
+  {
+    "ref": "refs/heads/main",
+    "job": "detect-changes",
+    "outcome": "skipped",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "detect-changes",
+    "outcome": "failure",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "detect-changes",
+    "outcome": "cancelled",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "security-and-static",
+    "outcome": "skipped",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "security-and-static",
+    "outcome": "failure",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "security-and-static",
+    "outcome": "cancelled",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "deploy-script-tests",
+    "outcome": "skipped",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "deploy-script-tests",
+    "outcome": "failure",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "deploy-script-tests",
+    "outcome": "cancelled",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "frontend-tests",
+    "outcome": "skipped",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "frontend-tests",
+    "outcome": "failure",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "frontend-tests",
+    "outcome": "cancelled",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "frontend-build",
+    "outcome": "skipped",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "frontend-build",
+    "outcome": "failure",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "frontend-build",
+    "outcome": "cancelled",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "fixture-smoke",
+    "outcome": "skipped",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "fixture-smoke",
+    "outcome": "failure",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "fixture-smoke",
+    "outcome": "cancelled",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "fixture-smoke-firefox",
+    "outcome": "skipped",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "fixture-smoke-firefox",
+    "outcome": "failure",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "fixture-smoke-firefox",
+    "outcome": "cancelled",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "fixture-smoke-webkit",
+    "outcome": "skipped",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "fixture-smoke-webkit",
+    "outcome": "failure",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "fixture-smoke-webkit",
+    "outcome": "cancelled",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "backend-contracts-and-unit",
+    "outcome": "skipped",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "backend-contracts-and-unit",
+    "outcome": "failure",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "backend-contracts-and-unit",
+    "outcome": "cancelled",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "backend-integration-and-smoke",
+    "outcome": "skipped",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "backend-integration-and-smoke",
+    "outcome": "failure",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "backend-integration-and-smoke",
+    "outcome": "cancelled",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "e2e-critical",
+    "outcome": "skipped",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "e2e-critical",
+    "outcome": "failure",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "e2e-critical",
+    "outcome": "cancelled",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "docker-build-test",
+    "outcome": "skipped",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "docker-build-test",
+    "outcome": "failure",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "docker-build-test",
+    "outcome": "cancelled",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "docker-compose-run-test",
+    "outcome": "skipped",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "docker-compose-run-test",
+    "outcome": "failure",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/main",
+    "job": "docker-compose-run-test",
+    "outcome": "cancelled",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "detect-changes",
+    "outcome": "skipped",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "detect-changes",
+    "outcome": "failure",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "detect-changes",
+    "outcome": "cancelled",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "security-and-static",
+    "outcome": "skipped",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "security-and-static",
+    "outcome": "failure",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "security-and-static",
+    "outcome": "cancelled",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "deploy-script-tests",
+    "outcome": "skipped",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "deploy-script-tests",
+    "outcome": "failure",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "deploy-script-tests",
+    "outcome": "cancelled",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "frontend-tests",
+    "outcome": "skipped",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "frontend-tests",
+    "outcome": "failure",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "frontend-tests",
+    "outcome": "cancelled",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "frontend-build",
+    "outcome": "skipped",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "frontend-build",
+    "outcome": "failure",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "frontend-build",
+    "outcome": "cancelled",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "fixture-smoke",
+    "outcome": "skipped",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "fixture-smoke",
+    "outcome": "failure",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "fixture-smoke",
+    "outcome": "cancelled",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "fixture-smoke-firefox",
+    "outcome": "skipped",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "fixture-smoke-firefox",
+    "outcome": "failure",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "fixture-smoke-firefox",
+    "outcome": "cancelled",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "fixture-smoke-webkit",
+    "outcome": "skipped",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "fixture-smoke-webkit",
+    "outcome": "failure",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "fixture-smoke-webkit",
+    "outcome": "cancelled",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "backend-contracts-and-unit",
+    "outcome": "skipped",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "backend-contracts-and-unit",
+    "outcome": "failure",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "backend-contracts-and-unit",
+    "outcome": "cancelled",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "backend-integration-and-smoke",
+    "outcome": "skipped",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "backend-integration-and-smoke",
+    "outcome": "failure",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "backend-integration-and-smoke",
+    "outcome": "cancelled",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "e2e-critical",
+    "outcome": "skipped",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "e2e-critical",
+    "outcome": "failure",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "e2e-critical",
+    "outcome": "cancelled",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "docker-build-test",
+    "outcome": "skipped",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "docker-build-test",
+    "outcome": "failure",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "docker-build-test",
+    "outcome": "cancelled",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "docker-compose-run-test",
+    "outcome": "skipped",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "docker-compose-run-test",
+    "outcome": "failure",
+    "accepted": false
+  },
+  {
+    "ref": "refs/heads/integ/modular-rag",
+    "job": "docker-compose-run-test",
+    "outcome": "cancelled",
+    "accepted": false
+  }
+]

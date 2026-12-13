@@ -13,9 +13,11 @@ from typing import Any, Callable, List, Optional, Tuple
 
 from langgraph.graph import END, StateGraph
 
+from app.log_privacy import QUERY_FAILURE_MESSAGE, exception_kind, node_metadata
 from app.graphs.logger import _Timer, ctx_submit, log_node_event
 from app.graphs import local_trace as _local_trace
 from app.graphs.rag_adapters import HybridRetrieverAdapter, LegacyRerankerAdapter, LegacyMemoryAnswer
+from app.graphs import evidence_gate as _evidence_gate
 from app.graphs import evidence_parity as _evidence_parity
 from app.domains.auth import query_scope as _query_scope
 from app.graphs.sqlite_checkpointer import sqlite_saver_from_path
@@ -137,6 +139,17 @@ class _LateBoundCacheFacade:
 
     def __getattr__(self, name: str) -> Any:
         return getattr(llm_cache, name)
+
+
+def _gate_data_version(cache_facade: Any, cache_scope: str) -> Any:
+    """PR-R3-06: index version + cache epoch (PR-R3-07 `data_version`) for the evidence
+    gate's STALE_EVIDENCE check; None when it cannot be read (the gate then cannot decide
+    and never reports STALE_EVIDENCE). Called only with RAG_EVIDENCE_GATE=1."""
+    try:
+        dv = getattr(cache_facade, "data_version", None) or llm_cache.data_version
+        return dv(cache_scope)
+    except Exception:
+        return None
 
 
 def build_query_graph(
@@ -347,14 +360,15 @@ def build_query_graph(
             log_sink(state["job_id"], "CheckSources", "ok", t.ms())
             return {**state, "processing_message": processing_message, "progress": 2, "current_node": "CheckSources", "error": None}
         except Exception as e:
-            log_sink(state["job_id"], "CheckSources", "error", t.ms(), {"error": str(e)})
-            return {**state, "error": str(e), "current_node": "CheckSources"}
+            log_sink(state["job_id"], "CheckSources", "error", t.ms(), {"error_class": exception_kind(e)})
+            return {**state, "error": QUERY_FAILURE_MESSAGE, "current_node": "CheckSources"}
 
     def cache_lookup_node(state: dict) -> dict:
         t = _Timer()
         try:
             _set_job(state["job_id"], progress=5, current_node="CacheLookup")
-            if state.get("processing_message"):
+            # Legacy answer cache entries do not contain a reusable scope/evidence proof.
+            if _evidence_gate.enabled() or state.get("processing_message"):
                 return {**state, "cache_key": None, "progress": 5, "current_node": "CacheLookup", "error": None}
             # Auth Hardening Phase E: no blanket bypass under the flag anymore — the cache is
             # keyed by cache_scope (user id under enforcement) so cross-user reuse is
@@ -390,16 +404,16 @@ def build_query_graph(
             if payload is not None:
                 # Hit nhưng answer rỗng (entry độc/di sản) → coi là MISS, đi tiếp pipeline.
                 cache_facade.METRICS["empty_cached_answer"] += 1
-                cache_facade.logger.info("[cache] event=cache_miss_empty_cached_answer q=%r", str(state["q"])[:80])
+                cache_facade.logger.info("[cache] event=cache_miss_empty_cached_answer")
 
             log_sink(state["job_id"], "CacheLookup", "ok", t.ms(), {"hit": False})
             return {**state, "cache_key": cache_key, "progress": 5, "current_node": "CacheLookup", "error": None}
         except Exception as e:
             # INVARIANT: cache là tối ưu — lỗi lookup KHÔNG được chặn đường trả lời.
             # Không set state["error"] (router sẽ đẩy vào ErrorHandler); đi tiếp như miss.
-            log_sink(state["job_id"], "CacheLookup", "error", t.ms(), {"error": str(e)})
+            log_sink(state["job_id"], "CacheLookup", "error", t.ms(), {"error_class": exception_kind(e)})
             cache_facade.METRICS["errors"] += 1
-            cache_facade.logger.info("[cache] event=cache_error_fallback_to_llm err=%s", e)
+            cache_facade.logger.info("[cache] event=cache_error_fallback_to_llm error_class=%s", exception_kind(e))
             return {**state, "cache_key": None, "progress": 5, "current_node": "CacheLookup", "error": None}
 
     def retrieve_memory_node(state: dict) -> dict:
@@ -412,6 +426,11 @@ def build_query_graph(
             # ở RetrieveFAISS (nơi áp được filter); memory tree chỉ lọc theo nguồn.
             if state.get("category") or state.get("language"):
                 return {**state, "progress": 15, "current_node": "RetrieveMemory", "error": None}
+            # PR-R3-06: data version read BEFORE the Memory Tree reads its evidence.
+            mem_gate_patch = {}
+            if _evidence_gate.enabled():
+                mem_gate_patch["index_version_at_retrieval"] = _gate_data_version(
+                    cache_facade, state.get("cache_scope") or "public")
 
             # Ch\u1ea1y memory tree v\u1edbi timeout ri\u00eang \u2014 n\u1ebfu v\u01b0\u1ee3t th\u00ec fallback FAISS
             def _query_mem():
@@ -444,12 +463,30 @@ def build_query_graph(
                                   "query_type": cand.get("query_type"),
                                   "best_similarity": round(float(cand.get("best_similarity") or 0.0), 4)}
                     if cand.get("route") == "memory":
+                        if _evidence_gate.enabled():
+                            candidates = cand.get("evidence_chunks") or []
+                            sources = [item.get("source_stem") for item in candidates]
+                            candidate_state = {
+                                **state, **mem_gate_patch, "runtime_path": "memory_tree",
+                                "retrieved_chunks": [item.get("text") for item in candidates],
+                                "retrieved_stems": sources, "retrieved_sources": sources,
+                                "retrieved_chunk_ids": [item.get("chunk_id") for item in candidates],
+                            }
+                            verdict = _publication_verdict(
+                                candidate_state, {"memory_nodes": cand.get("top_nodes") or []})
+                            if verdict.status in (_evidence_gate.INVALID_SCOPE, _evidence_gate.STALE_EVIDENCE):
+                                return _block_generated_answer(state, verdict)
+                            if verdict.status != _evidence_gate.VERIFIED_PROVENANCE:
+                                return {**state, "progress": 15, "current_node": "RetrieveMemory", "error": None}
                         # Pha 2: đúng một lượt sinh, không bọc thêm hạn giờ (provider có
                         # timeout riêng). Lỗi ở đây rơi xuống except cuối node -> hybrid.
                         mem_result = _call_with_usage(
                             answer_from_memory, state["q"], cand,
                             state=state, attempt_id="query-memory-answer:0")
             else:
+                if _evidence_gate.enabled():
+                    # The one-shot legacy Memory adapter cannot be checked before generation.
+                    return {**state, "progress": 15, "current_node": "RetrieveMemory", "error": None}
                 try:
                     # ctx_submit: propagate LLM counter (Phase 0) vào thread của pool.
                     mem_result = run_with_timeout(_query_mem, MEMORY_TREE_TIMEOUT, propagate_ctx=True)
@@ -472,7 +509,7 @@ def build_query_graph(
                         "retrieved_stems": stems,
                         "retrieved_sources": list(dict.fromkeys(s for s in stems if s)),
                     }
-                return {**state, "payload": mem_result, "status_code": 200, **ev_patch,
+                return {**state, "payload": mem_result, "status_code": 200, **ev_patch, **mem_gate_patch,
                         "retrieved_chunk_ids": list(mem_result.get("evidence_chunk_ids") or []),
                         "runtime_path": "memory_tree", "done": True, "progress": 15, "current_node": "RetrieveMemory"}
 
@@ -480,7 +517,7 @@ def build_query_graph(
             return {**state, "progress": 15, "current_node": "RetrieveMemory", "error": None}
         except Exception as e:
             # memory tree l\u1ed7i th\u00ec fallback FAISS, kh\u00f4ng fail to\u00e0n pipeline
-            log_sink(state["job_id"], "RetrieveMemory", "error", t.ms(), {"error": str(e)})
+            log_sink(state["job_id"], "RetrieveMemory", "error", t.ms(), {"error_class": exception_kind(e)})
             return {**state, "progress": 15, "current_node": "RetrieveMemory", "error": None}
 
     def retrieve_faiss_node(state: dict) -> dict:
@@ -499,6 +536,7 @@ def build_query_graph(
                 or state["q"]
             )
             cache_scope = state.get("cache_scope") or "public"  # Phase E: user-scoped retrieval cache
+            _ret_versions: list = []  # PR-R3-06: the version this retrieval read
 
             def _do_hybrid_retrieve():
                 # Tier 3: retrieval cache (Redis, fail-open) — key theo retrieve_q tại
@@ -511,6 +549,7 @@ def build_query_graph(
                     ret_version = _dv(cache_scope)
                 except Exception:
                     ret_version = None   # unknown version: no cache read, no cache write
+                _ret_versions.append(ret_version)
                 cached = retrieval_cache_get(
                     retrieve_q, selected_sources, RETRIEVE_TOP_K, f_category, f_language, cache_scope,
                     ret_version,
@@ -584,8 +623,13 @@ def build_query_graph(
                     sources_seen.append(stem)
 
             log_sink(state["job_id"], "RetrieveFAISS", "ok", t.ms(), {"chunks": len(chunks_with_citation)})
+            gate_patch = {}
+            if _evidence_gate.enabled():
+                # PR-R3-06: Finalize compares this with the live version (STALE_EVIDENCE).
+                gate_patch["index_version_at_retrieval"] = _ret_versions[-1] if _ret_versions else None
             return {
                 **state,
+                **gate_patch,
                 "retrieved_chunks": chunks_with_citation,
                 "retrieved_chunk_ids": chunk_ids,
                 "retrieved_stems": chunk_stems,
@@ -595,12 +639,11 @@ def build_query_graph(
                 "error": None,
             }
         except Exception as e:
-            err_str = str(e)
-            _log.error("[RetrieveFAISS] %s: %s", type(e).__name__, err_str)
+            _log.error("query_stage_failed stage=RetrieveFAISS error_class=%s", exception_kind(e))
             ma = _phan_loai_loi(e)
             log_sink(state["job_id"], "RetrieveFAISS", "error", t.ms(),
-                           {"error": err_str, "error_code": ma})
-            return {**state, "error": err_str, "error_code": ma,
+                           {"error_class": exception_kind(e), "error_code": ma})
+            return {**state, "error": QUERY_FAILURE_MESSAGE, "error_code": ma,
                     "current_node": "RetrieveFAISS"}
 
     def rerank_documents_node(state: dict) -> dict:
@@ -689,7 +732,7 @@ def build_query_graph(
         except Exception as e:
             # Rerank lỗi KHÔNG fail pipeline — giữ ứng viên đầu, cắt top_n, cùng một phép cắt
             # cho mọi list song song.
-            log_sink(state["job_id"], "RerankDocuments", "error", t.ms(), {"error": str(e)})
+            log_sink(state["job_id"], "RerankDocuments", "error", t.ms(), {"error_class": exception_kind(e)})
             proj = _project_parallel({**state, "rerank_scores": []},
                                      list(range(min(RERANK_TOP_N, len(chunks)))))
             return {
@@ -760,7 +803,7 @@ def build_query_graph(
             return {**state, **patch}
         except Exception as e:
             # NLI lỗi KHÔNG fail pipeline — giữ nguyên toàn bộ chunk.
-            log_sink(state["job_id"], "VerifyContext", "error", t.ms(), {"error": str(e)})
+            log_sink(state["job_id"], "VerifyContext", "error", t.ms(), {"error_class": exception_kind(e)})
             return {**state, "context_conflicts": [], "nli_status": "fallback", "progress": 42, "current_node": "VerifyContext", "error": None}
 
     def context_builder_node(state: dict) -> dict:
@@ -785,17 +828,36 @@ def build_query_graph(
             log_sink(state["job_id"], "ContextBuilder", "ok", t.ms(), {"chunks": len(parts), "chars": total})
             return {**state, "context": context, "progress": 50, "current_node": "ContextBuilder", "error": None}
         except Exception as e:
-            log_sink(state["job_id"], "ContextBuilder", "error", t.ms(), {"error": str(e)})
-            return {**state, "error": str(e), "current_node": "ContextBuilder"}
+            log_sink(state["job_id"], "ContextBuilder", "error", t.ms(), {"error_class": exception_kind(e)})
+            return {**state, "error": QUERY_FAILURE_MESSAGE, "current_node": "ContextBuilder"}
 
     def _call_llm_with_timeout(fn: Callable[[], str]) -> str:
         # Phase 0: propagate LLM counter contextvar vào pool thread.
         return run_with_timeout(fn, AI_TIMEOUT, propagate_ctx=True)
 
+    def _publication_verdict(state: dict, payload: Optional[dict] = None):
+        cache_scope = state.get("cache_scope") or "public"
+        result = _evidence_gate.evaluate_query_state(
+            state, payload, auth_enabled=_auth_required() or cache_scope != "public",
+            live_index_version=lambda: _gate_data_version(cache_facade, cache_scope))
+        return _evidence_gate.stricter(result, state.get("evidence_gate"))
+
+    def _block_generated_answer(state: dict, verdict) -> dict:
+        payload, status_code = _evidence_gate.blocked_publication(verdict.status)
+        return {**state, "payload": payload, "answer": "", "status_code": status_code,
+                "cache_write_allowed": False, "evidence_gate": verdict.to_state(),
+                "done": True, "error": None}
+
     def generate_answer_node(state: dict) -> dict:
         t = _Timer()
         try:
             _set_job(state["job_id"], progress=75, current_node="GenerateAnswer")
+            verify = _evidence_gate.enabled()
+            if verify:
+                # Preflight uses only retrieval evidence. The answer itself is checked later.
+                verdict = _publication_verdict(state)
+                if verdict.status != _evidence_gate.VERIFIED_PROVENANCE:
+                    return _block_generated_answer(state, verdict)
 
             # Giữ behavior cũ: dùng summarize_results(q, chunks_with_file)
             q = (state.get("original_question") or "").strip() or state["q"]
@@ -804,7 +866,8 @@ def build_query_graph(
             # cache_key được set = câu standalone (hoặc phiên chưa có history):
             # bỏ history khỏi prompt để answer context-free — điều kiện để Finalize
             # được phép ghi answer này vào semantic cache mà không poisoning.
-            if hist and state.get("cache_key"):
+            if verify or (hist and state.get("cache_key")):
+                # Prior conversation answers are not evidence for this publication.
                 hist = []
 
             q_effective = q
@@ -847,7 +910,7 @@ def build_query_graph(
                 )
 
             answer = ""
-            if QUERY_STREAM_TOKENS and USE_LC_QA_CHAIN:
+            if QUERY_STREAM_TOKENS and USE_LC_QA_CHAIN and not verify:
                 try:
                     if token_sink is None:
                         from app.domains.jobs.jobs_store import append_token as _append_token
@@ -914,8 +977,8 @@ def build_query_graph(
             log_sink(state["job_id"], "GenerateAnswer", "ok", t.ms())
             return {**state, "payload": payload, "status_code": 200, "answer": answer, "gen_fallback": gen_fallback, "progress": 75, "current_node": "GenerateAnswer", "error": None}
         except Exception as e:
-            log_sink(state["job_id"], "GenerateAnswer", "error", t.ms(), {"error": str(e)})
-            return {**state, "error": str(e), "current_node": "GenerateAnswer"}
+            log_sink(state["job_id"], "GenerateAnswer", "error", t.ms(), {"error_class": exception_kind(e)})
+            return {**state, "error": QUERY_FAILURE_MESSAGE, "current_node": "GenerateAnswer"}
 
     def evaluate_node(state: dict) -> dict:
         t = _Timer()
@@ -929,8 +992,8 @@ def build_query_graph(
             log_sink(state["job_id"], "Evaluate", "ok", t.ms(), {"score": score})
             return {**state, "eval_score": score, "progress": 85, "current_node": "Evaluate", "error": None}
         except Exception as e:
-            log_sink(state["job_id"], "Evaluate", "error", t.ms(), {"error": str(e)})
-            return {**state, "error": str(e), "current_node": "Evaluate"}
+            log_sink(state["job_id"], "Evaluate", "error", t.ms(), {"error_class": exception_kind(e)})
+            return {**state, "error": QUERY_FAILURE_MESSAGE, "current_node": "Evaluate"}
 
     def feedback_loop_node(state: dict) -> dict:
         t = _Timer()
@@ -950,8 +1013,8 @@ def build_query_graph(
             log_sink(state["job_id"], "FeedbackLoop", "ok", t.ms(), {"low_confidence": low_conf})
             return {**state, "low_confidence": bool(low_conf), "progress": 90, "current_node": "FeedbackLoop", "error": None}
         except Exception as e:
-            log_sink(state["job_id"], "FeedbackLoop", "error", t.ms(), {"error": str(e)})
-            return {**state, "error": str(e), "current_node": "FeedbackLoop"}
+            log_sink(state["job_id"], "FeedbackLoop", "error", t.ms(), {"error_class": exception_kind(e)})
+            return {**state, "error": QUERY_FAILURE_MESSAGE, "current_node": "FeedbackLoop"}
 
     def finalize_node(state: dict) -> dict:
         # KHÔNG set status="done" ở đây: result được _finalize_query_job (main.py) gắn SAU
@@ -979,7 +1042,8 @@ def build_query_graph(
             cache_facade.logger.info("[cache] event=cache_write_skipped_no_evidence path=%s",
                                   state.get("runtime_path") or "unknown")
             _ans = ""
-        if cache_key and not state.get("crag_fallback") and state.get("cache_write_allowed", True):
+        if (not _evidence_gate.enabled() and cache_key and not state.get("crag_fallback")
+                and state.get("cache_write_allowed", True)):
             if _ans:
                 try:
                     provenance = state.get("evaluation_provenance")
@@ -997,9 +1061,13 @@ def build_query_graph(
                     cache_facade.logger.info("[cache] event=cache_write_failed stage=finalize")
             elif isinstance(payload, dict) and not _skip_no_ev:
                 cache_facade.METRICS["write_skipped_empty"] += 1
-                cache_facade.logger.info("[cache] event=cache_write_skipped_empty_answer q=%r", str(state.get("q", ""))[:80])
+                cache_facade.logger.info("[cache] event=cache_write_skipped_empty_answer")
         log_sink(state["job_id"], "Finalize", "ok", 0.0)
-        return {**state, "progress": 100, "current_node": "Finalize"}
+        out = {**state, "progress": 100, "current_node": "Finalize"}
+        if _evidence_gate.enabled():
+            # Retain the stricter preflight verdict; the route checks again near publication.
+            out["evidence_gate"] = _publication_verdict(state, payload).to_state()
+        return out
 
     def error_handler_node(state: dict) -> dict:
         """Dịch lỗi kỹ thuật sang thông điệp cho người dùng, THEO MÃ chứ không theo chuỗi.
@@ -1009,20 +1077,18 @@ def build_query_graph(
         báo thành "chỉ mục không tương thích, hãy rebuild index" — đẩy người đọc đi dựng
         lại vài nghìn vector để chữa một biến môi trường sai (.playbook 2026-09-05).
         """
-        raw = state.get("error")
-        err = (str(raw).strip() if raw is not None else "") or "unknown error"
-        ma = state.get("error_code")
-        user_msg = _loi.thong_diep(ma) or err
+        ma = node_metadata({"error_code": state.get("error_code")}).get("error_code")
+        user_msg = _loi.thong_diep(ma) or QUERY_FAILURE_MESSAGE
 
         _set_job(state["job_id"], status="error", progress=0,
-                 current_node="ErrorHandler", error_text=err)
+                 current_node="ErrorHandler", error_text=user_msg)
         log_sink(state["job_id"], "ErrorHandler", "error", 0.0,
-                       {"error": err, "error_code": ma, "user_message": user_msg})
+                       {"error_code": ma})
         payload = {"error": user_msg}
         if ma:
             # Thêm khoá, không đổi khoá cũ: client đang đọc `error` vẫn chạy y nguyên.
             payload["code"] = ma
-        return {**state, "current_node": "ErrorHandler", "error_code": ma,
+        return {**state, "current_node": "ErrorHandler", "error_code": ma, "error": user_msg,
                 "payload": payload, "status_code": 500}
 
     # ---- CRAG nodes (chỉ wire khi CRAG_ENABLED) ----
@@ -1047,7 +1113,7 @@ def build_query_graph(
             )
             return {**state, "doc_grade": grade, "crag_status": "applied", "progress": 55, "current_node": "GradeDocuments", "error": None}
         except Exception as e:
-            log_sink(state["job_id"], "GradeDocuments", "error", t.ms(), {"error": str(e)})
+            log_sink(state["job_id"], "GradeDocuments", "error", t.ms(), {"error_class": exception_kind(e)})
             # The grader is a quality enhancement. If it fails, keep the final
             # evidence set and continue to grounded generation without claiming
             # that CRAG successfully graded it.
@@ -1106,7 +1172,7 @@ def build_query_graph(
             }
         except Exception as e:
             # LLM lỗi cũng không fail pipeline — tăng budget rồi để vòng tiếp quyết định.
-            log_sink(state["job_id"], "RewriteQuery", "error", t.ms(), {"error": str(e)})
+            log_sink(state["job_id"], "RewriteQuery", "error", t.ms(), {"error_class": exception_kind(e)})
             return {
                 **state,
                 "rewritten_query": original_q,
@@ -1155,8 +1221,8 @@ def build_query_graph(
             log_sink(state["job_id"], "Supervisor", "ok", t.ms(), {"route": route})
             return {**state, **patch}
         except Exception as e:
-            log_sink(state["job_id"], "Supervisor", "error", t.ms(), {"error": str(e)})
-            return {**state, "error": str(e), "current_node": "Supervisor"}
+            log_sink(state["job_id"], "Supervisor", "error", t.ms(), {"error_class": exception_kind(e)})
+            return {**state, "error": QUERY_FAILURE_MESSAGE, "current_node": "Supervisor"}
 
     # ---- HITL review gate (chỉ wire khi HITL_ENABLED và có checkpointer) ----
     def review_gate_node(state: dict) -> dict:
@@ -1167,7 +1233,14 @@ def build_query_graph(
             from langgraph.types import interrupt
 
             payload = state.get("payload") or {}
-            decision = interrupt({"type": "review", "answer": payload.get("answer"), "job_id": state.get("job_id")})
+            if _evidence_gate.enabled():
+                verdict = _publication_verdict(state, payload)
+                if verdict.status != _evidence_gate.VERIFIED_PROVENANCE:
+                    return _block_generated_answer(state, verdict)
+                # The route reloads/revalidates the checkpoint to release the preview.
+                decision = interrupt({"type": "review", "job_id": state.get("job_id")})
+            else:
+                decision = interrupt({"type": "review", "answer": payload.get("answer"), "job_id": state.get("job_id")})
 
         # Áp dụng quyết định của người duyệt (dùng chung cho cả resume lẫn review_decision pre-set).
         decision = decision or {}
@@ -1222,7 +1295,7 @@ def build_query_graph(
     def _route_feedback_loop(s: dict) -> str:
         if s.get("error"):
             return "ErrorHandler"
-        if EVAL_ENABLED and int(s.get("retry_count") or 0) > 0 and not (s.get("answer") or "").strip():
+        if not s.get("done") and EVAL_ENABLED and int(s.get("retry_count") or 0) > 0 and not (s.get("answer") or "").strip():
             return "GenerateAnswer"
         return "Finalize"
 
@@ -1234,7 +1307,7 @@ def build_query_graph(
     except Exception as exc:
         if HITL_ENABLED:
             raise RuntimeError("HITL is enabled but the query checkpointer is unavailable") from exc
-        _log.warning("Query graph: checkpoint SqliteSaver failed (%s); compiling without checkpointer.", exc)
+        _log.warning("Query graph: checkpoint SqliteSaver failed (%s); compiling without checkpointer.", exception_kind(exc))
     hitl_on = HITL_ENABLED and checkpointer is not None
     finalize_target = "ReviewGate" if hitl_on else "Finalize"
 

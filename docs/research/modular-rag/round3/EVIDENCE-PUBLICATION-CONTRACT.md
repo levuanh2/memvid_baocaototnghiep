@@ -1,0 +1,62 @@
+# Proposal for the #311 publication contract
+
+Starting #311 head: `ae5ee60169bebcebcedcb687469f7b4db8d81069`. This is a
+separate Codex proposal for independent Claude/agy review. Nothing here authorizes
+merge or deployment. `RAG_EVIDENCE_GATE=1` is still opt-in; it is not set in a
+production configuration. When off, ordinary legacy query behavior is retained.
+
+## Client outcomes when verification is on
+
+| Verdict | Released query result and nested status | Assistant history / answer cache |
+| --- | --- | --- |
+| VERIFIED_PROVENANCE | Generated answer and allowed structured evidence, 200. For Memory Tree, the answer label still identifies a summary. | Approved final answer only goes to history; no legacy answer cache write. |
+| INVALID_SCOPE or gate fault | Fixed scope error, 403; no generated text, source names, or citations. | Neither. |
+| STALE_EVIDENCE | Fixed retry instruction, 409; no automatic retry or second paid call. | Neither. |
+| INSUFFICIENT_EVIDENCE | Fixed insufficiency notice, 200; no citation. | Neither. |
+| UNVERIFIED | Fixed provenance error, 422; this proposal does not try to decide whether a particular unverified sentence is safe. | Neither. |
+
+The query submission is still 202. Polling and SSE carry the nested result code;
+they do not turn 403/409/422 into HTTP errors for the polling endpoint. Existing
+clients can handle either an `answer` or `error`. A preview that fails the release
+check is exposed to those clients as a terminal safe result, not a review prompt.
+VERIFIED_PROVENANCE never means that claims or the answer itself are true. Treat
+the structured evidence as authoritative; the underlying free-text citation parser
+still has the detection limits documented by #311.
+
+## Where the contract runs
+
+| Path | Required check or behavior |
+| --- | --- |
+| Hybrid and split Memory Tree retrieval | Scope/evidence/freshness preflight plus late verification of the final answer. Legacy one-shot Memory Tree adapter falls back to Hybrid when it cannot preflight independently. |
+| SSE and token publication | Generation uses the non-streaming provider call. SSE sends progress/status but suppresses all unapproved token buffers, including legacy ones. First visible answer content arrives in the final checked result. |
+| HITL review | Verify before interruption. The interrupt itself contains no generated text in this mode. The route rereads checkpoint evidence and checks live scope and freshness before releasing the preview; preview does not enter conversation history. |
+| HITL resume | Existing resume scope checks plus fresh publication verification of the final approved/edited text; rejection is a fixed, non-persisted message. |
+| Job polling / generic jobs endpoint / SSE result | Old jobs without this publication contract cannot release generated text in verification mode. Checked job results recheck scope and freshness when serialized; proof metadata stays server-side. |
+| Conversation writes | Both history stores take only a checked final answer. Older conversation answers are not used as generation evidence under the gate. |
+| Cache / single-flight | Verification mode skips legacy answer cache lookup/write and single-flight; an in-flight legacy follower is also denied. Retrieval cache is unchanged (its version token travels into the gate). |
+| Errors and cancellation | Use fixed safe messages for blocked publication. Cancellation remains a terminal outcome. |
+
+## Rollout limitations
+
+- This is a last-check-before-delivery design, not an atomic transaction spanning
+  ownership, Redis, SQLite, HTTP, and both history stores. It cannot retract data
+  already delivered. Do not describe it as linearizable across concurrent deletion.
+- In-scope retrieval still relies on the route's canonical-stem authorization rather
+  than immutable tenant/document IDs. Live ownership is rechecked, but the system
+  does not establish immutable source identity or semantic claim support.
+- The LangGraph checkpoint is a private processing and HITL store. This patch does
+  not change its retention policy or purge historical data. No generated answer that
+  fails verification is written to conversation history or answer cache.
+- Expect later first visible text and lower answer-cache reuse in strict mode.
+  This proposal trades availability/latency for a provenance guarantee. Only
+  synthetic latency/contract checks are in scope; no model quality or production
+  performance claims.
+
+## Integration and review
+
+Apply this proposal as a descendant of the exact #311 head; do not apply it to
+integration ahead of #311. Rehearse alongside log privacy (#317), which touches
+some of the same graph and route code. Keep both the publication guards and safe
+logging during conflict resolution. Re-run publication tests alongside the combined
+backend and frontend query polling/SSE tests before an independent verdict. A draft
+targeting #311's feature branch does not match current automatic PR CI base filters.

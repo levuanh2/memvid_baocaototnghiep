@@ -1,0 +1,449 @@
+{
+  "method": "Static string scan; hints only, not proof of runtime calls. Egress denied for every process in suite namespace.",
+  "files": [
+    {
+      "path": "BE/tests/test_fpt_provider.py",
+      "classification": [
+        "HTTP/socket: verify mock or local endpoint; kernel denies external"
+      ]
+    },
+    {
+      "path": "BE/tests/test_gap_and_review.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_v7_preferences.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_quiz_generation.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_codex_security_hitl.py",
+      "classification": [
+        "Redis real-local or fake fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_job_runner_characterization.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_auth_provider_routing.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_overload.py",
+      "classification": [
+        "Redis real-local or fake fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_fpt_rerank.py",
+      "classification": [
+        "HTTP/socket: verify mock or local endpoint; kernel denies external"
+      ]
+    },
+    {
+      "path": "BE/tests/test_guided_deploy_like_restart.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_review_item_archive_migration.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_ci_contracts.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_pg_restore_drill.py",
+      "classification": [
+        "Hosted-name reference: may be a synthetic guard fixture, not evidence of access"
+      ]
+    },
+    {
+      "path": "BE/tests/test_storage_durability.py",
+      "classification": [
+        "Hosted-name reference: may be a synthetic guard fixture, not evidence of access"
+      ]
+    },
+    {
+      "path": "BE/tests/test_usage_postgres_integration.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_get_llm_provider_chain.py",
+      "classification": [
+        "HTTP/socket: verify mock or local endpoint; kernel denies external"
+      ]
+    },
+    {
+      "path": "BE/tests/test_upload_pipeline_holes.py",
+      "classification": [
+        "Hosted-name reference: may be a synthetic guard fixture, not evidence of access"
+      ]
+    },
+    {
+      "path": "BE/tests/test_supabase_test_probe.py",
+      "classification": [
+        "Hosted-name reference: may be a synthetic guard fixture, not evidence of access"
+      ]
+    },
+    {
+      "path": "BE/tests/test_llm_cache.py",
+      "classification": [
+        "Redis real-local or fake fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_llm_deadlines.py",
+      "classification": [
+        "HTTP/socket: verify mock or local endpoint; kernel denies external"
+      ]
+    },
+    {
+      "path": "BE/tests/test_dev_target_guard.py",
+      "classification": [
+        "Hosted-name reference: may be a synthetic guard fixture, not evidence of access"
+      ]
+    },
+    {
+      "path": "BE/tests/test_codex_hitl_singleflight.py",
+      "classification": [
+        "Redis real-local or fake fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_storage_strict_env.py",
+      "classification": [
+        "Hosted-name reference: may be a synthetic guard fixture, not evidence of access"
+      ]
+    },
+    {
+      "path": "BE/tests/test_storage_backup.py",
+      "classification": [
+        "Hosted-name reference: may be a synthetic guard fixture, not evidence of access"
+      ]
+    },
+    {
+      "path": "BE/tests/test_ingest_publishes_index.py",
+      "classification": [
+        "Hosted-name reference: may be a synthetic guard fixture, not evidence of access"
+      ]
+    },
+    {
+      "path": "BE/tests/test_ingest.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_practice_and_progress.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_ingest_provenance.py",
+      "classification": [
+        "Hosted-name reference: may be a synthetic guard fixture, not evidence of access"
+      ]
+    },
+    {
+      "path": "BE/tests/test_supabase_test_probe_recheck.py",
+      "classification": [
+        "Hosted-name reference: may be a synthetic guard fixture, not evidence of access"
+      ]
+    },
+    {
+      "path": "BE/tests/test_backup_gate.py",
+      "classification": [
+        "Hosted-name reference: may be a synthetic guard fixture, not evidence of access"
+      ]
+    },
+    {
+      "path": "BE/tests/test_upload_query_e2e.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_auth_identities.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_usage_provider_mapping.py",
+      "classification": [
+        "HTTP/socket: verify mock or local endpoint; kernel denies external"
+      ]
+    },
+    {
+      "path": "BE/tests/test_attempt_submit_concurrency.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_db_isolation.py",
+      "classification": [
+        "PostgreSQL/local DB fixture",
+        "Hosted-name reference: may be a synthetic guard fixture, not evidence of access"
+      ]
+    },
+    {
+      "path": "BE/tests/test_fake_llm.py",
+      "classification": [
+        "HTTP/socket: verify mock or local endpoint; kernel denies external",
+        "Hosted-name reference: may be a synthetic guard fixture, not evidence of access"
+      ]
+    },
+    {
+      "path": "BE/tests/test_index_khoa_that.py",
+      "classification": [
+        "Redis real-local or fake fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_source_ownership.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_ownership.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_pg_restore_drill_live.py",
+      "classification": [
+        "PostgreSQL/local DB fixture",
+        "Hosted-name reference: may be a synthetic guard fixture, not evidence of access"
+      ]
+    },
+    {
+      "path": "BE/tests/test_codex_races.py",
+      "classification": [
+        "Redis real-local or fake fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_load.py",
+      "classification": [
+        "HTTP/socket: verify mock or local endpoint; kernel denies external"
+      ]
+    },
+    {
+      "path": "BE/tests/test_devtest_isolation.py",
+      "classification": [
+        "PostgreSQL/local DB fixture",
+        "Redis real-local or fake fixture",
+        "Hosted-name reference: may be a synthetic guard fixture, not evidence of access"
+      ]
+    },
+    {
+      "path": "BE/tests/test_index_dong_bo.py",
+      "classification": [
+        "Redis real-local or fake fixture",
+        "Hosted-name reference: may be a synthetic guard fixture, not evidence of access"
+      ]
+    },
+    {
+      "path": "BE/tests/test_llm_call_counter.py",
+      "classification": [
+        "Redis real-local or fake fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_single_flight.py",
+      "classification": [
+        "Redis real-local or fake fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_codex_dataset_audit.py",
+      "classification": [
+        "HTTP/socket: verify mock or local endpoint; kernel denies external"
+      ]
+    },
+    {
+      "path": "BE/tests/test_index_persistence.py",
+      "classification": [
+        "Hosted-name reference: may be a synthetic guard fixture, not evidence of access"
+      ]
+    },
+    {
+      "path": "BE/tests/test_db_schema.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_guided_postgres_store.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_auth.py",
+      "classification": [
+        "PostgreSQL/local DB fixture",
+        "Hosted-name reference: may be a synthetic guard fixture, not evidence of access"
+      ]
+    },
+    {
+      "path": "BE/tests/test_study_library_api.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_stats_redis_mirror.py",
+      "classification": [
+        "Redis real-local or fake fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_ingest_temp_cleanup.py",
+      "classification": [
+        "Hosted-name reference: may be a synthetic guard fixture, not evidence of access"
+      ]
+    },
+    {
+      "path": "BE/tests/test_ai_validation.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_rollback_preflight.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_documents_api.py",
+      "classification": [
+        "PostgreSQL/local DB fixture",
+        "Hosted-name reference: may be a synthetic guard fixture, not evidence of access"
+      ]
+    },
+    {
+      "path": "BE/tests/test_migration_guard.py",
+      "classification": [
+        "PostgreSQL/local DB fixture",
+        "Hosted-name reference: may be a synthetic guard fixture, not evidence of access"
+      ]
+    },
+    {
+      "path": "BE/tests/test_stem_cross_worker.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_collections_bulk_api.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_ci_regressions.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_studymap_generate.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_storage_probe.py",
+      "classification": [
+        "Hosted-name reference: may be a synthetic guard fixture, not evidence of access"
+      ]
+    },
+    {
+      "path": "BE/tests/test_stem_tenant_isolation.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_fpt_vision.py",
+      "classification": [
+        "HTTP/socket: verify mock or local endpoint; kernel denies external"
+      ]
+    },
+    {
+      "path": "BE/tests/test_search_api.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_guided_usage_idempotency.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_quiz_attempt.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_api_profile.py",
+      "classification": [
+        "PostgreSQL/local DB fixture"
+      ]
+    },
+    {
+      "path": "BE/tests/test_production_migration_contract.py",
+      "classification": [
+        "PostgreSQL/local DB fixture",
+        "Hosted-name reference: may be a synthetic guard fixture, not evidence of access"
+      ]
+    },
+    {
+      "path": "BE/tests/test_db_roles.py",
+      "classification": [
+        "PostgreSQL/local DB fixture",
+        "Hosted-name reference: may be a synthetic guard fixture, not evidence of access"
+      ]
+    },
+    {
+      "path": "BE/tests/test_ingest_isolation.py",
+      "classification": [
+        "PostgreSQL/local DB fixture",
+        "Redis real-local or fake fixture"
+      ]
+    }
+  ]
+}

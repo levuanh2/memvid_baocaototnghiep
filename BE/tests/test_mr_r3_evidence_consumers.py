@@ -54,8 +54,12 @@ def _stub_post_retrieval(monkeypatch, *, ranked=None, conflicts=None, keep=None,
 
 
 def _full_env(monkeypatch, **flags):
+    # RAG_EVIDENCE_GATE pinned off: these tests check parity on the ungated payload. With
+    # the gate on, a stub chunk that retrieval_put cannot serialise marks Redis unavailable,
+    # the live data version becomes unknown and the gate withholds evidence (PR-R3-06 P2-1),
+    # which is covered in test_mr_r3_evidence_gate.py.
     env = dict(RAG_EVIDENCE_SET="1", RAG_EVIDENCE_PARITY="1", RERANK_ENABLED="1",
-               NLI_ENABLED="1", CRAG_ENABLED="1", RERANK_TOP_N="3")
+               NLI_ENABLED="1", CRAG_ENABLED="1", RERANK_TOP_N="3", RAG_EVIDENCE_GATE="0")
     env.update(flags)
     base_env(monkeypatch, **env)
     monkeypatch.setattr(llm_cache, "index_version", lambda: "v1")

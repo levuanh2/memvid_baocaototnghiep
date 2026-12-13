@@ -887,15 +887,15 @@ def _classify_query_type(query: str) -> str:
     # UI phổ biến
     if "file này là gì" in q_lower or "tài liệu này là gì" in q_lower:
         out = "overview"
-        logger.info("[classify_query_type] %s q=%r", out, q[:120])
+        logger.info("memory_query_classified query_type=%s", out)
         return out
     if "nội dung chính" in q_lower or "ý chính" in q_lower:
         out = "main_points"
-        logger.info("[classify_query_type] %s q=%r", out, q[:120])
+        logger.info("memory_query_classified query_type=%s", out)
         return out
     if "chi tiết hơn" in q_lower:
         out = "detail"
-        logger.info("[classify_query_type] %s q=%r", out, q[:120])
+        logger.info("memory_query_classified query_type=%s", out)
         return out
 
     overview_kw = ["tóm tắt", "tổng quan", "overview", "khái quát", "giới thiệu", "summary"]
@@ -936,7 +936,7 @@ def _classify_query_type(query: str) -> str:
     else:
         out = "fact"
 
-    logger.info("[classify_query_type] %s q=%r", out, q[:120])
+    logger.info("memory_query_classified query_type=%s", out)
     return out
 
 
