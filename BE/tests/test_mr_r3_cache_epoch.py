@@ -136,13 +136,23 @@ def test_epoch_moves_on_bump_and_is_none_inside_a_change_window(backend):
 
 @pytest.mark.parametrize("backend", ["redis_on"], indirect=True)
 def test_invalidate_all_never_resets_an_epoch(backend):
-    """Guards: a reset counter would make a token read before the bump current again."""
+    """Guards: a reset counter would make a token read before the bump current again.
+
+    Since CACHE-RACE-01 `invalidate_all` also bumps the corpus epoch (it is a fence), so
+    the token moves; what must hold is that it only moves FORWARD under the same nonce,
+    never back to a token handed out before."""
     main, client = backend
+    first = llm_cache.read_epoch("public")
     main.invalidate_query_caches("test")
     before = llm_cache.read_epoch("public")
     assert before and before.startswith("r")
     llm_cache.invalidate_all()
-    assert llm_cache.read_epoch("public") == before
+    after = llm_cache.read_epoch("public")
+    nonce_b, g_b, _ = before.split(".")
+    nonce_a, g_a, _ = after.split(".")
+    assert nonce_a == nonce_b, "epoch state hash was reset (new nonce)"
+    assert int(g_a) == int(g_b) + 1
+    assert after not in (first, before)
 
 
 # ----------------------------------------------------- invalidation by epoch alone

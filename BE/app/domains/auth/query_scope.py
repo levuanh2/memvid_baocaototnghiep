@@ -22,6 +22,7 @@ public all_sources (auth off) allows the corpus, as it did before Round 3.
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
 from shared.interfaces.rag import AuthorizedScope
@@ -39,6 +40,7 @@ SCOPE_SOURCE_OUTSIDE = "scope_source_outside"
 SCOPE_EXPANDED_TO_CORPUS = "scope_expanded_to_corpus"
 SCOPE_USER_MISMATCH = "scope_user_mismatch"
 SCOPE_REVOKED = "scope_revoked"
+SCOPE_EVIDENCE_OUTSIDE = "scope_evidence_outside"
 
 
 def _is_sentinel_list(sources: Sequence[Any]) -> bool:
@@ -124,6 +126,61 @@ def check_state_scope(state: Mapping[str, Any], *, auth_required: bool
     if any(not isinstance(s, str) or not scope.allows(s) for s in selected):
         return None, SCOPE_SOURCE_OUTSIDE
     return scope, None
+
+
+def _stem_base(stem: str) -> str:
+    # Same timestamp-suffix alias as `hybrid._stem_base`: the production retriever treats
+    # "<stem>_YYYYMMDD_HHMMSS" as visible for "<stem>", so the check below must too, or a
+    # correct retriever's chunk would be flagged.
+    return re.sub(r"_\d{8}_\d{6}$", "", stem or "")
+
+
+def evidence_scope_violations(state: Mapping[str, Any], stems: Iterable[Any], *,
+                              auth_required: bool) -> int:
+    """EVIDENCE-CONSUMER-01: how many retrieved stems fall outside the route's scope.
+
+    Applies whenever `check_state_scope` enforces a scope (auth on, or a non-public
+    cache scope), independently of RAG_EVIDENCE_SET / RAG_EVIDENCE_GATE. Returns 0 when
+    nothing is enforced (auth off and a public scope: the corpus is public), so the
+    legacy behaviour there is unchanged. A stem passes when `AuthorizedScope.allows`
+    accepts it or when it is the production retriever's timestamp alias of an allowed
+    stem, so every chunk a scope-respecting retriever returns passes. A scope that no
+    longer parses counts every stem as outside (fail closed)."""
+    stems = list(stems or [])
+    raw = state.get("authorized_scope")
+    must = auth_required or (state.get("cache_scope") or "public") != "public"
+    if not must or not stems:
+        return 0
+    if raw is None:
+        return len(stems)
+    try:
+        scope = AuthorizedScope.from_json(raw)
+    except (TypeError, ValueError):
+        return len(stems)
+    bases = {_stem_base(s) for s in scope.source_stems}
+    bad = 0
+    for stem in stems:
+        if not isinstance(stem, str) or not stem.strip():
+            bad += 1
+            continue
+        if scope.allows(stem):
+            continue
+        canonical = canonical_source_stem(stem)
+        if not scope_is_corpus(scope) and canonical and _stem_base(canonical) in bases:
+            continue
+        bad += 1
+    return bad
+
+
+def memory_candidate_stems(cand: Any) -> list:
+    """Every source stem a Memory Tree candidate would put into the prompt: its nodes'
+    summaries and its evidence chunks."""
+    if not isinstance(cand, Mapping):
+        return []
+    stems = [n.get("source_stem") for n in (cand.get("top_nodes") or []) if isinstance(n, Mapping)]
+    stems += [c.get("source_stem") for c in (cand.get("evidence_chunks") or [])
+              if isinstance(c, Mapping)]
+    return stems
 
 
 def recheck_scope_for_resume(scope_raw: Any, *, user_id: Optional[str],

@@ -23,7 +23,8 @@ def _key(version="synthetic-v1", gen=0):
                        "index_version": version, "gen": gen, "use_memory_tree": False})
 
 
-@pytest.mark.xfail(strict=True, reason="CACHE-RACE-01: semantic_store has no shared invalidation epoch")
+# CACHE-RACE-01 closed: invalidate_all() bumps the epoch, semantic_store pins versions
+# before embedding (docs/research/modular-rag/round3/XFAIL-CLOSURE.md).
 def test_invalidation_during_embedding_prevents_late_redis_write(cache_env, monkeypatch):
     cache, redis = cache_env
     entered, release = Event(), Event()
