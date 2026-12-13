@@ -185,7 +185,7 @@ class RetrievalPlan:
     shared_verifier: SharedVerifier | None = None
 
     def run(self, request: FixtureRequest) -> FixtureResult:
-        if type(request.source_ids) is not frozenset or any(
+        if type(request.source_ids) is not frozenset or not request.source_ids or any(
             not isinstance(source, str) or not source or source != source.strip()
             for source in request.source_ids
         ):
@@ -224,15 +224,15 @@ class RetrievalPlan:
             if evidence.provenance is ProvenanceVerdict.INVALID:
                 return FixtureTerminalError(FixtureTerminalStatus.INVALID_PROVENANCE)
             if not enough:
-                return PipelineOutcome(
-                    "G", insufficient_reason, enough_evidence=False,
-                    verification=self.shared_verifier(None, evidence=evidence),
-                )
+                proof = self.shared_verifier(None, evidence=evidence)
+                if proof.scope is not ScopeVerdict.VALID:
+                    return FixtureTerminalError(FixtureTerminalStatus.INVALID_SCOPE)
+                return PipelineOutcome("G", insufficient_reason, enough_evidence=False, verification=proof)
             if not evidence.can_generate:
                 return FixtureTerminalError(FixtureTerminalStatus.INVALID_PROVENANCE)
             draft = self.generator(request, self.context_builder(ranked), ranked)
             proof = self.shared_verifier(draft.claims, evidence=evidence)
-            if proof.scope is ScopeVerdict.INVALID:
+            if proof.scope is not ScopeVerdict.VALID:
                 return FixtureTerminalError(FixtureTerminalStatus.INVALID_SCOPE)
             if proof.contradiction is ContradictionVerdict.PRESENT:
                 semantic = ClaimAssessment.CONTRADICTED

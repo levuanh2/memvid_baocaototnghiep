@@ -8,7 +8,7 @@ flags, or data was changed.
 
 | Observation | Outcome |
 | --- | --- |
-| Invalid scope | Contentless `FixtureTerminalError(INVALID_SCOPE)`, mapping to 403 and no pipeline ID. Verification abstention is not evaluated. Success, retrieval miss, and terminal G counters must not include it. |
+| Invalid scope | An empty/unresolved selection is rejected before dispatch. A non-valid scope proof also fails closed. Contentless `FixtureTerminalError(INVALID_SCOPE)`, mapping to 403 and no pipeline ID. Verification abstention is not evaluated. Success, retrieval miss, and terminal G counters must not include it. |
 | Successful authorized retrieval with empty or structurally insufficient evidence | Terminal G with a fixed pre-generation reason; a permitted, budgeted D-to-B retry can precede the terminal decision. |
 | Retrieval throws, times out, or fails its contract | Contentless retrieval error or timeout, not empty evidence. Budget/cancellation stops keep a typed terminal error and any existing budget stop detail. |
 | Evidence provenance/reranker fails its contract | Contentless terminal error, not G. |
@@ -22,7 +22,7 @@ compatibility. A runs exactly once in shadow regardless of recommendation.
 
 ## Evidence
 
-- Five focused status tests and 112 complete offline tests passed; the existing
+- Seven focused status tests and 114 complete offline tests passed; the existing
   backend CI entry point invokes the same suite and passed locally.
 - All 150 scope-corrected development recommendations and route reasons are
   unchanged case by case. Declared-primary provisional agreement 80/135;

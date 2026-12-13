@@ -60,6 +60,6 @@ Resume only after final Round 3 integration is confirmed before feature-branch s
 ### CL-R4-001/002 follow-up
 
 See [typed fixture terminals](R4-03-TYPED-FIXTURE-TERMINALS.md) for the current
-112-test snapshot, unchanged development routing, and the retired synthetic
+114-test snapshot, unchanged development routing, and the retired synthetic
 router G case. Earlier synthetic counts and the A/B/D/G route wording above
 are historical. No runtime enablement.

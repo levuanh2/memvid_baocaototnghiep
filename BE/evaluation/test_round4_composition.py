@@ -70,8 +70,8 @@ class PipelineCompositionTests(unittest.TestCase):
         self.assertIn("thứ Ba", fallback.answer)
         self.assertNotIn("thứ Hai", fallback.answer)
         no_sources = self.plans["D"].run(FixtureRequest("Khi nào họp?", frozenset()))
-        self.assertEqual(no_sources.pipeline_id, "G")
-        self.assertFalse(no_sources.enough_evidence)
+        self.assertIsNone(no_sources.pipeline_id)
+        self.assertEqual(no_sources.reason, "invalid_scope")
 
     def test_independent_retriever_and_reranker_substitution(self) -> None:
         plan = self.plans["B"]

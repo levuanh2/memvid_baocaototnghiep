@@ -49,6 +49,31 @@ class FixtureTerminalContractTests(unittest.TestCase):
         reranker.assert_not_called()
         generator.assert_not_called()
 
+    def test_empty_or_missing_selection_is_rejected_before_retrieval(self):
+        retrieve = Mock(return_value=())
+        plan = replace(self.plan, retriever=retrieve)
+        for selected in (frozenset(), None):
+            with self.subTest(selected=selected):
+                outcome = plan.run(replace(self.request, source_ids=selected))
+                self.assertIsInstance(outcome, FixtureTerminalError)
+                self.assertIs(outcome.status, FixtureTerminalStatus.INVALID_SCOPE)
+                self.assertEqual(outcome.status_code, 403)
+                self.assertIsNone(outcome.pipeline_id)
+        retrieve.assert_not_called()
+
+    def test_unknown_shared_scope_proof_is_rejected_before_any_terminal_release(self):
+        def unknown(claims, *, evidence):
+            checked = self.plan.shared_verifier(claims, evidence=evidence)
+            return replace(checked, scope=ScopeVerdict.UNKNOWN)
+
+        for plan in (self.plan, replace(self.plan, retriever=lambda _request: ())):
+            with self.subTest(plan=plan):
+                outcome = replace(plan, shared_verifier=unknown).run(self.request)
+                self.assertIs(outcome.status, FixtureTerminalStatus.INVALID_SCOPE)
+                self.assertEqual(outcome.status_code, 403)
+                self.assertIsNone(outcome.pipeline_id)
+                self.assertIsNone(outcome.answer)
+
     def test_only_completed_authorized_empty_retrieval_can_report_empty(self):
         generator = Mock()
         for terminal, failure in (
