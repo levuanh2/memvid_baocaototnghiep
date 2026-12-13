@@ -241,3 +241,49 @@ def test_claim_support_check_sheet_lists_low_overlap_claims():
     assert all(float(r["lexical_overlap"]) < builder.CLAIM_OVERLAP_CHECK for r in rows)
     # No candidate claim is a rubric note about what a good answer must contain.
     assert not any(c["claim"].startswith("Câu trả lời tốt") for c in claims.values())
+
+
+
+def test_v2_read_only_audit_reports_real_candidate_counts():
+    from evaluation.scripts.audit_corpus_v2 import audit
+    result = audit(ROOT)
+    assert result["query_count"] == 300
+    assert result["review_priority"]["count"] == 156
+    assert result["review_priority"]["decisions_recorded"] == 0
+    assert result["evidence_spans_validated"] == 490
+    assert result["multi_document"] == {"complete_items": 30, "cross_document_spans_validated": 34}
+    assert not result["exact_duplicate_pairs"]
+    assert not any(result["split_leakage"].values())
+
+
+@pytest.mark.parametrize(("mutation", "message"), [
+    ("missing_source", "evidence document is missing or outside selected sources"),
+    ("source_alias", "is not an eligible document ID"),
+    ("bad_quote", "evidence text/offset mismatch"),
+    ("duplicate_span", "duplicate evidence span"),
+    ("scope_omits_second", "evidence document is missing or outside selected sources"),
+])
+def test_v2_validator_refuses_malformed_cross_document_metadata(tmp_path, items, mutation, message):
+    import copy
+    import shutil
+    from evaluation.dataset import validate_candidate_package
+
+    root = tmp_path / "package"
+    shutil.copytree(ROOT, root)
+    rows = copy.deepcopy(items)
+    q = next(r for r in rows if r["query_id"] == "cv2_a1_q26")
+    cross = q["candidate_cross_document_evidence_spans"]
+    if mutation == "missing_source":
+        cross[0].pop("doc_id")
+    elif mutation == "source_alias":
+        q["selected_doc_ids"][1] += ".md"
+    elif mutation == "bad_quote":
+        cross[0]["evidence_text"] = "unsupported placeholder"
+    elif mutation == "duplicate_span":
+        cross.append(cross[0])
+    else:
+        q["selected_doc_ids"] = [q["document_id"]]
+    (root / "query_candidates.jsonl").write_text(
+        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        validate_candidate_package(root)

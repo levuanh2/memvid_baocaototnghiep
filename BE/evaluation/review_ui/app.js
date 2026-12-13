@@ -78,7 +78,8 @@ function queryView(item) {
     ${sheetHeader(item.query_id, item.query, item.decision)}
     <dl class="meta-grid">
       <div><dt>Document</dt><dd>${esc(item.document_filename)}</dd></div><div><dt>Split</dt><dd>${esc(item.split)}</dd></div>
-      <div><dt>Proposed type</dt><dd>${esc(item.query_type)}</dd></div><div><dt>Answerability</dt><dd>${esc(item.answerability)}</dd></div>
+      <div><dt>Proposed type</dt><dd>${esc(item.query_type)}</dd></div><div><dt>Proposed coarse answerability</dt><dd>${esc(item.answerability)}</dd></div>
+      ${item.answerability_label ? `<div><dt>AI fine-label proposal</dt><dd>${esc(item.answerability_label)}</dd></div>` : ""}
     </dl>
     <div class="content-grid"><div class="candidate-pane">
       <h3 class="section-title">Candidate answer · annotation aid</h3><div class="candidate-answer">${esc(item.candidate_answer || "No candidate answer")}</div>
@@ -91,6 +92,13 @@ function queryView(item) {
       <div class="decision-grid">
         <label class="control"><span class="field-label">Query decision</span><select id="query-decision"><option value="">Choose…</option>${option("approve","Approve",d.query_decision)}${option("edit","Edit + Approve",d.query_decision)}${option("reject","Reject",d.query_decision)}</select></label>
         <label class="control"><span class="field-label">Answerability</span><select id="answerability"><option value="">Choose…</option>${option("answerable","Answerable",d.answerability)}${option("ambiguous","Ambiguous",d.answerability)}${option("insufficient_evidence","Insufficient",d.answerability)}</select></label>
+        ${item.answerability_label ? `<label class="control"><span class="field-label">Reviewer-confirmed fine label (optional)</span><select id="reviewed-answerability-label"><option value="">Unverified</option>${
+          option("answerable", "Fully answerable", d.reviewed_answerability_label)
+        }${option("partially_answerable", "Partially answerable", d.reviewed_answerability_label)}${
+          option("ambiguous", "Ambiguous", d.reviewed_answerability_label)
+        }${option("unanswerable", "Unanswerable", d.reviewed_answerability_label)}${
+          option("out_of_scope", "Out of scope", d.reviewed_answerability_label)
+        }</select></label>` : ""}
         <label class="control"><span class="field-label">Answer decision</span><select id="answer-decision"><option value="">Choose…</option>${option("approve","Approve",d.answer_decision)}${option("edit","Edit",d.answer_decision)}${option("reject","Reject",d.answer_decision)}</select></label>
         <label class="control"><span class="field-label">Evidence decision</span><select id="evidence-decision"><option value="">Choose…</option>${option("approve","Approve",d.evidence_decision)}${option("incomplete","Incomplete",d.evidence_decision)}${option("wrong","Wrong",d.evidence_decision)}</select></label>
         <label class="control full"><span class="field-label">Corrected query (required for Edit + Approve)</span><textarea id="corrected-query">${esc(d.corrected_query || "")}</textarea></label>
@@ -214,6 +222,7 @@ async function saveCurrent(event, item) {
       id = item.query_id;
       const rawEvidence = $("#corrected-evidence").value.trim();
       payload = {...payload, query_decision:$("#query-decision").value, answerability:$("#answerability").value,
+        reviewed_answerability_label:$("#reviewed-answerability-label")?.value || "",
         answer_decision:$("#answer-decision").value, evidence_decision:$("#evidence-decision").value,
         corrected_query:$("#corrected-query").value.trim(), corrected_answer:$("#corrected-answer").value.trim(),
         corrected_evidence:rawEvidence ? JSON.parse(rawEvidence) : null};
