@@ -43,7 +43,7 @@ _CODES = {
                              "how", "compare", "unknown"}),
     "reason": frozenset({"scope_missing", "scope_invalid", "scope_not_protected",
                          "scope_source_outside", "scope_expanded_to_corpus", "scope_user_mismatch",
-                         "scope_revoked"}),
+                         "scope_revoked", "scope_evidence_outside"}),
     "route": frozenset({"hybrid", "memory", "retrieval"}),
     "route_reason": frozenset({"no_memory_candidates", "legacy_policy", "calibrated_above_threshold",
                                "calibrated_below_threshold", "uncalibrated_summary_question",
