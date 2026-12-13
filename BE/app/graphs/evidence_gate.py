@@ -912,6 +912,18 @@ def citations_from_payload(state: Mapping[str, Any], payload: Mapping[str, Any]
     return sources, cited, basis
 
 
+def terminal_scope_rejection(state: Mapping[str, Any], payload: Optional[Mapping[str, Any]] = None) -> bool:
+    """True when the graph has already rejected this request as INVALID_SCOPE."""
+    if not isinstance(state, Mapping):
+        return False
+    if state.get("runtime_path") == "invalid_scope":
+        return True
+    for p in (payload, state.get("payload")):
+        if isinstance(p, Mapping) and p.get("scope_status") == INVALID_SCOPE:
+            return True
+    return False
+
+
 def evaluate_query_state(state: Mapping[str, Any], payload: Optional[Mapping[str, Any]], *,
                          auth_enabled: bool, live_index_version: Any = None) -> GateResult:
     """Collect the gate's inputs from a query-graph state and payload, then evaluate.
@@ -926,6 +938,12 @@ def evaluate_query_state(state: Mapping[str, Any], payload: Optional[Mapping[str
     """
     try:
         payload = payload if isinstance(payload, Mapping) else {}
+        if terminal_scope_rejection(state, payload):
+            # SI-PD-001: a scope rejection already made by the graph (CheckSources or the
+            # retrieval-evidence check) is authoritative. Re-deriving a verdict from the
+            # emptied state would read "no evidence" and turn the fixed 403 into
+            # INSUFFICIENT_EVIDENCE / 200.
+            return GateResult(INVALID_SCOPE, ("scope_invalid",), ())
         evidence, degraded = evidence_from_state(state)
         kind = answer_kind_for(state)
         sources, cited, basis = citations_from_payload(state, payload)
