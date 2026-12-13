@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
+import re
+import shutil
 import sys
 import uuid
 from pathlib import Path
@@ -13,12 +16,9 @@ import yaml
 from evaluation.dataset import load_jsonl, validate_dataset
 from evaluation.metrics import retrieval_metrics, summarize, bootstrap_ci
 from evaluation.preflight import PreflightError, check_preflight
+from evaluation.process_isolation import DEFAULT_TIMEOUT, WORKER_COMPLETION, InvalidRunError, run_isolated
 from evaluation.runtime import EvaluationControls, UNCONTROLLED_SOURCES
 from evaluation.status import RunStatus, write_status
-
-
-class InvalidRunError(RuntimeError):
-    """An adapter error makes the whole run ineligible for official metrics."""
 
 
 def load_config(path: Path) -> dict:
@@ -59,13 +59,89 @@ def _set_yaml_environment(cfg: dict) -> EvaluationControls:
         os.environ["NLI_MODEL"] = str(cfg["nli"]["model"])
     if cfg.get("rerank", {}).get("model"):
         os.environ["RERANK_MODEL"] = str(cfg["rerank"]["model"])
+    if cfg.get("generator_model"):
+        for key in ("SLM_MODEL", "SLM_MODEL_CHAT", "SLM_MODEL_SUMMARY", "MINDMAP_MODEL", "QUIZ_MODEL"):
+            os.environ[key] = str(cfg["generator_model"])
     return controls
 
 
 def run(config_path: Path, dataset_dir: Path, reports_root: Path, *, run_id: str | None = None,
         index_dir_override: Path | None = None, experiment_id_override: str | None = None,
         representation_id_override: str | None = None,
-        allow_paid_provider: bool = False, pipeline: str = "legacy") -> Path:
+        allow_paid_provider: bool = False, pipeline: str = "legacy",
+        timeout: float = DEFAULT_TIMEOUT) -> Path:
+    """Start one isolated benchmark process; never change the caller's runtime flags."""
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("evaluation timeout must be a positive finite number")
+    rid = run_id or uuid.uuid4().hex[:12]
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", rid):
+        raise ValueError("run ID must be a single safe filename component")
+    reports_root = Path(reports_root)
+    run_dir = reports_root.resolve() / "runs" / rid
+    run_dir.mkdir(mode=0o700, parents=True, exist_ok=False)
+    write_status(run_dir, RunStatus.NOT_RUN, reason="worker pending")
+    if allow_paid_provider:
+        reason = "isolated evaluation supports local providers only"
+        write_status(run_dir, RunStatus.NOT_RUN, reason=reason)
+        raise PreflightError("NOT_RUN", reason)
+    try:
+        seed = int(load_config(config_path).get("seed", 20260811))
+        if not 0 <= seed < 2 ** 32:
+            raise ValueError("seed is out of bounds")
+    except (OSError, TypeError, ValueError, AttributeError, yaml.YAMLError) as exc:
+        write_status(run_dir, RunStatus.INVALID, reason="unreadable or invalid evaluation config")
+        raise PreflightError("INVALID", "unreadable or invalid evaluation config") from exc
+    request = {
+        "config_path": str(Path(config_path).resolve()), "dataset_dir": str(Path(dataset_dir).resolve()),
+        "reports_root": str(reports_root.resolve()), "run_id": rid,
+        "index_dir_override": str(Path(index_dir_override).resolve()) if index_dir_override is not None else None,
+        "experiment_id_override": experiment_id_override,
+        "representation_id_override": representation_id_override,
+        "pipeline": pipeline,
+    }
+    run_isolated(run_dir, request, seed=seed, timeout=timeout)
+    return reports_root / "runs" / rid
+
+
+def _copy_frozen_index(source: Path, target: Path) -> None:
+    """Copy only manifest-listed local artifacts into the worker's disposable data dir."""
+    try:
+        manifest_path = source / "evaluation_index_manifest.json"
+        if manifest_path.is_symlink():
+            raise ValueError("symlinked manifest")
+        manifest_bytes = manifest_path.read_bytes()
+        manifest = json.loads(manifest_bytes)
+        files = manifest["files"]
+        memory = manifest.get("memory_tree_files", [])
+        if not isinstance(files, dict) or not isinstance(memory, list):
+            raise ValueError("invalid files manifest")
+        target.mkdir()
+        (target / manifest_path.name).write_bytes(manifest_bytes)
+        groups = ((source, target, files), (source / "memory", target / "memory", memory))
+        for src_dir, dst_dir, names in groups:
+            if not names:
+                continue
+            if src_dir.is_symlink():
+                raise ValueError("symlinked index directory")
+            dst_dir.mkdir(exist_ok=True)
+            for name in names:
+                if (not isinstance(name, str) or Path(name).name != name or name in ("", ".", "..")
+                        or any(char in name for char in ("/", "\\", ":"))
+                        or name == manifest_path.name):
+                    raise ValueError("invalid index artifact name")
+                item = src_dir / name
+                if item.is_symlink() or not item.is_file():
+                    raise ValueError("index artifact is not a regular local file")
+                shutil.copyfile(item, dst_dir / name)
+    except (OSError, AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise PreflightError("INVALID", "frozen representation index cannot be copied") from exc
+
+
+def _run_worker(config_path: Path, dataset_dir: Path, reports_root: Path, *, run_id: str | None = None,
+                index_dir_override: Path | None = None, experiment_id_override: str | None = None,
+                representation_id_override: str | None = None, allow_paid_provider: bool = False,
+                pipeline: str = "legacy", _supervised: bool = False) -> Path:
+    """In-process worker body; integration fixtures enter here to inject test doubles."""
     cfg = load_config(config_path)
     if index_dir_override is not None:
         cfg["index_dir"] = str(index_dir_override)
@@ -75,17 +151,25 @@ def run(config_path: Path, dataset_dir: Path, reports_root: Path, *, run_id: str
         cfg["representation_id"] = representation_id_override
     rid = run_id or uuid.uuid4().hex[:12]
     run_dir = Path(reports_root) / "runs" / rid
-    run_dir.mkdir(parents=True, exist_ok=False)
+    if not _supervised:
+        run_dir.mkdir(parents=True, exist_ok=False)
     write_status(run_dir, RunStatus.NOT_RUN, reason="preflight pending")
     rows: list[dict] = []
     questions: list[dict] = []
     errors: list[dict] = []
     try:
-        controls = _set_yaml_environment(cfg)
-        # Keep the evaluated flags explicit in run() for the existing source-order gate.
+        frozen_index = Path(cfg["index_dir"])
+        if _supervised:
+            index_copy = Path(os.environ["DATA_DIR"]) / "index"
+            _copy_frozen_index(frozen_index, index_copy)
+            controls = _set_yaml_environment({**cfg, "index_dir": str(index_copy)})
+        else:
+            index_copy = frozen_index
+            controls = _set_yaml_environment(cfg)
+        # Keep the evaluated flags explicit in the worker for the existing source-order gate.
         os.environ["NLI_ENABLED"] = "1" if cfg.get("nli", {}).get("enabled") else "0"
         os.environ["RERANK_ENABLED"] = "1" if cfg.get("rerank", {}).get("enabled") else "0"
-        preflight = check_preflight(cfg, Path(dataset_dir), Path(cfg["index_dir"]),
+        preflight = check_preflight(cfg, Path(dataset_dir), index_copy,
                                     allow_paid_provider=allow_paid_provider)
         # Production imports occur only after flags and integrity checks.
         from evaluation.adapters import EvaluationPipeline, ProductionEvaluationAdapter
@@ -99,12 +183,14 @@ def run(config_path: Path, dataset_dir: Path, reports_root: Path, *, run_id: str
         (run_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         if pipeline == "graph":
             from evaluation.graph_adapter import GraphEvaluationAdapter
-            pipeline_impl = GraphEvaluationAdapter(index_dir, run_dir)
+            # A supervised worker's scratch path is removed after exit, even on timeout.
+            scratch = Path(os.environ["DATA_DIR"]) if _supervised else run_dir
+            pipeline_impl = GraphEvaluationAdapter(index_copy, scratch)
         elif pipeline == "legacy":
-            pipeline_impl = EvaluationPipeline(ProductionEvaluationAdapter(index_dir))
+            pipeline_impl = EvaluationPipeline(ProductionEvaluationAdapter(index_copy))
         else:
             raise ValueError(f"unsupported evaluation pipeline: {pipeline}")
-        index_manifest_path = index_dir / "evaluation_index_manifest.json"
+        index_manifest_path = index_copy / "evaluation_index_manifest.json"
         index_manifest = json.loads(index_manifest_path.read_text(encoding="utf-8")) if index_manifest_path.is_file() else {}
         late_by_doc = {str(d.get("doc_id")): bool(d.get("late_chunking_applied"))
                        for d in index_manifest.get("per_document", [])}
@@ -157,7 +243,12 @@ def run(config_path: Path, dataset_dir: Path, reports_root: Path, *, run_id: str
             aggregate[key] = {**summarize(values), "ci95_bootstrap": bootstrap_ci(values, seed=controls.seed)}
         for name in ("aggregate.json", "aggregate_metrics.json"):
             (run_dir / name).write_text(json.dumps(aggregate, indent=2), encoding="utf-8")
-        write_status(run_dir, RunStatus.SUCCESS, n_questions=len(questions), n_completed=len(rows))
+        if _supervised:
+            (run_dir / WORKER_COMPLETION).write_text(json.dumps({
+                "n_questions": len(questions), "n_completed": len(rows),
+            }), encoding="utf-8")
+        else:
+            write_status(run_dir, RunStatus.SUCCESS, n_questions=len(questions), n_completed=len(rows))
         return run_dir
     except PreflightError as exc:
         write_status(run_dir, RunStatus(exc.status), reason=str(exc))
@@ -190,7 +281,9 @@ def main(argv=None) -> int:
     exe.add_argument("--index-dir", type=Path)
     exe.add_argument("--experiment-id")
     exe.add_argument("--representation-id")
-    exe.add_argument("--allow-paid-provider", action="store_true")
+    exe.add_argument("--allow-paid-provider", action="store_true",
+                     help="legacy option; isolated evaluation refuses paid providers")
+    exe.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help="worker time limit in seconds")
     exe.add_argument("--pipeline", choices=("legacy", "graph"), default="legacy")
     args = parser.parse_args(argv)
     if args.command == "validate-dataset":
@@ -200,7 +293,8 @@ def main(argv=None) -> int:
         print(run(args.config, args.dataset, args.reports_root, run_id=args.run_id,
                   index_dir_override=args.index_dir, experiment_id_override=args.experiment_id,
                   representation_id_override=args.representation_id,
-                  allow_paid_provider=args.allow_paid_provider, pipeline=args.pipeline))
+                  allow_paid_provider=args.allow_paid_provider, pipeline=args.pipeline,
+                  **({"timeout": args.timeout} if args.timeout != DEFAULT_TIMEOUT else {})))
         return 0
     except (PreflightError, InvalidRunError) as exc:
         print(f"evaluation stopped: {exc}", file=sys.stderr)
