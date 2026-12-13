@@ -145,6 +145,27 @@ _REASON_ORDER = {code: i for i, code in enumerate(_REASON_STATUS)}
 EVIDENCE_PAYLOAD_KEYS = ("chunks", "sources", "evidence", "evidence_chunk_ids", "memory_nodes")
 
 
+# Fixed server notices (never model text). query_graph uses the same constants, so a notice
+# can be recognised by identity of text, not by trusting the payload.
+PENDING_SOURCES_NOTICE = "Một số tài liệu đang được xử lý, mình sẽ trả lời đầy đủ hơn khi xong."
+CRAG_NOT_FOUND_NOTICE = ("Xin lỗi, mình không tìm thấy thông tin phù hợp trong tài liệu đã "
+                         "chọn để trả lời câu hỏi này.")
+
+
+def fixed_notice_fields(payload: Any) -> dict:
+    """The fixed server notices a payload carries, re-created from the constants."""
+    if isinstance(payload, Mapping) and payload.get("processing_message") == PENDING_SOURCES_NOTICE:
+        return {"processing_message": PENDING_SOURCES_NOTICE}
+    return {}
+
+
+def crag_not_found_publication(payload: Any) -> dict:
+    """CRAG's fixed "not found" notice under UNVERIFIED (graded evidence not relevant): the
+    constant text, no evidence, no citation, not presented as verified."""
+    return {"answer": CRAG_NOT_FOUND_NOTICE, "evidence_status": UNVERIFIED,
+            **fixed_notice_fields(payload)}
+
+
 def blocked_publication(status: str) -> tuple[dict, int]:
     """Fixed public outcomes. Never echo an answer, citation, or exception."""
     if status == INVALID_SCOPE:
@@ -177,8 +198,8 @@ def publishable_payload(payload: dict, state: Mapping[str, Any], *,
     answer, citations = checked
     allowed = set(EVIDENCE_PAYLOAD_KEYS) | {"answer_label", "evidence_status"}
     submission = {k: v for k, v in projected.items() if k in allowed}
-    return {**submission, "answer": answer, "answer_render_mode": "checked_plaintext_v2",
-            "answer_citations": citations}, result
+    return {**submission, **fixed_notice_fields(payload), "answer": answer,
+            "answer_render_mode": "checked_plaintext_v2", "answer_citations": citations}, result
 
 # Answers longer than this are not scanned for citations: UNVERIFIED (fail safe).
 ANSWER_SCAN_MAX_CHARS = 200_000

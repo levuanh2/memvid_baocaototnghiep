@@ -334,7 +334,7 @@ def build_query_graph(
 
                 processing_sources = [s for s, st in sources_status.items() if st == "processing"]
                 if processing_sources:
-                    processing_message = "Một số tài liệu đang được xử lý, mình sẽ trả lời đầy đủ hơn khi xong."
+                    processing_message = _evidence_gate.PENDING_SOURCES_NOTICE
 
             log_sink(state["job_id"], "CheckSources", "ok", t.ms())
             return {**state, "processing_message": processing_message, "progress": 2, "current_node": "CheckSources", "error": None}
@@ -1173,7 +1173,7 @@ def build_query_graph(
 
     def crag_fallback_node(state: dict) -> dict:
         t = _Timer()
-        answer = "Xin lỗi, mình không tìm thấy thông tin phù hợp trong tài liệu đã chọn để trả lời câu hỏi này."
+        answer = _evidence_gate.CRAG_NOT_FOUND_NOTICE
         payload = {"answer": answer}
         if state.get("processing_message"):
             payload["processing_message"] = state["processing_message"]

@@ -2260,7 +2260,15 @@ def _publish_query_answer(payload: dict, state: dict, *, user_id: Optional[str])
             payload, state, auth_enabled=_auth_protect_enabled() or cache_scope != "public",
             live_index_version=lambda: _gate_live_data_version(cache_scope))
         if verdict.status != evidence_gate.VERIFIED_PROVENANCE:
-            return _blocked_query_result(verdict.status)
+            blocked = _blocked_query_result(verdict.status)
+            if (verdict.status == evidence_gate.UNVERIFIED and state.get("crag_fallback")
+                    and not state.get("gen_fallback")):
+                # CRAG's own fixed "not found" notice (no model text), not an error.
+                blocked["payload"] = evidence_gate.crag_not_found_publication(payload)
+                blocked["status"] = 200
+            elif verdict.status == evidence_gate.INSUFFICIENT_EVIDENCE:
+                blocked["payload"].update(evidence_gate.fixed_notice_fields(payload))
+            return blocked
         if (state.get("review_decision") or {}).get("action") == "reject":
             # The system message is not an answer and must never enter history.
             return {"payload": {"answer": "Câu trả lời đã bị người duyệt từ chối."}, "status": 200,
@@ -2288,12 +2296,7 @@ def _query_delivery_result(result, user_id: Optional[str]):
         proof = meta.get("proof")
         if proof is None:
             # Unproved outcomes are precisely fixed messages, not arbitrary payloads.
-            if public == {"payload": {"answer": "Câu trả lời đã bị người duyệt từ chối."}, "status": 200}:
-                return public
-            for status in ("INVALID_SCOPE", "STALE_EVIDENCE", "INSUFFICIENT_EVIDENCE", "UNVERIFIED"):
-                if public == _query_public_block(status):
-                    return public
-            return _query_public_block("UNVERIFIED")
+            return public if _is_fixed_unproved_outcome(public) else _query_public_block("UNVERIFIED")
         payload = public.get("payload")
         if (not isinstance(proof, dict) or not isinstance(payload, dict)
                 or payload.get("evidence_status") != "VERIFIED_PROVENANCE"
@@ -2310,6 +2313,30 @@ def _query_delivery_result(result, user_id: Optional[str]):
     except Exception as exc:
         logging.warning("evidence_gate_error stage=delivery exception=%s", type(exc).__name__)
         return _query_public_block("INVALID_SCOPE")
+
+
+def _is_fixed_unproved_outcome(public: dict) -> bool:
+    """A stored result without a release proof may only be one of the fixed outcomes: the
+    reviewer-reject message, a blocked status, or CRAG's "not found" notice, each with at most
+    the fixed "documents still processing" notice. Compared by value, never trusted."""
+    from app.graphs import evidence_gate
+    payload = public.get("payload")
+    if not isinstance(payload, dict) or set(public) != {"payload", "status"}:
+        return False
+    notice = {"processing_message": evidence_gate.PENDING_SOURCES_NOTICE}
+    if public == {"payload": {"answer": "Câu trả lời đã bị người duyệt từ chối."}, "status": 200}:
+        return True
+    crag = evidence_gate.crag_not_found_publication(None)
+    if public["status"] == 200 and payload in (crag, {**crag, **notice}):
+        return True
+    for status in ("INVALID_SCOPE", "STALE_EVIDENCE", "INSUFFICIENT_EVIDENCE", "UNVERIFIED"):
+        block = _query_public_block(status)
+        if public == block:
+            return True
+        if (status == "INSUFFICIENT_EVIDENCE" and public["status"] == block["status"]
+                and payload == {**block["payload"], **notice}):
+            return True
+    return False
 
 
 def _query_public_block(status: str) -> dict:
