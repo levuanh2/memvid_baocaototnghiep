@@ -111,23 +111,27 @@ class ShadowExecutionTests(unittest.TestCase):
         retrieval.assert_not_called()
         abstention.assert_not_called()
 
-    def test_cli_selects_development_before_using_query_fields_and_emits_only_aggregates(self):
-        development = {"split": "development", "selected_doc_ids": ["scope_marker"], "benchmark_category": "fact",
+    def test_cli_quarantines_historical_scope_and_emits_only_aggregates(self):
+        development = {"split": "development", "document_id": "scope_marker", "benchmark_category": "fact",
                        "query_type": "factual", "query": "AI là gì? query_marker"}
-        held_out = {"split": "test", "query": "held_out_marker"}  # no fields necessary for evaluation
+        multi_doc = dict(development, benchmark_category="multi_doc",
+                         selected_doc_ids=["oracle_marker"], relevant_doc_ids=["oracle_marker"])
         with tempfile.TemporaryDirectory() as tmpdir:
             cases = Path(tmpdir) / "candidate-fixture.jsonl"
-            cases.write_text("\n".join(map(json.dumps, (held_out, development))), encoding="utf-8")
+            cases.write_text("\n".join(map(json.dumps, (development, multi_doc))), encoding="utf-8")
             execution = subprocess.run(
                 [sys.executable, "-m", "evaluation.round4_shadow_execution_eval", "--candidates", str(cases)],
                 check=True, capture_output=True, text=True, timeout=10,
             )
         data = json.loads(execution.stdout)
-        self.assertEqual(data["development"]["rows"], 1)
-        self.assertEqual(data["development"]["legacy_callback_calls"], 1)
-        self.assertEqual(data["development"]["actual_route"], {"A": 1, "B": 0, "D": 0, "G": 0})
+        result = data["development"]
+        self.assertEqual(result["quarantined_rows"], 1)
+        self.assertEqual(result["declared_primary_only"]["would_route"]["B"], 1)
+        self.assertEqual(result["all_rows_with_unknown_scope_fallback"]["would_route"]["A"], 1)
+        self.assertEqual(result["all_rows_with_unknown_scope_fallback"]["legacy_callback_calls"], 2)
+        self.assertEqual(result["all_rows_with_unknown_scope_fallback"]["actual_route"], {"A": 2, "B": 0, "D": 0, "G": 0})
         self.assertEqual(data["synthetic"]["rows"], data["synthetic"]["legacy_callback_calls"])
-        for marker in ("held_out_marker", "scope_marker", "query_marker"):
+        for marker in ("oracle_marker", "scope_marker", "query_marker"):
             self.assertNotIn(marker, execution.stdout)
 
 

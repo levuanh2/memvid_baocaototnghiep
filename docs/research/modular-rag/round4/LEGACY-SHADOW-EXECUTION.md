@@ -19,7 +19,9 @@ python -m evaluation.round4_shadow_execution_eval
 ```
 
 The CLI reports aggregate route counts, reasons, callback counts and timing for
-the existing development split and the separate synthetic fixtures. No
-held-out query is evaluated. Existing labels are not changed. This is a
+the declared-primary development subset, the separate all-development run with
+unknown-scope fallback, and the synthetic fixtures. Historical gold-derived
+scope was quarantined; see the [scope correction](DEVELOPMENT-SCOPE-CORRECTION.md).
+No held-out query is evaluated. Existing labels are not changed. This is a
 development execution check, not a measure of answer quality, latency in
 serving, or rollout readiness. Keep it outside the Round 3 release.

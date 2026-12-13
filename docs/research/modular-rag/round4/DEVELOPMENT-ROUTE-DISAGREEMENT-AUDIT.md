@@ -1,5 +1,9 @@
 # Round 4: development route disagreement audit
 
+> Historical development diagnostic: prior cardinalities could be derived from gold evidence.
+> See the [scope correction](DEVELOPMENT-SCOPE-CORRECTION.md) for the evidence-independent
+> declared-primary replay and separately labeled all-row fallback. Synthetic scope was unaffected.
+
 This is an engineering adjudication of all **66** misses from the v0 development
 run on `1430b7fe732057946ebda53b0b7999805e618b31`, not human validation or route
 ground truth. The 150 development questions are the only corpus cases used; the

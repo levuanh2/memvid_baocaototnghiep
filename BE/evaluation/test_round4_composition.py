@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from evaluation.round4_pipeline_fixture import (
     FixtureDraft,
@@ -17,7 +17,13 @@ from evaluation.round4_pipeline_fixture import (
     RetrievalPlan,
     fixture_plans,
 )
-from evaluation.round4_router_eval import SYNTHETIC_FIXTURES, load_development_cases, summarize
+from evaluation.round4_router_eval import (
+    SYNTHETIC_FIXTURES,
+    ScopeOrigin,
+    development_scope_report,
+    load_development_cases,
+    summarize,
+)
 from evaluation.round4_verification_fixture import ClaimAssessment, ClaimFixture
 
 
@@ -113,23 +119,61 @@ class PipelineCompositionTests(unittest.TestCase):
 
 
 class RouterEvaluationTests(unittest.TestCase):
-    def test_only_development_is_evaluated_and_labels_are_separate(self) -> None:
+    def test_bundled_development_prefix_never_parses_tail(self) -> None:
+        dev = {
+            "split": "development",
+            "query": "AI là gì?",
+            "document_id": "source-a",
+            "benchmark_category": "fact",
+            "query_type": "exact-term factual",
+        }
         with tempfile.TemporaryDirectory() as directory:
             dataset = Path(directory) / "candidates.jsonl"
-            dev = {
-                "split": "development",
-                "query": "AI là gì?",
-                "selected_doc_ids": ["source-a", "source-a"],
-                "benchmark_category": "fact",
-                "query_type": "exact-term factual",
-            }
-            dataset.write_text(
-                json.dumps({"split": "test"}) + "\n" + json.dumps(dev) + "\n",
+            dataset.write_text(json.dumps(dev) + "\nnot-json-outside-development-prefix", encoding="utf-8")
+            (dataset.parent / "dataset_manifest.json").write_text(
+                json.dumps({
+                    "candidate_split_distribution": {"development": 1},
+                    "split_policy": {"development_documents": ["source-a"]},
+                }),
                 encoding="utf-8",
             )
-            (case,) = load_development_cases(dataset)
-        self.assertEqual((case.provisional_route, case.source_count), ("B", 1))
+            with patch("evaluation.round4_router_eval.DEFAULT_CANDIDATES", dataset):
+                (case,) = load_development_cases(dataset)
+        self.assertEqual((case.provisional_route, case.source_count, case.scope_origin), ("B", 1, ScopeOrigin.PRIMARY))
         self.assertEqual(summarize([case], timing_repeats=2)["provisional_label_agreement"], 1)
+
+    def test_custom_inputs_must_be_development_only(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            dataset = Path(directory) / "candidates.jsonl"
+            dataset.write_text(json.dumps({"split": "test"}) + "\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "non-development"):
+                load_development_cases(dataset)
+
+    def test_evidence_derived_source_count_is_never_used(self) -> None:
+        common = {"split": "development", "query": "AI là gì?", "query_type": "exact-term factual"}
+        rows = (
+            dict(common, benchmark_category="multi_doc", document_id="declared",
+                 selected_doc_ids=["evidence-oracle"], relevant_doc_ids=["evidence-oracle"]),
+            dict(common, benchmark_category="multi_doc", document_id="declared",
+                 selected_doc_ids=["oracle-1", "oracle-2", "oracle-3"]),
+            dict(common, benchmark_category="fact", document_id="declared",
+                 selected_doc_ids={"invalid_unused_value": True}, relevant_doc_ids=["evidence-oracle"]),
+            dict(common, benchmark_category="fact", selected_doc_ids=["evidence-oracle"]),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            dataset = Path(directory) / "candidates.jsonl"
+            dataset.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+            cases = load_development_cases(dataset)
+        self.assertEqual(cases[0], cases[1])
+        self.assertEqual([case.source_count for case in cases], [0, 0, 1, 0])
+        self.assertEqual([case.provisional_route for case in cases], ["A", "A", "B", "B"])
+        scope_report = development_scope_report(cases, lambda data: summarize(data, timing_repeats=1))
+        self.assertEqual(scope_report["quarantined_rows"], 3)
+        self.assertEqual(scope_report["declared_primary_only"]["rows"], 1)
+        all_rows = scope_report["all_rows_with_unknown_scope_fallback"]
+        self.assertEqual(all_rows["confusion_expected_rows_predicted_columns"]["A"]["A"], 2)
+        self.assertEqual(all_rows["confusion_expected_rows_predicted_columns"]["B"]["A"], 1)
+        self.assertEqual(all_rows["provisional_label_agreement"], 0.75)
 
     def test_confusion_contains_misses_and_challenge_groups(self) -> None:
         result = summarize(SYNTHETIC_FIXTURES, timing_repeats=2)
@@ -148,7 +192,10 @@ class RouterEvaluationTests(unittest.TestCase):
         )
         report = json.loads(execution.stdout)
         self.assertEqual(report["label_status"], "provisional_not_human_validated")
-        self.assertEqual(report["development"]["rows"], 150)
+        development = report["development"]
+        self.assertEqual(development["quarantined_rows"], 15)
+        self.assertEqual(development["declared_primary_only"]["rows"], 135)
+        self.assertEqual(development["all_rows_with_unknown_scope_fallback"]["rows"], 150)
         self.assertEqual(report["synthetic_fixtures"]["rows"], len(SYNTHETIC_FIXTURES))
         self.assertNotIn("selected_doc_ids", execution.stdout)
 

@@ -13,6 +13,7 @@ from evaluation.round4_router_eval import (
     DEFAULT_CANDIDATES,
     SYNTHETIC_FIXTURES,
     EvaluationCase,
+    development_scope_report,
     load_development_cases,
 )
 from evaluation.round4_shadow import ROUTER_VERSION
@@ -85,13 +86,13 @@ def summarize(cases: Iterable[EvaluationCase]) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--candidates", type=Path, default=DEFAULT_CANDIDATES)
+    parser.add_argument("--candidates", type=Path, default=DEFAULT_CANDIDATES, help="custom input must be development-only")
     args = parser.parse_args()
     print(json.dumps({
         "router_version": ROUTER_VERSION,
         "execution_scope": "legacy_fixture_only_no_provider_or_retriever_configured",
         "timing_scope": "shadow classification and metadata validation only",
-        "development": summarize(load_development_cases(args.candidates)),
+        "development": development_scope_report(load_development_cases(args.candidates), summarize),
         "synthetic": summarize(SYNTHETIC_FIXTURES),
     }, indent=2, sort_keys=True))
 

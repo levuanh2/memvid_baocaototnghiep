@@ -1,5 +1,9 @@
 # Round 4: fixture pipelines and provisional routing report
 
+> Historical development diagnostic: prior cardinalities could be derived from gold evidence.
+> See the [scope correction](DEVELOPMENT-SCOPE-CORRECTION.md) for the evidence-independent
+> declared-primary replay and separately labeled all-row fallback. Synthetic scope was unaffected.
+
 Part of draft PR #313. Run from `BE`:
 
 ```sh

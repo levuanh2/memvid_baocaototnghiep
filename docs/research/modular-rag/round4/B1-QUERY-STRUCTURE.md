@@ -1,5 +1,9 @@
 # B1: Vietnamese query structure, offline only
 
+> Historical development diagnostic: prior cardinalities could be derived from gold evidence.
+> See the [scope correction](DEVELOPMENT-SCOPE-CORRECTION.md) for the evidence-independent
+> declared-primary replay and separately labeled all-row fallback. Synthetic scope was unaffected.
+
 Round 4 prototype branch, exact baseline `e8aff0ca62896ea237c0c9897dfd57107d367a7f`.
 This changes the evaluation router, not serving.
 

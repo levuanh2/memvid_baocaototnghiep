@@ -5,9 +5,11 @@ import argparse
 import json
 import math
 import platform
-from collections import defaultdict
-from collections.abc import Iterable
+from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from enum import StrEnum
+from itertools import islice
 from pathlib import Path
 from time import perf_counter_ns
 
@@ -15,6 +17,19 @@ from evaluation.round4_shadow import ROUTER_VERSION, EvidenceState, choose_route
 
 DEFAULT_CANDIDATES = Path(__file__).parent / "datasets" / "corpus_v2" / "query_candidates.jsonl"
 ROUTES = ("A", "B", "D", "G")
+SCOPE_POLICY = "declared_primary_or_unknown_v1"
+# Corpus v2 task construction permits cross-document evidence only for multi_doc.
+_SINGLE_DOCUMENT_TASKS = frozenset({
+    "overview", "main_points", "fact", "detail", "compare", "why", "how", "locate",
+    "unanswerable", "out_of_scope_topic_summary",
+})
+
+
+class ScopeOrigin(StrEnum):
+    SYNTHETIC = "synthetic_fixture"
+    PRIMARY = "declared_primary_document"
+    UNKNOWN_MULTI_DOC = "unknown_historical_multi_document"
+    UNKNOWN_OTHER = "unknown_missing_primary_or_task_contract"
 
 
 @dataclass(frozen=True)
@@ -25,6 +40,7 @@ class EvaluationCase:
     group: str
     rewrite: str | None = None
     evidence: EvidenceState = EvidenceState.NOT_ASSESSED
+    scope_origin: ScopeOrigin = ScopeOrigin.SYNTHETIC
 
 
 SYNTHETIC_FIXTURES = (
@@ -45,14 +61,12 @@ SYNTHETIC_FIXTURES = (
 )
 
 
-def _development_label(category: str, query_type: str, n_sources: int) -> tuple[str, str]:
+def _development_label(category: str, query_type: str) -> tuple[str, str]:
     # Use existing category tags as a provisional routing label proxy, not as router features.
     if query_type == "ambiguous":
         return "A", "ambiguity"
-    if category == "multi_doc" or n_sources > 1:
+    if category == "multi_doc":
         return "A", "multi_document"
-    if n_sources != 1:
-        return "A", "no_selected_sources"
     if category in {"overview", "main_points"}:
         return "D", "overview"
     if category in {"fact", "detail", "locate"}:
@@ -65,25 +79,74 @@ def _development_label(category: str, query_type: str, n_sources: int) -> tuple[
     return "A", "other"
 
 
+def _bundled_development_prefix(path: Path) -> tuple[int, frozenset[str]]:
+    manifest = json.loads((path.parent / "dataset_manifest.json").read_text(encoding="utf-8"))
+    count = manifest["candidate_split_distribution"]["development"]
+    documents = manifest["split_policy"]["development_documents"]
+    if type(count) is not int or count <= 0 or not isinstance(documents, list) or not documents or not all(
+        isinstance(document, str) and document.strip() for document in documents
+    ):
+        raise ValueError("invalid bundled corpus development manifest")
+    return count, frozenset(documents)
+
+
+def _routing_scope(
+    category: str, primary: object, development_documents: frozenset[str] | None,
+) -> tuple[int, ScopeOrigin]:
+    # A historical cross-document task does not have a separately declared scope.
+    # Neither this row's evidence fields nor document lists may supply that scope.
+    if category == "multi_doc":
+        return 0, ScopeOrigin.UNKNOWN_MULTI_DOC
+    if (
+        category in _SINGLE_DOCUMENT_TASKS
+        and isinstance(primary, str)
+        and primary.strip()
+        and (development_documents is None or primary in development_documents)
+    ):
+        return 1, ScopeOrigin.PRIMARY
+    return 0, ScopeOrigin.UNKNOWN_OTHER
+
+
 def load_development_cases(path: Path) -> tuple[EvaluationCase, ...]:
-    """Select development by split flag before using any query or annotation."""
+    """Read the bundled development prefix, or a development-only custom JSONL."""
+    limit, development_documents = (
+        _bundled_development_prefix(path) if path.resolve() == DEFAULT_CANDIDATES.resolve() else (None, None)
+    )
     cases = []
     with path.open(encoding="utf-8") as source:
-        for line in source:
+        # The bundled v2 builder writes development cluster A first. Stop at its
+        # manifest boundary instead of scanning through held-out rows for a split flag.
+        for line in islice(source, limit):
             if not line.strip():
                 continue
             row = json.loads(line)
             if row.get("split") != "development":
-                continue
-            selected = row["selected_doc_ids"]
-            if not isinstance(selected, list) or not all(isinstance(item, str) for item in selected):
-                raise ValueError("development selected_doc_ids must list source identifiers")
-            n_sources = len(set(selected))
-            provisional_route, group = _development_label(row["benchmark_category"], row["query_type"], n_sources)
-            cases.append(EvaluationCase(row["query"], n_sources, provisional_route, group))
-    if not cases:
-        raise ValueError("candidate file contains no development cases")
+                raise ValueError("non-development row inside declared development input")
+            category = row["benchmark_category"]
+            count, origin = _routing_scope(category, row.get("document_id"), development_documents)
+            provisional_route, group = _development_label(category, row["query_type"])
+            cases.append(EvaluationCase(row["query"], count, provisional_route, group, scope_origin=origin))
+    if not cases or (limit is not None and len(cases) != limit):
+        raise ValueError("candidate file does not contain the declared development rows")
     return tuple(cases)
+
+
+def development_scope_report(
+    cases: tuple[EvaluationCase, ...], summarize_cases: Callable[[tuple[EvaluationCase, ...]], dict],
+) -> dict:
+    primary = tuple(case for case in cases if case.scope_origin is ScopeOrigin.PRIMARY)
+    quarantined = tuple(case for case in cases if case.scope_origin is not ScopeOrigin.PRIMARY)
+    # Unknown scope is encoded as the router's conservative zero-source sentinel.
+    # No scope is guessed in the all-row stress diagnostic.
+    if any(case.source_count != 1 for case in primary) or any(case.source_count != 0 for case in quarantined):
+        raise ValueError("invalid declared or quarantined development scope")
+    return {
+        "scope_policy": SCOPE_POLICY,
+        "scope_origin_counts": Counter(case.scope_origin for case in cases),
+        "quarantined_rows": len(quarantined),
+        "declared_primary_only": summarize_cases(primary) if primary else None,
+        "all_rows_with_unknown_scope_fallback": summarize_cases(cases),
+    }
 
 
 def _predict(case: EvaluationCase) -> str:
@@ -131,7 +194,7 @@ def summarize(cases: Iterable[EvaluationCase], *, timing_repeats: int) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--candidates", type=Path, default=DEFAULT_CANDIDATES)
+    parser.add_argument("--candidates", type=Path, default=DEFAULT_CANDIDATES, help="custom input must be development-only")
     parser.add_argument("--timing-repeats", type=int, default=30)
     args = parser.parse_args()
     if args.timing_repeats < 1:
@@ -139,7 +202,10 @@ def main() -> None:
     print(json.dumps({
         "router_version": ROUTER_VERSION,
         "label_status": "provisional_not_human_validated",
-        "development": summarize(load_development_cases(args.candidates), timing_repeats=args.timing_repeats),
+        "development": development_scope_report(
+            load_development_cases(args.candidates),
+            lambda cases: summarize(cases, timing_repeats=args.timing_repeats),
+        ),
         "synthetic_fixtures": summarize(SYNTHETIC_FIXTURES, timing_repeats=args.timing_repeats),
         "timing_scope": "warm individual offline route decisions; no retrieval, generation, or serving",
         "python": platform.python_version(),
