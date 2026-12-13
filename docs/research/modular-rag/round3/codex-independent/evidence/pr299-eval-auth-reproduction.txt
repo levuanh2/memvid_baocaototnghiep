@@ -1,0 +1,32 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+____________ test_offline_evaluation_isolated_from_host_auth_policy ____________
+
+tmp_path = PosixPath('/tmp/pytest-of-agent/pytest-5/test_offline_evaluation_isolat0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7fdf88b31880>
+
+    def test_offline_evaluation_isolated_from_host_auth_policy(tmp_path, monkeypatch):
+        base_env(monkeypatch, AUTH_PROTECT_APP_APIS="true")
+        adapter = GraphEvaluationAdapter(tmp_path, tmp_path,
+                                        retriever=StubRetriever([StubChunk("synthetic fact", "a", 1)]),
+                                        generator=lambda *a, **k: "synthetic answer")
+        trace = adapter.run({"query": "synthetic", "selected_sources": ["a"]},
+                            {"retrieval": {"mode": "hybrid"}}, QueryTrace("fixture", "run", "q1", "synthetic"))
+>       assert trace.final_evidence_ids == [1]
+E       assert [] == [1]
+E
+E         Right contains one more item: 1
+E         Use -v to get more diff
+
+/tmp/test_pr299_eval_auth.py:16: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  app.graphs.query_graph:query_graph.py:273 query_scope_rejected reason=scope_not_protected
+=============================== warnings summary ===============================
+app/domains/vectorstore/store.py:19
+  /workspace/scratch/97ec4d16f403/review-299/BE/app/domains/vectorstore/store.py:19: DeprecationWarning: `langchain-community` is being sunset and is no longer actively maintained. See https://github.com/langchain-ai/langchain-community/issues/674 for details and migration guidance toward standalone integration packages.
+    from langchain_community.vectorstores import FAISS
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED ../../../../../tmp/test_pr299_eval_auth.py::test_offline_evaluation_isolated_from_host_auth_policy
+1 failed, 1 warning in 1.09s

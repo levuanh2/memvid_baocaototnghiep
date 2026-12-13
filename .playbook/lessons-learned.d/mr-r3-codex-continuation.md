@@ -1,0 +1,3 @@
+# Independent QA measurement and isolation
+
+Time metadata/allowed-ID creation and final materialization along with search; do not claim whole-query wins from FAISS-only timing. Python tracemalloc cannot establish native FAISS memory overhead. A graph response containing HTTP403 must invalidate evaluation even when it does not raise. Exercise warm-cache and waiting single-flight paths when testing HITL parity. Use a fresh no-egress user/network namespace, synthetic local PostgreSQL/Redis and an explicit environment for full tests; omit DATABASE_URL rather than setting it blank when an E2E harness uses setdefault. Historical duplicate-ID metric semantics require explicit versioned replay; duplicates consume original rank slots.

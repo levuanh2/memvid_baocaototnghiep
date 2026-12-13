@@ -169,6 +169,7 @@ def test_runner_graph_pipeline_still_requires_preflight(tmp_path, monkeypatch):
     ]), encoding="utf-8")
     started = []
     monkeypatch.setattr(GraphEvaluationAdapter, "run", lambda *a, **k: started.append(True))
+    monkeypatch.setattr(runner, "run", runner._run_worker)  # injected in-process worker fixture
     monkeypatch.setattr(runner, "check_preflight", lambda *a, **k: (_ for _ in ()).throw(
         PreflightError("NOT_RUN", "blocked")))
     assert runner.main(["run", "--config", str(config), "--dataset", str(dataset),

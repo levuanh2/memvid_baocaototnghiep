@@ -1,0 +1,935 @@
+{
+  "status": "SUCCESS",
+  "fixture_only": true,
+  "python": "3.12.16",
+  "repeats": 11,
+  "metric": "squared_l2",
+  "records": [
+    {
+      "case": "distractors_40",
+      "strategy": "global_post_filter",
+      "recall_at_k": 0.0,
+      "precision_at_k": 0.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 1,
+      "scored_count": 41,
+      "exact_order": false,
+      "expected_ids": [
+        40
+      ],
+      "actual_ids": [],
+      "latency_p50_ms": 0.06955,
+      "latency_p95_ms": 0.097288,
+      "python_peak_alloc_bytes": 1216
+    },
+    {
+      "case": "distractors_40",
+      "strategy": "adaptive_capped_256",
+      "recall_at_k": 1.0,
+      "precision_at_k": 1.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 41,
+      "scored_count": 41,
+      "exact_order": true,
+      "expected_ids": [
+        40
+      ],
+      "actual_ids": [
+        40
+      ],
+      "latency_p50_ms": 0.110053,
+      "latency_p95_ms": 0.140022,
+      "python_peak_alloc_bytes": 1240
+    },
+    {
+      "case": "distractors_40",
+      "strategy": "allowed_subset",
+      "recall_at_k": 1.0,
+      "precision_at_k": 1.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 1,
+      "scored_count": 1,
+      "exact_order": true,
+      "expected_ids": [
+        40
+      ],
+      "actual_ids": [
+        40
+      ],
+      "latency_p50_ms": 0.042055,
+      "latency_p95_ms": 0.670794,
+      "python_peak_alloc_bytes": 888
+    },
+    {
+      "case": "distractors_40",
+      "strategy": "exact_oracle",
+      "recall_at_k": 1.0,
+      "precision_at_k": 1.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 1,
+      "scored_count": 1,
+      "exact_order": true,
+      "expected_ids": [
+        40
+      ],
+      "actual_ids": [
+        40
+      ],
+      "latency_p50_ms": 0.038587,
+      "latency_p95_ms": 0.040126,
+      "python_peak_alloc_bytes": 888
+    },
+    {
+      "case": "distractors_1000",
+      "strategy": "global_post_filter",
+      "recall_at_k": 0.0,
+      "precision_at_k": 0.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 1,
+      "scored_count": 1001,
+      "exact_order": false,
+      "expected_ids": [
+        1000
+      ],
+      "actual_ids": [],
+      "latency_p50_ms": 1.587406,
+      "latency_p95_ms": 1.694073,
+      "python_peak_alloc_bytes": 38576
+    },
+    {
+      "case": "distractors_1000",
+      "strategy": "adaptive_capped_256",
+      "recall_at_k": 0.0,
+      "precision_at_k": 0.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 256,
+      "scored_count": 1001,
+      "exact_order": false,
+      "expected_ids": [
+        1000
+      ],
+      "actual_ids": [],
+      "latency_p50_ms": 2.601552,
+      "latency_p95_ms": 2.967721,
+      "python_peak_alloc_bytes": 38604
+    },
+    {
+      "case": "distractors_1000",
+      "strategy": "allowed_subset",
+      "recall_at_k": 1.0,
+      "precision_at_k": 1.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 1,
+      "scored_count": 1,
+      "exact_order": true,
+      "expected_ids": [
+        1000
+      ],
+      "actual_ids": [
+        1000
+      ],
+      "latency_p50_ms": 0.987555,
+      "latency_p95_ms": 1.682636,
+      "python_peak_alloc_bytes": 888
+    },
+    {
+      "case": "distractors_1000",
+      "strategy": "exact_oracle",
+      "recall_at_k": 1.0,
+      "precision_at_k": 1.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 1,
+      "scored_count": 1,
+      "exact_order": true,
+      "expected_ids": [
+        1000
+      ],
+      "actual_ids": [
+        1000
+      ],
+      "latency_p50_ms": 0.930777,
+      "latency_p95_ms": 1.017276,
+      "python_peak_alloc_bytes": 888
+    },
+    {
+      "case": "distractors_10000",
+      "strategy": "global_post_filter",
+      "recall_at_k": 0.0,
+      "precision_at_k": 0.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 1,
+      "scored_count": 10001,
+      "exact_order": false,
+      "expected_ids": [
+        10000
+      ],
+      "actual_ids": [],
+      "latency_p50_ms": 18.57143,
+      "latency_p95_ms": 30.875899,
+      "python_peak_alloc_bytes": 846800
+    },
+    {
+      "case": "distractors_10000",
+      "strategy": "adaptive_capped_256",
+      "recall_at_k": 0.0,
+      "precision_at_k": 0.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 256,
+      "scored_count": 10001,
+      "exact_order": false,
+      "expected_ids": [
+        10000
+      ],
+      "actual_ids": [],
+      "latency_p50_ms": 26.374301,
+      "latency_p95_ms": 28.721694,
+      "python_peak_alloc_bytes": 846828
+    },
+    {
+      "case": "distractors_10000",
+      "strategy": "allowed_subset",
+      "recall_at_k": 1.0,
+      "precision_at_k": 1.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 1,
+      "scored_count": 1,
+      "exact_order": true,
+      "expected_ids": [
+        10000
+      ],
+      "actual_ids": [
+        10000
+      ],
+      "latency_p50_ms": 9.945824,
+      "latency_p95_ms": 15.189828,
+      "python_peak_alloc_bytes": 888
+    },
+    {
+      "case": "distractors_10000",
+      "strategy": "exact_oracle",
+      "recall_at_k": 1.0,
+      "precision_at_k": 1.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 1,
+      "scored_count": 1,
+      "exact_order": true,
+      "expected_ids": [
+        10000
+      ],
+      "actual_ids": [
+        10000
+      ],
+      "latency_p50_ms": 9.612292,
+      "latency_p95_ms": 10.358874,
+      "python_peak_alloc_bytes": 888
+    },
+    {
+      "case": "multiple_sources",
+      "strategy": "global_post_filter",
+      "recall_at_k": 0.5,
+      "precision_at_k": 0.5,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 2,
+      "scored_count": 3,
+      "exact_order": false,
+      "expected_ids": [
+        1,
+        2
+      ],
+      "actual_ids": [
+        1
+      ],
+      "latency_p50_ms": 0.007561,
+      "latency_p95_ms": 0.009123,
+      "python_peak_alloc_bytes": 916
+    },
+    {
+      "case": "multiple_sources",
+      "strategy": "adaptive_capped_256",
+      "recall_at_k": 1.0,
+      "precision_at_k": 1.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 3,
+      "scored_count": 3,
+      "exact_order": true,
+      "expected_ids": [
+        1,
+        2
+      ],
+      "actual_ids": [
+        1,
+        2
+      ],
+      "latency_p50_ms": 0.011329,
+      "latency_p95_ms": 0.011989,
+      "python_peak_alloc_bytes": 924
+    },
+    {
+      "case": "multiple_sources",
+      "strategy": "allowed_subset",
+      "recall_at_k": 1.0,
+      "precision_at_k": 1.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 2,
+      "scored_count": 2,
+      "exact_order": true,
+      "expected_ids": [
+        1,
+        2
+      ],
+      "actual_ids": [
+        1,
+        2
+      ],
+      "latency_p50_ms": 0.006685,
+      "latency_p95_ms": 0.007088,
+      "python_peak_alloc_bytes": 888
+    },
+    {
+      "case": "multiple_sources",
+      "strategy": "exact_oracle",
+      "recall_at_k": 1.0,
+      "precision_at_k": 1.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 2,
+      "scored_count": 2,
+      "exact_order": true,
+      "expected_ids": [
+        1,
+        2
+      ],
+      "actual_ids": [
+        1,
+        2
+      ],
+      "latency_p50_ms": 0.006641,
+      "latency_p95_ms": 0.007031,
+      "python_peak_alloc_bytes": 888
+    },
+    {
+      "case": "single_chunk",
+      "strategy": "global_post_filter",
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.5,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 1,
+      "scored_count": 1,
+      "exact_order": true,
+      "expected_ids": [
+        1
+      ],
+      "actual_ids": [
+        1
+      ],
+      "latency_p50_ms": 0.003445,
+      "latency_p95_ms": 0.005219,
+      "python_peak_alloc_bytes": 896
+    },
+    {
+      "case": "single_chunk",
+      "strategy": "adaptive_capped_256",
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.5,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 1,
+      "scored_count": 1,
+      "exact_order": true,
+      "expected_ids": [
+        1
+      ],
+      "actual_ids": [
+        1
+      ],
+      "latency_p50_ms": 0.005862,
+      "latency_p95_ms": 0.007029,
+      "python_peak_alloc_bytes": 896
+    },
+    {
+      "case": "single_chunk",
+      "strategy": "allowed_subset",
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.5,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 1,
+      "scored_count": 1,
+      "exact_order": true,
+      "expected_ids": [
+        1
+      ],
+      "actual_ids": [
+        1
+      ],
+      "latency_p50_ms": 0.003565,
+      "latency_p95_ms": 0.004309,
+      "python_peak_alloc_bytes": 888
+    },
+    {
+      "case": "single_chunk",
+      "strategy": "exact_oracle",
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.5,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 1,
+      "scored_count": 1,
+      "exact_order": true,
+      "expected_ids": [
+        1
+      ],
+      "actual_ids": [
+        1
+      ],
+      "latency_p50_ms": 0.003302,
+      "latency_p95_ms": 0.004053,
+      "python_peak_alloc_bytes": 888
+    },
+    {
+      "case": "deleted",
+      "strategy": "global_post_filter",
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.5,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 2,
+      "scored_count": 2,
+      "exact_order": true,
+      "expected_ids": [
+        2
+      ],
+      "actual_ids": [
+        2
+      ],
+      "latency_p50_ms": 0.004459,
+      "latency_p95_ms": 0.005321,
+      "python_peak_alloc_bytes": 896
+    },
+    {
+      "case": "deleted",
+      "strategy": "adaptive_capped_256",
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.5,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 2,
+      "scored_count": 2,
+      "exact_order": true,
+      "expected_ids": [
+        2
+      ],
+      "actual_ids": [
+        2
+      ],
+      "latency_p50_ms": 0.00643,
+      "latency_p95_ms": 0.007184,
+      "python_peak_alloc_bytes": 896
+    },
+    {
+      "case": "deleted",
+      "strategy": "allowed_subset",
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.5,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 1,
+      "scored_count": 1,
+      "exact_order": true,
+      "expected_ids": [
+        2
+      ],
+      "actual_ids": [
+        2
+      ],
+      "latency_p50_ms": 0.003438,
+      "latency_p95_ms": 0.003788,
+      "python_peak_alloc_bytes": 888
+    },
+    {
+      "case": "deleted",
+      "strategy": "exact_oracle",
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.5,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 1,
+      "scored_count": 1,
+      "exact_order": true,
+      "expected_ids": [
+        2
+      ],
+      "actual_ids": [
+        2
+      ],
+      "latency_p50_ms": 0.00348,
+      "latency_p95_ms": 0.004229,
+      "python_peak_alloc_bytes": 888
+    },
+    {
+      "case": "missing_metadata",
+      "strategy": "global_post_filter",
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.5,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 2,
+      "scored_count": 2,
+      "exact_order": true,
+      "expected_ids": [
+        2
+      ],
+      "actual_ids": [
+        2
+      ],
+      "latency_p50_ms": 0.004783,
+      "latency_p95_ms": 0.005362,
+      "python_peak_alloc_bytes": 896
+    },
+    {
+      "case": "missing_metadata",
+      "strategy": "adaptive_capped_256",
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.5,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 2,
+      "scored_count": 2,
+      "exact_order": true,
+      "expected_ids": [
+        2
+      ],
+      "actual_ids": [
+        2
+      ],
+      "latency_p50_ms": 0.006192,
+      "latency_p95_ms": 0.006663,
+      "python_peak_alloc_bytes": 896
+    },
+    {
+      "case": "missing_metadata",
+      "strategy": "allowed_subset",
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.5,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 1,
+      "scored_count": 1,
+      "exact_order": true,
+      "expected_ids": [
+        2
+      ],
+      "actual_ids": [
+        2
+      ],
+      "latency_p50_ms": 0.00343,
+      "latency_p95_ms": 0.003885,
+      "python_peak_alloc_bytes": 888
+    },
+    {
+      "case": "missing_metadata",
+      "strategy": "exact_oracle",
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.5,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 1,
+      "scored_count": 1,
+      "exact_order": true,
+      "expected_ids": [
+        2
+      ],
+      "actual_ids": [
+        2
+      ],
+      "latency_p50_ms": 0.003264,
+      "latency_p95_ms": 0.003818,
+      "python_peak_alloc_bytes": 888
+    },
+    {
+      "case": "duplicate_vectors",
+      "strategy": "global_post_filter",
+      "recall_at_k": 1.0,
+      "precision_at_k": 1.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 2,
+      "scored_count": 2,
+      "exact_order": true,
+      "expected_ids": [
+        1,
+        2
+      ],
+      "actual_ids": [
+        1,
+        2
+      ],
+      "latency_p50_ms": 0.005097,
+      "latency_p95_ms": 0.005628,
+      "python_peak_alloc_bytes": 896
+    },
+    {
+      "case": "duplicate_vectors",
+      "strategy": "adaptive_capped_256",
+      "recall_at_k": 1.0,
+      "precision_at_k": 1.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 2,
+      "scored_count": 2,
+      "exact_order": true,
+      "expected_ids": [
+        1,
+        2
+      ],
+      "actual_ids": [
+        1,
+        2
+      ],
+      "latency_p50_ms": 0.008007,
+      "latency_p95_ms": 0.046971,
+      "python_peak_alloc_bytes": 896
+    },
+    {
+      "case": "duplicate_vectors",
+      "strategy": "allowed_subset",
+      "recall_at_k": 1.0,
+      "precision_at_k": 1.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 2,
+      "scored_count": 2,
+      "exact_order": true,
+      "expected_ids": [
+        1,
+        2
+      ],
+      "actual_ids": [
+        1,
+        2
+      ],
+      "latency_p50_ms": 0.004675,
+      "latency_p95_ms": 0.005299,
+      "python_peak_alloc_bytes": 888
+    },
+    {
+      "case": "duplicate_vectors",
+      "strategy": "exact_oracle",
+      "recall_at_k": 1.0,
+      "precision_at_k": 1.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 2,
+      "scored_count": 2,
+      "exact_order": true,
+      "expected_ids": [
+        1,
+        2
+      ],
+      "actual_ids": [
+        1,
+        2
+      ],
+      "latency_p50_ms": 0.004501,
+      "latency_p95_ms": 0.005101,
+      "python_peak_alloc_bytes": 888
+    },
+    {
+      "case": "equal_distance",
+      "strategy": "global_post_filter",
+      "recall_at_k": 1.0,
+      "precision_at_k": 1.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 2,
+      "scored_count": 2,
+      "exact_order": true,
+      "expected_ids": [
+        1,
+        2
+      ],
+      "actual_ids": [
+        1,
+        2
+      ],
+      "latency_p50_ms": 0.00513,
+      "latency_p95_ms": 0.005491,
+      "python_peak_alloc_bytes": 896
+    },
+    {
+      "case": "equal_distance",
+      "strategy": "adaptive_capped_256",
+      "recall_at_k": 1.0,
+      "precision_at_k": 1.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 2,
+      "scored_count": 2,
+      "exact_order": true,
+      "expected_ids": [
+        1,
+        2
+      ],
+      "actual_ids": [
+        1,
+        2
+      ],
+      "latency_p50_ms": 0.007217,
+      "latency_p95_ms": 0.007904,
+      "python_peak_alloc_bytes": 896
+    },
+    {
+      "case": "equal_distance",
+      "strategy": "allowed_subset",
+      "recall_at_k": 1.0,
+      "precision_at_k": 1.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 2,
+      "scored_count": 2,
+      "exact_order": true,
+      "expected_ids": [
+        1,
+        2
+      ],
+      "actual_ids": [
+        1,
+        2
+      ],
+      "latency_p50_ms": 0.004602,
+      "latency_p95_ms": 0.007341,
+      "python_peak_alloc_bytes": 888
+    },
+    {
+      "case": "equal_distance",
+      "strategy": "exact_oracle",
+      "recall_at_k": 1.0,
+      "precision_at_k": 1.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 2,
+      "scored_count": 2,
+      "exact_order": true,
+      "expected_ids": [
+        1,
+        2
+      ],
+      "actual_ids": [
+        1,
+        2
+      ],
+      "latency_p50_ms": 0.004852,
+      "latency_p95_ms": 0.028866,
+      "python_peak_alloc_bytes": 888
+    },
+    {
+      "case": "empty_scope",
+      "strategy": "global_post_filter",
+      "recall_at_k": null,
+      "precision_at_k": 0.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 1,
+      "scored_count": 1,
+      "exact_order": true,
+      "expected_ids": [],
+      "actual_ids": [],
+      "latency_p50_ms": 0.003157,
+      "latency_p95_ms": 0.003768,
+      "python_peak_alloc_bytes": 896
+    },
+    {
+      "case": "empty_scope",
+      "strategy": "adaptive_capped_256",
+      "recall_at_k": null,
+      "precision_at_k": 0.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 0,
+      "scored_count": 1,
+      "exact_order": true,
+      "expected_ids": [],
+      "actual_ids": [],
+      "latency_p50_ms": 0.00385,
+      "latency_p95_ms": 0.004251,
+      "python_peak_alloc_bytes": 896
+    },
+    {
+      "case": "empty_scope",
+      "strategy": "allowed_subset",
+      "recall_at_k": null,
+      "precision_at_k": 0.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 0,
+      "scored_count": 0,
+      "exact_order": true,
+      "expected_ids": [],
+      "actual_ids": [],
+      "latency_p50_ms": 0.001887,
+      "latency_p95_ms": 0.002426,
+      "python_peak_alloc_bytes": 744
+    },
+    {
+      "case": "empty_scope",
+      "strategy": "exact_oracle",
+      "recall_at_k": null,
+      "precision_at_k": 0.0,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 0,
+      "scored_count": 0,
+      "exact_order": true,
+      "expected_ids": [],
+      "actual_ids": [],
+      "latency_p50_ms": 0.001795,
+      "latency_p95_ms": 0.002221,
+      "python_peak_alloc_bytes": 744
+    },
+    {
+      "case": "source_alias",
+      "strategy": "global_post_filter",
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.5,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 1,
+      "scored_count": 1,
+      "exact_order": true,
+      "expected_ids": [
+        1
+      ],
+      "actual_ids": [
+        1
+      ],
+      "latency_p50_ms": 0.005553,
+      "latency_p95_ms": 0.00617,
+      "python_peak_alloc_bytes": 934
+    },
+    {
+      "case": "source_alias",
+      "strategy": "adaptive_capped_256",
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.5,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 1,
+      "scored_count": 1,
+      "exact_order": true,
+      "expected_ids": [
+        1
+      ],
+      "actual_ids": [
+        1
+      ],
+      "latency_p50_ms": 0.009023,
+      "latency_p95_ms": 0.009547,
+      "python_peak_alloc_bytes": 934
+    },
+    {
+      "case": "source_alias",
+      "strategy": "allowed_subset",
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.5,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 1,
+      "scored_count": 1,
+      "exact_order": true,
+      "expected_ids": [
+        1
+      ],
+      "actual_ids": [
+        1
+      ],
+      "latency_p50_ms": 0.005313,
+      "latency_p95_ms": 0.006253,
+      "python_peak_alloc_bytes": 912
+    },
+    {
+      "case": "source_alias",
+      "strategy": "exact_oracle",
+      "recall_at_k": 1.0,
+      "precision_at_k": 0.5,
+      "scope_violations": 0,
+      "duplicate_results": 0,
+      "snapshot_match": true,
+      "candidate_count": 1,
+      "scored_count": 1,
+      "exact_order": true,
+      "expected_ids": [
+        1
+      ],
+      "actual_ids": [
+        1
+      ],
+      "latency_p50_ms": 0.005446,
+      "latency_p95_ms": 0.07251,
+      "python_peak_alloc_bytes": 912
+    }
+  ],
+  "limitations": [
+    "Exhaustive Python scorer, not FAISS latency or RSS.",
+    "Subset and oracle share a scorer; FAISS cross-check is in tests.",
+    "Concurrent snapshot replacement is tested separately."
+  ]
+}

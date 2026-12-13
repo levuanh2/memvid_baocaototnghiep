@@ -226,6 +226,7 @@ def _runner_fixture(tmp_path, monkeypatch, auth_env="false"):
         "crag: {enabled: false}", "memory_tree: {enabled: false}",
         "cache: {semantic_answer: false, retrieval: false}", "hitl: {enabled: false}",
     ]), encoding="utf-8")
+    monkeypatch.setattr(runner, "run", runner._run_worker)  # injected in-process worker fixture
     monkeypatch.setattr(runner, "check_preflight", lambda *a, **k: {"ok": True})
     monkeypatch.setattr(reproducibility, "run_manifest", lambda **k: {"config": k["config"]})
     real = graph_adapter.GraphEvaluationAdapter
