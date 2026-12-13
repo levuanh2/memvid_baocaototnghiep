@@ -16,6 +16,7 @@ from langgraph.graph import END, StateGraph
 from app.graphs.logger import _Timer, ctx_submit, log_node_event
 from app.graphs import local_trace as _local_trace
 from app.graphs.rag_adapters import HybridRetrieverAdapter, LegacyRerankerAdapter, LegacyMemoryAnswer
+from app.graphs import evidence_parity as _evidence_parity
 from app.domains.auth import query_scope as _query_scope
 from app.graphs.sqlite_checkpointer import sqlite_saver_from_path
 from app.graphs.state import QueryState
@@ -1265,24 +1266,45 @@ def build_query_graph(
             return fn(state)
         return _local_trace.wrap_node(ten, _chay) if _trace_on else _chay
 
-    def _project_after(fn: Callable[[dict], dict], adapter: Any) -> Callable[[dict], dict]:
+    def _project_after(fn: Callable[[dict], dict], adapter: Any,
+                       parity_stage: str | None = None) -> Callable[[dict], dict]:
         def _run(state: dict) -> dict:
             out = fn(state)
             # Project the merged state, so a node returning a partial update still has
             # authorized_scope and rerank_status (review agy Nit-1).
-            patch = adapter.project({**state, **out})
-            return {**out, **patch} if patch is not None else out
+            merged = {**state, **out}
+            patch = adapter.project(merged)
+            if patch is None:
+                return out
+            if parity_stage is not None and _evidence_parity.enabled():
+                # PR-R3-05 shadow consumer: derive this stage's set from the PREVIOUS set
+                # (`state`), check it against the legacy lists. Legacy keys never change.
+                patch = _evidence_parity.run_stage(parity_stage, state, {**merged, **patch})
+            return {**out, **patch}
+        return _run
+
+    def _parity_after(fn: Callable[[dict], dict], stage: str) -> Callable[[dict], dict]:
+        """For nodes with no PR-3 projection (GradeDocuments, ContextBuilder, Finalize).
+        Off, or without an evidence_set key in state: the node output, unchanged."""
+        def _run(state: dict) -> dict:
+            out = fn(state)
+            if not _evidence_parity.enabled() or "evidence_set" not in state:
+                return out
+            if out.get("error") or out.get("cancelled"):
+                return out
+            merged = {**state, **out}
+            return {**out, **_evidence_parity.run_stage(stage, state, merged)}
         return _run
 
     g.add_node("CheckSources", _boc_huy("CheckSources", check_sources_node))
     g.add_node("CacheLookup", _boc_huy("CacheLookup", cache_lookup_node))
-    g.add_node("RetrieveMemory", _boc_huy("RetrieveMemory", _project_after(retrieve_memory_node, LegacyMemoryAnswer)))
-    g.add_node("RetrieveFAISS", _boc_huy("RetrieveFAISS", _project_after(retrieve_faiss_node, HybridRetrieverAdapter)))
-    g.add_node("ContextBuilder", _boc_huy("ContextBuilder", context_builder_node))
+    g.add_node("RetrieveMemory", _boc_huy("RetrieveMemory", _project_after(retrieve_memory_node, LegacyMemoryAnswer, "construction")))
+    g.add_node("RetrieveFAISS", _boc_huy("RetrieveFAISS", _project_after(retrieve_faiss_node, HybridRetrieverAdapter, "construction")))
+    g.add_node("ContextBuilder", _boc_huy("ContextBuilder", _parity_after(context_builder_node, "context")))
     g.add_node("GenerateAnswer", _boc_huy("GenerateAnswer", generate_answer_node))
     g.add_node("Evaluate", _boc_huy("Evaluate", evaluate_node))
     g.add_node("FeedbackLoop", _boc_huy("FeedbackLoop", feedback_loop_node))
-    g.add_node("Finalize", _boc_huy("Finalize", finalize_node))
+    g.add_node("Finalize", _boc_huy("Finalize", _parity_after(finalize_node, "serialization")))
     g.add_node("ErrorHandler", _boc_huy("ErrorHandler", error_handler_node))
     if hitl_on:
         g.add_node("ReviewGate", _boc_huy("ReviewGate", review_gate_node))
@@ -1322,7 +1344,7 @@ def build_query_graph(
         )
 
     if RERANK_ENABLED:
-        g.add_node("RerankDocuments", _boc_huy("RerankDocuments", _project_after(rerank_documents_node, LegacyRerankerAdapter)))
+        g.add_node("RerankDocuments", _boc_huy("RerankDocuments", _project_after(rerank_documents_node, LegacyRerankerAdapter, "rerank")))
         nxt = post_retrieve_chain[post_retrieve_chain.index("RerankDocuments") + 1]
         g.add_conditional_edges(
             "RerankDocuments",
@@ -1330,7 +1352,7 @@ def build_query_graph(
             {"ErrorHandler": "ErrorHandler", "Continue": nxt},
         )
     if NLI_ENABLED:
-        g.add_node("VerifyContext", _boc_huy("VerifyContext", _project_after(verify_context_node, LegacyRerankerAdapter)))
+        g.add_node("VerifyContext", _boc_huy("VerifyContext", _project_after(verify_context_node, LegacyRerankerAdapter, "filter")))
         nxt = post_retrieve_chain[post_retrieve_chain.index("VerifyContext") + 1]
         g.add_conditional_edges(
             "VerifyContext",
@@ -1346,7 +1368,7 @@ def build_query_graph(
         {"ErrorHandler": "ErrorHandler", "Continue": "GenerateAnswer"},
     )
     if CRAG_ENABLED:
-        g.add_node("GradeDocuments", _boc_huy("GradeDocuments", grade_documents_node))
+        g.add_node("GradeDocuments", _boc_huy("GradeDocuments", _parity_after(grade_documents_node, "grade")))
         g.add_node("RewriteQuery", _boc_huy("RewriteQuery", rewrite_query_node))
         g.add_node("CRAGFallback", _boc_huy("CRAGFallback", crag_fallback_node))
         g.add_conditional_edges(

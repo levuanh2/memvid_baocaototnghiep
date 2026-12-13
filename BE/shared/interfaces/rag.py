@@ -15,6 +15,14 @@ from shared.source_id import canonical_source_stem
 
 _TRUSTED = object()
 _RERANK_STATUSES = frozenset({"applied", "skipped", "fallback", "failed"})
+_ITEM_KEYS = frozenset({"chunk_id", "source_stem", "text", "retrieval_score", "rerank_score",
+                        "legacy_embedding_id", "rank"})
+_SET_KEYS = frozenset({"scope", "items", "stage", "rerank_status"})
+
+
+def _check_index_version(value: Any) -> None:
+    if value is not None and (not isinstance(value, str) or not value.strip()):
+        raise ValueError("index_version must be a non-empty string or None")
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,6 +126,9 @@ class EvidenceItem:
     rerank_score: float | None
     legacy_embedding_id: int | None
     rank: int
+    # Vector index version the legacy_embedding_id was read from (PR-R3-05). A FAISS row
+    # id is not durable across rebuilds, so it means nothing without this. None = unknown.
+    index_version: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.chunk_id, str) or not self.chunk_id.strip():
@@ -141,15 +152,33 @@ class EvidenceItem:
             raise ValueError("legacy_embedding_id must be a non-negative int or None")
         if type(self.rank) is not int or self.rank < 0:
             raise ValueError("rank must be a non-negative int")
+        _check_index_version(self.index_version)
 
     def __reduce__(self):
         return (EvidenceItem, (self.chunk_id, self.source_stem, self.text, self.retrieval_score,
-                               self.rerank_score, self.legacy_embedding_id, self.rank))
+                               self.rerank_score, self.legacy_embedding_id, self.rank,
+                               self.index_version))
 
     def to_dict(self) -> dict[str, str | float | int | None]:
-        return {"chunk_id": self.chunk_id, "source_stem": self.source_stem, "text": self.text,
-                "retrieval_score": self.retrieval_score, "rerank_score": self.rerank_score,
-                "legacy_embedding_id": self.legacy_embedding_id, "rank": self.rank}
+        out: dict[str, str | float | int | None] = {
+            "chunk_id": self.chunk_id, "source_stem": self.source_stem, "text": self.text,
+            "retrieval_score": self.retrieval_score, "rerank_score": self.rerank_score,
+            "legacy_embedding_id": self.legacy_embedding_id, "rank": self.rank}
+        if self.index_version is not None:
+            # Omitted when unknown, so dicts written before PR-R3-05 stay byte-identical.
+            out["index_version"] = self.index_version
+        return out
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> EvidenceItem:
+        if not isinstance(data, Mapping):
+            raise TypeError("evidence item must be a mapping")
+        keys = set(data)
+        if not _ITEM_KEYS <= keys or keys - _ITEM_KEYS - {"index_version"}:
+            raise ValueError("evidence item has missing or unexpected fields")
+        return cls(data["chunk_id"], data["source_stem"], data["text"], data["retrieval_score"],
+                   data["rerank_score"], data["legacy_embedding_id"], data["rank"],
+                   data.get("index_version"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,6 +187,8 @@ class EvidenceSet:
     items: tuple[EvidenceItem, ...]
     stage: str
     rerank_status: str | None
+    # Live vector index version when the set was built (PR-R3-05); None = unknown/old.
+    index_version: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.scope, AuthorizedScope):
@@ -168,6 +199,7 @@ class EvidenceSet:
             raise ValueError("stage must be non-empty")
         if self.rerank_status is not None and self.rerank_status not in _RERANK_STATUSES:
             raise ValueError("unknown rerank_status")
+        _check_index_version(self.index_version)
         ids: set[str] = set()
         legacy_ids: set[int] = set()
         scored_count = 0
@@ -184,6 +216,9 @@ class EvidenceSet:
             if item.rerank_score is not None and self.rerank_status != "applied":
                 raise ValueError("rerank scores require applied status")
             scored_count += item.rerank_score is not None
+            if (item.index_version is not None and self.index_version is not None
+                    and item.index_version != self.index_version):
+                raise ValueError("evidence items come from a different index version")
         if 0 < scored_count < len(self.items):
             raise ValueError("rerank scores must cover all items or none")
         if self.rerank_status == "applied" and self.items and scored_count == 0:
@@ -192,7 +227,8 @@ class EvidenceSet:
             raise ValueError("applied rerank requires scores on every item")
 
     def __reduce__(self):
-        return (EvidenceSet, (self.scope, self.items, self.stage, self.rerank_status))
+        return (EvidenceSet, (self.scope, self.items, self.stage, self.rerank_status,
+                              self.index_version))
 
     def _indices(self, new_order: Sequence[int]) -> None:
         if not isinstance(new_order, (list, tuple)):
@@ -209,7 +245,7 @@ class EvidenceSet:
         self._indices(new_order)
         items = tuple(replace(self.items[index], rank=rank)
                       for rank, index in enumerate(new_order, 1))
-        return EvidenceSet(self.scope, items, self.stage, self.rerank_status)
+        return EvidenceSet(self.scope, items, self.stage, self.rerank_status, self.index_version)
 
     def then_rerank(self, new_order: Sequence[int], scores: Sequence[float] | None,
                     status: str) -> EvidenceSet:
@@ -226,11 +262,31 @@ class EvidenceSet:
         items = tuple(replace(self.items[index], rank=rank,
                               rerank_score=scores[rank - 1] if scores is not None else None)
                       for rank, index in enumerate(new_order, 1))
-        return EvidenceSet(self.scope, items, "rerank", status)
+        return EvidenceSet(self.scope, items, "rerank", status, self.index_version)
 
     def to_dict(self) -> dict[str, Any]:
-        return {"scope": self.scope.to_dict(), "items": [x.to_dict() for x in self.items],
-                "stage": self.stage, "rerank_status": self.rerank_status}
+        out = {"scope": self.scope.to_dict(), "items": [x.to_dict() for x in self.items],
+               "stage": self.stage, "rerank_status": self.rerank_status}
+        if self.index_version is not None:
+            # Omitted when unknown, so dicts written before PR-R3-05 stay byte-identical.
+            out["index_version"] = self.index_version
+        return out
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> EvidenceSet:
+        """Strict inverse of to_dict for trusted traces and checkpoints. The scope is
+        revalidated by AuthorizedScope.from_json; this never grants access. A dict without
+        index_version (written before PR-R3-05) loads with index_version=None."""
+        if not isinstance(data, Mapping):
+            raise TypeError("evidence set must be a mapping")
+        keys = set(data)
+        if not _SET_KEYS <= keys or keys - _SET_KEYS - {"index_version"}:
+            raise ValueError("evidence set has missing or unexpected fields")
+        if not isinstance(data["items"], list):
+            raise ValueError("evidence items must be a JSON list")
+        scope = AuthorizedScope.from_json(data["scope"])
+        items = tuple(EvidenceItem.from_dict(item) for item in data["items"])
+        return cls(scope, items, data["stage"], data["rerank_status"], data.get("index_version"))
 
     def to_legacy_lists(self) -> dict[str, Any]:
         """Project into the graph's existing keys; sources are unique first appearances."""
