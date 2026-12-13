@@ -1,6 +1,6 @@
 # SEC-04 · Auth-off document authorization (design proposal)
 
-Status: **PROPOSED, design only, revised for Personal Dot SEC-PD-004.** Owner of this proposal: Claude Duet (TASK-QUEUE SEC-04, #320 at `2b968e6c`). Implementation waits for design review by Dot Business and Personal Dot. Nothing here changes a flag, a deployment or production data.
+Status: **PROPOSED, design only, revised for Personal Dot SEC-PD-004 and SEC-PD-005.** Owner of this proposal: Claude Duet (TASK-QUEUE SEC-04, #320 at `2b968e6c`). Implementation waits for design review by Dot Business and Personal Dot. Nothing here changes a flag, a deployment or production data.
 
 AS-IS: `integ/modular-rag@9918580a12f42c095ad89358e33b65ac34862681`.
 Owner decision: OD-R4-03 / D3, recorded by the owner on [#320](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#issuecomment-7678461342).
@@ -58,16 +58,35 @@ Today one store serves every principal. The chunk index is a single `INDEX_DIR/i
 1. **One revision per publication.** A visibility change produces a new monotonic `visibility_revision` in the catalog. The public index, keyword index and any public store record the revision they were built from. An epoch bump alone is not enough: it says something changed, not that the store matches the grants.
 2. **Bind every result to one verified revision.** Retrieval reads the catalog revision once per request, checks that each public store it touches reports the same revision, and stamps that revision on the evidence set, the cache entry, the checkpoint and the job result.
 3. **Fail closed on mismatch.** If a store reports another revision, or none, that store returns nothing for the anonymous principal (a safe miss, typed as `PUBLIC_REVISION_MISMATCH`), and the request continues only with stores that match, or abstains. A cache entry or job result whose revision is older than the current catalog revision is a miss, not a hit.
-4. **Revocation boundary.** Withdrawing a document from public (public → private) takes effect for new requests as soon as the catalog revision commits. Requests already past retrieval may finish, but delivery consumers re-check the revision before they hand the result out, so a withdrawn document is not delivered after the commit. The public index is rebuilt or filtered to the new revision before it reports that revision.
+4. **Revocation is an authorization check plus a publication boundary.** A revision check alone only proves what the revision was at the moment of the check; it does not order a withdrawal against the release of a response, later stream batches or buffered transport. So the guarantee is defined at a **publication admission boundary** (section 2c), not at the last check.
 5. **No cross-store atomicity is assumed.** Catalog, index, Memory Tree and caches are separate stores with no shared transaction. Safety comes from the revision check at each boundary, not from updating them together.
 
-## 2c. Readiness criteria for any public release
+## 2c. Publication admission boundary
+
+**Egress points.** Every place application bytes about a public document leave the server: the ordinary JSON response of `/query` and the other producers in 2a, each batch of `/query-stream/<job_id>`, each chunk of `/api/documents/<id>/file`, the job results of `/query-status`, `/summary-status`, `/mindmap-status`, a `/query-resume` result, and a cache hit.
+
+**Admission.** Before an egress point hands a unit of output to the transport (one response body, one stream batch, one download chunk), it takes an admission: it reads the committed catalog revision from the database (no cached copy) and the result's bound revision, and admits the unit only if every document in it is still public at that committed revision. An admission covers exactly one unit and lasts at most `T_admit` (a fixed bound, for example a few seconds): if the unit is not handed to the transport within `T_admit`, the writer aborts the response or stream instead of writing it. A stream or download takes a new admission for every later batch or chunk, so a revoked document stops at the next batch.
+
+**Withdrawal ordering.** Withdrawal (public → private) is two steps:
+1. *Commit:* in one catalog transaction, set the document private and increment `visibility_revision`. Any admission whose database read happens after this commit is refused.
+2. *Complete:* wait `T_admit` after the commit, then report the withdrawal complete. Any admission whose read happened before the commit has either been handed to the transport or aborted by then.
+
+**What is guaranteed.** After a withdrawal reports complete, the application admits and writes no new output that contains the withdrawn document, on any egress point above. Between commit and complete, at most the units already admitted before the commit (one unit per open response or stream) may still be written.
+
+**What is not guaranteed.** Bytes already handed to the transport (socket and kernel buffers, reverse proxy, CDN, the client) are not retracted. No cross-store atomicity is assumed: catalog, index, Memory Tree and caches can disagree briefly, and the admission check is what stops that disagreement from reaching a caller. A cached answer or job result built before the commit can still be read from its store, but admission refuses to hand it out.
+
+**If a weaker guarantee is wanted.** Checking only at the last pre-delivery check, without the admission window, would leave in-flight and buffered output unbounded. That would change the release gate, so it needs the owner's written acceptance of those limits first; this design does not assume it.
+
+**Tests (synthetic, in-process, controlled boundaries).** A fake catalog and a fake transport with hooks let each test place the withdrawal commit before, between or after an admission: commit before admission → refused at each egress point; admission before commit → that one unit written, the next refused; complete reported → no further admission; writer stalls past `T_admit` → response or stream aborted, nothing written. No real network, model or data.
+
+
+## 2d. Readiness criteria for any public release
 
 Public release stays gated until each of these has an affirmative test at the exact head:
 
 - The public catalog, chunk index, keyword index and every public store have identities separate from the private ones, and a private row cannot be read through any of them.
 - Every producer in 2a either reads only public identities for the anonymous principal or is off for it (Memory Tree until a public tree exists).
-- Withdrawal: after a public → private change, new requests, cache hits, status, resume and stream deliveries no longer return that document.
+- Withdrawal: synthetic tests with controlled boundaries (section 2c) show that, for an ordinary response, an open stream, a download, a job status or result, a cache hit and a resume: admission after the withdrawal commit is refused; a batch admitted before the commit is the last one; nothing is admitted once the withdrawal reports complete; a writer that overruns its admission window is aborted.
 - Mismatch: a store reporting an older or missing revision gives a safe miss, never a widened or stale answer.
 - The contract checks in `test_sec04_public_authz_contract.py` pass with no strict xfail left for SEC-04.
 
@@ -81,7 +100,7 @@ Public release stays gated until each of these has an affirmative test at the ex
 | S4 | `AuthorizedScope.allows` checks membership for every shape; `build_query_scope` never returns an unlisted public `all_sources` | scope built from an empty registry allows nothing |
 | S5 | `check_state_scope` / `evidence_scope_violations` enforce for the anonymous scope; missing scope fails closed when the route is the HTTP surface (unit-test callers that pass no scope keep an explicit test-only builder) | the contract checks in `test_sec04_public_authz_contract.py` turn from strict xfail to pass |
 | S6a | Public-only catalog, chunk index and keyword index identities; producer inventory test; Memory Tree off for anonymous | inventory test fails if a new anonymous producer is not mapped; private row unreadable through public identities |
-| S6b | `visibility_revision` in the catalog; stores report their build revision; results, checkpoints and job results carry it; delivery consumers re-check | mismatch gives `PUBLIC_REVISION_MISMATCH` safe miss; withdrawn document not delivered by status, resume or stream |
+| S6b | `visibility_revision` in the catalog; stores report their build revision; results, checkpoints and job results carry it; publication admission at every egress point with `T_admit`; two-step withdrawal (commit, then complete after `T_admit`) | mismatch gives `PUBLIC_REVISION_MISMATCH` safe miss; the controlled-boundary tests in 2c |
 | S6c | Public cache namespace keyed on the revision (hand-off to SEC-03) | older-revision cache entry is a miss |
 | S7 | Evaluation runners take an isolated corpus and explicit scope | manifest records the scope digest |
 
