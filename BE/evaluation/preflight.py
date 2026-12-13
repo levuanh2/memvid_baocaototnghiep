@@ -11,7 +11,14 @@ from typing import Callable, Mapping
 from urllib.parse import urljoin
 from urllib.request import urlopen
 
-from evaluation.dataset import load_jsonl, validate_dataset
+from app.log_privacy import exception_kind
+from evaluation.dataset import (
+    V2_SCOPE_BLOCKED_REASON,
+    V2EvaluationScopeError,
+    load_jsonl,
+    require_benchmarkable_v2_scope,
+    validate_dataset,
+)
 from evaluation.reproducibility import sha256_path
 
 
@@ -46,7 +53,7 @@ def _ollama_models(host: str) -> set[str]:
             body = json.load(response)
         return {str(model.get("name")) for model in body.get("models", []) if isinstance(model, dict)}
     except Exception as exc:
-        raise PreflightError("NOT_RUN", f"local Ollama is unavailable at {host}: {type(exc).__name__}") from exc
+        raise PreflightError("NOT_RUN", f"local Ollama is unavailable: {exception_kind(exc)}") from None
 
 
 def check_provider(env: Mapping[str, str], *, generator_model: str | None,
@@ -77,12 +84,12 @@ def check_provider(env: Mapping[str, str], *, generator_model: str | None,
     if provider != "ollama" and not allow_paid_provider:
         raise PreflightError("NOT_RUN", f"paid provider {provider} refused; pass --allow-paid-provider explicitly")
     if generator_model and configured_model and generator_model != str(configured_model):
-        raise PreflightError("INVALID", f"generator model mismatch: config={generator_model}, provider={configured_model}")
+        raise PreflightError("INVALID", "generator model mismatch between config and provider")
     if provider == "ollama":
         host = keys["OLLAMA_HOST"] or "http://localhost:11434"
         available = (local_models or _ollama_models)(host)
         if not generator_model or generator_model not in available:
-            raise PreflightError("NOT_RUN", f"Ollama model unavailable: {generator_model or '<unset>'}")
+            raise PreflightError("NOT_RUN", "required Ollama model unavailable")
     return {"provider": provider, "generator_model": generator_model or configured_model}
 
 
@@ -151,7 +158,7 @@ def check_index_identity(index_dir: Path, dataset_manifest: dict, cfg: dict,
         raise PreflightError("INVALID", "embedding identity differs from frozen index representation")
     for name, digest in (manifest.get("files") or {}).items():
         if not digest or sha256_path(root / name) != digest:
-            raise PreflightError("INVALID", f"index artifact hash mismatch: {name}")
+            raise PreflightError("INVALID", "index artifact hash mismatch")
     meta_path = root / "index.json"
     if meta_path.is_file():
         meta = json.loads(meta_path.read_text(encoding="utf-8")).get("__meta__")
@@ -178,7 +185,7 @@ def check_local_models(cfg: dict, identity: dict, *, probe: Callable[[str], bool
         required.append(cfg["nli"].get("model") or os.getenv("NLI_MODEL"))
     missing = [model for model in required if not model or not probe(str(model))]
     if missing:
-        raise PreflightError("NOT_RUN", "local HF model unavailable in cache: " + ", ".join(str(m) for m in missing))
+        raise PreflightError("NOT_RUN", f"local HF model unavailable in cache (count={len(missing)})")
 
 
 def check_preflight(cfg: dict, dataset_dir: Path, index_dir: Path, *,
@@ -188,18 +195,21 @@ def check_preflight(cfg: dict, dataset_dir: Path, index_dir: Path, *,
     try:
         manifest = check_dataset_hashes(dataset_dir)
     except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
-        raise PreflightError("INVALID", f"frozen dataset manifest unreadable: {type(exc).__name__}") from exc
+        raise PreflightError("INVALID", f"frozen dataset manifest unreadable: {exception_kind(exc)}") from None
     try:
         validate_dataset(dataset_dir)
+        require_benchmarkable_v2_scope(Path(dataset_dir), manifest, split=cfg.get("split", "test"))
+    except V2EvaluationScopeError:
+        raise PreflightError("INVALID", V2_SCOPE_BLOCKED_REASON) from None
     except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
-        raise PreflightError("INVALID", f"dataset validation failed: {type(exc).__name__}") from exc
+        raise PreflightError("INVALID", f"dataset validation failed: {exception_kind(exc)}") from None
     index_path = Path(index_dir) / "evaluation_index_manifest.json"
     if not index_path.is_file():
         raise PreflightError("INVALID", "frozen representation index manifest is missing")
     try:
         rep = json.loads(index_path.read_text(encoding="utf-8")).get("representation") or {}
     except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
-        raise PreflightError("INVALID", f"index manifest unreadable: {type(exc).__name__}") from exc
+        raise PreflightError("INVALID", f"index manifest unreadable: {exception_kind(exc)}") from None
     identity = {"embedding_provider": "local", "embedding_model_name": rep.get("embedding_model")}
     check_local_models(cfg, identity)
     # Production imports load BE/.env (override=False). Load it NOW, then check providers,
