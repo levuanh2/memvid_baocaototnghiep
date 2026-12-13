@@ -1,0 +1,252 @@
+"""Offline Round 4 routing experiment. This module is not used by serving."""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import unicodedata
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
+from enum import StrEnum
+from time import perf_counter
+from typing import TypeVar
+
+ROUTER_VERSION = "r4-shadow-v0"
+
+_PATTERNS = {
+    key: re.compile(r"\b(?:" + phrase + r")\b")
+    for key, phrase in {
+        "summary": r"tom tat|tom luoc|tong quan|y chinh|summari[sz]e|summary|overview",
+        "definition": r"la gi|dinh nghia|khai niem|define|what (?:is|are)",
+        "factoid": r"o dau|khi nao|nam nao|nguoi nao|which|who|where|when",
+        "explanation": r"vi sao|tai sao|giai thich|nhu the nao|co che|why|explain|how",
+        "comparison": r"so sanh|khac nhau|giong nhau|phan biet|compare|versus|vs|difference",
+        "numerical": r"bao nhieu|may phan tram|ti le|ty le|so luong|how (?:many|much)|percentage",
+        "followup": r"^(?:(?:the (?:thi|con|neu)|vay|con|and|what about|how about)\b)|(?:no|dieu do|cai do|it|that) thi sao",
+        "source": r"tai lieu|van ban|bai bao|bao cao|tep|file|document|paper|report|phan|chuong|muc|chapter|section|doan van|passage",
+        "negated": r"dung|khong (?:can|duoc|muon|phai|tom tat|tom luoc|giai thich|so sanh)|do not|don t|not (?:summari[sz]e|explain|compare)|without",
+        "multiple_sources": r"ca hai tai lieu|hai tai lieu|nhieu tai lieu|cac tai lieu|tat ca tai lieu|nhieu nguon|cac nguon|both (?:files|documents|sources)|multiple (?:files|documents|sources)|all (?:files|documents|sources)",
+        "explicit_ambiguity": r"khong ro|khong chac|nao do|something|not sure",
+        "additional_request": r"dong thoi|sau do|ngoai ra|va cho biet|va phan tich|also|then|as well as|and tell me",
+    }.items()
+}
+_INDEXED_REFERENCE = re.compile(
+    r"\b(chuong|muc|phan|bai|tai lieu|nguon|file|tep|chapter|section|"
+    r"document|source)\s+([0-9]+|[a-z])\b(?:\s+(?:va|voi|and|vs|versus)\s+([0-9]+|[a-z])\b)?"
+)
+_VIETNAMESE_WHO = re.compile(r"\b(?:ai|Ai)\b")
+_REFERENCE_KINDS = {
+    "chapter": "chuong", "section": "muc", "document": "tai lieu", "source": "nguon",
+    "file": "tep",
+}
+_QUESTION_MARKS = re.compile(r"\?+")
+
+
+class Intent(StrEnum):
+    SUMMARY = "summary"
+    DEFINITION = "definition"
+    FACTOID = "factoid"
+    EXPLANATION = "explanation"
+    COMPARISON = "comparison"
+    NUMERICAL = "numerical"
+    UNKNOWN = "unknown"
+
+
+class EvidenceState(StrEnum):
+    """A trusted fixture outcome, not a classification inferred from words."""
+
+    NOT_ASSESSED = "not_assessed"
+    AVAILABLE = "available"
+    EMPTY = "empty"
+
+
+@dataclass(frozen=True)
+class QueryFeatures:
+    intent: Intent
+    token_count: int
+    has_number: bool
+    followup: bool
+    rewrite_resolved: bool
+    ambiguous: bool
+    negated: bool
+    multi_intent: bool
+    entity_signal_count: int
+    multiple_sources: bool
+    source_reference: bool
+
+
+@dataclass(frozen=True)
+class RouteDecision:
+    pipeline_id: str
+    pipeline_version: str
+    route_reason: str
+    intent: Intent
+    required_evidence: str
+    fallback_policy: str
+
+
+@dataclass(frozen=True)
+class ShadowTrace:
+    would_route: str
+    actual_route: str
+    route_reason: str
+    router_version: str
+    elapsed_ms: float
+
+
+_T = TypeVar("_T")
+
+
+def _fold(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text.casefold()).replace("đ", "d")
+    chars = (c for c in decomposed if not unicodedata.category(c).startswith("M"))
+    return " ".join("".join(c if c.isalnum() else " " for c in chars).split())
+
+
+def _matched(name: str, text: str) -> bool:
+    return bool(_PATTERNS[name].search(text))
+
+
+def _refs(text: str) -> int:
+    # Conservative lower-bound signal, not general NER.
+    references = set()
+    for kind, first, second in _INDEXED_REFERENCE.findall(text):
+        canonical_kind = _REFERENCE_KINDS.get(kind, kind)
+        references.update((canonical_kind, value) for value in (first, second) if value)
+    return len(references)
+
+
+def _intent_signals(normalized: str, original: str) -> set[Intent]:
+    signals = {intent for intent in Intent if intent != Intent.UNKNOWN and _matched(intent, normalized)}
+    # Keep the uppercase acronym AI distinct from Vietnamese "ai" (who).
+    if _VIETNAMESE_WHO.search(unicodedata.normalize("NFKC", original)):
+        signals.add(Intent.FACTOID)
+    return signals
+
+
+def extract_features(query: str, *, rewritten_query: str | None = None) -> QueryFeatures:
+    """Use an existing rewrite only for follow-ups; never call a rewriting model."""
+    original = _fold(query)
+    followup = _matched("followup", original)
+    rewrite = _fold(rewritten_query or "")
+    resolved = followup and bool(rewrite and rewrite != original and not _matched("followup", rewrite))
+    effective = rewrite if resolved else original
+    signals = _intent_signals(effective, (rewritten_query or "") if resolved else query)
+    if resolved:
+        signals.update(_intent_signals(original, query))
+    # Numerical phrases are more specific than a co-occurring generic factoid.
+    if Intent.NUMERICAL in signals:
+        signals.discard(Intent.FACTOID)
+        # "How many/much" is numerical rather than explanatory.
+        if not re.search(r"\b(why|explain|vi sao|tai sao|giai thich|nhu the nao|co che)\b", effective):
+            signals.discard(Intent.EXPLANATION)
+    ordering = (
+        Intent.COMPARISON, Intent.SUMMARY, Intent.DEFINITION,
+        Intent.NUMERICAL, Intent.EXPLANATION, Intent.FACTOID,
+    )
+    intent = next((value for value in ordering if value in signals), Intent.UNKNOWN)
+    token_count = len(effective.split())
+    composite = len(signals) > 1 or any(
+        _matched("additional_request", text) for text in (original, effective)
+    ) or len(_QUESTION_MARKS.findall(unicodedata.normalize("NFKC", query))) > 1
+    return QueryFeatures(
+        intent=intent,
+        token_count=token_count,
+        has_number=any(c.isdecimal() for c in effective),
+        followup=followup,
+        rewrite_resolved=resolved,
+        ambiguous=token_count < 2 or _matched("explicit_ambiguity", effective) or (followup and not resolved),
+        negated=any(_matched("negated", text) for text in (original, effective)),
+        multi_intent=composite,
+        entity_signal_count=max(_refs(original), _refs(effective)),
+        multiple_sources=any(_matched("multiple_sources", text) for text in (original, effective)),
+        source_reference=_matched("source", effective),
+    )
+
+
+def _decision(pipeline: str, reason: str, intent: Intent) -> RouteDecision:
+    evidence, fallback = {
+        "A": ("legacy_contract", "legacy_unchanged"),
+        "B": ("scoped_text_passages", "legacy_on_unassessed_or_error"),
+        "D": ("scoped_hierarchy_with_linked_passages", "fast_factual_on_hierarchy_miss"),
+        "G": ("trusted_scoped_retrieval_empty", "legacy_when_evidence_is_unassessed"),
+    }[pipeline]
+    return RouteDecision(pipeline, "v0", reason, intent, evidence, fallback)
+
+
+def choose_route(
+    features: QueryFeatures,
+    *,
+    selected_source_count: int,
+    evidence_state: EvidenceState = EvidenceState.NOT_ASSESSED,
+) -> RouteDecision:
+    """Decide with existing scope cardinality, without creating or changing scope."""
+    if type(selected_source_count) is not int or selected_source_count < 0:
+        raise ValueError("selected_source_count must be a non-negative integer")
+    if not isinstance(evidence_state, EvidenceState):
+        raise TypeError("evidence_state must be a trusted EvidenceState")
+    intent = features.intent
+    if selected_source_count and evidence_state == EvidenceState.EMPTY:
+        return _decision("G", "scoped_retrieval_empty", intent)
+    if features.negated or features.ambiguous or not selected_source_count:
+        return _decision("A", "ambiguous_or_unsupported_context", intent)
+    if intent == Intent.COMPARISON or features.multi_intent or features.multiple_sources or features.entity_signal_count > 1:
+        return _decision("A", "complex_request", intent)
+    if intent == Intent.SUMMARY and features.source_reference and selected_source_count == 1:
+        return _decision("D", "single_source_summary", intent)
+    if intent in {Intent.DEFINITION, Intent.FACTOID, Intent.NUMERICAL} and selected_source_count == 1:
+        return _decision("B", "single_source_factual", intent)
+    return _decision("A", "legacy_default", intent)
+
+
+def run_shadow(
+    legacy: Callable[[], _T],
+    *,
+    query: str,
+    selected_source_count: int,
+    rewritten_query: str | None = None,
+    evidence_state: EvidenceState = EvidenceState.NOT_ASSESSED,
+) -> tuple[_T, ShadowTrace]:
+    """Execute only legacy, once. Do not include query, scope IDs, or answer in trace."""
+    started = perf_counter()
+    try:
+        choice = choose_route(
+            extract_features(query, rewritten_query=rewritten_query),
+            selected_source_count=selected_source_count,
+            evidence_state=evidence_state,
+        )
+    except (TypeError, ValueError, AttributeError):
+        choice = _decision("A", "invalid_shadow_input", Intent.UNKNOWN)
+    except Exception:  # A shadow-only fault must never affect the legacy callback.
+        choice = _decision("A", "shadow_classifier_error", Intent.UNKNOWN)
+    trace = ShadowTrace(
+        would_route=choice.pipeline_id,
+        actual_route="A",
+        route_reason=choice.route_reason,
+        router_version=ROUTER_VERSION,
+        elapsed_ms=(perf_counter() - started) * 1000,
+    )
+    return legacy(), trace
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Offline fixture-only shadow router (no provider calls).")
+    parser.add_argument("query")
+    parser.add_argument("--rewritten-query")
+    parser.add_argument("--source-count", type=int, required=True)
+    parser.add_argument("--synthetic-evidence", choices=list(EvidenceState), default=EvidenceState.NOT_ASSESSED)
+    args = parser.parse_args()
+    if args.source_count < 0:
+        parser.error("--source-count must be non-negative")
+    _, trace = run_shadow(
+        lambda: None,
+        query=args.query,
+        rewritten_query=args.rewritten_query,
+        selected_source_count=args.source_count,
+        evidence_state=EvidenceState(args.synthetic_evidence),
+    )
+    print(json.dumps(asdict(trace)))
+
+
+if __name__ == "__main__":
+    main()
