@@ -11,7 +11,7 @@ from typing import Any
 _ERROR_CLASSES = {
     "TimeoutError", "OperationalError", "ConnectionError", "PermissionError",
     "FileNotFoundError", "OSError", "RuntimeError", "ValueError", "TypeError",
-    "KeyError", "ValidationError", "HTTPError", "HTTPStatusError",
+    "KeyError", "ValidationError", "JSONDecodeError", "HTTPError", "HTTPStatusError",
     "AuthenticationError", "RateLimitError", "APIConnectionError",
     "APITimeoutError", "RedisError", "CancelledError", "GraphInterrupt",
     "EmbeddingProviderAuthFailed", "EmbeddingProviderUnavailable", "EmbeddingRequestFailed",

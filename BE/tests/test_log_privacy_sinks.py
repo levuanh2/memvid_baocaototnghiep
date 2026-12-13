@@ -83,3 +83,41 @@ def test_query_http_status_hides_worker_failure(client, monkeypatch, caplog):
     assert SENTINEL not in result["error"]
     assert SENTINEL not in caplog.text
     assert "query_job_failed" in caplog.text
+
+
+
+def test_provider_constructor_keeps_only_the_fixed_error_class(monkeypatch):
+    from app.clients import llm_factory as lf
+
+    def unavailable(*_args, **_kwargs):
+        raise RuntimeError("fixture provider initialization failed")
+
+    monkeypatch.setattr(lf, "E2E_FAKE_LLM", False)
+    monkeypatch.setattr(lf, "PROVIDERS", ["ollama"])
+    monkeypatch.setattr(lf, "_ollama_chat_llm", unavailable)
+    with pytest.raises(RuntimeError) as exc:
+        lf.get_llm("chat")
+    assert str(exc.value) == "Khong dung duoc chat model: PROVIDERS exhausted (RuntimeError)"
+
+
+def test_eval_preflight_model_failure_has_fixed_diagnostic():
+    from evaluation.preflight import PreflightError, check_provider
+
+    with pytest.raises(PreflightError) as exc:
+        check_provider({}, generator_model="fixture/model", local_models=lambda _host: set())
+    assert exc.value.status == "NOT_RUN"
+    assert str(exc.value) == "required Ollama model unavailable"
+
+
+def test_rerank_preserves_order_when_predict_fails(monkeypatch, caplog):
+    from app.domains.retrieval import rerank
+
+    class Unavailable:
+        def rerank(self, *_args, **_kwargs):
+            raise RuntimeError("fixture model prediction failed")
+
+    monkeypatch.setattr(rerank, "get_reranker", lambda: Unavailable())
+    result, status, _ = rerank.rerank_texts_with_status("fixture question", ["first", "second"], top_n=2)
+    assert result == [(0, 0.0), (1, 0.0)] and status == rerank.RERANK_FALLBACK
+    assert "RuntimeError" in caplog.text
+    assert "fixture model prediction failed" not in caplog.text

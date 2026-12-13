@@ -846,7 +846,7 @@ def get_llm(
     """
     if E2E_FAKE_LLM:
         return FakeChatModel()
-    loi: Exception | None = None
+    failure_kind = "Exception"
     if usage_context is not None and not usage_attempt_id:
         raise ValueError("usage_attempt_id is required with usage_context")
     for provider in PROVIDERS:
@@ -868,14 +868,14 @@ def get_llm(
                 return (_MeteredChatModel(llm, usage_context, usage_attempt_id, provider)
                         if usage_context is not None else llm)
         except Exception as exc:  # noqa: BLE001 — thiếu khoá thì thử provider kế
-            loi = exc
+            failure_kind = exception_kind(exc)
             continue
     raise RuntimeError(
-        f"Khong dung duoc chat model tu PROVIDERS={PROVIDERS}: {loi}"
+        f"Khong dung duoc chat model: PROVIDERS exhausted ({failure_kind})"
         if PROVIDERS else
         "No AI provider configured. Set OLLAMA_HOST for local Ollama, or set "
         "FPT_AI_API_KEY/GEMINI_API_KEY/GROQ_API_KEY."
-    )
+    ) from None
 
 
 _emb_instance: Any = None
