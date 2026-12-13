@@ -2135,6 +2135,7 @@ def _mark_query_interrupted(jid: str, review: dict, *, thread_id: Optional[str] 
                 result_obj["payload"] = {
                     "review": {"type": "review", "job_id": jid, "answer": payload["answer"]},
                     "evidence_status": payload["evidence_status"],
+                    "answer_render_mode": payload["answer_render_mode"],
                 }
             else:
                 job_status = "done"
@@ -2180,19 +2181,29 @@ def _attach_evidence(payload: dict, out: dict, max_chunks: int = 12) -> None:
     chunk_ids = out.get("retrieved_chunk_ids")
     if isinstance(chunks, list) and chunks and not payload.get("chunks"):
         ev: list[dict] = []
+        verify = _evidence_gate_on()
+        if verify:
+            from app.graphs.evidence_gate import strip_chunk_citation_prefix
         for i, c in enumerate(chunks[:max_chunks]):
             text = str(c) if c is not None else ""
             stem, chunk_id = "", ""
             if isinstance(chunk_ids, list) and i < len(chunk_ids) and chunk_ids[i] is not None:
                 chunk_id = str(chunk_ids[i]).strip()
-            m = _CITE_PREFIX_RE.match(text)
-            if m:
-                stem = m.group(1).strip()
-                if not chunk_id:
-                    chunk_id = m.group(2)
-                text = text[m.end():]
-            elif isinstance(stems, list) and i < len(stems) and stems[i]:
-                stem = str(stems[i]).strip()
+            if verify:
+                # Canonical source/identity come only from the retrieval state, not
+                # from text. The bounded prefix parser is solely for display.
+                text = strip_chunk_citation_prefix(text)
+                if isinstance(stems, list) and i < len(stems) and stems[i]:
+                    stem = str(stems[i]).strip()
+            else:
+                m = _CITE_PREFIX_RE.match(text)
+                if m:
+                    stem = m.group(1).strip()
+                    if not chunk_id:
+                        chunk_id = m.group(2)
+                    text = text[m.end():]
+                elif isinstance(stems, list) and i < len(stems) and stems[i]:
+                    stem = str(stems[i]).strip()
             snippet = text.strip().replace("\x00", "")
             if len(snippet) > 600:
                 snippet = snippet[:600].rstrip() + "…"
@@ -2208,7 +2219,7 @@ def _evidence_gate_on() -> bool:
 
 # Private result metadata, never returned to the client. A legacy result without
 # this contract marker has no release authority in verification mode.
-_PUBLICATION_CONTRACT = "evidence-publication-v1"
+_PUBLICATION_CONTRACT = "evidence-publication-v2"
 _SCOPE_ERROR = "Không thể xác minh phạm vi tài liệu cho câu hỏi này."
 
 
@@ -2270,14 +2281,26 @@ def _query_delivery_result(result, user_id: Optional[str]):
         if meta.get("contract") != _PUBLICATION_CONTRACT:
             return _query_public_block("UNVERIFIED")
         proof = meta.get("proof")
-        if proof:
-            if not _live_scope_ok(proof, user_id):
-                return _query_public_block("INVALID_SCOPE")
-            live = _gate_live_data_version(proof["cache_scope"])
-            if live is None or proof.get("version") is None:
-                return _query_public_block("UNVERIFIED")
-            if live != proof["version"]:
-                return _query_public_block("STALE_EVIDENCE")
+        if proof is None:
+            # Unproved outcomes are precisely fixed messages, not arbitrary payloads.
+            if public == {"payload": {"answer": "Câu trả lời đã bị người duyệt từ chối."}, "status": 200}:
+                return public
+            for status in ("INVALID_SCOPE", "STALE_EVIDENCE", "INSUFFICIENT_EVIDENCE", "UNVERIFIED"):
+                if public == _query_public_block(status):
+                    return public
+            return _query_public_block("UNVERIFIED")
+        payload = public.get("payload")
+        if (not isinstance(proof, dict) or not isinstance(payload, dict)
+                or payload.get("evidence_status") != "VERIFIED_PROVENANCE"
+                or payload.get("answer_render_mode") != "checked_plaintext_v2"):
+            return _query_public_block("UNVERIFIED")
+        if not _live_scope_ok(proof, user_id):
+            return _query_public_block("INVALID_SCOPE")
+        live = _gate_live_data_version(proof["cache_scope"])
+        if live is None or proof.get("version") is None:
+            return _query_public_block("UNVERIFIED")
+        if live != proof["version"]:
+            return _query_public_block("STALE_EVIDENCE")
         return public
     except Exception as exc:
         logging.warning("evidence_gate_error stage=delivery exception=%s", type(exc).__name__)

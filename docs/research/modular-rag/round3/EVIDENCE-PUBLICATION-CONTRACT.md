@@ -20,8 +20,17 @@ they do not turn 403/409/422 into HTTP errors for the polling endpoint. Existing
 clients can handle either an `answer` or `error`. A preview that fails the release
 check is exposed to those clients as a terminal safe result, not a review prompt.
 VERIFIED_PROVENANCE never means that claims or the answer itself are true. Treat
-the structured evidence as authoritative; the underlying free-text citation parser
-still has the detection limits documented by #311.
+the structured evidence as authoritative. Checked answers use the server-owned
+`checked_plaintext_v2` presentation contract: one bounded parser accepts the
+paired square-bracket and parenthesized document/section annotations generated
+by the existing adapters. Only parsed, matched evidence identities can become
+structured citation chips. The backend detaches those annotations from plain
+prose; the frontend renders prose literally and never interprets it as Markdown
+or converts text into links or citations. Unsupported markup falls back to the
+fixed UNVERIFIED outcome instead of releasing questionable annotations. Ordinary
+source descriptions in prose are not citations and are not semantic claims the
+gate can check. With verification off, the old Markdown/citation behavior stays
+in place.
 
 ## Where the contract runs
 
@@ -46,7 +55,10 @@ still has the detection limits documented by #311.
   does not establish immutable source identity or semantic claim support.
 - The LangGraph checkpoint is a private processing and HITL store. This patch does
   not change its retention policy or purge historical data. No generated answer that
-  fails verification is written to conversation history or answer cache.
+  fails verification is written to conversation history or answer cache. New checked
+  history stores plain prose only, not free-text citation markup or validated chips;
+  already stored history is not re-validated. Jobs produced with the older release
+  marker do not authorize publication in verification mode.
 - Expect later first visible text and lower answer-cache reuse in strict mode.
   This proposal trades availability/latency for a provenance guarantee. Only
   synthetic latency/contract checks are in scope; no model quality or production

@@ -483,7 +483,9 @@ def test_answer_text_citations_are_checked(monkeypatch, answer, status, code):
         assert "answer" not in payload
     else:
         assert [c["chunk_id"] for c in payload["chunks"]] == ["5"]
-        assert payload["answer"] == answer
+        assert payload["answer"] == "Theo thì ..."
+        assert payload["answer_render_mode"] == "checked_plaintext_v2"
+        assert payload["answer_citations"] == [{"stem": "doc_a", "chunk_id": "5"}]
 
 
 def test_answer_text_citation_stem_with_comma_is_read():
@@ -961,7 +963,7 @@ def test_one_megabyte_answer_is_too_long_for_the_gate():
 def test_answer_scan_does_not_cache_full_answer_text():
     answer = "Theo (Nguồn: doc_a, đoạn 5) thì …"
     assert eg.scan_answer(answer) == ((("doc_a", "5"),), False, False)
-    assert not hasattr(eg._scan_answer, "cache_info")
+    assert not hasattr(eg._split_answer, "cache_info")
 
 
 def test_gate_filters_evidence_when_payload_has_no_answer(monkeypatch):
@@ -1137,3 +1139,56 @@ def test_verified_hitl_preview_is_not_history_until_resume(client, monkeypatch):
     while not history and time.monotonic() < deadline:
         time.sleep(0.025)
     assert history and history[0][-1]["content"] == "generated answer"
+
+
+def test_citation_publication_persists_canonical_plain_prose_and_metadata(monkeypatch):
+    import app.main as be
+    from app.domains.jobs import sessions_store
+
+    out = _run_graph(monkeypatch, "1")
+    out["payload"] = {"answer": "Nội dung đã đối chiếu [Nguồn: doc_a, đoạn 5]."}
+    history, jobs = [], []
+    monkeypatch.setattr(sessions_store, "append_messages", lambda sid, msgs, **kw: history.extend(msgs))
+    monkeypatch.setattr(be, "_jobs_update_job", lambda *a, **kw: jobs.append(kw["result"]))
+    monkeypatch.setattr(be, "owned_stems", lambda user_id: {"doc_a"})
+    be._finalize_query_job("checked-citation", "session", SECRET_Q, out, user_id="A")
+    result = be._query_delivery_result(jobs[0], "A")["payload"]
+    assert result["answer"] == history[-1]["content"] == "Nội dung đã đối chiếu."
+    assert result["answer_citations"] == [{"stem": "doc_a", "chunk_id": "5"}]
+    assert result["answer_render_mode"] == "checked_plaintext_v2"
+
+
+def test_unsupported_format_withholds_checked_answer_without_chips(monkeypatch):
+    import app.main as be
+
+    out = _run_graph(monkeypatch, "1")
+    out["payload"] = {"answer": "**Một dòng định dạng ngoài hợp đồng**"}
+    result = _finalize(be, monkeypatch, out)
+    assert result == eg.blocked_publication(eg.UNVERIFIED)[0]
+
+
+def test_old_release_marker_cannot_publish_in_current_verification_mode(monkeypatch):
+    import app.main as be
+
+    monkeypatch.setenv("RAG_EVIDENCE_GATE", "1")
+    old = {"payload": {"answer": "Historical fixture answer"}, "status": 200,
+           "_publication": {"contract": "evidence-publication-v1"}}
+    assert be._query_delivery_result(old, "A")["payload"] == eg.blocked_publication(eg.UNVERIFIED)[0]
+
+
+def test_chunk_display_normalizes_only_bounded_supported_prefix():
+    body = "Đoạn có dấu, không thay đổi."
+    assert eg.strip_chunk_citation_prefix("[Nguồn: Doc, name, đoạn 5]\n" + body) == "\n" + body
+    assert eg.strip_chunk_citation_prefix(body) == body
+    spaced = " " * 100 + "[Nguồn: Doc, name, đoạn 5]\n" + body
+    assert eg.strip_chunk_citation_prefix(spaced) == spaced
+
+
+def test_checked_plain_prose_preserves_ordinary_math_notation(monkeypatch):
+    import app.main as be
+
+    out = _run_graph(monkeypatch, "1")
+    out["payload"] = {"answer": "Diện tích là 10² m² [Nguồn: doc_a, đoạn 5]."}
+    result = _finalize(be, monkeypatch, out)
+    assert result["answer"] == "Diện tích là 10² m²."
+    assert result["answer_citations"] == [{"stem": "doc_a", "chunk_id": "5"}]

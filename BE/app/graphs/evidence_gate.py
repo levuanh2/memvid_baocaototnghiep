@@ -113,6 +113,7 @@ _REASON_STATUS: dict[str, str] = {
     "memory_summary_without_chunks": UNVERIFIED,
     "cached_without_evidence": UNVERIFIED,
     "citation_unparsed": UNVERIFIED,
+    "unsupported_answer_annotation": UNVERIFIED,
     "answer_too_long_for_gate": UNVERIFIED,
     "answer_missing": UNVERIFIED,
     "answer_kind_unknown": UNVERIFIED,
@@ -152,25 +153,34 @@ def publishable_payload(payload: dict, state: Mapping[str, Any], *,
                               live_index_version=live_index_version)
     if result.status != VERIFIED_PROVENANCE:
         return blocked_publication(result.status)[0], result
-    # Publish only fields covered by this contract, not arbitrary model/provider metadata.
-    allowed = set(EVIDENCE_PAYLOAD_KEYS) | {"answer", "answer_label", "evidence_status"}
-    return {k: v for k, v in projected.items() if k in allowed}, result
+    # Do not release annotations for the client to reinterpret as Markdown. Only
+    # these server-derived citation records may become citation chips in strict mode.
+    checked = _publication_text(projected["answer"], result)
+    if checked is None:
+        result = _with_reason(result, "unsupported_answer_annotation")
+        return blocked_publication(result.status)[0], result
+    answer, citations = checked
+    allowed = set(EVIDENCE_PAYLOAD_KEYS) | {"answer_label", "evidence_status"}
+    submission = {k: v for k, v in projected.items() if k in allowed}
+    return {**submission, "answer": answer, "answer_render_mode": "checked_plaintext_v2",
+            "answer_citations": citations}, result
 
 # Answers longer than this are not scanned for citations: UNVERIFIED (fail safe).
 ANSWER_SCAN_MAX_CHARS = 200_000
 _STEM_MAX_CHARS = 256
 
-# A citation the answer text itself contains (strict parser, run on the NFKC text). The
-# chunk tag is "[Nguồn: Doc A, đoạn 12]" and the generation prompt asks for
-# "(Nguồn: Doc A, đoạn 12)": both shapes are read. The stem may contain commas; it may not
-# contain a closing bracket, a semicolon (several citations in one bracket) or a newline,
-# and is at most _STEM_MAX_CHARS long. The stem is followed directly by the comma (its
-# trailing spaces are stripped in code), so no two quantifiers compete for the same
-# characters: each match start costs at most _STEM_MAX_CHARS steps.
-# Non-ASCII letters are written as escapes (.playbook lessons: bare combining marks).
+# One grammar both validates inline annotations and constructs checked citation records.
+# Pairing the delimiters is checked after parsing; all scanner fields are bounded.
+_CITE_WS = r"[ \t]{0,32}"
 _ANSWER_CITE_RE = re.compile(
-    "[\\[(]\\s*Ngu\u1ed3n\\s*:([^\\]\\)\\n;]{1,%d}?),\\s*\u0111o\u1ea1n\\s*([0-9]{1,12})\\s*[\\])]"
-    % _STEM_MAX_CHARS, re.IGNORECASE)
+    rf"(?P<left>[\[(]){_CITE_WS}Ngu\u1ed3n{_CITE_WS}:{_CITE_WS}"
+    rf"(?P<stem>[^\[\]()\r\n;]{{1,{_STEM_MAX_CHARS}}}?),"
+    rf"{_CITE_WS}\u0111o\u1ea1n{_CITE_WS}(?P<chunk>[0-9]{{1,12}}){_CITE_WS}(?P<right>[\])])",
+    re.IGNORECASE,
+)
+# Conservative ordinary prose for strict publication, not a Markdown dialect. The
+# UI also renders it literally rather than trying to implement another parser.
+_PLAIN_PUNCTUATION = frozenset(" \t\r\n.,;:!?'\u2018\u2019\"\u201c\u201d%°…()/-+–—")
 # Any citation-looking mention, matched on the folded text (casefolded, no diacritics,
 # đ -> d) of what the strict parser did not consume: "nguon" or "source(s)", then a colon
 # of any kind, with or without a bracket. NFKC already maps fullwidth and small colons to
@@ -184,7 +194,6 @@ _IGNORABLE_EXTRA = frozenset(
     [chr(c) for c in (0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x3164, 0xFFA0)]
     + [chr(c) for c in range(0x180B, 0x1810)] + [chr(c) for c in range(0xFE00, 0xFE10)]
     + [chr(c) for c in range(0xE0100, 0xE01F0)])
-_CHUNK_TAG_RE = re.compile(r"^\s*\[\s*Nguồn\s*:\s*(.+?)\s*,\s*đoạn\s*(\d+)\s*\]\s*", re.IGNORECASE)
 
 
 # Markers for answer-text citations that could not be read (see citations_from_payload).
@@ -213,32 +222,90 @@ def fold_for_detection(text: str) -> str:
     return _COMBINING_RE.sub("", folded).replace("\u0111", "d")
 
 
-def _scan_answer(answer: str) -> tuple[tuple[tuple[str, str], ...], bool]:
+def _valid_delimiters(match: re.Match[str]) -> bool:
+    return (match.group("left"), match.group("right")) in (("[", "]"), ("(", ")"))
+
+
+def strip_chunk_citation_prefix(text: str) -> str:
+    """Remove one bounded canonical chunk prefix; leave the chunk body untouched."""
+    # The tag is produced by the retrieval adapter at the start of the chunk.
+    max_prefix = _STEM_MAX_CHARS + 256
+    prefix = text[:max_prefix]
+    start = len(prefix) - len(prefix.lstrip(" \t"))
+    if start > 32:
+        return text
+    match = _ANSWER_CITE_RE.match(prefix, start)
+    if match is None or match.group("left") != "[" or not _valid_delimiters(match):
+        return text
+    return text[match.end():]
+
+
+def _bounded_answer(answer: str) -> Optional[str]:
+    if len(answer) > ANSWER_SCAN_MAX_CHARS:
+        return None
     text = normalize_answer(answer)
+    return text if len(text) <= ANSWER_SCAN_MAX_CHARS else None
+
+
+def _split_answer(text: str) -> tuple[tuple[tuple[str, str], ...], str, bool]:
     parsed: list[tuple[str, str]] = []
     rest: list[str] = []
     last = 0
-    for m in _ANSWER_CITE_RE.finditer(text):
-        parsed.append((m.group(1).strip(), m.group(2)))
-        rest.append(text[last:m.start()])
-        last = m.end()
+    for match in _ANSWER_CITE_RE.finditer(text):
+        stem = match.group("stem").strip()
+        if not stem or not _valid_delimiters(match):
+            continue
+        parsed.append((stem, match.group("chunk")))
+        piece = text[last:match.start()]
+        last = match.end()
+        if last == len(text) or text[last] in " \t\r\n.,;:!?":
+            piece = piece.rstrip(" \t")
+        elif piece and piece[-1].isalnum() and text[last].isalnum():
+            # Detaching a tag between two words must not concatenate them.
+            piece += " "
+        rest.append(piece)
     rest.append(text[last:])
-    # Joining without a separator can only create mentions, never hide one.
-    unparsed = _ANSWER_CITE_MENTION_RE.search(fold_for_detection("".join(rest))) is not None
-    return tuple(parsed), unparsed
+    prose = "".join(rest)
+    unparsed = _ANSWER_CITE_MENTION_RE.search(fold_for_detection(prose)) is not None
+    return tuple(parsed), prose, unparsed
 
 
 def scan_answer(answer: str) -> tuple[tuple[tuple[str, str], ...], bool, bool]:
-    """(parsed (stem, id) citations, any unparsed mention, too long to scan).
-
-    Linear in the answer length; an answer longer than ANSWER_SCAN_MAX_CHARS (before or
-    after NFKC) is not scanned. Full generated answers are not retained in a cache."""
-    if len(answer) > ANSWER_SCAN_MAX_CHARS:
+    """(parsed (stem, id) citations, any unparsed mention, too long to scan)."""
+    text = _bounded_answer(answer)
+    if text is None:
         return (), False, True
-    if not answer.isascii() and len(normalize_answer(answer)) > ANSWER_SCAN_MAX_CHARS:
-        return (), False, True
-    parsed, unparsed = _scan_answer(answer)
+    parsed, _, unparsed = _split_answer(text)
     return parsed, unparsed, False
+
+
+def _publication_text(answer: str, result: GateResult) -> Optional[tuple[str, list[dict[str, str]]]]:
+    if len(answer) > ANSWER_SCAN_MAX_CHARS:
+        return None
+    # Detection may fold compatibility characters. Publication must not do so:
+    # compatibility folding can change the meaning of ordinary notation.
+    normalized = unicodedata.normalize("NFC", answer)
+    if len(normalized) > ANSWER_SCAN_MAX_CHARS:
+        return None
+    citations, prose, unparsed = _split_answer(normalized)
+    if unparsed or any(
+        char not in _PLAIN_PUNCTUATION and unicodedata.category(char)[0] not in "LMN"
+        for char in prose
+    ):
+        return None
+    prose = prose.strip()
+    if not prose or not any(unicodedata.category(char)[0] in "LN" for char in prose):
+        return None
+    checked: list[dict[str, str]] = []
+    seen: set[int] = set()
+    for stem, chunk in citations:
+        index = _match_allowed(result, stem, chunk)
+        if index is None:
+            return None
+        if index not in seen:
+            seen.add(index)
+            checked.append({"stem": result.allowed_citations[index][0], "chunk_id": chunk})
+    return prose, checked
 
 
 def enabled() -> bool:
@@ -397,7 +464,7 @@ def _coerce_items(evidence_set: Any, scope: Optional[AuthorizedScope],
         except (TypeError, ValueError):
             reasons.append("evidence_malformed")
         present = isinstance(text, str) and bool(
-            strip_invisible(_CHUNK_TAG_RE.sub("", text, count=1)).strip())
+            strip_invisible(strip_chunk_citation_prefix(text)).strip())
         if not present:
             reasons.append("evidence_incomplete")
         legacy = raw.get("legacy_embedding_id")
@@ -698,7 +765,7 @@ def _shown_texts(item_text: str) -> tuple[str, ...]:
     """What a displayed entry may hold for an item: its text, or the text without the chunk
     tag, as `_attach_evidence` and the Memory Tree payload build it."""
     raw = item_text.strip().replace("\x00", "")
-    body = _CHUNK_TAG_RE.sub("", item_text, count=1).strip().replace("\x00", "")
+    body = strip_chunk_citation_prefix(item_text).strip().replace("\x00", "")
     return (body, raw) if body != raw else (body,)
 
 
