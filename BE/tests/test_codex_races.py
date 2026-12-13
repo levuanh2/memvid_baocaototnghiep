@@ -44,12 +44,25 @@ def test_invalidation_during_embedding_prevents_late_redis_write(cache_env, monk
     assert hit is None, "old answer resurrected after invalidation"
 
 
-@pytest.mark.xfail(strict=True, reason="CACHE-RACE-02: semantic_store rebuckets old evidence with current index version")
 def test_old_index_result_cannot_be_stored_in_new_bucket(cache_env, monkeypatch):
     cache, _ = cache_env
     monkeypatch.setattr(cache, "encode_query_cached", lambda q: [1., 0.])
-    cache.semantic_store(_key(version="synthetic-v0"), {"payload": {"answer": "old index answer"}})
-    assert cache.semantic_lookup(_key()) is None
+    epoch = cache.read_epoch("synthetic-A")
+    assert epoch is not None
+    current = json.loads(_key())
+    current["epoch"] = epoch
+    current_key = json.dumps(current)
+    obsolete_key = json.dumps({**current, "index_version": "synthetic-v0"})
+
+    skipped_before = cache.METRICS["write_skipped_stale"]
+    cache.semantic_store(obsolete_key, {"payload": {"answer": "old index answer"}})
+    assert cache.METRICS["write_skipped_stale"] == skipped_before + 1
+    assert cache.semantic_lookup(current_key) is None
+
+    # Same scope, epoch and store prove that the current index can still produce a hit.
+    value = {"payload": {"answer": "current index answer"}, "status": 200}
+    cache.semantic_store(current_key, value)
+    assert cache.semantic_lookup(current_key) == value
 
 
 def test_user_and_document_buckets_are_distinct(cache_env):

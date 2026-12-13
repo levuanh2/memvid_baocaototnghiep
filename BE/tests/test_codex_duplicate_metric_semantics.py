@@ -27,10 +27,14 @@ def test_duplicates_consume_original_rank_slots_without_compaction():
 
 @pytest.mark.parametrize("ranked,gold,k", [([9, 7, 8], {7, 8}, 3), ([], set(), 0), ([1], {1, 2}, 6)])
 def test_unique_id_results_preserve_legacy_numbers(ranked, gold, k):
-    from evaluation.metrics import retrieval_metrics as legacy
+    from evaluation import metrics as production
     proposed = retrieval_metrics(ranked, gold, k)
-    for key, value in legacy(ranked, gold, k).items():
-        assert proposed[key] == pytest.approx(value)
+    historical = getattr(production, "LEGACY_RETRIEVAL_METRIC_VERSION", None)
+    kwargs = {"metric_version": historical} if historical is not None else {}
+    legacy = production.retrieval_metrics(ranked, gold, k, **kwargs)
+    # This is comparison with v1's numbers, not a comparison of version labels.
+    for key in (f"precision@{k}", f"recall@{k}", "mrr", f"ndcg@{k}", "n_relevant"):
+        assert proposed[key] == pytest.approx(legacy[key])
 
 
 @pytest.mark.parametrize("ranked", [[7] * 10, [9, 7, 7, 8, 8], []])

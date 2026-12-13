@@ -46,3 +46,19 @@ Existing verdicts above remain historical; they do not apply to later commits.
 | EVAL-DUP-01 | 1 | **BLOCKED** pending the separately versioned #302 fix. | Keep the conditional marker; recheck once the v2 metric implementation reaches integration. |
 
 Selected local regression run: **34 passed, 1 skipped**. This covered both RET-01 cases, authorization error results, the dataset audit and independent metric oracle, pending/approve/edit/reject HITL behavior, and the Redis-off positive control. The Redis-on parameter skipped without a local Redis service. It ran in an isolated network namespace with a clean environment and offline model settings. An independent full backend run with local PostgreSQL and Redis was **not performed** in this check; historical full-suite counts were not replayed or merged with this result.
+
+### Final rehearsal: strict XPASS reconciliation
+
+[Failed PR CI](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49067274886) on PR head `38efce00793310c1e055b5167c50cd49e0860b74` reported **4,101 passed, 103 skipped, 4 xfailed, 3 strict XPASS**. The three unexpected passes were two HITL-SF-01 cases and one CACHE-RACE-02 case. This section supersedes their previous blocked classification above.
+
+| Finding | Disposition | Evidence and follow-up |
+|---|---|---|
+| HITL-SF-01 | Two ordinary regressions | #308 checks whether review is required before answer reuse on the single-flight entry point. Both original warm/follower assertions still require no publication; the independent same-fixture reuse controls require a real cache hit/finalization when review is not required. This is route-helper verification, not full publication-gate or production approval. |
+| CACHE-RACE-02 | Ordinary regression | #308 compares the write's index version and epoch to the current snapshot. The stale fixture must record a rejected write and leave the current bucket empty; a same-scope, same-epoch positive control must still store and retrieve a current result. This is a versioned-write contract, not atomic compare-and-write. |
+| EVAL-GRAPH-AUTH-01 | Remains an ordinary regression | #312's rejection-as-invalid contract still passes with synthetic authorization errors, nonzero exit and no official aggregates. |
+| CACHE-RACE-01 | Keep strict expected failure | The existing low-level purge fixture does not advance the generation. Reconcile its contract with the public epoch-advancing invalidation path and independently validate an in-flight write before retiring the marker. Do not treat the marker alone as evidence of current route behavior. |
+| EVIDENCE-CONSUMER-01 | Keep strict expected failure | Requires verified pre-publication evidence enforcement. Keep until the repaired #311 contract is independently accepted. |
+| EVAL-DUP-01 | Keep conditional strict expected failure | Current integration remains on legacy metrics. Retire the marker only once v2 from #302 is present and the duplicate-credit regression passes normally. |
+| Log privacy (inherited integration xfail) | Unchanged in #301 | The observability regression is owned by the #317 privacy workstream. Its integration-baseline xfail is not a #301 marker. |
+
+Targeted tests on the fixed application at integration `dc01cb74d7d8fc10ab7d83d754ccd9188a911620`: **4 single-flight cases, 1 cache-version case, 2 evaluation-rejection cases passed** in one network-isolated run. The fixed-path assertions, positive controls, the exact previous CI log and static review of #308/#312 support these classifications. No vulnerable baseline was executed in this pass. This is not a rerun of the full backend suite; use exact-head GitHub CI for that result.
