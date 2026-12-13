@@ -1,3 +1,52 @@
+# Round 3 final rehearsal and independent review queue
+
+## Release boundary
+This is a rehearsal, not a release or approval. Integration base `dc01cb74d7d8fc10ab7d83d754ccd9188a911620` passed [push CI](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49063437565) 14/14. There are no writes to integration, main, production infrastructure, production data, or paid providers. Keep all production flags unchanged. Review comments do not count as GitHub approval.
+
+## Exact inputs and queue
+All PRs below need independent approval. A green run does not imply approval. For full identifiers, the rehearsal commit lists its pinned parents.
+
+| Wave | PR | Exact source head | Base / target at rehearsal | CI / review decision |
+|---|---|---|---|---|
+| 1 | #302 | `9ca2f0c693bb228f45fccf5abee229cede2f4de7` | `dc01cb74` / integ | [Green](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49066291593); Ready. |
+| 1 | #315 | `ab5dc8ea463696debead4e2e2848d44e9faabaac` | `dc01cb74` / integ | [Green](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49066375506); Ready. |
+| 2 | #314 | `d0a41416615b7eca1872196481255083737b1fec` | `dc01cb74` / integ | [Updated-head CI](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49074322631) pending at checkpoint; Draft. |
+| 2 | #316 | `143b6f83b12853739ca85ea9d1d14cb9a096a64f` | `dc01cb74` / integ | [Green](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49066585595); Ready for narrower cache-handoff contract. |
+| 3 | #317 | `7acd6502258ef48f66f6457191166a2598e12459` | `dc01cb74` / integ | [Updated-head CI](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49074649399) pending at checkpoint; Draft, 171 targeted tests passed. |
+| 3 | #311 + #318 | `ae5ee60169bebcebcedcb687469f7b4db8d81069` + `3ee075a79bc3fe20ad5ad0916f41dbe08a56653e` | #311 targets integ; #318 targets #311 exact feature head | #311 retains advisory REQUEST_CHANGES; #318 Draft, 163 focused and combined local validation. Feature-base CI does not trigger automatically. Apply/review #318 first; re-review #311 and CI on resulting head. |
+| 4 | #301 | `ddb92f5835a7f3ff11cb0c8638392d042aa62eae` (test changes, before this docs-only handoff) | `dc01cb74` / integ | [Test-head CI](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49074352812) pending at checkpoint; recheck latest docs-inclusive head. Stage last; #302 supplies unconditional v2 behavior. |
+
+
+Do not merge the rehearsal branch. Once independently reviewed, merge only the individual eligible PRs in order and verify required CI on each resulting integration push SHA. If any head or base changes, revalidate the relevant combinations. #313 remains out of Round 3.
+
+## Rehearsal and validation
+[Published rehearsal](https://github.com/levuanh2/memvid_baocaototnghiep/tree/206441369209a39ed1c6f1df1c801e568ca8f2aa): git tree `47d7587a345c8d87ad6faa25a16fde4ddc217906`, identical to tested local checkout `ac3e7df706dc88e6604e1aaba4dd8e3ba9424554`. The branch contains #302, #315, #314, #316, #317, #311 with #318, and refreshed #301; no #313. No unresolved Git conflicts. Four auto-merged files were checked across the combined test run: cache, evaluation runner, graph, and Flask app.
+
+- **Full backend, one invocation:** 4,329 pass, 103 skip, 2 xfail, 0 fail, 0 error, 0 XPASS. PostgreSQL 17.12, Redis 8.0.2, completed migrations, generated gRPC stubs, no production .env, isolated network namespace with loopback only. See [sanitized evidence](evidence/continuation/full-backend-rehearsal-47d7587a.json).
+- **Separate least-privilege invocation, same tree:** 150 pass, 0 skip. A first role attempt hit local tmpfs capacity; the clean retry used workspace-backed temp files. Do not add this count to the full backend result.
+- Two combined xfails remain: CACHE-RACE-01 (low-level purge/store boundary) and EVIDENCE-CONSUMER-01 (legacy path with strict gate disabled). Keep both distinct from the verified strict-gate paths and avoid a global closure claim. The legacy-only duplicate metric xfail does not apply when #302's v2 is present.
+
+- #314/#317: preserve both staged aggregate handling/single supervisor-owned success and type-only diagnostics. Subprocess isolation is not an OS network sandbox. OS loopback-only was separately enforced for our tests.
+- #316/#317: preserve candidate freshness confirmation and safe diagnostics; real Redis affirmed cold restart, normal generation changes, overlapping invalidations and timeout/unavailability. This is a cache API boundary, not a SQL/transport linearization guarantee. Ownership changes, deletion and final delivery need a shared publication contract rather than an isolated Redis patch.
+- #311/#317: both touched `app/main.py` and `query_graph.py`, but Git merged cleanly. Verification uses a buffered answer and applies a shared release decision to polling, SSE, HITL, persistence and cache handling; do not reintroduce raw fallback logging. The draft retains a fixed insufficient-evidence notice and suppresses unverified generated content. The focused gate suite passed 163 tests. Synthetic CPU-only projection p50/p95 was 0.85/1.30 ms for 1.3k chars and 5.77/9.42 ms for 12.5k chars; not LLM latency. First visible text is delayed until final verification, and legacy answer-cache/single-flight reuse is disabled in verification mode.
+- #301: current fixed-contract assertions and positive controls passed. No historical vulnerable baseline was replayed. Preserve intentional markers for unresolved behavior. The v2-only metric marker resolves on trees containing #302; do not count conditional behavior on a different tree as fixed. Exact draft verdict remains separate from the integrated result.
+- Frontend: 2,470 unit/contract tests (316 files) passed on FE subtree `b3f4e4b2d6bea0bf744ef1c7f3ddd2b478c33c26`. These are frontend fixtures, not end-to-end verification of every new server path.
+
+## Dataset, prototype, and benchmark
+- #315 preserves both documents and all evidence for 30/30 multi-document items. Corpus candidate span count is 490, up from 435 because #306 added 55 verbatim quotes across 15 items; #315 did not relabel those candidates.
+- Human review packet: 78 development + 78 held-out items, sent as separate private source-first CSVs. Separate second-pass files contain AI candidate evidence and answers. Keep decisions/adjudication blank until a human completes them; do not tune on held-out or attach private packet copies to this repo.
+- Round 4 #313 `1430b7fe`: 27 tests passed, injectable offline A/B/D/G fixtures. Provisional routing agreement 84/150 development and 12/14 synthetic; overview 2/25. Not rollout-quality evidence, no held-out tuning or provider calls. Keep draft and separate.
+- **Real-model benchmark NOT RUN.** Before downloading weights, decide historical v1 reproduction versus a labeled v2 baseline and confirm frozen documents/index and offline generator. Human dataset labels and independent software review are distinct.
+
+## Decisions remaining
+1. Independently review the publication patch and re-review #311 as a combined change; keep its advisory REQUEST_CHANGES until all blockers are closed. Do not enable strict verification by default as part of this rehearsal.
+2. Reconcile any fresh CI changes and remaining xfails; no self-approval. Obtain a real Vietnamese-reading annotator and adjudicator for the priority packet.
+3. Confirm desired cache publication/ownership boundary before claiming linearizability or adding coordination across storage/transport. Distinguish fixture correctness from benchmark quality.
+
+---
+
+## Previous closeout (historical)
+
 # StudyMap: Round 3 closeout and Round 4 handoff
 
 Updated 2026-12-13 (Vietnam). Verified integration head:
