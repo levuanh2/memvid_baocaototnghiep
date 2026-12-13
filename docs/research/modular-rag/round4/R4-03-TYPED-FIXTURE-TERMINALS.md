@@ -41,3 +41,19 @@ python -m unittest discover -s evaluation -p 'test_round4*.py' -q
 python -m evaluation.round4_router_eval --timing-repeats 1
 python -m evaluation.round4_shadow_execution_eval
 ```
+
+## Follow-up checkpoint: reranker and Vietnamese routing regression
+
+- R4-PD-004 was fixed at `78a61079c4828497e5b59461c182a0a879579cd6`.
+  [Exact-head CI](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49162883989) and Personal Dot's
+  scoped advisory review passed on that head; neither is serving approval.
+- CL-R4-007: synthetic regression tests pin the existing conservative A route
+  for Vietnamese folded lookalikes (`phân tích`, `phần mềm`, `mức tiêu thụ`),
+  including decomposed Unicode. Positive controls keep D for explicit section
+  and document summaries. Test-only, no router behavior or benchmark data changes.
+- 115 offline tests passed with networking isolated and no corpus/dev/held-out
+  assets; the default-development CLI aggregate test was omitted. No provider
+  or serving execution. Fresh review applies only to the new exact head.
+- CL-R4-003–006 remain open. Next dependency: pass the canonical carrier through
+  fixture stages (003), then bind verification to context's included IDs (004).
+  No serving change or adoption decision follows from these fixture checks.

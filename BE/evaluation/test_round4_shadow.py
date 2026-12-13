@@ -13,6 +13,7 @@ from evaluation.round4_shadow import (
     ROUTER_VERSION,
     EvidenceState,
     Intent,
+    QueryStructure,
     choose_route,
     extract_features,
     run_shadow,
@@ -107,6 +108,21 @@ class QueryFeaturesTests(unittest.TestCase):
         ):
             features = extract_features(query)
             self.assertEqual(choose_route(features, selected_source_count=1).pipeline_id, "A", query)
+
+    def test_folded_section_homographs_do_not_select_hierarchical_summary(self) -> None:
+        for query in (
+            "Tóm tắt phần mềm quản lý kho.",
+            "Tóm tắt mức tiêu thụ điện.",
+            "Tóm tắt phân tích kết quả.",
+        ):
+            for text in (query, unicodedata.normalize("NFD", query)):
+                with self.subTest(text=text):
+                    features = extract_features(text)
+                    self.assertEqual(features.structure, QueryStructure.SUMMARY_UNSPECIFIED)
+                    self.assertEqual(choose_route(features, selected_source_count=1).pipeline_id, "A")
+        for query in ("Tóm tắt phần 2.", "Tóm tắt mục này.", "Tóm tắt tài liệu này."):
+            with self.subTest(query=query):
+                self.assertEqual(choose_route(extract_features(query), selected_source_count=1).pipeline_id, "D")
 
     def test_numbered_entities_and_source_signals_are_conservative(self) -> None:
         for text, count in (
