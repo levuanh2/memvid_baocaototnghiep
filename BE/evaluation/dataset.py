@@ -31,6 +31,40 @@ V2_ANSWERABILITY = {
 }
 
 
+V2_PRIMARY_SCOPE = "primary_document"
+V2_SCOPE_UNRESOLVED = "independent_scope_required"
+V2_CANDIDATE_PROVENANCE = {"ai_draft": "ai_generated", "needs_human_review": "pending_human_review"}
+
+
+def is_corpus_v2(manifest: dict) -> bool:
+    # Existing freeze-corpus versions could write corpus_v1.0, so preserve the corpus ID check.
+    version = manifest.get("corpus_version")
+    return (manifest.get("dataset_id") == "corpus_v2" or version == "corpus_v2"
+            or isinstance(version, str) and version.startswith(("corpus_v2-", "corpus_v2.")))
+
+
+def reviewed_v2_answerability_label(value: object, coarse_status: str) -> str | None:
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str) or V2_ANSWERABILITY.get(value) != coarse_status:
+        raise ValueError("reviewed answerability label must agree with the approved coarse status")
+    return value
+
+
+def v2_needs_independent_scope(candidate: dict) -> bool:
+    # Historical selected_doc_ids were derived from evidence; they can trigger quarantine,
+    # but must not become execution input. Scope for all other items is the primary document.
+    return candidate.get("benchmark_category") == "multi_doc" or len(candidate["selected_doc_ids"]) > 1
+
+
+def require_benchmarkable_v2_scope(root: Path, manifest: dict, *, split: str | None = None) -> None:
+    if is_corpus_v2(manifest) and any(
+        row.get("evaluation_scope_status") != V2_PRIMARY_SCOPE
+        for row in load_jsonl(root / "queries.jsonl") if split is None or row["split"] == split
+    ):
+        raise ValueError("Corpus v2 includes items without independent evaluation scope; benchmark not run")
+
+
 def validate_selected_sources(value, documents: dict, split: str, qid: str) -> list[str]:
     """Validate benchmark input against stable IDs used by the index builder.
 
@@ -291,20 +325,43 @@ def validate_dataset(root: Path) -> dict:
     documents = load_jsonl(root / "documents.jsonl")
     by_doc = {d["doc_id"]: d for d in documents}
     doc_split = {d["doc_id"]: d.get("split") for d in documents if d.get("eligible_for_study")}
+    v2 = is_corpus_v2(manifest)
     candidate_path = root / "query_candidates.jsonl"
-    v2_scopes = {
-        c["query_id"]: c["selected_doc_ids"] for c in load_jsonl(candidate_path) if "selected_doc_ids" in c
-    } if candidate_path.exists() else {}
+    candidates = {c["query_id"]: c for c in load_jsonl(candidate_path)} if v2 and candidate_path.exists() else {}
     for q in queries:
         qid = q["query_id"]
-        if qid in v2_scopes or "answerability_label" in q:
-            selected = validate_selected_sources(q.get("selected_sources"), by_doc, q["split"], qid)
-            if qid in v2_scopes and selected != v2_scopes[qid]:
-                raise ValueError(f"query {qid}: selected sources differ from the candidate scope")
-            if not set(q.get("relevant_doc_ids") or []).issubset(selected):
-                raise ValueError(f"query {qid}: relevant documents are outside selected sources")
-            if V2_ANSWERABILITY.get(q.get("answerability_label")) != q["gold_status"]:
-                raise ValueError(f"query {qid}: inconsistent answerability label")
+        if v2:
+            candidate = candidates.get(qid)
+            primary = q.get("document_id")
+            validate_selected_sources([primary], by_doc, q["split"], qid)
+            label = reviewed_v2_answerability_label(q.get("answerability_label"), q["gold_status"])
+            expected_label_status = "human_confirmed" if label is not None else "unverified"
+            candidate_status = q.get("candidate_review_status")
+            candidate_provenance = q.get("candidate_label_provenance")
+            candidate_label = q.get("candidate_answerability_label")
+            if (q.get("answerability_label_status") != expected_label_status
+                    or not isinstance(candidate_label, str) or candidate_label not in V2_ANSWERABILITY
+                    or not isinstance(candidate_status, str) or candidate_status not in V2_CANDIDATE_PROVENANCE
+                    or V2_CANDIDATE_PROVENANCE[candidate_status] != candidate_provenance):
+                raise ValueError(f"query {qid}: missing or inconsistent v2 answerability provenance")
+            if candidate is not None and (candidate["document_id"] != primary
+                    or candidate["answerability_label"] != candidate_label
+                    or candidate["review_status"] != candidate_status
+                    or candidate["label_provenance"] != candidate_provenance):
+                raise ValueError(f"query {qid}: v2 candidate provenance differs from the candidate package")
+            scope = q.get("evaluation_scope_status")
+            if candidate is not None and scope != (
+                    V2_SCOPE_UNRESOLVED if v2_needs_independent_scope(candidate) else V2_PRIMARY_SCOPE):
+                raise ValueError(f"query {qid}: scope policy differs from the candidate item")
+            if scope == V2_PRIMARY_SCOPE:
+                selected = validate_selected_sources(q.get("selected_sources"), by_doc, q["split"], qid)
+                if selected != [primary] or not set(q.get("relevant_doc_ids") or []).issubset(selected):
+                    raise ValueError(f"query {qid}: primary-document scope does not match the reviewed item")
+            elif scope == V2_SCOPE_UNRESOLVED:
+                if "selected_sources" in q:
+                    raise ValueError(f"query {qid}: unresolved evaluation scope cannot carry selected sources")
+            else:
+                raise ValueError(f"query {qid}: Corpus v2 evaluation scope policy is missing")
         for doc_id in q.get("relevant_doc_ids") or []:
             if doc_split.get(doc_id) and doc_split[doc_id] != q["split"]:
                 raise ValueError(f"query {q['query_id']} leaks document {doc_id} across splits")
@@ -330,6 +387,7 @@ def freeze_dataset(root: Path) -> dict:
     root = Path(root)
     validation = validate_dataset(root)
     manifest = json.loads((root / "dataset_manifest.json").read_text(encoding="utf-8"))
+    require_benchmarkable_v2_scope(root, manifest)
     documents = load_jsonl(root / "documents.jsonl")
     queries = load_jsonl(root / "queries.jsonl")
     if not queries:
@@ -469,7 +527,8 @@ def freeze_corpus(root: Path) -> dict:
     corpus_hash = hashlib.sha256("".join(sorted(entries)).encode()).hexdigest()
     manifest_path = root / "dataset_manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    manifest.update({"status": "corpus_frozen_annotation_in_progress", "corpus_version": "corpus_v1.0",
+    corpus_version = manifest.get("corpus_version") if is_corpus_v2(manifest) else "corpus_v1.0"
+    manifest.update({"status": "corpus_frozen_annotation_in_progress", "corpus_version": corpus_version,
                      "corpus_frozen_at": datetime.now(timezone.utc).isoformat(), "corpus_hash": corpus_hash,
                      "split_status": "document_split_frozen", "split_hash": hashlib.sha256(
                          "".join(sorted(f"{d['doc_id']}:{d['split']}\n" for d in docs)).encode()).hexdigest(),

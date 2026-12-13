@@ -1,6 +1,7 @@
-# Keep evaluation scope separate from relevance labels
+# Review scope and benchmark scope have different purposes
 
-Preserve explicit experiment inputs through candidate-to-reviewed serialization. Never use
-gold evidence as a fallback for a missing selected-source field, and don't confuse corpus
-membership with selected sources for an evaluation item. Validate per-document span identity
-and coverage on both sides of the export/import boundary.
+A spreadsheet may surface evidence-bearing documents to annotation reviewers. It cannot
+serve as the retrieval input for that same benchmark when the selection came from gold
+evidence. Keep both contracts separate and mark items not benchmarkable if an independent
+input was never defined. Likewise, coarse human approval cannot confer provenance on an
+unconfirmed AI fine label. Record proposal, confirmation and unknown explicitly.

@@ -11,7 +11,7 @@ from typing import Callable, Mapping
 from urllib.parse import urljoin
 from urllib.request import urlopen
 
-from evaluation.dataset import load_jsonl, validate_dataset
+from evaluation.dataset import load_jsonl, require_benchmarkable_v2_scope, validate_dataset
 from evaluation.reproducibility import sha256_path
 
 
@@ -193,6 +193,10 @@ def check_preflight(cfg: dict, dataset_dir: Path, index_dir: Path, *,
         validate_dataset(dataset_dir)
     except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
         raise PreflightError("INVALID", f"dataset validation failed: {type(exc).__name__}") from exc
+    try:
+        require_benchmarkable_v2_scope(Path(dataset_dir), manifest, split=cfg.get("split", "test"))
+    except ValueError as exc:
+        raise PreflightError("INVALID", str(exc)) from exc
     index_path = Path(index_dir) / "evaluation_index_manifest.json"
     if not index_path.is_file():
         raise PreflightError("INVALID", "frozen representation index manifest is missing")

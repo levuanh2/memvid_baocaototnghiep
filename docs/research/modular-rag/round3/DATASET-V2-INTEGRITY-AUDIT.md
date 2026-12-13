@@ -25,3 +25,14 @@ Use the existing `BE/evaluation/datasets/corpus_v2/review_priority_batch.csv` as
 the 156-item queue and `DATASET-V2-ANNOTATION-GUIDE.md` for entering real decisions
 in the full review workspace. Do not treat that prioritization sheet as importable
 review decisions. Leave held-out test samples out of router/threshold tuning.
+
+
+The 435-span initial candidate snapshot grew to 490 during the #306 review: 55 verbatim
+own-document quotes were added to 15 overview/main-points items. The 34 cross-document
+spans were unchanged. These are candidate evidence counts, not validated gold. The
+reported duplicate check is lexical only; shared task templates across splits are not
+evidence of generalisation and must not be used to tune the held-out arm.
+
+The original candidate worksheet's selected IDs are evidence-review aids. They are not
+an independent multi-document evaluation scope. The review importer no longer forwards
+them to the evaluation adapters; see the annotation guide for the benchmark block.

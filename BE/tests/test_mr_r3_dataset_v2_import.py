@@ -129,10 +129,15 @@ def test_import_keeps_cross_document_evidence(package):
     for qid in _multi_doc(package):
         assert queries[qid]["relevant_doc_ids"] == candidates[qid]["relevant_doc_ids"]
         assert len(queries[qid]["relevant_doc_ids"]) == 2
-        assert queries[qid]["selected_sources"] == candidates[qid]["selected_doc_ids"]
+        assert queries[qid]["evaluation_scope_status"] == "independent_scope_required"
+        assert "selected_sources" not in queries[qid]
+    multi_doc = _multi_doc(package)
     for qid, candidate in candidates.items():
-        assert queries[qid]["answerability_label"] == candidate["answerability_label"]
-        assert queries[qid]["selected_sources"] == candidate["selected_doc_ids"]
+        assert queries[qid]["answerability_label"] is None
+        assert queries[qid]["answerability_label_status"] == "unverified"
+        assert queries[qid]["candidate_answerability_label"] == candidate["answerability_label"]
+        if qid not in multi_doc:
+            assert queries[qid]["selected_sources"] == [candidate["document_id"]]
         if candidate["answerability_label"] == "out_of_scope":
             assert queries[qid]["gold_status"] == "insufficient_evidence"
             assert queries[qid]["gold_answer"] == "" and queries[qid]["relevant_doc_ids"] == []
@@ -290,7 +295,7 @@ def test_corrected_duplicate_evidence_is_refused(package):
 def test_validation_rejects_missing_imported_source_selection(package):
     root = _imported(package)
     queries = load_jsonl(root / "queries.jsonl")
-    next(q for q in queries if q["query_id"] == "cv2_a1_q26").pop("selected_sources")
+    next(q for q in queries if q["query_id"] == "cv2_a1_q01").pop("selected_sources")
     _write(root / "queries.jsonl", queries)
     with pytest.raises(ValueError, match="selected sources must be a nonempty list"):
         validate_dataset(root)

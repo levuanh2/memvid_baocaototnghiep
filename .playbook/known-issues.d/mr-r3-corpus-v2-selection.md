@@ -1,7 +1,15 @@
-# Corpus v2 import preserved gold evidence but dropped the selected evaluation sources
+# Corpus v2 review import leaked evidence-selected scope and fine-label provenance
 
-**Root cause:** The candidate carries explicit selected document IDs separate from its relevance labels. Review import retained the relevance labels only. Both adapters read `selected_sources`, so a frozen reviewed query could run with no explicit source selection. The coarse imported answerability value also discarded the distinction between partial answers and full answers, or between scope and corpus insufficiency.
+The old candidate package used `relevant or [doc_id]` for its annotation worksheet.
+Forwarding that list as evaluation input leaked the relevant documents. The importer now
+uses the primary document for structurally single-source queries. It keeps multi-document
+gold evidence but emits no corresponding execution scope, and final benchmark freeze
+and preflight reject the unresolved scope. Supplying gold qrels cannot clear the block.
 
-**Fix:** Preserve selected stable document IDs and the detailed answerability label in imported v2 rows, alongside the unchanged coarse scoring labels. Validate selected IDs against the reviewed split and corpus; validate every candidate/evidence source against its selection. Run the read-only Corpus v2 audit before human annotation.
+A binary approval of coarse answerability also did not verify the AI's five-way label.
+Reviewer and candidate labels now occupy separate fields; older coarse-only approvals
+leave the fine label unverified. Validation checks these contracts by corpus identity, so
+removing candidate artifacts from a frozen copy does not disable the checks.
 
-**Regression coverage:** Dataset v2 tests exercise the actual review import, a third document outside explicit selection, rejected aliases, missing IDs, missing quotations, duplicate spans, and the 300-row integrity report. Serving authorization and adapter policy are unchanged.
+Regression: `BE/tests/test_mr_r3_corpus_v2_review_provenance.py` round-trips a synthetic
+development review and checks both blocks without evaluating held-out items.
