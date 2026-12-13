@@ -4,6 +4,7 @@ import json
 import argparse
 import hashlib
 import csv
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -23,6 +24,32 @@ ANNOTATION_STATUSES = {"candidate", "human_validated", "adjudicated", "excluded"
 FINAL_STATUSES = {"human_validated", "adjudicated"}
 
 
+V2_ANSWERABILITY = {
+    "answerable": "answerable", "partially_answerable": "answerable",
+    "ambiguous": "ambiguous", "unanswerable": "insufficient_evidence",
+    "out_of_scope": "insufficient_evidence",
+}
+
+
+def validate_selected_sources(value, documents: dict, split: str, qid: str) -> list[str]:
+    """Validate benchmark input against stable IDs used by the index builder.
+
+    Neither filenames nor source aliases qualify as canonical document IDs.
+    This is evaluation data validation, not runtime authorization.
+    """
+    if not isinstance(value, list) or not value or any(not isinstance(v, str) or not v for v in value):
+        raise ValueError(f"query {qid}: selected sources must be a nonempty list of document IDs")
+    if len(set(value)) != len(value):
+        raise ValueError(f"query {qid}: duplicate selected source ID")
+    for doc_id in value:
+        doc = documents.get(doc_id)
+        if not doc or not doc.get("eligible_for_study"):
+            raise ValueError(f"query {qid}: selected source {doc_id!r} is not an eligible document ID")
+        if (doc.get("split") or doc.get("proposed_split")) != split:
+            raise ValueError(f"query {qid}: selected source {doc_id!r} is in another split")
+    return list(value)
+
+
 def validate_candidate_package(root: Path) -> dict:
     """Validate annotation aids without treating them as final research labels."""
     root = Path(root)
@@ -36,6 +63,8 @@ def validate_candidate_package(root: Path) -> dict:
     }
     queries = load_jsonl(candidate_path)
     query_ids: set[str] = set()
+    v2_ids: set[str] = set()
+    expected: Counter = Counter()
     answerability = {"answerable", "ambiguous", "insufficient_evidence"}
     for row in queries:
         qid = row.get("query_id")
@@ -48,23 +77,60 @@ def validate_candidate_package(root: Path) -> dict:
             raise ValueError(f"candidate query {qid}: unknown/ineligible document")
         if row.get("answerability") not in answerability:
             raise ValueError(f"candidate query {qid}: invalid answerability")
-        spans = row.get("candidate_evidence_spans") or []
+        primary = row["document_id"]
+        spans = [{**span, "doc_id": primary} for span in row.get("candidate_evidence_spans") or []]
+        spans.extend(row.get("candidate_cross_document_evidence_spans") or [])
+        selected = None
+        if "selected_doc_ids" in row:
+            v2_ids.add(qid)
+            selected = validate_selected_sources(row["selected_doc_ids"], documents, row["split"], qid)
+            if primary not in selected:
+                raise ValueError(f"candidate query {qid}: primary document is not a selected source")
+            if V2_ANSWERABILITY.get(row.get("answerability_label")) != row["answerability"]:
+                raise ValueError(f"candidate query {qid}: inconsistent answerability label")
         if row["answerability"] == "answerable" and (not row.get("candidate_answer") or not spans):
             raise ValueError(f"candidate query {qid}: answerable proposal needs answer and evidence")
         if row["answerability"] != "answerable" and (row.get("candidate_answer") or spans):
             raise ValueError(f"candidate query {qid}: non-answerable proposal must not carry gold-like answer/evidence")
+        seen: set[tuple] = set()
         for span in spans:
-            key = (row["document_id"], json.dumps(span.get("locator"), ensure_ascii=False, sort_keys=True))
-            unit = units.get(key)
+            doc_id = span.get("doc_id")
+            if not doc_id or (selected is not None and doc_id not in selected):
+                raise ValueError(f"candidate query {qid}: evidence document is missing or outside selected sources")
+            locator = json.dumps(span.get("locator"), ensure_ascii=False, sort_keys=True)
+            unit = units.get((doc_id, locator))
             start, end = span.get("start_offset"), span.get("end_offset")
-            if unit is None or not isinstance(start, int) or not isinstance(end, int):
+            if unit is None or type(start) is not int or type(end) is not int or not 0 <= start < end <= len(unit["text"]):
                 raise ValueError(f"candidate query {qid}: unresolved evidence locator/offset")
-            if unit["text"][start:end] != span.get("evidence_text"):
+            quote = unit["text"][start:end]
+            if quote != span.get("evidence_text"):
                 raise ValueError(f"candidate query {qid}: evidence text/offset mismatch")
+            digest = span.get("evidence_text_sha256")
+            if digest is not None and hashlib.sha256(quote.encode("utf-8")).hexdigest() != digest:
+                raise ValueError(f"candidate query {qid}: evidence hash mismatch")
+            key = (doc_id, locator, start, end)
+            if key in seen:
+                raise ValueError(f"candidate query {qid}: duplicate evidence span")
+            seen.add(key)
+            if selected is not None:
+                expected[(qid, *key, quote, digest)] += 1
+        if selected is not None:
+            if sorted({span["doc_id"] for span in spans}) != sorted(row.get("relevant_doc_ids") or []):
+                raise ValueError(f"candidate query {qid}: relevant documents do not match evidence")
+            if row.get("benchmark_category") == "multi_doc" and len({span["doc_id"] for span in spans}) < 2:
+                raise ValueError(f"candidate query {qid}: multi-document evidence is incomplete")
     candidate_spans = load_jsonl(root / "candidate_canonical_evidence_spans.jsonl")
     span_ids = {s["span_id"] for s in candidate_spans}
     if len(span_ids) != len(candidate_spans) or any(s.get("query_id") not in query_ids for s in candidate_spans):
         raise ValueError("candidate span IDs are duplicate or reference unknown queries")
+    actual = Counter(
+        (s["query_id"], s.get("doc_id"), json.dumps(s.get("locator"), ensure_ascii=False, sort_keys=True),
+         s.get("start_offset"), s.get("end_offset"), s.get("evidence_text"), s.get("evidence_text_sha256"))
+        for s in candidate_spans if s["query_id"] in v2_ids
+    )
+    if actual != expected:
+        raise ValueError("canonical candidate span table does not match the query evidence")
+
     claims = load_jsonl(root / "candidate_citation_annotations.jsonl")
     if any(c.get("query_id") not in query_ids or any(s not in span_ids for s in c.get("supporting_span_ids", [])) for c in claims):
         raise ValueError("candidate claim references unknown query/span")
@@ -223,8 +289,22 @@ def validate_dataset(root: Path) -> dict:
         if old != q["split"]:
             raise ValueError(f"near_duplicate_group {group!r} crosses splits")
     documents = load_jsonl(root / "documents.jsonl")
+    by_doc = {d["doc_id"]: d for d in documents}
     doc_split = {d["doc_id"]: d.get("split") for d in documents if d.get("eligible_for_study")}
+    candidate_path = root / "query_candidates.jsonl"
+    v2_scopes = {
+        c["query_id"]: c["selected_doc_ids"] for c in load_jsonl(candidate_path) if "selected_doc_ids" in c
+    } if candidate_path.exists() else {}
     for q in queries:
+        qid = q["query_id"]
+        if qid in v2_scopes or "answerability_label" in q:
+            selected = validate_selected_sources(q.get("selected_sources"), by_doc, q["split"], qid)
+            if qid in v2_scopes and selected != v2_scopes[qid]:
+                raise ValueError(f"query {qid}: selected sources differ from the candidate scope")
+            if not set(q.get("relevant_doc_ids") or []).issubset(selected):
+                raise ValueError(f"query {qid}: relevant documents are outside selected sources")
+            if V2_ANSWERABILITY.get(q.get("answerability_label")) != q["gold_status"]:
+                raise ValueError(f"query {qid}: inconsistent answerability label")
         for doc_id in q.get("relevant_doc_ids") or []:
             if doc_split.get(doc_id) and doc_split[doc_id] != q["split"]:
                 raise ValueError(f"query {q['query_id']} leaks document {doc_id} across splits")

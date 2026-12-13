@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
 
-from .dataset import load_jsonl
+from .dataset import V2_ANSWERABILITY, load_jsonl, validate_selected_sources
 
 
 TRUTHY = {"1", "true", "yes", "y", "approved"}
@@ -462,7 +462,7 @@ def _validate_evidence(root: Path, doc_id: str, evidence: list[dict]) -> list[di
         text = span.get("evidence_text", "")
         start = span.get("start_offset")
         end = span.get("end_offset")
-        if not isinstance(start, int) or not isinstance(end, int) or start < 0 or end <= start:
+        if type(start) is not int or type(end) is not int or not 0 <= start < end <= len(unit["text"]):
             raise ValueError(f"{doc_id}: invalid evidence offsets at span {index}")
         if unit["text"][start:end] != text:
             raise ValueError(f"{doc_id}: evidence text/offset mismatch at span {index}")
@@ -529,13 +529,30 @@ def import_review(dataset_root: Path, review_csv: Path) -> dict:
         candidate = candidates[qid]
         query = (row.get("corrected_query") if decision == "edit" else "") or candidate["query"]
         qtype = (row.get("corrected_query_type") if decision == "edit" else "") or candidate["query_type"]
-        answerability = (row.get("corrected_answerability") if decision == "edit" else "") or candidate["answerability"]
+        corrected_answerability = row.get("corrected_answerability") if decision == "edit" else ""
+        answerability = corrected_answerability or candidate["answerability"]
         if qtype not in QUERY_TYPES:
             raise ValueError(f"review row {line_no}: invalid query_type {qtype!r}")
+        detailed = None
+        if "selected_doc_ids" in candidate:
+            proposed = candidate.get("answerability_label")
+            if not corrected_answerability and V2_ANSWERABILITY.get(proposed) == answerability:
+                detailed = proposed
+            elif answerability in V2_ANSWERABILITY:
+                detailed = answerability
+            elif answerability == "insufficient_evidence":
+                detailed = "unanswerable"
+            if detailed:
+                answerability = V2_ANSWERABILITY[detailed]
         if answerability not in ANSWERABILITY:
             raise ValueError(f"review row {line_no}: invalid answerability {answerability!r}")
 
         primary_doc = candidate["document_id"]
+        selected = None
+        if "selected_doc_ids" in candidate:
+            selected = validate_selected_sources(candidate["selected_doc_ids"], reviewed_by_id, candidate["split"], qid)
+            if primary_doc not in selected:
+                raise ValueError(f"query {qid}: primary document is not a selected source")
         corrected_json = str(row.get("corrected_evidence_json") or "").strip()
         if corrected_json:
             try:
@@ -567,8 +584,12 @@ def import_review(dataset_root: Path, review_csv: Path) -> dict:
                     raise ValueError(f"review row {line_no}: evidence document {span['doc_id']} is not in the approved corpus")
                 if document.get("split") != primary_split:
                     raise ValueError(f"review row {line_no}: evidence document {span['doc_id']} is in another split")
+                if selected is not None and span["doc_id"] not in selected:
+                    raise ValueError(f"review row {line_no}: evidence document {span['doc_id']} is outside selected sources")
             evidence = [{**_validate_evidence(root, span["doc_id"], [span])[0], "span_id": span["span_id"]}
                         for span in evidence]
+            if len({_span_key(span) for span in evidence}) != len(evidence):
+                raise ValueError(f"review row {line_no}: duplicate evidence span")
         else:
             answer = ""
             evidence = []
@@ -581,6 +602,7 @@ def import_review(dataset_root: Path, review_csv: Path) -> dict:
                                  else [primary_doc] if answerability == "ambiguous" else []),
             "evidence_source": evidence_source,
             "gold_status": answerability, "gold_answer": answer,
+            **({"selected_sources": selected, "answerability_label": detailed} if selected is not None else {}),
             "difficulty": candidate["difficulty"],
             "ambiguity": candidate.get("ambiguity_reason", "") if answerability == "ambiguous" else "",
             "requires_multi_chunk": candidate["requires_multi_chunk"],
