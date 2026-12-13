@@ -26,11 +26,29 @@ paired square-bracket and parenthesized document/section annotations generated
 by the existing adapters. Only parsed, matched evidence identities can become
 structured citation chips. The backend detaches those annotations from plain
 prose; the frontend renders prose literally and never interprets it as Markdown
-or converts text into links or citations. Unsupported markup falls back to the
-fixed UNVERIFIED outcome instead of releasing questionable annotations. Ordinary
-source descriptions in prose are not citations and are not semantic claims the
-gate can check. With verification off, the old Markdown/citation behavior stays
-in place.
+or converts text into links or citations. Inert Markdown and math notation
+(emphasis, code, strike, heading and table marks, `=`, `^`, common math symbols) is
+published and shown literally; anything that could open a link, image, HTML element,
+character reference or chip in any renderer (`[`, `]`, `{`, `}`, `<`, `>`, `&`, `\`,
+`@`), any `#cite:` link and any other symbol falls back to the fixed UNVERIFIED
+outcome instead of releasing questionable annotations. Citation-looking prose that the
+detector finds (keyword, look-alike, locator, label or footnote forms; see
+[EVIDENCE-SAFETY-GATE.md](EVIDENCE-SAFETY-GATE.md)) is withheld the same way. Ordinary
+source descriptions in prose that it does not find are not citations and are not
+semantic claims the gate can check. With verification off, the old Markdown/citation
+behavior stays in place.
+
+Two fixed server notices are not model text and survive strict publication (PR #318
+review P2-4):
+
+- CRAG's own "not found" notice (`evidence_gate.CRAG_NOT_FOUND_NOTICE`). The gate rule is
+  unchanged (CRAG fallback is UNVERIFIED), but instead of the 422 error the result is the
+  constant text with `evidence_status: UNVERIFIED`, no evidence, 200, not written to
+  history or cache. A generation fallback (`gen_fallback`) stays the 422 error.
+- The "documents still processing" notice (`PENDING_SOURCES_NOTICE`), re-created from
+  the constant on VERIFIED and INSUFFICIENT results. Any other `processing_message`,
+  `code` or `scope_status` value is still dropped. At delivery, a stored result without
+  a release proof is served only when it equals one of the fixed outcomes by value.
 
 ## Where the contract runs
 
@@ -59,6 +77,15 @@ in place.
   history stores plain prose only, not free-text citation markup or validated chips;
   already stored history is not re-validated. Jobs produced with the older release
   marker do not authorize publication in verification mode.
+- Late-blocked drafts stay in the LangGraph SQLite checkpoint (review P2-2): when
+  INVALID_SCOPE is found only after generation the draft and chunk text remain in
+  checkpoint state. Not user-visible. Not fixed here.
+- Chat-history replay (`/conversations/<id>/messages`) is not re-checked (review P2-3);
+  the current FE does not render it.
+- Regex cost: the chunk-tag parsers (`evidence_gate.strip_chunk_citation_prefix`,
+  `main._CITE_PREFIX_RE`, `evidence_parity._CITE_PREFIX_RE`) bound the stem and the
+  whitespace next to it; the unbounded form was cubic ("[Nguồn: " + 5000 spaces: about
+  50 s). The answer scan is linear.
 - Expect later first visible text and lower answer-cache reuse in strict mode.
   This proposal trades availability/latency for a provenance guarantee. Only
   synthetic latency/contract checks are in scope; no model quality or production

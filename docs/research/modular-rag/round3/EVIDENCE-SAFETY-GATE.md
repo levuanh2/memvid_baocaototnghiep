@@ -1,7 +1,18 @@
 # Round 3 — Evidence Safety Gate (PR-R3-06)
 
 The original gate design and test history below are superseded for answer delivery
-by the [publication-contract proposal](EVIDENCE-PUBLICATION-CONTRACT.md).
+by the [publication-contract proposal](EVIDENCE-PUBLICATION-CONTRACT.md) (PR #318): the
+gate verdict is the only thing that releases answer text, and only
+`VERIFIED_PROVENANCE` releases it. Where a section below says that the answer text is
+returned unchanged under another status, or names `_apply_evidence_gate`, it describes
+#311 before #318. The answer-text citation section, the tests of the final round and the
+limits are current for branch `final/mr-r3-evidence-gate` (`610bdc7f` checked publication
+plus the detector of the combination round).
+
+**`VERIFIED_PROVENANCE` is not semantic verification.** It means every citation the gate
+could find names an in-scope evidence item that this request retrieved, with fresh data
+versions. It does not mean the answer is true, that the evidence supports it, or that
+every citation in the text was found (see "Still not detected").
 
 Base: `origin/integ/modular-rag` at `c40aa2cd1d75ed8537efbf32a8c8918c35d908f3` (after #308 cache epoch and #309);
 first PR head `5f5a1c0f`. Then merged with `origin/integ/modular-rag` at
@@ -83,31 +94,83 @@ regression test added).
 
 ## Answer-text citations
 
-1. Normalisation: format characters (Unicode category `Cf`: zero-width space/joiners,
-   BOM, soft hyphen, bidi controls) and other default-ignorable fillers (variation
-   selectors, Hangul fillers, CGJ) are removed, then NFKC (fullwidth brackets, colons and
-   digits, NBSP, NFD-decomposed text).
+Detection is best-effort normalisation plus pattern matching, not a parser of every
+possible citation form. Under the PR #318 publication boundary its job is to keep any
+citation the gate cannot check away from `VERIFIED_PROVENANCE`: a non-verified answer is
+then not published at all (see [EVIDENCE-PUBLICATION-CONTRACT.md](EVIDENCE-PUBLICATION-CONTRACT.md)).
+Detection was hardened in the combination round (PR #318 review P1-1: 42 spellings were
+`VERIFIED_PROVENANCE` on `3ee075a7`); the code was ported from the unpushed attempt
+`8819c70f`, without its neutralise-and-publish policy, onto `610bdc7f`, whose checked
+publication releases only plain prose plus server-built `answer_citations` (the FE renders
+the prose literally). Detection and publication read the same `_split_answer`.
+
+1. Normalisation: format characters (Unicode category `Cf`) and other default-ignorable
+   fillers are removed, U+FE30 is mapped to `:`, then NFKC.
 2. Strict parser on the normalised text: `[` or `(`, `Nguồn:`, a stem of 1 to 256
    characters without `]`, `)`, `;` or newline, `, đoạn`, 1 to 12 ASCII digits, `]` or `)`.
-   Each parsed citation is checked against the evidence items exactly as before (stem in
-   scope, id among the items, stem matches the item).
-3. Mention detection on what the strict parser did not consume, casefolded and with
-   diacritics removed (`đ` → `d`): `nguon` or `source(s)`, then any colon (ASCII,
-   fullwidth, small, ratio and other look-alikes), with or without a bracket of any kind.
-   Any such mention is `citation_unparsed` (`UNVERIFIED`), so a citation the gate cannot
-   read is never next to `VERIFIED_PROVENANCE`. Several citations in one bracket
-   (`; `) are now `citation_unparsed` instead of an `INVALID_SCOPE` stem.
-4. Cost: answers longer than 200 000 characters (before or after NFKC) are not scanned
-   (`answer_too_long_for_gate`, `UNVERIFIED`). Every pattern is bounded with no competing
-   quantifiers, so the scan is linear: about 0.15 s locally for adversarial answers at
-   the cap (was 121 s for 280 KB at the reviewed SHA), under 1 ms for a 1 MB answer
-   (not scanned). The parse is memoised (LRU of 16 answers), so Finalize and `/query`
-   parse each answer once per request.
+   Each parsed citation is checked against the evidence items exactly.
+3. FE chip links: `#cite:<encodeURIComponent(stem)>:<chunk id>`, the syntax
+   `FE/src/utils/evidence.js` writes and `parseCiteHref` reads (markdown `[1](#cite:…)`
+   and HTML `<a href='#cite:…'>`), after HTML character references are decoded (twice,
+   for `&amp;#58;`). A link is read only when its href ends where the FE href would end,
+   the chunk id is 1 to 12 digits and the stem percent-decodes; it is then checked against
+   the evidence items like a strict citation (out-of-scope stem: `INVALID_SCOPE`; unknown
+   id: `UNVERIFIED`). Any other `#cite` + colon is a mention.
+4. Mention detection on detection copies of what steps 2 and 3 did not consume: character
+   references decoded, markdown marks (`* _ ~ ` \ |`) removed, with and without HTML tags,
+   look-alike letters (a subset of UTS #39 confusables: Cyrillic, Greek, Armenian, Latin
+   small capitals) mapped to Latin, casefolded, diacritics removed (`đ` → `d`). Any of
+   these is `citation_unparsed` (`UNVERIFIED`):
+   - `nguon` (also `ngu on` split by up to two spaces or a line break) or `source(s)`,
+     then on the same line within 64 characters a digit or any colon look-alike (ASCII,
+     fullwidth, small, ratio, modifier, Devanagari, Mongolian, Lisu, Syriac and others);
+   - a locator: a comma, then `doan` / `chunk` / `para(graph)` / `trang` / `page` and a
+     number (`doc_b, đoạn 5`, `(doc_a, đoạn 99)`, `[doc_b, đoạn 5](https://x)`). The comma
+     must come directly before the word, so `giai đoạn 2` (phase 2) is not one;
+   - a label `tài liệu`, `tham khảo`, `trích dẫn`, `reference(s)`, `citation(s)`,
+     `ref(s)`, `cite(d)`, then a colon and, on the same line within 64 characters, a digit;
+   - a markdown footnote definition `[^x]:`.
+5. Cost: answers longer than 200 000 characters (before or after NFKC) are not scanned
+   (`answer_too_long_for_gate`, `UNVERIFIED`). Every pattern starts at a fixed token and
+   has a bounded window, so the scan is linear. Measured locally (CPython 3.11, review
+   probe `p_timing.py` plus the new patterns): worst 0.27 s per scan for adversarial
+   answers at the cap; normal answers well under 1 ms. There is no answer cache in the
+   scan (no answer text is retained); the answer is scanned at most about four times per
+   request (preflight is evidence only; Finalize, publication, HITL preview, resume).
 
-Known detection limit: a reference that does not use `Nguồn:`/`Source:` (for example a
-markdown link `[doc_b đoạn 5](…)` or prose "theo đoạn 5 của doc_b") is not detected and
-does not affect the status. Treating every `đoạn N` as a citation would flag ordinary
-literature answers ("đoạn 2 của bài thơ"); owner decision.
+### Still not detected (strict xfail in `test_mr_r3_evidence_gate_detection.py`)
+
+A citation with no keyword, locator word, label, chip link or footnote:
+
+- a bare document name in prose: `Theo doc_b thì …`;
+- a name with a bare number: `(doc_b - 5)`, `doc_b #5`, `doc_b (5)`;
+- a locator word without the comma: `doc_b đoạn 5` (no comma), `đoạn 5 của doc_b`;
+- a label with a colon but no digit within 64 characters on the same line
+  (`Tài liệu: doc_b`), and any keyword-free spelling not listed above;
+- confusable letters outside the explicit map (UTS #39 has thousands; Python's
+  `unicodedata` has none), and an HTML tag longer than 256 characters inside a keyword.
+
+Such text names a source without an id the FE can link; it is shown as plain text under
+`VERIFIED_PROVENANCE` because the gate cannot tell it from prose. Under checked
+publication the FE renders that prose literally and draws chips only from the server's
+`answer_citations`; a `#cite:` link in the answer text, even an in-scope one, withholds
+the answer.
+
+### False positives (fail-safe, not free)
+
+Ordinary prose can match: `Nguồn năng lượng tái tạo chiếm 30%` (`nguon` then a digit),
+`**Nguồn lực**: …` (`nguon` then a colon), `…, trang 12` in an answer about a book. The
+answer is then `UNVERIFIED`, which the publication boundary does not publish: the user
+gets the fixed 422 "cannot verify source" notice instead of the answer. Checked
+publication also withholds prose holding `[`, `]`, `{`, `}`, `<`, `>`, `&`, `\`, `@`,
+emoji or any other symbol outside the plain-prose and inert-notation sets
+(`unsupported_answer_annotation`): a Markdown link, an image, HTML or a code block with
+braces is withheld. Synthetic estimate (not model output; no labelled answer set): 307
+answer-shaped texts built from corpus_v2 evidence spans, one valid citation each, plain,
+with a bold lead, as a dash list and as a numbered list: 0.7% withheld in every style (two
+spans with `nguồn` and a number). Before inert Markdown and math notation were accepted,
+`610bdc7f` withheld 11.7% of the plain texts and 100% of the bold ones. Controls that stay
+`VERIFIED_PROVENANCE` are in `test_controls` and `test_checked_publication_controls`.
 
 ## Displayed evidence binding
 
@@ -147,6 +210,26 @@ and citations in the answer text (see Answer-text citations). The scope is alway
 removes, never adds, and runs after the PR-R3-02 CheckSources guard.
 
 ## Tests
+
+### Final round (PR #318 review fixes, branch `final/mr-r3-evidence-gate`)
+
+Base `610bdc7f7c56dbdce9f3ce882af2f2ba582ec896` (PR #318 head after Codex's checked
+publication fix; `integ/modular-rag` not merged in). Ported from the combination branch
+(`combo/mr-r3-evidence-gate`, head `8839d171`): the detector (`c60fd75d`), the bounded
+`main`/`parity` chunk-tag regexes (`9287c00d`), the fixed server notices (P2-4,
+`ad133f8b`), the detection and delivery test files (re-targeted to checked publication)
+and the playbook entries. Not ported: `e212880f` (`610bdc7f` already moved the P2-5 test
+to the split Memory adapter, which passes with the flag on and off). New in this round:
+inert Markdown and math notation accepted as checked prose (false-positive fix above), a
+publication check of every detected spelling with stems that have no underscore, and a
+value check of results stored without a release proof. Test counts, negative controls
+and probes are in the delta review of this branch.
+
+NOT RUN here: real Redis, least-privilege PostgreSQL, Playwright and the full frontend
+suite (the lead runs them on the integration SHA); any quality or false-positive-rate
+measurement on model output.
+
+### Earlier rounds
 
 Review-fix round (after the merge of `48047a66`), env `ci-env.sh` (local Postgres
 `studymap_test`, Redis db 0):
@@ -204,15 +287,19 @@ and off.
   canonical stem. Cross-user same-stem collisions rely on the route-time
   `_stem_exclusive_to` check; a same-stem upload by another user between scope build and
   retrieval is not detectable by this gate.
-- Citation detection limit: references without `Nguồn:`/`Source:` are not detected (see
-  Answer-text citations). A file name that NFKC changes (ligatures, fullwidth letters) is
-  read in its NFKC form and can be reported `INVALID_SCOPE` (fails closed).
+- Citation detection limit: the forms listed under "Still not detected" are shown as
+  plain text under `VERIFIED_PROVENANCE` (never as a chip or link); false positives
+  withhold the whole answer (fixed 422 notice). Neither rate is measured on model output. A file name that NFKC changes (ligatures,
+  fullwidth letters) is read in its NFKC form and can be reported `INVALID_SCOPE` (fails
+  closed).
 - Cached answers never show evidence under the flag (`UNVERIFIED`). Before this PR a
   cached FAISS answer showed no chunks either; a cached Memory Tree answer showed its
   `evidence` and `memory_nodes`, which the flag now withholds.
-- Inline citations inside the answer text are checked, not removed: under a non-verified
-  status the text may still contain them. Removing them would rewrite the model's answer;
-  left for the owner to decide.
+- Inline citations inside the answer text are checked, then detached from the published
+  prose and returned as structured `answer_citations` (checked_plaintext_v2; history stores
+  the prose only). Since #318 a non-verified answer is not published at all, so no
+  unchecked citation reaches the user through the gate; the unpushed `8819c70f` alternative (publish the answer with its
+  citations removed) was not adopted.
 - PR-R3-05 (`index_version` on `EvidenceSet`) is deliberately not read (different token,
   see Freshness policy).
 - FE does not read `evidence_status` or `answer_label` yet; with the flag on, the label is
