@@ -22,3 +22,7 @@ At `9918580a12f42c095ad89358e33b65ac34862681`, identical tree to #311 merge head
 ## SEC-PD-004: public corpus boundary in the proposed SEC-04 design
 
 [Design review](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6322231327): §2.7 and S6 describe cache namespace isolation but do not implement the public-only storage/index requirement from OD-R4-03. Static check only. Acceptance: specify isolated storage/index/catalog identities; bind grant, evidence and served result to a checked visibility revision, including revocation and safe version-mismatch behavior. No claim about runtime exposure or cross-store atomicity. [#322](https://github.com/levuanh2/memvid_baocaototnghiep/pull/322#pullrequestreview-6322232198) now correctly distinguishes possible namespace collision from verified ingress reachability; SEC-03 remains open.
+
+## SEC-PD-005: publication and revocation ordering
+
+[#325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6322837776) now separates public identities and binds visibility revisions (resolving the previous separation gap). Static review only: §2b.4's last recheck alone does not establish the stated post-commit publication guarantee. Acceptance: define and order the app publication boundary for response, status, resume, stream batches and downloads, explicitly state already-released/in-flight limits and require affirmative tests. Public rollout remains blocked; no runtime incident, atomicity or credential claim.

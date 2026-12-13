@@ -31,3 +31,10 @@ This is a docs-only review PR; independent reviewer required before merge.
 - [#322 scoped approval](https://github.com/levuanh2/memvid_baocaototnghiep/pull/322#pullrequestreview-6322232198): R3-PD-002 fixed, engineering acceptance unchanged.
 - [#326 scoped approval](https://github.com/levuanh2/memvid_baocaototnghiep/pull/326#pullrequestreview-6322232690): scoped POSIX teardown fixtures, not end-to-end evaluation.
 - #320 and #324 unchanged. No merge/deploy by Personal Dot; review ledger needs a separate reviewer.
+
+## Current handoff — third wake
+
+- [#325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6322837776): clarify application publication ordering (SEC-PD-005); earlier public-only store separation now explicit.
+- [#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6322838419): latest offline test-only delta approved, no scope expansion; CL-R4-003–006 still open.
+- #322 merged into integration at `900b4a998ccdad4a7a496cd9d4ef29e70496162e`. The merge tree equals the reviewed #322 head's tree; the diff from `9918580a` is three Round 3 documentation files only. Engineering baseline unchanged.
+- No main merge, deploy, flag change or benchmark. No notifications to agents outside GitHub.

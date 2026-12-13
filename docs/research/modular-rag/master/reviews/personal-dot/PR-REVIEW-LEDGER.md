@@ -45,3 +45,12 @@ Base for each row: `9918580a12f42c095ad89358e33b65ac34862681`. Advisory exact-he
 | [#326](https://github.com/levuanh2/memvid_baocaototnghiep/pull/326#pullrequestreview-6322232690) | `10a7aa22d22fdf23e78104336b028d7f1dd3ecd6` | APPROVE scoped POSIX test coverage; three independent controls |
 
 #320 and #324 unchanged. No runtime/benchmark or production approval.
+
+## 14 Dec 2026 ICT — public design and Round 4 regression
+
+| PR | Exact head | PR base | Verdict |
+|---|---|---|---|
+| [#325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6322837776) | `dcb86903104cca47be3b3019e7455fbbdd96aa03` | `9918580a12f42c095ad89358e33b65ac34862681` | REQUEST_CHANGES (design only; SEC-PD-005 publication boundary) |
+| [#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6322838419) | `5a88154a1b745fd2847accee446fd45276eeedc1` | `9918580a12f42c095ad89358e33b65ac34862681` | APPROVE (offline VN test-only delta; 112 data-free tests) |
+
+#322 merged into integration at `900b4a998ccdad4a7a496cd9d4ef29e70496162e`. The merge tree equals the reviewed #322 head's tree; the diff from `9918580a` is three Round 3 documentation files only. Engineering baseline unchanged. #320, #324 and #326 unchanged.
