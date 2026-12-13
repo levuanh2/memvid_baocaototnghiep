@@ -12,7 +12,7 @@ in isolated environments, not current runtime behavior or release approval.
 | --- | --- | --- |
 | Legacy A on the integration baseline | Validated legacy chunks/IDs/stems under the server's existing AuthorizedScope. `EvidenceSet` is an opt-in shadow projection, not interchangeable. Legacy row identities are local to exact index revision. | Do not replace current context, output or gate behavior simply to measure shadow agreement. |
 | B/D target | Exactly one immutable `EvidenceSet` bound to request scope and index version; rank, context and provenance originate there. | If an old consumer still needs lists, use a one-way derived read-only projection of the same snapshot; never independently write both. Canonical IDs cannot be positional FAISS rows. |
-| G | No generation context. Fixed abstention only when authorized; authorization rejection and cancellation remain distinct. | No cached A/B/D answer, citations, or generated content can override the route. |
+| G (terminal, not an initial route) | Only an authorized, successfully assessed insufficient-evidence state. No generation context. | No cached A/B/D answer, citation or generated content may override the terminal outcome. A scope denial remains INVALID_SCOPE/403; it is never G or abstention. |
 
 Migration order and owners: backend first threads a revision-bound carrier from
 retrieval/rerank through context and pre-generation checks; publication owner
@@ -38,7 +38,7 @@ publication. Do not claim atomicity across stores.
 - **Future adaptive dispatch only:** compute/fix pipeline after authorization
   and before lookup. Cache eligibility binds actor/scope, data/index/epoch,
   pipeline, router, prompt and verification/publication policy version.
-  Semantic reuse stays inside the same route and policy; G cannot reuse an
+  Semantic reuse stays inside the same route and policy; a G terminal outcome cannot reuse an
   answer. Treat old/unversioned entries as cache misses in the new adaptive
   namespace. Do not migrate, invalidate or use production caches for this
   assessment. Shadow records actual cache outcome and proposed route where
@@ -46,7 +46,7 @@ publication. Do not claim atomicity across stores.
   generator or judge. Future instrumentation must include legacy-hit paths
   without changing their disposition.
 - LangGraph remains the only serving executor. The registry is an immutable
-  typed binding map for A/B/D/G read by graph nodes, not a runtime plugin
+  typed binding map for A/B/D and the separately typed terminal G handler read by graph nodes, not a runtime plugin
   executor; one conditional dispatch. Current optional keyword Supervisor
   (`SUPERVISOR_ENABLED`) is a separate AS-IS route shim. Never combine it with
   adaptive serving; reject both enabled in future startup/config checks and
@@ -59,8 +59,9 @@ publication. Do not claim atomicity across stores.
 | --- | --- | --- |
 | Uncertain → A or clarification | At initial deterministic selection, before retrieval; no weaker policy | Preserve same scope/envelope; no task resubmission |
 | D → B | Known hierarchy miss before generation; sufficient budget; allowed only by the reviewed comparison/policy | Same grant, remaining budget and at least same publication checks; disabled in primary Fixed B/D retrieval-only contrast |
-| A/B/D → G | Safe insufficiency before generation, if still authorized | Fixed abstention, no generation/citation reuse |
-| Timeout, cancel, or denied scope | Any stage | Terminal safe typed outcome; not a different generating route |
+| A/B/D → G | Successful authorized retrieval/admission establishes insufficiency before generation | Fixed abstention, no generation/citation reuse |
+| Denied scope | Any stage | Preserve INVALID_SCOPE/403; never G or abstention. No content. |
+| Timeout, cancel, or internal retrieval error | Any stage | Own typed terminal outcome, never assessed empty, G or another generating route. |
 | Anything else | Never | No fallback once generation has started; no retry that resets budget, changes scope or weakens policy |
 
 Store one versioned decision and accounting ledger before any interrupt.
