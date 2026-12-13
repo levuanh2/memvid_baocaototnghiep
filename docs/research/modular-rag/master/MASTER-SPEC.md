@@ -1,0 +1,44 @@
+# StudyMap Adaptive Modular RAG (SM-MRAG) — Master SPEC
+
+**Status: Proposed for independent review**, 2026-12-13 ICT. Delivery lead: Dot Business. Use [current state](CURRENT-STATE.md) for exact refs and [task queue](TASK-QUEUE.md) for execution. No release or production change is approved here.
+
+## Goals and boundaries
+
+Evolve the current Flask/LangGraph Hybrid RAG incrementally. Preserve one authoritative scope and one publication boundary, keep Legacy A compatible, and make only proven seams replaceable. Start with deterministic, explainable Vietnamese routing, no-effect shadow and fake-provider verification. Research asks whether adaptation reduces unsupported answers, improves grounded citations or lowers latency/calls; a green build, proxy route agreement and answer quality are different evidence.
+
+The [Round 1 inventory](../02-CURRENT-RAG-INVENTORY.md), [security invariants](../14-SECURITY-INVARIANTS.md), and [Round 2 contracts](../round2/MODULE-CONTRACTS.md) remain baselines. AuthorizedScope, EvidenceItem, EvidenceSet, graph DI, isolation, scoped retrieval and cache/version checks are integrated building blocks. EvidenceSet parity is not the publication gate. #311 is still open on a pre-#319 base; #313 is a distinct offline Draft. See [AS-IS and TO-BE](ARCHITECTURE.md).
+
+Out of scope: backend rewrite, generalized plugin platform, unconditional second LLM, paid services, production enablement/deploy/data changes, production index rebuild/relabel, broad UI redesign, or an unsupported GraphRAG/Agentic RAG/Self-RAG label.
+
+## Requirements and acceptance
+
+| ID | Requirement / testable acceptance |
+|---|---|
+| F-01 Trusted authorization | Compute server-owned scope before graph, rewrite, routing, retrieval, cache or HITL. Unknown, empty, mismatched or revoked grants never become global search. Each retrieval and subquery inherits the same grant. Test allowed and denied through the actual serving surfaces. |
+| F-02 Vietnamese understanding | Distinguish definition, fact, chapter summary, whole-document overview, explanation, numeric, formula, comparison, follow-up, multi-intent and ambiguity; keep source selection independent from answer/gold. Rewrites may improve interpretation but never establish a grant. |
+| F-03 Router | RoutingDecision carries pipeline ID, router version, typed intent, complexity, reason, evidence requirements, remaining deadline and fallback. Use deterministic decisions first; uncertain routes remain with compatible A or deliberate clarification. Router may not bypass quota, verification, HITL or scope. |
+| F-04 Composition | A legacy, B factual Hybrid, D hierarchical summary, G insufficient-evidence abstention with no generator. Inject retriever, reranker, context builder, generator and verifier with stable ownership and types. Swap B or D components independently and preserve the other routes. C/E need later independent evidence of need. |
+| F-05 Budgets | Enforce query deadline, retrieval/time/count, retry/provider-call/token limits, cancellation, timeout, fallback and stage timing. All routes/fallbacks share one envelope; cancel admits no later stage and discards late results. Prototype synchronous cancellation is cooperative, not remote preemption. |
+| F-06 Shadow | Compute and record would_route, actual_route, route_reason, router_version, routing_overhead and fallback_reason. Execute Legacy A once. No extra retrieval or generation. Never infer causal effects on answer quality from agreement. |
+| F-07 Verification | Independently report authorization, provenance, sufficiency, citation validity, semantic claim support, contradiction, and abstention. Provenance is not semantic truth. Strict output uses only checked evidence-linked citations in a versioned response. Unknown and insufficient evidence do not become verified output. |
+| F-08 Publication boundary | Preserve authoritative INVALID_SCOPE/403 through HTTP, job result, SSE/poll and HITL. After headers are sent, report rejection in the terminal result without exposing text; do not mislabel its transport status. Check Hybrid, Memory Tree, cache/single-flight and both history writes. Pre-generation authorization remains mandatory. |
+| F-09 Evaluation honesty | Drive the real graph via DI with isolated stores and explicit auth policy. Invalid/failed/not-run jobs cannot promote aggregates. Treat historic metric v1 separately from reviewed v2. Preserve archival numbers and local-research qualification. |
+
+## Data and operators
+
+- **Request**: trusted actor and approved source handles; versioned scope; normalized query/history references; deadline/budget envelope; opaque correlation IDs. Do not emit private text or raw diagnostics to logs.
+- **EvidenceSet**: stable evidence/document/chunk IDs, source and index/grant version, stage and optional page/section positions. Fusion and reranking reorder/subset authorized candidates rather than expanding them. FAISS row position is not identity. Transition via existing adapters, not parallel competing scope authorities.
+- **Generation and verification**: buffered draft and structured citations; evidence proof and separate semantic assessment; authorize once at publication and recheck live grant/freshness at delivery/HITL. Preserve fixed no-content outcomes. Bind cache to data/index/model/epoch/grant. #319 adds version fencing rather than cross-worker Redis/transport linearizability.
+- **Experiment manifests**: immutable code, corpus/split/query and index/embedding/model hashes or pinned revisions, annotation and metric version, environment/seed/config, terminal status. Gold evidence and candidate labels are not model features or authorization. Separate a controlled retriever ablation from matched, paired whole-system arms.
+
+## Compatibility, quality and release
+
+Preserve existing Reader/Library/Workspace and legacy client wire behavior by default. Use reversible flags with explicit tested compatibility and no weakening of access control. Bounded logging and cleanup must not disclose private source data. Measure p50/p95, first visible content, failures/timeouts/fallback, latency overhead and provider/token budgets with declared workload/hardware; agree numerical thresholds only after measuring. Reasonable guardrails are zero extra shadow calls, zero unchecked publication, and no missing required check.
+
+1. **R3:** exact post-#319 #311 independent delta review, green exact PR CI, actual integrated CI and full offline regression on final integration, with ROUND3-FINAL-ACCEPTANCE.md. Scope denial invariant is not proven by old green CI.
+2. **R4:** preserve #313 Draft and use fake providers; when R3 complete sync the feature branch only and confirm exact offline and CI evidence. Independent routing/composition/verification review before any serving feature.
+3. **R5–6:** implement bounded complex retrieval only when evidence shows need; then stable citation navigation and independently testable claim attribution.
+4. **R7:** genuine human labels, independent multi-doc scope, frozen inputs, pinned free models and paired statistics; quality NOT RUN until prerequisites exist.
+5. **R8:** release candidate, exact SHA, signed backup, migrations, observability and rollback preparation. Explicit owner approval needed for release, changes to production or any spend.
+
+See [ROADMAP](ROADMAP.md), [TEST-STRATEGY](TEST-STRATEGY.md), [RESEARCH-PROTOCOL](RESEARCH-PROTOCOL.md) and [RELEASE-GATES](RELEASE-GATES.md). Separate engineering completion, research completion, and actual production verification. Risks and decisions live in [BLOCKERS](BLOCKERS.md) and [DECISION-LOG](DECISION-LOG.md).
