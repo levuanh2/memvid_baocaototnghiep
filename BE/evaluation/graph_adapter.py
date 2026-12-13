@@ -26,6 +26,27 @@ from app.domains.auth.query_scope import build_query_scope
 _RUN_LOCK = threading.RLock()  # re-entrant: a callback may call run() on the same thread
 
 
+def _raise_on_graph_failure(out: Any) -> None:
+    """A rejected or failed graph run is an invalid evaluation, never a retrieval miss.
+
+    EVAL-GRAPH-AUTH-01: an auth rejection (401/403, scope_status INVALID_SCOPE) used to
+    come back as an empty trace that the runner scored as zero recall and published as
+    official aggregates. Raising here makes the runner mark the run INVALID. Messages
+    are fixed codes: graph payloads may contain document text.
+    """
+    if not isinstance(out, dict):
+        raise RuntimeError("graph evaluation returned no state")
+    payload = out.get("payload") if isinstance(out.get("payload"), dict) else {}
+    try:
+        status = int(out.get("status_code") or 200)
+    except (TypeError, ValueError):
+        status = 500
+    if status in (401, 403) or payload.get("scope_status") == "INVALID_SCOPE":
+        raise PermissionError(f"graph evaluation rejected by authorization (status {status})")
+    if out.get("error") or out.get("cancelled") or status >= 400:
+        raise RuntimeError(f"graph evaluation ended with a terminal error (status {status})")
+
+
 class GraphEvaluationAdapter:
     def __init__(self, index_dir: Path, run_dir: Path, *, retriever: Any = None,
                  generator: Callable[..., str] | None = None,
@@ -127,6 +148,11 @@ class GraphEvaluationAdapter:
                 cache_facade=cache,
                 usage_context_factory=lambda value: None,
                 token_sink=lambda *args: self.tokens.append(args),
+                # EVAL-GRAPH-AUTH-01: this isolated graph searches a frozen evaluation
+                # index with a public scope, so auth is off for THIS instance only. The
+                # process-wide AUTH_PROTECT_APP_APIS is never read or changed here, so
+                # production graphs in the same process keep enforcing it.
+                auth_required=False,
             )
             sources = list(query.get("selected_sources") or [])
             # Same factory as the /query route (PR-R3-02). Evaluation has no user, so
@@ -148,6 +174,7 @@ class GraphEvaluationAdapter:
             if cfg.get("hitl", {}).get("enabled"):
                 out = graph.get_state(graph_cfg).values
                 trace.hitl = {"state": "awaiting_real_human_review", "reviewer_action": None}
+            _raise_on_graph_failure(out)
             trace.timing_ms["total"] = (time.perf_counter() - started) * 1000
             trace.effective_query = out.get("rewritten_query") or query["query"]
             trace.selected_sources = sources

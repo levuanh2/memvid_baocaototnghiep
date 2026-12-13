@@ -44,6 +44,7 @@ from typing import List, Dict, Optional, Tuple, Any
 from flask import Flask, request, jsonify, Response, stream_with_context
 from flask_cors import CORS
 
+from app.log_privacy import QUERY_FAILURE_MESSAGE, exception_kind
 from app.domains.ingest.ingest_utils import extract_text, split_text
 from app.domains.vectorstore.store import (
     append_to_index,
@@ -120,7 +121,7 @@ except Exception:
 
 # Debug log AI mode (không in ra API key thật)
 print("=== AI MODE ===")
-print("OLLAMA_HOST:", os.getenv("OLLAMA_HOST"))
+print("OLLAMA_HOST:", "SET" if os.getenv("OLLAMA_HOST") else "MISSING")
 print("GEMINI_API_KEY:", "SET" if os.getenv("GEMINI_API_KEY") else "MISSING")
 
 # DATA_DIR quyết định index FAISS, cây nhớ, node log, checkpoint và hội thoại nằm
@@ -756,7 +757,7 @@ def _single_flight_try(jid: str, question: str, sources: list, use_mem: bool,
     except Exception as exc:
         _redis_client.mark_unavailable()
         _SF_METRICS["redis_error_fail_open"] += 1
-        _sf_log("singleflight_redis_error_fail_open", err=str(exc)[:80])
+        _sf_log("singleflight_redis_error_fail_open", error_class=exception_kind(exc))
         return {"served": False, "lock": None}
 
     if got:
@@ -817,7 +818,7 @@ def _single_flight_release(key: str, token: str) -> None:
         _sf_log("singleflight_lock_release_success", key=key[-24:])
     except Exception as exc:
         _SF_METRICS["release_fail"] += 1
-        _sf_log("singleflight_lock_release_failed", err=str(exc)[:80])
+        _sf_log("singleflight_lock_release_failed", error_class=exception_kind(exc))
 
 
 # ============================================================================
@@ -910,14 +911,14 @@ def _rate_limit_check(scope_id: str) -> tuple[bool, int]:
         _OVERLOAD_METRICS["rate_limit_redis_error"] += 1
         if require_redis:
             return False, ttl
-        _ovl_log("rate_limit_redis_error_fail_open", err=str(exc)[:60])
+        _ovl_log("rate_limit_redis_error_fail_open", error_class=exception_kind(exc))
         return True, 0
     if int(allowed) == 1:
         _OVERLOAD_METRICS["rate_limit_allowed"] += 1
-        _ovl_log("rate_limit_allowed", scope=scope_id[:48])
+        _ovl_log("rate_limit_allowed")
         return True, 0
     _OVERLOAD_METRICS["rate_limit_rejected"] += 1
-    _ovl_log("rate_limit_rejected", scope=scope_id[:48], retry=int(retry))
+    _ovl_log("rate_limit_rejected", retry=int(retry))
     return False, int(retry)
 
 
@@ -962,7 +963,7 @@ def _queue_stats_safe() -> dict:
         from app.jobs.queue import queue_stats
         return queue_stats()
     except Exception as exc:  # noqa: BLE001
-        return {"enabled": False, "error": str(exc)[:80]}
+        return {"enabled": False, "error": "queue_stats_unavailable"}
 
 
 def _queue_depth_max() -> int:
@@ -1960,11 +1961,11 @@ def _warmup_ollama_background() -> list[str]:
                     timeout=timeout,
                 )
                 if r.status_code == 200:
-                    print(f"[warmup] Ollama model {model!r} ready")
+                    logging.info("warmup stage=ollama status=ready")
                 else:
-                    print(f"[warmup] Ollama model {model!r} HTTP {r.status_code}")
+                    logging.warning("warmup stage=ollama http_status=%d", r.status_code)
             except Exception as e:
-                print(f"[warmup] Ollama model {model!r} failed: {e}")
+                logging.warning("warmup stage=ollama error_class=%s", exception_kind(e))
 
         # Embedding warmup OPT-IN: bge-m3 ~2GB nạp RAM MỖI gunicorn worker →
         # mặc định OFF; bật ở deploy muốn trả giá RAM để first-query nhanh.
@@ -1974,7 +1975,7 @@ def _warmup_ollama_background() -> list[str]:
                 get_embeddings().embed_query("warmup")
                 print("[warmup] embedding model ready")
             except Exception as e:
-                print(f"[warmup] embedding warmup failed: {e}")
+                logging.warning("warmup stage=embedding error_class=%s", exception_kind(e))
 
         # Rerank/NLI cũng nạp lười, và giá nạp rơi TRỌN vào câu hỏi đầu tiên của
         # người dùng: đo được rerank 21.9s ở câu đầu so với 8.8s ở câu sau trong
@@ -1995,14 +1996,14 @@ def _warmup_ollama_background() -> list[str]:
                     _rr.warmup()
                     print("[warmup] rerank model ready")
                 except Exception as e:
-                    print(f"[warmup] rerank warmup failed: {e}")
+                    logging.warning("warmup stage=rerank error_class=%s", exception_kind(e))
             if _s.nli_enabled:
                 try:
                     from app.domains.retrieval import nli as _nli
                     _nli.warmup()
                     print("[warmup] NLI model ready")
                 except Exception as e:
-                    print(f"[warmup] NLI warmup failed: {e}")
+                    logging.warning("warmup stage=nli error_class=%s", exception_kind(e))
 
     threading.Thread(target=_run, daemon=True).start()
     return models
@@ -3960,7 +3961,7 @@ def api_documents_file(document_id: str):
         ttl = max(60, min(3600, int(request.args.get("ttl", 600))))
         return jsonify({"url": _storage.signed_url(path, ttl=ttl), "expires_in": ttl})
     except Exception as exc:
-        print(f"⚠️ [Storage] ký URL thất bại: {exc}")
+        logging.warning("storage_sign_url_failed error_class=%s", exception_kind(exc))
         return jsonify({"error": "Không tạo được link tải"}), 502
 
 
@@ -5064,9 +5065,8 @@ def list_indexed():
 
         return jsonify({'sources': sources})
     except Exception as e:
-        import traceback
-        traceback.print_exc()
-        return jsonify({'error': str(e), 'sources': []})
+        logging.error("list_video_sources_failed error_class=%s", exception_kind(e))
+        return jsonify({'error': QUERY_FAILURE_MESSAGE, 'sources': []})
 
 
 # -------------------------
@@ -5339,8 +5339,7 @@ def query():
                     context_mode = decide_context_mode(_rw)
                     if context_mode == "contextual":
                         standalone_q = (_rw.get("standalone_question") or question)
-                        print(f"conversation_rewrite mode={context_mode} conf={_rw.get('confidence')} "
-                              f"q={question[:40]!r} -> {standalone_q[:60]!r}", flush=True)
+                        logging.info("conversation_rewrite mode=contextual")
                 except Exception:
                     pass
 
@@ -5420,7 +5419,7 @@ def query():
                 user_id=req_user_id, enforce_owner=conv_enforce,
             )
         except Exception as exc:
-            err_txt = _job_error_text(exc)
+            err_txt = QUERY_FAILURE_MESSAGE
             with query_jobs_lock:
                 if jid in query_jobs:
                     query_jobs[jid]["status"] = "error"
@@ -5430,7 +5429,7 @@ def query():
                     _jobs_update_job(jid, status="error", error_text=err_txt)
                 except Exception:
                     pass
-            logging.exception("[QUERY_JOB] job_id=%s failed: %s", jid, err_txt)
+            logging.error("query_job_failed job_id=%s error_class=%s", jid, exception_kind(exc))
             if usage_context is not None:
                 try:
                     from app.domains.usage import get_operation_usage
@@ -5439,8 +5438,8 @@ def query():
                     )
                     terminal = "failed" if int((current_usage or {}).get("total_tokens") or 0) else "released"
                     _finish_usage_context(usage_context, status=terminal, job_id=jid)
-                except Exception:
-                    logging.exception("[QUERY_USAGE] failed to close reservation job_id=%s", jid)
+                except Exception as usage_exc:
+                    logging.error("query_usage_close_failed job_id=%s error_class=%s", jid, exception_kind(usage_exc))
         finally:
             flush_llm_count(jid, _llm_counter)
             # Release the single-flight lock AFTER finalize (cache already written) so
@@ -5596,7 +5595,7 @@ def query_resume(job_id: str):
                     resume_usage_context, status="committed", job_id=job_id,
                 )
         except Exception as exc:
-            err_txt = _job_error_text(exc)
+            err_txt = QUERY_FAILURE_MESSAGE
             with query_jobs_lock:
                 if job_id in query_jobs:
                     query_jobs[job_id]["status"] = "error"
@@ -5606,7 +5605,7 @@ def query_resume(job_id: str):
                     _jobs_update_job(job_id, status="error", error_text=err_txt)
                 except Exception:
                     pass
-            logging.exception("[QUERY_RESUME] job_id=%s failed: %s", job_id, err_txt)
+            logging.error("query_resume_failed job_id=%s error_class=%s", job_id, exception_kind(exc))
             if resume_usage_context is not None:
                 try:
                     from app.domains.usage import get_operation_usage
@@ -5619,8 +5618,8 @@ def query_resume(job_id: str):
                         status="failed" if int((used or {}).get("total_tokens") or 0) else "released",
                         job_id=job_id,
                     )
-                except Exception:
-                    logging.exception("[QUERY_USAGE] failed to close resumed reservation")
+                except Exception as usage_exc:
+                    logging.error("query_usage_resume_close_failed error_class=%s", exception_kind(usage_exc))
         finally:
             _query_semaphore.release()
 
@@ -5817,7 +5816,7 @@ def clear_conversation_context(conversation_id: str):
             return jsonify({"ok": False, "error": "not_found"}), 404
         return jsonify({"ok": True, "conversation_id": conversation_id, "context_reset_at": reset_at})
     except Exception as e:
-        logging.exception("[conversation] clear-context failed: %s", e)
+        logging.error("conversation_clear_context_failed error_class=%s", exception_kind(e))
         return jsonify({"ok": False, "error": "clear_context_failed"}), 500
 
 
@@ -5838,7 +5837,7 @@ def delete_conversation(conversation_id: str):
         _conv.soft_delete(conversation_id, user_id=uid, enforce_owner=enforce)
         return jsonify({"ok": True, "conversation_id": conversation_id, "removed": removed})
     except Exception as e:
-        logging.exception("[conversation] delete failed: %s", e)
+        logging.error("conversation_delete_failed error_class=%s", exception_kind(e))
         return jsonify({"ok": False, "error": "delete_failed"}), 500
 
 
@@ -5858,7 +5857,7 @@ def get_conversation_messages(conversation_id: str):
         msgs = _conv.get_messages(conversation_id, user_id=uid, enforce_owner=enforce)
         return jsonify({"conversation_id": conversation_id, "messages": msgs})
     except Exception as e:
-        logging.exception("[conversation] get-messages failed: %s", e)
+        logging.error("conversation_get_messages_failed error_class=%s", exception_kind(e))
         return jsonify({"conversation_id": conversation_id, "messages": []}), 500
 
 

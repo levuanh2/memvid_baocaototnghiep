@@ -242,7 +242,23 @@ def test_non_numeric_evidence_ids_do_not_crash(tmp_path, monkeypatch):
     base_env(monkeypatch)
     run_dir = tmp_path / "run"
     run_dir.mkdir()
-    adapter = GraphEvaluationAdapter(tmp_path, run_dir, retriever=StubRetriever([StubChunk("s", "doc", "legacy:x")]),
+    # The adapter keeps non-numeric ids from a successful graph run (e.g. Memory Tree).
+    class _Graph:
+        def invoke(self, *args, **kwargs):
+            return {"status_code": 200, "payload": {"answer": "a"}, "error": None,
+                    "retrieved_chunk_ids": ["legacy:x", "7"], "retrieved_sources": ["doc"]}
+
+    monkeypatch.setattr(qg, "build_query_graph", lambda **kwargs: _Graph())
+    adapter = GraphEvaluationAdapter(tmp_path, run_dir, retriever=StubRetriever([]),
                                      generator=lambda *a, **k: "a")
     trace = adapter.run({"query": "q", "selected_sources": ["doc"]}, _cfg(), _trace())
-    assert trace.final_evidence_ids in ([], ["legacy:x"])
+    assert trace.final_evidence_ids == ["legacy:x", 7]
+    monkeypatch.undo()
+    base_env(monkeypatch)
+    # The real graph's FAISS node cannot parse such an id and ends in ErrorHandler
+    # (status 500). That used to become an empty trace scored as a miss; since
+    # EVAL-GRAPH-AUTH-01 it is a terminal error the runner marks INVALID.
+    adapter = GraphEvaluationAdapter(tmp_path, run_dir, retriever=StubRetriever([StubChunk("s", "doc", "legacy:x")]),
+                                     generator=lambda *a, **k: "a")
+    with pytest.raises(RuntimeError, match="terminal error"):
+        adapter.run({"query": "q", "selected_sources": ["doc"]}, _cfg(), _trace())

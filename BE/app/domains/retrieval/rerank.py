@@ -31,6 +31,7 @@ from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeout
 from typing import List, Optional, Protocol, Tuple, runtime_checkable
 
+from app.log_privacy import exception_kind
 from shared.config import get_settings
 
 logger = logging.getLogger(__name__)
@@ -281,7 +282,7 @@ def _build_reranker(backend: str, model_name: str, batch_size: int) -> Reranker:
         return CohereReranker(model_name)
     if backend == "llm":
         return LLMReranker()
-    logger.warning("RERANK_BACKEND không hợp lệ (%s) → identity.", backend)
+    logger.warning("RERANK_BACKEND không hợp lệ → identity.")
     return _IDENTITY
 
 
@@ -306,7 +307,7 @@ def get_reranker() -> Reranker:
     try:
         _reranker_cache = _build_reranker(s.rerank_backend, s.rerank_model, s.rerank_batch)
     except Exception as exc:  # pragma: no cover - phòng thủ
-        logger.warning("get_reranker: build thất bại (%s) → identity.", exc)
+        logger.warning("get_reranker: build thất bại (%s) → identity.", exception_kind(exc))
         _reranker_cache = _IDENTITY
     _reranker_key = key
     return _reranker_cache
@@ -392,7 +393,7 @@ def rerank_texts_with_status(
             return out, RERANK_APPLIED, score_kind_of(reranker)
         logger.warning("rerank_texts: reranker trả rỗng → giữ nguyên thứ tự.")
     except Exception as exc:
-        logger.warning("rerank_texts: predict thất bại (%s) → giữ nguyên thứ tự.", exc)
+        logger.warning("rerank_texts: predict thất bại (%s) → giữ nguyên thứ tự.", exception_kind(exc))
     return _IDENTITY.rerank(query, texts, top_n=top_n), RERANK_FALLBACK, SCORE_LOGIT
 
 
@@ -452,7 +453,7 @@ def warmup(timeout_sec: float = 120.0) -> None:
             try:
                 _load()
             except Exception as exc:
-                logger.warning("rerank.warmup: bỏ qua (%s).", exc)
+                logger.warning("rerank.warmup: bỏ qua (%s).", exception_kind(exc))
             return
 
         # KHÔNG dùng `with ThreadPoolExecutor` (shutdown(wait=True) sẽ chặn tới khi load
@@ -464,7 +465,7 @@ def warmup(timeout_sec: float = 120.0) -> None:
         except FuturesTimeout:
             logger.warning("rerank.warmup: nạp model quá %ss → nạp tiếp ở nền, node tự xử lý.", timeout_sec)
         except Exception as exc:
-            logger.warning("rerank.warmup: bỏ qua (%s).", exc)
+            logger.warning("rerank.warmup: bỏ qua (%s).", exception_kind(exc))
         finally:
             ex.shutdown(wait=False)
 
