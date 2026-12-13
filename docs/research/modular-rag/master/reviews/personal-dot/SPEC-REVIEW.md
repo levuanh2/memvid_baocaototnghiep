@@ -1,0 +1,5 @@
+# Master SPEC review — BLOCKED (not published on the inspected ref)
+
+Snapshot (2026-12-13 UTC): integration `5eae795607ee0c4b841f2a98002d19f55b21fe3b`. The eight requested files returned not found at this SHA. The integration tree contained the Round 3 [handoff](https://github.com/levuanh2/memvid_baocaototnghiep/blob/5eae795607ee0c4b841f2a98002d19f55b21fe3b/docs/research/modular-rag/round3/codex-independent/HANDOFF-UPDATE.md), which is not the Master SPEC. A focused public PR title/body lookup did not find a Master SPEC candidate. This does not rule out an unpublished draft or a differently named branch.
+
+Acceptance: publish a pinned candidate with the SPEC, architecture, roadmap, queue, test strategy, research protocol, decision log and release gates. Review architecture modularity, stable boundaries, failure/fallback and budget contracts, router latency and necessity, research claims, falsifiable criteria, ownership and roadmap dependencies against that same commit. No SPEC approval before review.
