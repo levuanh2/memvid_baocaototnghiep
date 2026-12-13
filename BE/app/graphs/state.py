@@ -46,6 +46,10 @@ class QueryState(TypedDict):
     use_memory_tree: bool
     authorized_scope: NotRequired[Optional[dict]]
     evidence_set: NotRequired[Optional[dict]]
+    # PR-R3-05 shadow consumers (RAG_EVIDENCE_PARITY=1): {stage: "ok" | code} and the
+    # chunk ids the context was built from. Codes and ids only, never text.
+    evidence_parity: NotRequired[Optional[dict]]
+    context_evidence_ids: NotRequired[Optional[list]]
     # Conversation Context Layer (Phase B/C) — all optional so flag-off state is unchanged.
     conversation_context: NotRequired[Optional[dict]]  # structured recent context (source-scoped)
     source_context_hash: NotRequired[Optional[str]]      # cache bucket for the current scope
