@@ -57,7 +57,12 @@ CODES = frozenset({
 
 # Same shape as main.py `_CITE_PREFIX_RE`, written independently on purpose: the citation
 # parity check is only worth something if a drift in either copy shows up as a mismatch.
-_CITE_PREFIX_RE = re.compile(r"^\s*\[\s*Nguồn\s*:\s*(.+?)\s*,\s*đoạn\s*(\d+)\s*\]\s*", re.IGNORECASE)
+# The whitespace runs next to the stem and the stem itself are bounded: the unbounded
+# "\s*(.+?)\s*," form was cubic on a failing match ("[Nguồn: " + 5000 spaces: ~50 s).
+# Differs only for a stem over 256 characters (no file name is that long) or a
+# whitespace run of more than 8 characters that includes a line break next to it.
+_CITE_PREFIX_RE = re.compile(
+    r"^\s*\[\s*Nguồn\s*:\s{0,8}([^\n]{1,256}?)\s{0,8},\s*đoạn\s*(\d+)\s*\]\s*", re.IGNORECASE)
 CITATION_MAX_CHUNKS = 12  # main.py `_attach_evidence(max_chunks=12)`
 
 
