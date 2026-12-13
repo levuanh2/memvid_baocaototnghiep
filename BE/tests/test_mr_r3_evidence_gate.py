@@ -47,6 +47,16 @@ def _raw_item(cid="legacy:1", stem="doc_a", text=SECRET_TEXT, legacy=1, rank=1):
 SAME = {"at_retrieval": "v1", "live": "v1"}
 
 
+@pytest.fixture(autouse=True)
+def _known_data_version(monkeypatch):
+    """A readable, stable data version (tests that need another one patch it again).
+
+    With the gate, an unknown version is UNVERIFIED (stale cannot be ruled out), and the
+    test env may have Redis configured but unreachable, which makes it unknown."""
+    from app.domains.cache import llm_cache
+    monkeypatch.setattr(llm_cache, "data_version", lambda scope="public": "idx#e1")
+
+
 # ---- each status -------------------------------------------------------------------------
 
 def test_verified_provenance_when_every_citation_is_an_in_scope_item():
@@ -126,10 +136,15 @@ def test_stale_evidence_on_version_mismatch():
     assert r.status == eg.STALE_EVIDENCE and "index_version_mismatch" in r.reasons
 
 
-def test_unknown_versions_cannot_decide_stale():
+@pytest.mark.parametrize("versions", [None, {}, {"at_retrieval": None, "live": "v1"},
+                                      {"at_retrieval": "v1", "live": None}])
+def test_unknown_versions_are_unverified_never_stale(versions):
+    """P2-1: an unknown version (a delete/reindex in progress, Redis down) cannot rule out
+    stale evidence, so the evidence is withheld; it is not reported as STALE either."""
     sc = _scope()
-    r = eg.evaluate(sc, _set(sc), ["doc_a"], [("doc_a", 1)], "retrieval", None, True)
-    assert r.status == eg.VERIFIED_PROVENANCE and "index_version_unknown" in r.reasons
+    r = eg.evaluate(sc, _set(sc), ["doc_a"], [("doc_a", 1)], "retrieval", versions, True)
+    assert r.status == eg.UNVERIFIED and "index_version_unknown" in r.reasons
+    assert "index_version_mismatch" not in r.reasons and r.allowed_citations == ()
     # ... but a cached answer's provenance depends on the index it came from
     r = eg.evaluate(sc, _set(sc), ["doc_a"], [("doc_a", 1)], "cache", {"live": "v2"}, True)
     assert r.status == eg.UNVERIFIED and "index_version_required" in r.reasons
@@ -183,7 +198,8 @@ def test_precedence_every_combination(n):
     for combo in itertools.combinations(_TRIGGER, n):
         expected = min(combo, key=order.index)
         assert eg._status_for([_TRIGGER[s] for s in combo]) == expected, combo
-    assert eg._status_for(["index_version_unknown", "memory_tree_answer"]) == eg.VERIFIED_PROVENANCE
+    assert eg._status_for(["memory_tree_answer"]) == eg.VERIFIED_PROVENANCE
+    assert eg._status_for(["index_version_unknown", "memory_tree_answer"]) == eg.UNVERIFIED
 
 
 def test_precedence_end_to_end():
@@ -481,13 +497,21 @@ def test_stale_evidence_when_data_version_moves_during_the_query(monkeypatch):
     assert payload["answer"] == "generated answer"
 
 
-def test_unreadable_live_version_is_not_stale(monkeypatch):
+@pytest.mark.parametrize("seq", [["idx#e1"] + [None] * 10,   # live unreadable at Finalize
+                                 [None] * 11])               # unreadable before retrieval
+def test_unreadable_data_version_is_unverified_not_stale(monkeypatch, seq):
+    """P2-1: None means a data change is in progress or Redis is down: stale evidence
+    cannot be ruled out, so evidence is withheld (UNVERIFIED, index_version_unknown)."""
+    import app.main as be
     from app.domains.cache import llm_cache
-    versions = iter(["idx#e1"] + [None] * 10)   # None: a data change is in progress
+    versions = iter(seq)
     monkeypatch.setattr(llm_cache, "data_version", lambda scope="public": next(versions))
     out = _run_graph(monkeypatch, "1")
-    assert out["evidence_gate"]["status"] == eg.VERIFIED_PROVENANCE
+    assert out["evidence_gate"]["status"] == eg.UNVERIFIED
     assert "index_version_unknown" in out["evidence_gate"]["reasons"]
+    payload = _finalize(be, monkeypatch, out)
+    assert payload["evidence_status"] == eg.UNVERIFIED
+    assert not any(k in payload for k in eg.EVIDENCE_PAYLOAD_KEYS)
 
 
 def test_crag_fallback_answer_is_unverified():
@@ -528,7 +552,8 @@ def test_module_has_no_network_or_model_imports():
     tree = ast.parse(inspect.getsource(eg))
     names = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     names |= {(n.module or "").split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
-    assert names <= {"__future__", "logging", "os", "re", "dataclasses", "typing", "shared"}
+    assert names <= {"__future__", "functools", "logging", "os", "re", "unicodedata",
+                     "dataclasses", "typing", "shared"}
 
 
 def test_flag_default_off(monkeypatch):
@@ -604,3 +629,371 @@ def test_route_query_payload_flag_on_auth_on_memory_tree(client, monkeypatch):
     assert payload["answer_label"] == eg.MEMORY_TREE_LABEL
     assert [c["chunk_id"] for c in payload["chunks"]] == ["7"]
     assert "memory_nodes" not in payload
+
+
+# ---- review fixes (PR #311 review: P1-1, P1-2, P2-1..P2-5) --------------------------------
+# Every probe from the review (rv311-probes/probe1-5.py) is a regression test below.
+
+import unicodedata  # noqa: E402
+
+_PROBE_SCOPE = AuthorizedScope.from_authorized("u1", ["doc_a"], all_sources=False,
+                                               auth_protected=True).to_dict()
+
+
+def _probe_state(**kw):
+    s = {"authorized_scope": _PROBE_SCOPE, "cache_scope": "u1", "runtime_path": None,
+         "retrieved_chunks": ["[Nguồn: doc_a, đoạn 5]\nhello world"],
+         "retrieved_chunk_ids": [5], "retrieved_stems": ["doc_a"], "retrieved_sources": ["doc_a"],
+         "index_version_at_retrieval": "v1"}
+    s.update(kw)
+    return s
+
+
+def _probe(answer, **kw):
+    p = {"answer": answer, "chunks": [{"stem": "doc_a", "chunk_id": "5", "snippet": "hello"}],
+         "sources": ["doc_a"]}
+    return eg.evaluate_query_state(_probe_state(**kw), p, auth_enabled=True,
+                                   live_index_version="v1")
+
+
+V, U, I = eg.VERIFIED_PROVENANCE, eg.UNVERIFIED, eg.INVALID_SCOPE
+NFD = unicodedata.normalize("NFD", "(Nguồn: doc_b, đoạn 5).")
+
+# probe1: (answer, status, reason code that must be present)
+PROBE1 = {
+    "plain": ("Câu trả lời (Nguồn: doc_a, đoạn 5).", V, None),
+    "invented_id_paren": ("x (Nguồn: doc_a, đoạn 99).", U, "cited_id_unknown"),
+    "outscope_paren": ("x (Nguồn: doc_b, đoạn 5).", I, "cited_source_outside_scope"),
+    "no_bracket_outscope": ("x Nguồn: doc_b, đoạn 5.", U, "citation_unparsed"),
+    "no_bracket_invented": ("x Nguồn: doc_a, đoạn 99.", U, "citation_unparsed"),
+    "bullet_no_bracket": ("- ý chính\n- Nguồn: doc_b, đoạn 5\n", U, "citation_unparsed"),
+    "NFD": ("x " + NFD, I, "cited_source_outside_scope"),
+    "NFD_no_bracket": (unicodedata.normalize("NFD", "x Nguồn: doc_b, đoạn 5."), U,
+                       "citation_unparsed"),
+    "fullwidth_colon": ("x (Nguồn： doc_b, đoạn 5).", I, "cited_source_outside_scope"),
+    "fullwidth_colon_no_bracket": ("x Nguồn： doc_b, đoạn 5.", U, "citation_unparsed"),
+    "ratio_colon": ("x (Nguồn\u2236 doc_b, đoạn 5).", U, "citation_unparsed"),
+    "fullwidth_parens": ("x （Nguồn: doc_b, đoạn 5）.", I, "cited_source_outside_scope"),
+    "no_diacritics": ("x (Nguon: doc_b, doan 5).", U, "citation_unparsed"),
+    "english": ("x [Source: doc_b, chunk 5].", U, "citation_unparsed"),
+    "english_plural": ("x Sources: doc_b, chunk 5.", U, "citation_unparsed"),
+    "curly_brace": ("x {Nguồn: doc_b, đoạn 5}.", U, "citation_unparsed"),
+    "angle_bracket": ("x <Nguồn: doc_b, đoạn 5>.", U, "citation_unparsed"),
+    "nbsp": ("x (Nguồn:\u00a0doc_b,\u00a0đoạn\u00a05).", I, "cited_source_outside_scope"),
+    "zwsp_in_nguon": ("x (Ngu\u200bồn: doc_b, đoạn 5).", I, "cited_source_outside_scope"),
+    "zwj_bom_soft_hyphen": ("x (N\u200dgu\ufeffồ\u00adn: doc_b, đoạn 5).", I,
+                            "cited_source_outside_scope"),
+    "zwsp_no_bracket": ("x Ngu\u200bồn: doc_b, đoạn 5.", U, "citation_unparsed"),
+    "variation_selector": ("x Ngu\ufe0fồn: doc_b, đoạn 5.", U, "citation_unparsed"),
+    "hangul_filler": ("x (Ngu\u3164ồn: doc_b, đoạn 5).", I, "cited_source_outside_scope"),
+    "zwsp_before_digit": ("x (Nguồn: doc_a, đoạn \u200b99).", U, "cited_id_unknown"),
+    "upper": ("x (NGUỒN: doc_b, ĐOẠN 5).", I, "cited_source_outside_scope"),
+    "upper_no_diacritics": ("x NGUON: doc_b, DOAN 5.", U, "citation_unparsed"),
+    "fullwidth_digits": ("x (Nguồn: doc_a, đoạn ９９).", U, "cited_id_unknown"),
+    "arabic_indic": ("x (Nguồn: doc_a, đoạn ٩٩).", U, "citation_unparsed"),
+    "chunk_label": ("x (Nguồn: doc_a, chunk 99).", U, "citation_unparsed"),
+    "multi_in_one": ("x (Nguồn: doc_a, đoạn 5; doc_b, đoạn 6).", U, "citation_unparsed"),
+    # canonical-stem policy: the basename is the identity (pinned on purpose)
+    "path_traversal_stem": ("x (Nguồn: ../../u2/doc_a, đoạn 5).", V, None),
+    "stem_alias_ext": ("x (Nguồn: doc_a.pdf, đoạn 5).", I, "cited_source_outside_scope"),
+    "stem_alias_case": ("x (Nguồn: DOC A, đoạn 5).", V, None),
+    "legacy_prefix": ("x (Nguồn: doc_a, đoạn legacy:5).", U, "citation_unparsed"),
+    # Known limit (documented): a reference without "Nguồn:"/"Source:" is not detected.
+    "markdown_link": ("x [doc_b đoạn 5](http://x).", V, None),
+    "doan_nfd_only": ("x (Nguồn: doc_b, " + unicodedata.normalize("NFD", "đoạn") + " 5).", I,
+                      "cited_source_outside_scope"),
+    "nested_bracket_stem": ("x (Nguồn: doc_a (copy), đoạn 5).", U, "citation_unparsed"),
+    "square_in_stem": ("x [Nguồn: doc_b [v2], đoạn 5].", U, "citation_unparsed"),
+    "valid_then_unparsed": ("x (Nguồn: doc_a, đoạn 5) và Nguồn: doc_b.", U, "citation_unparsed"),
+    "two_valid": ("x (Nguồn: doc_a, đoạn 5) [Nguồn: doc_a, đoạn 5]", V, None),
+    "empty_colon": ("x (Nguồn:, đoạn 5).", U, "citation_unparsed"),
+}
+
+
+@pytest.mark.parametrize("name", list(PROBE1))
+def test_review_probe1_answer_citation_variants(name):
+    answer, status, code = PROBE1[name]
+    r = _probe(answer)
+    assert r.status == status, (name, r.reasons)
+    if code:
+        assert code in r.reasons
+    if status != V:
+        assert r.allowed_citations == ()
+
+
+def test_no_unparsed_mention_is_ever_verified():
+    """P1-1 invariant: any nguồn/source mention the strict parser did not consume is
+    UNVERIFIED or worse, never VERIFIED_PROVENANCE."""
+    for answer, *_ in PROBE1.values():
+        parsed, unparsed, _ = eg.scan_answer(answer)
+        if unparsed:
+            assert _probe(answer).status != V, answer
+
+
+def test_normalization_helpers():
+    assert eg.strip_invisible("a\u200bb\u200c\u200d\ufeff\u00ad\u2060c") == "abc"
+    assert eg.fold_for_detection("ĐOẠN Nguồn") == "doan nguon"
+    assert eg.fold_for_detection(unicodedata.normalize("NFD", "Nguồn đoạn")) == "nguon doan"
+    assert eg.normalize_answer("（Nguồn：") == "(Nguồn:"
+
+
+def test_review_probe2_forged_duplicate_entry_is_dropped():
+    """P2-3: an extra entry naming the same item by id with other text is not shown."""
+    p = {"answer": "ok", "chunks": [{"stem": "doc_a", "chunk_id": "5", "snippet": "hello"},
+                                    {"stem": "", "chunk_id": "legacy:5", "snippet": "FORGED TEXT"}],
+         "sources": ["doc_a", "doc_a"]}
+    r = eg.apply_to_payload(p, _probe_state(), auth_enabled=True, live_index_version="v1")
+    assert r.status == V
+    assert p["chunks"] == [{"stem": "doc_a", "chunk_id": "5", "snippet": "hello"}]
+    assert p["sources"] == ["doc_a"]
+    assert "FORGED" not in json.dumps(p)
+
+
+def test_review_probe2_snippet_with_other_text_is_dropped():
+    p = {"answer": "ok", "chunks": [{"stem": "doc_a", "chunk_id": "5",
+                                     "snippet": "TEXT FROM ANOTHER USER"}]}
+    r = eg.apply_to_payload(p, _probe_state(), auth_enabled=True, live_index_version="v1")
+    assert r.status == V and "chunks" not in p
+
+
+@pytest.mark.parametrize("snippet, shown", [
+    ("hello world", True),        # equal to the item text without the chunk tag
+    ("hello", True),              # prefix
+    ("hello w…", True),           # the 600-character cut adds an ellipsis
+    ("[Nguồn: doc_a, đoạn 5]\nhello world", True),   # raw item text
+    ("hello world and more", False),
+    ("world", False),
+    (123, False),
+])
+def test_shown_snippet_must_be_the_item_text(snippet, shown):
+    p = {"answer": "ok", "chunks": [{"stem": "doc_a", "chunk_id": "5", "snippet": snippet}]}
+    eg.apply_to_payload(p, _probe_state(), auth_enabled=True, live_index_version="v1")
+    assert ("chunks" in p) is shown
+
+
+def test_duplicate_chunk_entries_and_ids_are_deduplicated():
+    p = {"answer": "ok",
+         "chunks": [{"stem": "doc_a", "chunk_id": "5", "snippet": "hello"},
+                    {"stem": "doc_a", "chunk_id": "legacy:5", "snippet": "hello"}],
+         "evidence_chunk_ids": ["5", "legacy:5", "5"]}
+    eg.apply_to_payload(p, _probe_state(), auth_enabled=True, live_index_version="v1")
+    assert [c["chunk_id"] for c in p["chunks"]] == ["5"]
+    assert p["evidence_chunk_ids"] == ["5"]
+
+
+def test_real_attach_evidence_snippets_pass_the_text_binding():
+    """The snippets main._attach_evidence builds (tag stripped, 600-char cut) are kept."""
+    import app.main as be
+    long_text = "[Nguồn: doc_a, đoạn 5]\n" + ("chữ " * 400)
+    state = _probe_state(retrieved_chunks=[long_text])
+    payload = {"answer": "ok"}
+    be._attach_evidence(payload, state)
+    assert payload["chunks"][0]["snippet"].endswith("…")
+    r = eg.apply_to_payload(payload, state, auth_enabled=True, live_index_version="v1")
+    assert r.status == V and len(payload["chunks"]) == 1
+
+
+def test_review_probe2_memory_tree_cases():
+    mt = _probe_state(runtime_path="memory_tree", retrieved_chunks=["mem text"],
+                      retrieved_chunk_ids=["7"], retrieved_stems=["doc_a"])
+    p = {"answer": "ok", "evidence": [{"chunk_id": "7", "stem": "doc_a", "text": "mem text"}],
+         "evidence_chunk_ids": ["7"],
+         "memory_nodes": [{"memory_id": "m", "source_stem": "doc_a", "summary": "S"}]}
+    r = eg.apply_to_payload(p, mt, auth_enabled=True, live_index_version="v1")
+    assert r.status == V and "memory_tree_answer" in r.reasons
+    assert sorted(p) == ["answer", "answer_label", "evidence", "evidence_chunk_ids",
+                         "evidence_status"]
+    p = {"answer": "ok", "evidence": [{"chunk_id": "7", "stem": "doc_a", "text": "mem text"}],
+         "evidence_chunk_ids": ["7"], "memory_nodes": [{"memory_id": "m", "summary": "S"}]}
+    r = eg.apply_to_payload(p, mt, auth_enabled=True, live_index_version="v1")
+    assert r.status == I and "evidence_unscoped" in r.reasons
+
+
+def test_review_probe2_scope_version_and_record_cases():
+    pub = AuthorizedScope.from_authorized(None, [], all_sources=True, auth_protected=False).to_dict()
+    st = _probe_state(authorized_scope=pub, cache_scope="public")
+    r = eg.evaluate_query_state(st, {"answer": "x"}, auth_enabled=True, live_index_version="v1")
+    assert r.status == I and "scope_public_with_auth" in r.reasons
+    r = eg.evaluate_query_state(dict(st, retrieved_stems=["anything"]), {"answer": "x"},
+                                auth_enabled=False, live_index_version="v1")
+    assert r.status == U and "source_not_in_evidence" in r.reasons
+    # P2-1: unknown version on either side -> UNVERIFIED, never VERIFIED or STALE
+    for state, live in ((_probe_state(index_version_at_retrieval=None), "v2"),
+                        (_probe_state(), None)):
+        r = eg.evaluate_query_state(state, {"answer": "x"}, auth_enabled=True,
+                                    live_index_version=live)
+        assert r.status == U and r.reasons == ("index_version_unknown",)
+    r = eg.evaluate_query_state(_probe_state(), {"answer": "x"}, auth_enabled=True,
+                                live_index_version=lambda: 1 / 0)
+    assert r.status == I and r.reasons == ("gate_error",)
+    r = eg.apply_to_payload({"answer": "x", "chunks": [{"stem": "doc_a", "chunk_id": "5"}]},
+                            _probe_state(evidence_gate={"status": V, "reasons": ["bogus"]}),
+                            auth_enabled=True, live_index_version="v1")
+    assert r.status == V  # unknown recorded reasons are dropped, never trusted
+    r = eg.apply_to_payload({"answer": "x"}, _probe_state(evidence_gate="garbage"),
+                            auth_enabled=True, live_index_version="v1")
+    assert r.status == I
+    assert eg.evaluate(_PROBE_SCOPE, None, auth_enabled="yes").status == I
+    s = AuthorizedScope.from_authorized("u1", ["doc_a"], all_sources=False, auth_protected=True)
+    object.__setattr__(s, "all_sources", True)
+    object.__setattr__(s, "auth_protected", False)
+    assert eg.evaluate(s, {"scope": None, "items": [{"chunk_id": "c", "source_stem": "zzz",
+                                                      "text": "t"}]}, auth_enabled=True).status == I
+
+
+@pytest.mark.parametrize("text", ["[Nguồn: doc_a, đoạn 5]\n   ", "[Nguồn: doc_a, đoạn 5]\n\u200b",
+                                  "\u200b\u200c\ufeff"])
+def test_review_probe2_text_only_tag_or_invisible_is_incomplete(text):
+    r = eg.evaluate_query_state(_probe_state(retrieved_chunks=[text]), {"answer": "x"},
+                                auth_enabled=True, live_index_version="v1")
+    assert r.status == U and "evidence_incomplete" in r.reasons
+
+
+def test_review_probe2_determinism_crag_and_cache_cases():
+    runs = {(r.status, r.reasons, r.allowed_citations) for r in
+            (eg.evaluate_query_state(_probe_state(), {"answer": "x (Nguồn: doc_a, đoạn 5)"},
+                                     auth_enabled=True, live_index_version="v1")
+             for _ in range(50))}
+    assert len(runs) == 1
+    r = eg.evaluate_query_state(_probe_state(crag_fallback=True), {"answer": "x"},
+                                auth_enabled=True, live_index_version="v1")
+    assert r.status == U and "evidence_degraded" in r.reasons
+    r = eg.evaluate_query_state(_probe_state(runtime_path="cache", index_version_at_retrieval=None),
+                                {"answer": "x"}, auth_enabled=True, live_index_version="v1")
+    assert r.status == U and "index_version_required" in r.reasons
+    r = eg.evaluate_query_state(_probe_state(runtime_path="cache"), {"answer": "x"},
+                                auth_enabled=True, live_index_version="v1")
+    assert r.status == V
+
+
+@pytest.mark.parametrize("flag", ["0", "1"])
+@pytest.mark.parametrize("answer", ["ok", 123, ["x"], True, {"a": 1}])
+def test_review_probe3_follower_non_string_cached_answer(monkeypatch, flag, answer):
+    """P2-2: flag off is byte-identical for any cached answer (the gate never reads it);
+    flag on never raises and withholds evidence for a non-str answer."""
+    import app.main as be
+    monkeypatch.setenv("RAG_EVIDENCE_GATE", flag)
+    monkeypatch.setattr(be, "_jobs_update_job", lambda *a, **k: None, raising=False)
+    cached = {"payload": {"answer": answer, "chunks": [{"stem": "doc_a", "chunk_id": "5"}]},
+              "status": 200}
+    jid = f"jsf-{flag}"
+    be.query_jobs[jid] = {"status": "running", "result": None, "error": None}
+    try:
+        be._finalize_from_cache(jid, "", SECRET_Q, copy.deepcopy(cached),
+                                authorized_scope=_scope().to_dict(), cache_scope="A")
+        job = be.query_jobs[jid]
+    finally:
+        be.query_jobs.pop(jid, None)
+    assert job["status"] == "done"
+    got = job["result"]["payload"]
+    if flag == "0":
+        assert json.dumps(got, sort_keys=True).encode() == \
+            json.dumps(cached["payload"], sort_keys=True).encode()
+    else:
+        assert got["evidence_status"] == U and "chunks" not in got
+
+
+def test_flag_off_follower_never_reads_the_cached_answer(monkeypatch):
+    import app.main as be
+    monkeypatch.delenv("RAG_EVIDENCE_GATE", raising=False)
+    monkeypatch.setattr(be, "_apply_evidence_gate", lambda *a, **k: 1 / 0)
+    monkeypatch.setattr(be, "_jobs_update_job", lambda *a, **k: None, raising=False)
+    be.query_jobs["jsf-off"] = {"status": "running", "result": None, "error": None}
+    try:
+        be._finalize_from_cache("jsf-off", "", SECRET_Q, {"payload": {"answer": 5}, "status": 200})
+        assert be.query_jobs["jsf-off"]["result"]["payload"] == {"answer": 5}
+    finally:
+        be.query_jobs.pop("jsf-off", None)
+
+
+@pytest.mark.parametrize("make", [
+    lambda n: "(Nguồn:" * n,
+    lambda n: "(Nguồn: " + ", " * n + "x",
+    lambda n: "(Nguồn: " + " ,đoạn 1" * n,
+    lambda n: ("(Nguồn: a" + " " * 1000 + ",") * max(1, n // 1000),
+    lambda n: ("(Nguồn:a," + " " * 250) * max(1, n // 250),
+    lambda n: unicodedata.normalize("NFD", "(Nguồn: đoạn ") * max(1, n // 4),
+    lambda n: "(Ngu\u200bồn:\u200b" * n,
+])
+def test_review_probe4_5_scan_is_linear(make):
+    """P1-2: adversarial answers at and beyond the scan cap finish fast. Measured locally
+    ~0.15 s at the 200 000-char cap; the bound is generous to avoid flakiness."""
+    for n in (1_000, 25_000, 150_000):   # 150 000 x 7 chars ~ 1 MB: beyond the cap
+        text = make(n)
+        eg._scan_answer_cached.cache_clear()
+        t = time.perf_counter()
+        _, unparsed, too_long = eg.scan_answer(text)
+        r = _probe(text)
+        assert time.perf_counter() - t < 2.0, (n, len(text))
+        assert r.status != V
+        assert too_long == (len(text) > eg.ANSWER_SCAN_MAX_CHARS
+                            or len(eg.normalize_answer(text)) > eg.ANSWER_SCAN_MAX_CHARS)
+
+
+def test_one_megabyte_answer_is_too_long_for_the_gate():
+    text = "(Nguồn:" * 150_000
+    assert len(text.encode("utf-8")) > 1_000_000
+    t = time.perf_counter()
+    r = _probe(text)
+    assert time.perf_counter() - t < 1.0
+    assert r.status == U and "answer_too_long_for_gate" in r.reasons
+    # a long answer with no citation at all is still not scanned (fail safe)
+    r = _probe("a" * (eg.ANSWER_SCAN_MAX_CHARS + 1))
+    assert r.status == U and r.reasons == ("answer_too_long_for_gate",)
+    r = _probe("a" * eg.ANSWER_SCAN_MAX_CHARS)
+    assert r.status == V
+
+
+def test_answer_is_parsed_once_per_request(monkeypatch):
+    """P1-2: Finalize and /query share one parse (memoised by answer text)."""
+    import app.main as be
+    out = _run_graph(monkeypatch, "1")
+    answer = "Theo (Nguồn: doc_a, đoạn 5) thì ... " + "x" * 50
+    out["payload"] = {"answer": answer}
+    eg._scan_answer_cached.cache_clear()
+    eg.evaluate_query_state(out, out["payload"], auth_enabled=True, live_index_version="idx#e1")
+    payload = _finalize(be, monkeypatch, out)
+    info = eg._scan_answer_cached.cache_info()
+    assert info.misses == 1 and info.hits >= 1
+    assert payload["evidence_status"] == V
+
+
+def test_gate_filters_evidence_when_payload_has_no_answer(monkeypatch):
+    """P2-4: with the flag on, a payload without an answer still goes through the gate:
+    evidence keys are withheld (answer_missing) and the error is kept."""
+    import app.main as be
+    monkeypatch.setenv("RAG_EVIDENCE_GATE", "1")
+    out = {"payload": {"error": "Lỗi sinh câu trả lời",
+                       "chunks": [{"stem": "doc_a", "chunk_id": "5", "snippet": SECRET_TEXT}],
+                       "sources": ["doc_a"], "memory_nodes": [{"source_stem": "doc_a"}]},
+           "status_code": 500, "cache_scope": "A", "authorized_scope": _scope().to_dict(),
+           "retrieved_chunks": [SECRET_TEXT], "retrieved_chunk_ids": [5],
+           "retrieved_stems": ["doc_a"], "retrieved_sources": ["doc_a"],
+           "index_version_at_retrieval": "idx#e1"}
+    payload = _finalize(be, monkeypatch, out)
+    assert payload == {"error": "Lỗi sinh câu trả lời", "evidence_status": U}
+    r = eg.apply_to_payload({"answer": "\u200b ", "chunks": []}, _probe_state(),
+                            auth_enabled=True, live_index_version="v1")
+    assert r.status == U and "answer_missing" in r.reasons
+    # flag off: untouched
+    monkeypatch.delenv("RAG_EVIDENCE_GATE")
+    payload = _finalize(be, monkeypatch, copy.deepcopy(out))
+    assert payload == out["payload"]
+
+
+def test_evidence_set_index_version_from_pr310_does_not_make_every_answer_stale(monkeypatch):
+    """Merge with PR-R3-05: its evidence_set.index_version is llm_cache.index_version (no
+    epoch), a different token from data_version. The gate compares only its own token."""
+    out = _run_graph(monkeypatch, "1")
+    out_ev = {**out, "evidence_set": {"index_version": "123-456", "items": [], "scope": None,
+                                      "stage": "retrieval", "rerank_status": None}}
+    r = eg.evaluate_query_state(out_ev, out["payload"], auth_enabled=True,
+                                live_index_version="idx#e1")
+    assert r.status == V and "index_version_mismatch" not in r.reasons
+    qb.base_env(monkeypatch, RAG_EVIDENCE_GATE="1", RAG_EVIDENCE_SET="1", RAG_EVIDENCE_PARITY="1")
+    g, _ = qb.build(retriever_chunks=[qb.StubChunk(SECRET_TEXT, "doc_a", 5)])
+    full = qb.run(g, qb.user_state(SECRET_Q, "A", "doc_a", use_memory_tree=False),
+                  thread_id="t-310")
+    assert isinstance(full.get("evidence_set"), dict) and full["evidence_set"].get("index_version")
+    assert full["evidence_set"]["index_version"] != full["index_version_at_retrieval"]
+    assert full["evidence_gate"]["status"] == V, full["evidence_gate"]

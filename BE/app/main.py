@@ -637,8 +637,10 @@ def _finalize_from_cache(jid: str, session_id: str, question: str, cached: dict,
     (mirrors _finalize_query_job) — never sets done without the payload."""
     payload = cached.get("payload") if isinstance(cached, dict) else None
     payload = dict(payload) if isinstance(payload, dict) else {}
-    if (payload.get("answer") or "").strip():
-        # PR-R3-06: the follower serves a cached answer; the gate sees it as one.
+    if _evidence_gate_on():
+        # PR-R3-06: the follower serves a cached answer; the gate sees it as one. The flag
+        # is checked first so the flag-off path never reads the cached answer (byte
+        # identity also for a non-str answer from a corrupt or legacy entry).
         _apply_evidence_gate(payload, {
             "runtime_path": "cache", "authorized_scope": authorized_scope,
             "cache_scope": cache_scope, "retrieved_chunks": [], "retrieved_sources": [],
@@ -2182,6 +2184,11 @@ def _attach_evidence(payload: dict, out: dict, max_chunks: int = 12) -> None:
             payload["chunks"] = ev
 
 
+def _evidence_gate_on() -> bool:
+    """RAG_EVIDENCE_GATE=1 (same rule as evidence_gate.enabled, without importing it)."""
+    return (os.getenv("RAG_EVIDENCE_GATE", "0") or "").strip() == "1"
+
+
 def _apply_evidence_gate(payload: dict, state: dict) -> None:
     """PR-R3-06 (RAG_EVIDENCE_GATE=1, default off): show evidence only under
     VERIFIED_PROVENANCE, add `evidence_status`, label Memory Tree answers.
@@ -2191,7 +2198,7 @@ def _apply_evidence_gate(payload: dict, state: dict) -> None:
     that result and the one Finalize recorded. Any error, here or in the gate, withholds
     the evidence (status INVALID_SCOPE, as inside the gate) and never fails the job.
     """
-    if (os.getenv("RAG_EVIDENCE_GATE", "0") or "").strip() != "1" or not isinstance(payload, dict):
+    if not _evidence_gate_on() or not isinstance(payload, dict):
         return
     try:
         from app.graphs import evidence_gate
@@ -2329,7 +2336,9 @@ def _finalize_query_job(jid: str, session_id: str, question: str, out: dict,
         except Exception:
             pass
         _evidence_citation_parity(payload, out, _had_sources, _had_chunks)
-        _apply_evidence_gate(payload, out)
+    # PR-R3-06: also without an answer (error payloads), so evidence keys are filtered
+    # whenever the flag is on. Flag off: returns before touching the payload.
+    _apply_evidence_gate(payload, out)
     status = int(out.get("status_code") or 200)
     result_obj = {"payload": payload, "status": status}
 

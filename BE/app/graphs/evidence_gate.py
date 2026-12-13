@@ -23,6 +23,19 @@ An empty in-scope evidence set is INSUFFICIENT_EVIDENCE for a retrieval answer. 
 Tree summary answer or a cached answer with no chunk evidence in this request is
 UNVERIFIED instead (an answer exists, its provenance cannot be shown).
 
+Freshness: VERIFIED_PROVENANCE needs a positive freshness proof. When the data version
+read before retrieval or the live one at evaluation time is unknown (None: a delete or
+reindex is in progress, or Redis is configured but down), stale evidence cannot be ruled
+out, so the result is UNVERIFIED with reason index_version_unknown (evidence withheld).
+
+Answer-text citations: the answer is normalised (NFKC, invisible format characters
+removed). The strict parser reads ``(Nguồn: stem, đoạn N)`` / ``[Nguồn: stem, đoạn N]``;
+each parsed citation is checked against the evidence items exactly. Every other mention of
+``nguồn``/``source`` followed by a colon, found on a casefolded, diacritic-folded copy of
+what the strict parser did not consume, is ``citation_unparsed`` (UNVERIFIED). Answers
+longer than ANSWER_SCAN_MAX_CHARS are not scanned (``answer_too_long_for_gate``,
+UNVERIFIED). All patterns are bounded, so the scan is linear in the answer length.
+
 Wiring (RAG_EVIDENCE_GATE=1, default off; nothing in production config sets it):
 RetrieveFAISS / RetrieveMemory record ``index_version_at_retrieval`` (llm_cache
 data_version: index mtime + cache epoch), Finalize records
@@ -32,10 +45,12 @@ nothing here runs.
 """
 from __future__ import annotations
 
+import functools
 import logging
 import os
 import re
-from dataclasses import dataclass
+import unicodedata
+from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
 from shared.interfaces.rag import AuthorizedScope, EvidenceItem, EvidenceSet
@@ -99,10 +114,13 @@ _REASON_STATUS: dict[str, str] = {
     "memory_summary_without_chunks": UNVERIFIED,
     "cached_without_evidence": UNVERIFIED,
     "citation_unparsed": UNVERIFIED,
+    "answer_too_long_for_gate": UNVERIFIED,
+    "answer_missing": UNVERIFIED,
     "answer_kind_unknown": UNVERIFIED,
     "index_version_required": UNVERIFIED,
+    # stale evidence cannot be ruled out without both versions
+    "index_version_unknown": UNVERIFIED,
     # informational: recorded, forces nothing
-    "index_version_unknown": VERIFIED_PROVENANCE,
     "memory_tree_answer": VERIFIED_PROVENANCE,
 }
 REASON_CODES = frozenset(_REASON_STATUS)
@@ -111,18 +129,91 @@ _REASON_ORDER = {code: i for i, code in enumerate(_REASON_STATUS)}
 # Keys of the /query payload that show evidence or citations to the user.
 EVIDENCE_PAYLOAD_KEYS = ("chunks", "sources", "evidence", "evidence_chunk_ids", "memory_nodes")
 
-# A citation the answer text itself contains. The chunk tag is "[Nguồn: Doc A, đoạn 12]"
-# and the generation prompt asks for "(Nguồn: Doc A, đoạn 12)": both shapes are read.
-# The stem may contain commas; it may not contain a closing bracket or a newline.
+# Answers longer than this are not scanned for citations: UNVERIFIED (fail safe).
+ANSWER_SCAN_MAX_CHARS = 200_000
+_STEM_MAX_CHARS = 256
+
+# A citation the answer text itself contains (strict parser, run on the NFKC text). The
+# chunk tag is "[Nguồn: Doc A, đoạn 12]" and the generation prompt asks for
+# "(Nguồn: Doc A, đoạn 12)": both shapes are read. The stem may contain commas; it may not
+# contain a closing bracket, a semicolon (several citations in one bracket) or a newline,
+# and is at most _STEM_MAX_CHARS long. The stem is followed directly by the comma (its
+# trailing spaces are stripped in code), so no two quantifiers compete for the same
+# characters: each match start costs at most _STEM_MAX_CHARS steps.
+# Non-ASCII letters are written as escapes (.playbook lessons: bare combining marks).
 _ANSWER_CITE_RE = re.compile(
-    r"[\[(]\s*Nguồn\s*:\s*([^\]\)\n]+?)\s*,\s*đoạn\s*(\d+)\s*[\])]", re.IGNORECASE)
-# Any citation-looking mention. One that _ANSWER_CITE_RE cannot read cannot be checked.
-_ANSWER_CITE_MENTION_RE = re.compile(r"[\[(]\s*Nguồn\s*:", re.IGNORECASE)
+    "[\\[(]\\s*Ngu\u1ed3n\\s*:([^\\]\\)\\n;]{1,%d}?),\\s*\u0111o\u1ea1n\\s*([0-9]{1,12})\\s*[\\])]"
+    % _STEM_MAX_CHARS, re.IGNORECASE)
+# Any citation-looking mention, matched on the folded text (casefolded, no diacritics,
+# đ -> d) of what the strict parser did not consume: "nguon" or "source(s)", then a colon
+# of any kind, with or without a bracket. NFKC already maps fullwidth and small colons to
+# ":"; the class lists the colon look-alikes NFKC keeps.
+_ANSWER_CITE_MENTION_RE = re.compile(
+    "(?:nguon|sources?)\\s*[:\u02f8\u05c3\u0589\u1361\u16ec\u2236\u205d\u2e2c\ua789\ufe13\ufe55\uff1a]")
+# Combining marks removed by the fold (after NFD). Vietnamese uses U+0300-U+036F.
+_COMBINING_RE = re.compile("[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]")
+# Default-ignorable code points that are not category Cf (fillers, variation selectors).
+_IGNORABLE_EXTRA = frozenset(
+    [chr(c) for c in (0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x3164, 0xFFA0)]
+    + [chr(c) for c in range(0x180B, 0x1810)] + [chr(c) for c in range(0xFE00, 0xFE10)]
+    + [chr(c) for c in range(0xE0100, 0xE01F0)])
 _CHUNK_TAG_RE = re.compile(r"^\s*\[\s*Nguồn\s*:\s*(.+?)\s*,\s*đoạn\s*(\d+)\s*\]\s*", re.IGNORECASE)
 
 
-# Marker for an answer-text citation that could not be read (see citations_from_payload).
+# Markers for answer-text citations that could not be read (see citations_from_payload).
 UNPARSED_CITATION = "\x00unparsed_citation"
+ANSWER_TOO_LONG = "\x00answer_too_long_for_gate"
+
+
+def strip_invisible(text: str) -> str:
+    """Remove format characters (Unicode category Cf: zero-width space/joiners, BOM, bidi
+    controls, soft hyphen, ...) and the other default-ignorable fillers."""
+    if text.isascii():
+        return text  # no Cf character is ASCII
+    return "".join(c for c in text if c not in _IGNORABLE_EXTRA
+                   and unicodedata.category(c) != "Cf")
+
+
+def normalize_answer(text: str) -> str:
+    """Text the strict citation parser reads: invisible characters removed, then NFKC
+    (fullwidth brackets, colons and digits, NBSP, NFD-decomposed letters)."""
+    return unicodedata.normalize("NFKC", strip_invisible(text))
+
+
+def fold_for_detection(text: str) -> str:
+    """Casefolded, diacritic-free copy for mention detection (đ -> d; NFD alone keeps đ)."""
+    folded = unicodedata.normalize("NFD", normalize_answer(text).casefold())
+    return _COMBINING_RE.sub("", folded).replace("\u0111", "d")
+
+
+@functools.lru_cache(maxsize=16)
+def _scan_answer_cached(answer: str) -> tuple[tuple[tuple[str, str], ...], bool]:
+    text = normalize_answer(answer)
+    parsed: list[tuple[str, str]] = []
+    rest: list[str] = []
+    last = 0
+    for m in _ANSWER_CITE_RE.finditer(text):
+        parsed.append((m.group(1).strip(), m.group(2)))
+        rest.append(text[last:m.start()])
+        last = m.end()
+    rest.append(text[last:])
+    # Joining without a separator can only create mentions, never hide one.
+    unparsed = _ANSWER_CITE_MENTION_RE.search(fold_for_detection("".join(rest))) is not None
+    return tuple(parsed), unparsed
+
+
+def scan_answer(answer: str) -> tuple[tuple[tuple[str, str], ...], bool, bool]:
+    """(parsed (stem, id) citations, any unparsed mention, too long to scan).
+
+    Linear in the answer length; an answer longer than ANSWER_SCAN_MAX_CHARS (before or
+    after NFKC) is not scanned. Results are memoised (small LRU) so Finalize and /query
+    parse each answer once per request."""
+    if len(answer) > ANSWER_SCAN_MAX_CHARS:
+        return (), False, True
+    if not answer.isascii() and len(normalize_answer(answer)) > ANSWER_SCAN_MAX_CHARS:
+        return (), False, True
+    parsed, unparsed = _scan_answer_cached(answer)
+    return parsed, unparsed, False
 
 
 def enabled() -> bool:
@@ -136,6 +227,9 @@ class GateResult:
     # (canonical stem, chunk id) of every evidence item the result allows to be shown.
     # Empty unless status is VERIFIED_PROVENANCE.
     allowed_citations: tuple[tuple[str, str], ...]
+    # Text of each allowed item (parallel to allowed_citations), used only to check that a
+    # displayed snippet is that item's text. In memory only: never in to_state or repr.
+    allowed_texts: tuple[str, ...] = field(default=(), repr=False, compare=False)
 
     def to_state(self) -> dict[str, Any]:
         """Codes only: no text, no stems, no ids (safe for checkpoints and traces)."""
@@ -222,6 +316,7 @@ class _Item:
     stem: str
     text_present: bool
     legacy_id: Optional[int]
+    text: str = ""
 
 
 def _coerce_items(evidence_set: Any, scope: Optional[AuthorizedScope],
@@ -276,12 +371,14 @@ def _coerce_items(evidence_set: Any, scope: Optional[AuthorizedScope],
                          raw.get("legacy_embedding_id"), int(raw.get("rank") or 0))
         except (TypeError, ValueError):
             reasons.append("evidence_malformed")
-        present = isinstance(text, str) and bool(_CHUNK_TAG_RE.sub("", text, count=1).strip())
+        present = isinstance(text, str) and bool(
+            strip_invisible(_CHUNK_TAG_RE.sub("", text, count=1)).strip())
         if not present:
             reasons.append("evidence_incomplete")
         legacy = raw.get("legacy_embedding_id")
         items.append(_Item(chunk_id.strip(), canonical, present,
-                           legacy if type(legacy) is int else None))
+                           legacy if type(legacy) is int else None,
+                           text if isinstance(text, str) else ""))
     return items
 
 
@@ -382,6 +479,9 @@ def _evaluate(scope, evidence_set, answer_sources, cited_ids, answer_kind, index
         if cited == UNPARSED_CITATION:
             reasons.append("citation_unparsed")
             continue
+        if cited == ANSWER_TOO_LONG:
+            reasons.append("answer_too_long_for_gate")
+            continue
         stem, cid = _split_citation(cited)
         canonical = None
         if stem is not None:
@@ -406,14 +506,17 @@ def _evaluate(scope, evidence_set, answer_sources, cited_ids, answer_kind, index
         if str(at) != str(live):
             reasons.append("index_version_mismatch")
     else:
+        # Unknown on either side: stale evidence cannot be ruled out (UNVERIFIED).
         reasons.append("index_version_unknown")
         if answer_kind in _VERSION_DEPENDENT_KINDS:
             reasons.append("index_version_required")
 
     ordered = _ordered(reasons)
     status = _status_for(ordered)
-    allowed = tuple((i.stem, i.chunk_id) for i in items) if status == VERIFIED_PROVENANCE else ()
-    return GateResult(status, ordered, allowed)
+    if status != VERIFIED_PROVENANCE:
+        return GateResult(status, ordered, ())
+    return GateResult(status, ordered, tuple((i.stem, i.chunk_id) for i in items),
+                      tuple(i.text for i in items))
 
 
 # ---- adapters from the query graph's state and the /query payload ------------------------
@@ -504,10 +607,12 @@ def citations_from_payload(state: Mapping[str, Any], payload: Mapping[str, Any]
     cited.extend(payload.get("evidence_chunk_ids") or [])
     answer = payload.get("answer")
     if isinstance(answer, str):
-        parsed = [(m.group(1), m.group(2)) for m in _ANSWER_CITE_RE.finditer(answer)]
+        parsed, unparsed, too_long = scan_answer(answer)
         cited.extend(parsed)
-        unparsed = len(_ANSWER_CITE_MENTION_RE.findall(answer)) - len(parsed)
-        cited.extend([UNPARSED_CITATION] * max(unparsed, 0))
+        if unparsed:
+            cited.append(UNPARSED_CITATION)
+        if too_long:
+            cited.append(ANSWER_TOO_LONG)
     basis: list[Any] = []
     for node in payload.get("memory_nodes") or []:
         basis.append(node.get("source_stem") if isinstance(node, Mapping) else node)
@@ -528,22 +633,19 @@ def evaluate_query_state(state: Mapping[str, Any], payload: Optional[Mapping[str
     """Collect the gate's inputs from a query-graph state and payload, then evaluate.
 
     ``live_index_version`` is a value or a zero-argument callable; the at-retrieval
-    version comes from ``evidence_set["index_version"]`` (when a producer such as
-    PR-R3-05 sets it) or ``state["index_version_at_retrieval"]`` (set by the retrieval
-    nodes under the flag). Either side None means ``index_version_unknown``: the gate
-    cannot decide, so it never reports STALE_EVIDENCE then.
+    version is ``state["index_version_at_retrieval"]`` (set by the retrieval nodes under
+    the flag with llm_cache.data_version, the same token as the live side). The
+    PR-R3-05 ``evidence_set["index_version"]`` is NOT used: it is llm_cache.index_version
+    (no cache epoch) read after retrieval, so it is a different token and comparing it
+    with data_version would report STALE_EVIDENCE on every request. Either side None
+    means ``index_version_unknown`` (UNVERIFIED): stale cannot be ruled out.
     """
     try:
         payload = payload if isinstance(payload, Mapping) else {}
         evidence, degraded = evidence_from_state(state)
         kind = answer_kind_for(state)
         sources, cited, basis = citations_from_payload(state, payload)
-        at = None
-        ev_state = state.get("evidence_set")
-        if isinstance(ev_state, Mapping) and ev_state.get("index_version") is not None:
-            at = ev_state.get("index_version")
-        elif state.get("index_version_at_retrieval") is not None:
-            at = state.get("index_version_at_retrieval")
+        at = state.get("index_version_at_retrieval")
         live = None
         if at is not None:
             # A callable is read only here, when there is something to compare it with.
@@ -558,12 +660,82 @@ def evaluate_query_state(state: Mapping[str, Any], payload: Optional[Mapping[str
         return _fail_closed()
 
 
+def _with_reason(result: GateResult, code: str) -> GateResult:
+    """Add one reason code and recompute the status (can only make it stricter)."""
+    reasons = _ordered((*result.reasons, code))
+    status = _status_for(reasons)
+    if status == VERIFIED_PROVENANCE:
+        return GateResult(status, reasons, result.allowed_citations, result.allowed_texts)
+    return GateResult(status, reasons, ())
+
+
+def _shown_texts(item_text: str) -> tuple[str, ...]:
+    """What a displayed entry may hold for an item: its text, or the text without the chunk
+    tag, as `_attach_evidence` and the Memory Tree payload build it."""
+    raw = item_text.strip().replace("\x00", "")
+    body = _CHUNK_TAG_RE.sub("", item_text, count=1).strip().replace("\x00", "")
+    return (body, raw) if body != raw else (body,)
+
+
+def _text_matches(value: Any, item_text: str) -> bool:
+    """A displayed snippet/text must equal the item's text or be a prefix of it (the
+    600-character cut adds a trailing ellipsis). Anything else is not that item's text."""
+    if not isinstance(value, str):
+        return False
+    candidates = _shown_texts(item_text)
+    for shown in {value, value.strip()}:
+        for text in candidates:
+            if text.startswith(shown):
+                return True
+            if shown.endswith("\u2026") and text.startswith(shown[:-1]):
+                return True
+    return False
+
+
+def _match_allowed(result: GateResult, stem: Any, chunk_id: Any) -> Optional[int]:
+    """Index of the allowed item a displayed entry names, or None."""
+    if stem is None or (isinstance(stem, str) and not stem.strip()):
+        canonical = None
+    elif isinstance(stem, str):
+        canonical = canonical_source_stem(stem)
+        if not canonical:
+            return None
+    else:
+        return None
+    for index, (s, cid) in enumerate(result.allowed_citations):
+        if (canonical is None or canonical == s) and _same_id(chunk_id, cid):
+            return index
+    return None
+
+
+def _kept_entries(entries: list, result: GateResult) -> list:
+    """Entries naming an allowed item, at most one per item, whose shown text is that
+    item's text. Duplicates and entries with other text are dropped."""
+    kept: list = []
+    used: set[int] = set()
+    for entry in entries:
+        if not isinstance(entry, Mapping):
+            continue
+        index = _match_allowed(result, entry.get("stem"), entry.get("chunk_id"))
+        if index is None or index in used:
+            continue
+        item_text = result.allowed_texts[index] if index < len(result.allowed_texts) else None
+        if any(key in entry and (item_text is None or not _text_matches(entry[key], item_text))
+               for key in ("snippet", "text")):
+            continue
+        used.add(index)
+        kept.append(entry)
+    return kept
+
+
 def apply_to_payload(payload: dict, state: Mapping[str, Any], *, auth_enabled: bool,
                      live_index_version: Any = None) -> GateResult:
     """Mutate a /query payload: evidence stays only under VERIFIED_PROVENANCE.
 
-    Evidence keys are removed first and put back (filtered to allowed items) only after
-    a VERIFIED_PROVENANCE result, so an exception anywhere leaves them withheld. The
+    Evidence keys are removed first and put back (filtered to allowed items, one entry
+    per item, shown text bound to the item's text) only after a VERIFIED_PROVENANCE
+    result, so an exception anywhere leaves them withheld. A payload without an answer
+    (error payloads) is UNVERIFIED (answer_missing): its evidence is always withheld. The
     answer text is not changed. Memory Tree answers get MEMORY_TREE_LABEL.
     """
     withheld = {k: payload.pop(k) for k in EVIDENCE_PAYLOAD_KEYS if k in payload}
@@ -574,6 +746,9 @@ def apply_to_payload(payload: dict, state: Mapping[str, Any], *, auth_enabled: b
         result = evaluate_query_state(state, {**payload, **withheld}, auth_enabled=auth_enabled,
                                       live_index_version=live_index_version)
         result = stricter(result, state.get("evidence_gate"))
+        answer = payload.get("answer")
+        if not isinstance(answer, str) or not strip_invisible(answer).strip():
+            result = _with_reason(result, "answer_missing")
     except Exception as exc:  # noqa: BLE001
         _log.warning("evidence_gate_error exception=%s", type(exc).__name__)
         result = _fail_closed()
@@ -586,17 +761,26 @@ def apply_to_payload(payload: dict, state: Mapping[str, Any], *, auth_enabled: b
     for key in ("chunks", "evidence"):
         value = withheld.get(key)
         if isinstance(value, list):
-            kept = [c for c in value if isinstance(c, Mapping)
-                    and result.allows(c.get("stem") or "", c.get("chunk_id"))]
+            kept = _kept_entries(value, result)
             if kept:
                 payload[key] = kept
     if isinstance(withheld.get("evidence_chunk_ids"), list):
-        allowed_ids = [cid for cid in withheld["evidence_chunk_ids"]
-                       if any(_same_id(cid, a) for _, a in result.allowed_citations)]
+        allowed_ids: list = []
+        used: set[int] = set()
+        for cid in withheld["evidence_chunk_ids"]:
+            index = _match_allowed(result, None, cid)
+            if index is not None and index not in used:
+                used.add(index)
+                allowed_ids.append(cid)
         if allowed_ids:
             payload["evidence_chunk_ids"] = allowed_ids
     if isinstance(withheld.get("sources"), list):
-        kept_sources = [s for s in withheld["sources"] if result.allows_source(s)]
+        kept_sources: list = []
+        seen_stems: set[str] = set()
+        for source in withheld["sources"]:
+            if result.allows_source(source) and canonical_source_stem(source) not in seen_stems:
+                seen_stems.add(canonical_source_stem(source))
+                kept_sources.append(source)
         if kept_sources:
             payload["sources"] = kept_sources
     return result
