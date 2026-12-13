@@ -2,7 +2,7 @@
 
 | Item | Value |
 |---|---|
-| Branch | `fix/mr-r3-xfail-closure` (local, not pushed) |
+| Branch | `fix/mr-r3-xfail-closure` (PR into `integ/modular-rag`) |
 | Base | `origin/integ/modular-rag` `dc6e739c` (after #317) merged with PR #301 head `1f19aadf` → `3e255587` |
 | Commits | `484e3cf5` cache fix, `c04c1842` evidence fix, `c87e2f4f` test contract update, docs commit on top |
 | Flags | unchanged: Redis, HITL, `RAG_EVIDENCE_SET`, `RAG_EVIDENCE_GATE` keep their defaults |
@@ -199,3 +199,12 @@ Redis db 4), in `BE/`, `python -m pytest -q --timeout=60 --timeout-method=thread
 
 Not run here: least-privilege PostgreSQL, frontend, Playwright (no code there changed);
 no benchmark or retrieval-quality measurement (none is claimed).
+
+## Independent review (Claude, fresh context) at `03c3f7de`
+
+Verdict APPROVE, no P0/P1. Full backend on `03c3f7de`: 4137 passed, 103 skipped, 0 xfailed. Each fix reverted makes its tests fail (4, 5 and 16 failures). Trial merge with the #311 branch is clean. Open P2 items found by that review, not fixed here:
+
+- P2-1: a transient Redis error on the new bump inside `invalidate_all()` also skips the key purge for direct callers (`invalidate_query_caches` already behaved this way).
+- P2-2: with the #311 gate on, an out-of-scope Memory Tree candidate falls back to hybrid instead of returning #311's 403 INVALID_SCOPE; nothing leaks, only a warning log line records it.
+- P2-3: a poisoned retrieval-cache entry returns 403 on every identical query until its TTL ends.
+- P2-5: answer-cache entries and HITL checkpoints written before this fix are not re-checked against the picked sources.
