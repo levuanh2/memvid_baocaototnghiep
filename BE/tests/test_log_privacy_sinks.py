@@ -1,7 +1,7 @@
 """Use fake SDK/CLI inputs only. No provider calls or real credentials."""
 
 import logging
-import time
+from threading import Condition
 
 import pytest
 
@@ -66,23 +66,35 @@ def test_query_http_status_hides_worker_failure(client, monkeypatch, caplog):
     def _fail(*args, **kwargs):
         raise RuntimeError(f"{SENTINEL}_conversation https://example.invalid/?sig={SENTINEL}")
 
+    # The worker publishes HTTP error state before writing its diagnostic.
+    # Synchronize on the actual caplog record, not on that earlier state.
+    diagnostics = Condition()
+    captured_job_ids = set()
+    original_emit = caplog.handler.emit
+
+    def capture_and_signal(record):
+        original_emit(record)
+        if record.msg == "query_job_failed job_id=%s error_class=%s":
+            with diagnostics:
+                captured_job_ids.add(record.args[0])
+                diagnostics.notify_all()
+
+    monkeypatch.setattr(caplog.handler, "emit", capture_and_signal)
     monkeypatch.setattr(main, "_langgraph_invoke", _fail)
     posted = client.post("/query", json={"q": SENTINEL + "_question", "sources": [],
                                           "use_memory_tree": False})
     assert posted.status_code == 202
     job_id = posted.get_json()["job_id"]
-    deadline = time.monotonic() + 3
-    while time.monotonic() < deadline:
-        result = client.get(f"/query-status/{job_id}").get_json()
-        if result["status"] == "error":
-            break
-        time.sleep(0.01)
-    else:
-        pytest.fail("query worker did not report its fixture failure")
+    with diagnostics:
+        assert diagnostics.wait_for(lambda: job_id in captured_job_ids, timeout=5), (
+            "query worker did not log its fixture failure"
+        )
+    result = client.get(f"/query-status/{job_id}").get_json()
+    assert result["status"] == "error"
     assert result["error"]
     assert SENTINEL not in result["error"]
     assert SENTINEL not in caplog.text
-    assert "query_job_failed" in caplog.text
+    assert f"query_job_failed job_id={job_id} error_class=RuntimeError" in caplog.text
 
 
 
