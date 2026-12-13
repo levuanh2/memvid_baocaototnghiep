@@ -17,6 +17,11 @@
 - **Regression:** `BE/tests/test_evaluation_process_isolation.py` covers simultaneous
   workers with different seeds, stable serving-side config, no inherited sensitive
   settings, CLI preflight, index copying, and failure outcomes.
+- **Worker exit follow-up:** The supervisor signals the owned POSIX process group
+  on success, nonzero exit, timeout, or cancellation, before reaping its direct worker
+  and before promoting outputs. POSIX requires wait-without-reap support and the API
+  caller must not reap children behind the supervisor. This does not supervise
+  processes outside the group or reap grandchildren directly.
 - **Compatibility:** Use a loopback Ollama endpoint and a local model cache. The
   historical `--allow-paid-provider` argument is recognized but refused by this runner.
   `--timeout` sets a positive worker runtime limit in seconds (default: 7200).

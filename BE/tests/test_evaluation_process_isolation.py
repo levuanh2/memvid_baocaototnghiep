@@ -234,3 +234,60 @@ def test_run_status_is_replaced_as_a_complete_commit_marker(tmp_path, monkeypatc
     write_status(tmp_path, RunStatus.SUCCESS, n_questions=1, n_completed=1)
     assert observed == [("NOT_RUN", "SUCCESS")]
     assert list(tmp_path.iterdir()) == [marker]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process-group cleanup")
+@pytest.mark.parametrize("exit_code", [0, 7])
+def test_worker_self_exit_terminates_owned_descendant(tmp_path, exit_code):
+    import fcntl
+
+    package = tmp_path / "evaluation"
+    package.mkdir()
+    (package / "__init__.py").touch()
+    (package / "_worker.py").write_text(
+        '''import json, subprocess, sys, time
+from pathlib import Path
+
+request = json.load(sys.stdin)
+lease = Path(request["lease"])
+ready = Path(request["ready"])
+idle = """
+import fcntl, sys, time
+from pathlib import Path
+with open(sys.argv[1], "r+") as lease:
+    fcntl.flock(lease, fcntl.LOCK_EX)
+    Path(sys.argv[2]).touch()
+    time.sleep(2)
+"""
+subprocess.Popen([sys.executable, "-c", idle, str(lease), str(ready)])
+deadline = time.monotonic() + 2
+while not ready.exists() and time.monotonic() < deadline:
+    time.sleep(0.01)
+if not ready.exists():
+    sys.exit(11)
+sys.exit(request["exit_code"])
+''',
+        encoding="utf-8",
+    )
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    lease, ready = tmp_path / "lease", tmp_path / "ready"
+    lease.touch()
+    env = {**process_isolation.worker_environment(runtime, 233), "PYTHONPATH": str(tmp_path)}
+
+    rc = process_isolation._wait_worker(
+        {"lease": str(lease), "ready": str(ready), "exit_code": exit_code}, env, timeout=3
+    )
+
+    assert rc == exit_code
+    assert ready.exists(), "the harmless descendant acquired the lease"
+    deadline = time.monotonic() + 1
+    with lease.open("r+") as handle:
+        while True:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break  # OS released the descendant's lease; no reusable PID assertion.
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    pytest.fail("owned descendant did not stop after its worker exited")
+                time.sleep(0.01)

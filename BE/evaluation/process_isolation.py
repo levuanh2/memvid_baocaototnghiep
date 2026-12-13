@@ -8,7 +8,8 @@ import signal
 import subprocess
 import sys
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
+from time import monotonic, sleep
 from urllib.parse import urlsplit
 
 from evaluation.preflight import PreflightError
@@ -80,29 +81,66 @@ def worker_environment(workdir: Path, seed: int) -> dict[str, str]:
     return env
 
 
-def _terminate_worker(process: subprocess.Popen) -> None:
-    if os.name == "posix":
+def _peek_worker_exit(pid: int):
+    # WNOWAIT pins the PID even after exit. Using Popen.poll(), wait(), or
+    # communicate() here would reap the leader before its group can be signaled.
+    return os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT | os.WNOHANG)
+
+
+def _wait_posix_group(process: subprocess.Popen, timeout: float) -> int:
+    deadline = monotonic() + timeout
+    try:
+        while True:
+            exited = _peek_worker_exit(process.pid)
+            if exited is not None and exited.si_pid:
+                break
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(process.args, timeout)
+            sleep(min(0.02, remaining))
+    finally:
+        # The unreaped group leader still owns this process group ID; this
+        # applies even when the leader exits normally or returns an error.
+        # If an external SIGCHLD handler reaped it, do not signal a guessed ID.
+        try:
+            _peek_worker_exit(process.pid)
+        except ChildProcessError:
+            raise OSError("lost ownership of the evaluation worker before cleanup") from None
         try:
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
-            pass
-    elif process.poll() is None:
-        process.kill()
-    process.wait()
+            pass  # The group has no remaining signalable members.
+        finally:
+            process.wait()
+    return process.returncode
 
 
 def _wait_worker(request: dict, env: dict[str, str], timeout: float) -> int:
-    with subprocess.Popen(
-        [sys.executable, "-s", "-P", "-m", "evaluation._worker"],
-        env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        text=True, encoding="utf-8", start_new_session=os.name == "posix",
-    ) as process:
-        try:
-            process.communicate(json.dumps(request), timeout=timeout)
-        except BaseException:
-            _terminate_worker(process)
-            raise
-        return process.returncode
+    posix = os.name == "posix"
+    if posix and (
+        not all(hasattr(os, name) for name in ("waitid", "P_PID", "WNOWAIT", "WEXITED", "WNOHANG"))
+        or signal.getsignal(signal.SIGCHLD) == signal.SIG_IGN
+    ):
+        raise OSError("owned process-group cleanup is unavailable on this host")
+    # A file-backed stdin lets POSIX observe exit without using communicate(),
+    # avoids pipe backpressure, and does not block on descendant-held streams.
+    with TemporaryFile(mode="w+", encoding="utf-8", dir=env["TMPDIR"]) as payload:
+        json.dump(request, payload)
+        payload.seek(0)
+        with subprocess.Popen(
+            [sys.executable, "-s", "-P", "-m", "evaluation._worker"],
+            env=env, stdin=payload, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=posix,
+        ) as process:
+            if posix:
+                return _wait_posix_group(process, timeout)
+            try:
+                return process.wait(timeout=timeout)
+            except BaseException:
+                if process.poll() is None:
+                    process.kill()
+                process.wait()
+                raise
 
 
 def _status(run_dir: Path) -> dict:
