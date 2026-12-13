@@ -33,7 +33,7 @@ Verdict words: COMMENT reviews posted by agents are technical verdicts, not GitH
 (1) These reviews ran in a fresh context with no access to the author's reasoning, but the model is the same as the author's. They are recorded outside the repository and are not GitHub approvals. The owner can ask for an outside review of any of them.
 
 (2) #311 review records, one label each:
-- Personal Dot, [review 6320480316](https://github.com/levuanh2/memvid_baocaototnghiep/pull/311#pullrequestreview-6320480316): advisory REQUEST CHANGES at `5b690bcf` on base `5eae7956`. SI-PD-001 was its one blocking finding.
+- Personal Dot, [review 6320480316](https://github.com/levuanh2/memvid_baocaototnghiep/pull/311#pullrequestreview-6320480316): advisory REQUEST CHANGES at head `5b690bcf`. The review names two bases: the PR base `38edf619`, and `5eae7956` (#319), the integration head at the time, against which it previewed the merge. SI-PD-001 was its one blocking finding.
 - Unsigned delta review comment, [issuecomment-7675409659](https://github.com/levuanh2/memvid_baocaototnghiep/pull/311#issuecomment-7675409659): advisory technical PASS for SI-PD-001 at `323aadb6`, delta `87bbeca5..323aadb6` only, 10 offline function-level controls. It names no reviewer; it was not written by the author session.
 - Personal Dot, [review 6321096340](https://github.com/levuanh2/memvid_baocaototnghiep/pull/322#pullrequestreview-6321096340) on this docs PR: scoped post-merge component verification on tree `dd951c07`, three offline fixed-outcome checks. SI-PD-001 fixed. No Flask, HITL, SSE or full-suite run.
 
