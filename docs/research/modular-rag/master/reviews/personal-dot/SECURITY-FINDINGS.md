@@ -9,3 +9,7 @@ Verification scope: fixed terminal result, no retrieval, no confidential data, n
 ## SI-PD-001 closure — exact integration
 
 At `9918580a12f42c095ad89358e33b65ac34862681`, identical tree to #311 merge head `323aadb69c8050e1a3fa427ee3b491a7e326607f`, both authoritative terminal markers independently stayed INVALID_SCOPE/403 after publication; ordinary empty evidence stayed INSUFFICIENT_EVIDENCE/200. Rejection was fixed status/error only. This closes the original component-level defect. See [scoped closeout review](https://github.com/levuanh2/memvid_baocaototnghiep/pull/322#pullrequestreview-6321096340); full transport behavior is CI/author evidence, not independently rerun here.
+
+## SEC-PD-002 / SEC-PD-003
+
+[Defensive review](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#pullrequestreview-6321143525): connection-string logging and raw Redis/queue exceptions are present in code; fix before affected Redis paths are enabled with real credentials. No production log or exposure tested. The reserved-word namespace is rejected by Protected AuthorizedScope; three reserved forms and normal UUID/public separation were checked without network. The string helper still shares the same namespace contract; prefer versioned disjoint namespaces before identity adapters expand. No active collision demonstrated.

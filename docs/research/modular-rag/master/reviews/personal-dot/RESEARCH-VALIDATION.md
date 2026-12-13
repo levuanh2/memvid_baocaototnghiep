@@ -11,3 +11,7 @@ The corrected comparison is 80/135 vs 69/135 on the same development subset, aga
 ## Follow-up — Master SPEC
 
 #313 `b705a878` explicitly labels a verification-policy bundle and prespecifies parity and paired reporting. That addresses the labeling part of RES-PD-001; actual runtime parity and a genuine benchmark remain NOT RUN. The remaining candidate-split and B–D preregistration gates are in [the #320 review](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#pullrequestreview-6320530078).
+
+## R7 follow-up
+
+[RES-PD-002](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#pullrequestreview-6321143525): gate still rejects unresolved multi-document scope. Accept only source access scopes independently declared before evidence review and versioned; do not use evidence-derived IDs as execution scope. The committed v2 candidate split is not blind. Verified protocol requirements, not candidate rows or human results. Import only canonical adjudicated labels with provenance; keep independent rater packets locked and report missingness/coarse/fine agreement separately. Synthetic checks are tooling evidence. No benchmark.

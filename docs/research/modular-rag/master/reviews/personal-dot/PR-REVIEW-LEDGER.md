@@ -2,6 +2,8 @@
 
 | PR | Exact head | Exact reported PR base | Technical verdict | GitHub record |
 | --- | --- | --- | --- | --- |
+| #322 delta | `d407a6a51f8d70c6dc20ffb045995012b5eb7f3e` | `9918580a12f42c095ad89358e33b65ac34862681` | APPROVE docs only; R3-PD-001 closed | [Exact advisory comment](https://github.com/levuanh2/memvid_baocaototnghiep/pull/322#pullrequestreview-6321143042) |
+| #320 follow-up | `869b042da26e3a9c254ac0203e45b14eb08b86ca` | `5eae795607ee0c4b841f2a98002d19f55b21fe3b` | Docs APPROVE unchanged; rollout & benchmark BLOCKED | [Architecture/research review](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#pullrequestreview-6321143525) |
 | #322 | `6ef20aafbd5dd1e392ff2442873b2e95417dd83e` | `9918580a12f42c095ad89358e33b65ac34862681` | REQUEST_CHANGES (evidence attribution in closeout docs) | [Advisory comment](https://github.com/levuanh2/memvid_baocaototnghiep/pull/322#pullrequestreview-6321096340) |
 | #311 integrated | `323aadb69c8050e1a3fa427ee3b491a7e326607f` | `5eae795607ee0c4b841f2a98002d19f55b21fe3b` | SI-PD-001 fixed at `9918580a12f42c095ad89358e33b65ac34862681` (three offline component checks, not full approval) | [Integrated result](https://github.com/levuanh2/memvid_baocaototnghiep/pull/322#pullrequestreview-6321096340) |
 | #313 base-sync | `399124e4d720b545cffae11b6f7161bde1ae5382` | `9918580a12f42c095ad89358e33b65ac34862681` | APPROVE scoped offline sync; benchmark/serving BLOCKED | [Advisory comment](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6321095935) |
@@ -17,3 +19,5 @@
 
 
 Latest #320 reviews 10 changed Master docs against `76a9fa1`; required docs CI 49125869338 (4 successful, 10 skipped). Latest #313 reviewed scoped plan and parity/routing metadata/token budget fixture tests only, 16 independent passes; no broader technical approval. See TEST-EVIDENCE. #311 unchanged.
+
+#322 delta: two documentation files; verified both raw CI job summaries (each 4574 pass, 103 skip, 7 xfail) and separate job/run provenance. Exact docs CI 49139256821 passed (4 success/10 skipped). #313 still Draft at `399124e4d720b545cffae11b6f7161bde1ae5382` on `9918580a12f42c095ad89358e33b65ac34862681`; no new head or dependency, so retain the previously posted 101-test scoped verdict and do not re-post.
