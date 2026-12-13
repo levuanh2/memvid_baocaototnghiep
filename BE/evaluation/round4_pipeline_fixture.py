@@ -209,7 +209,17 @@ class RetrievalPlan:
         ):
             return FixtureTerminalError(FixtureTerminalStatus.INVALID_PROVENANCE)
         ranked = self.reranker(request, retrieved)
-        if len(set(ranked)) != len(ranked) or not set(ranked).issubset(retrieved):
+        if type(ranked) is not tuple or any(
+            type(item) is not FixtureEvidence or any(
+                type(value) is not str for value in (
+                    item.evidence_id, item.source_id, item.section_id, item.kind, item.text,
+                )
+            ) or item.kind not in ("passage", "heading")
+            for item in ranked
+        ):
+            return FixtureTerminalError(FixtureTerminalStatus.INVALID_RERANK)
+        ranked_set = set(ranked)
+        if len(ranked_set) != len(ranked) or not ranked_set.issubset(retrieved):
             return FixtureTerminalError(FixtureTerminalStatus.INVALID_RERANK)
         # An empty result can only be observed after the callback completed and
         # the explicit scope was checked. A permissive policy cannot make it enough.

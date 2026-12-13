@@ -96,6 +96,30 @@ class FixtureTerminalContractTests(unittest.TestCase):
         self.assertEqual((result.retrieval_calls, result.provider_calls), (1, 0))
         generator.assert_not_called()
 
+    def test_invalid_rerank_shape_is_contentless_and_does_not_enter_other_stages(self):
+        ordinary_evidence = self.plan.retriever(self.request)
+        hierarchy = fixture_registry(lambda _: "legacy", use_shared_verification=True).hierarchical
+        for wrong_result in (None, [], (object(),), (replace(ordinary_evidence[0], text=[]),)):
+            with self.subTest(result=type(wrong_result)):
+                context, generator, verifier, fallback_retriever = (Mock() for _ in range(4))
+                fallback = replace(self.plan, retriever=fallback_retriever)
+                plan = replace(
+                    hierarchy, retriever=Mock(return_value=ordinary_evidence),
+                    reranker=Mock(return_value=wrong_result), context_builder=context,
+                    generator=generator, shared_verifier=verifier, on_insufficient=fallback,
+                )
+                result = run_budgeted(plan, self.request, QueryBudget(), clock=lambda: 0.0)
+                self.assertIsInstance(result.pipeline, FixtureTerminalError)
+                self.assertIs(result.pipeline.status, FixtureTerminalStatus.INVALID_RERANK)
+                self.assertEqual(asdict(result.pipeline), {"status": "invalid_reranker_output"})
+                self.assertIsNone(result.pipeline.pipeline_id)
+                self.assertIsNone(result.pipeline.answer)
+                self.assertIsNone(result.stop)
+                self.assertFalse(result.fallback_taken)
+                self.assertEqual((result.retrieval_calls, result.provider_calls), (1, 0))
+                for callback in (context, generator, verifier, fallback_retriever):
+                    callback.assert_not_called()
+
     def test_late_empty_tuple_is_timeout_not_abstention(self):
         seconds = 0.0
 
