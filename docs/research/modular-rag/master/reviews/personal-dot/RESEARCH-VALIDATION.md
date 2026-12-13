@@ -7,3 +7,7 @@ Before registering the benchmark, compare paired pre-generation admission, reali
 Keep the all-query denominator paired (include failures, skips and abstentions), pre-register eligible B/D analysis and an A-route negative control, and account for correlation within source-document clusters. Fixed B identifies only adaptive-vs-B, not superiority over all static options. Acceptance: freeze the above assumptions before any held-out run and report them alongside versioned models and seeds.
 
 The corrected comparison is 80/135 vs 69/135 on the same development subset, against provisional labels. 95/150 contains 15 forced legacy fallback rows and is separate. Neither is held-out accuracy. The synthetic corpus is not human-validated; no Memory Tree calibration, model-quality or rollout claim is supported by this review.
+
+## Follow-up — Master SPEC
+
+#313 `b705a878` explicitly labels a verification-policy bundle and prespecifies parity and paired reporting. That addresses the labeling part of RES-PD-001; actual runtime parity and a genuine benchmark remain NOT RUN. The remaining candidate-split and B–D preregistration gates are in [the #320 review](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#pullrequestreview-6320530078).
