@@ -50,4 +50,4 @@ Why the numbers differ: the final tree adds #319 (the two strict xfails became p
 
 ## Limits
 
-See [ROUND3-FINAL-LEDGER](ROUND3-FINAL-LEDGER.md) for open P2 follow-ups and owner decisions. In short: the gate is off by default; seven citation forms are not detected; with auth off and a public scope nothing enforces the source selection; checks run near egress with no atomic guarantee across stores; no human labels; no benchmark.
+See [ROUND3-FINAL-LEDGER](ROUND3-FINAL-LEDGER.md) for open P2 follow-ups and the owner decisions D1 to D5. In short: the gate is off by default; seven citation forms are not detected (accepted for development and local testing only, D2); with auth off and a public scope nothing enforces the source selection (rejected by the owner, D3, so an open finding); checks run near egress with no atomic guarantee across stores; no human labels (D4 PENDING); no benchmark.

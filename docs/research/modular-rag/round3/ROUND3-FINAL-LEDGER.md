@@ -64,17 +64,39 @@ Not in Round 3: #313 (Round 4 offline prototype, Draft), #320 (Master SPEC, Dot 
 - #302: per-run aggregates lack the metric version; `tinh_lai_aggregate.py --ghi` rewrites archives.
 - #301: user id `"public"` collides with the public scope name; no #316 test.
 - XB-4: the touch-selection fixture test fails on desktop Firefox and WebKit (no touch emulation); known, open, unchanged by Round 3.
-- Seven documented detector limits stay strict xfails in `test_mr_r3_evidence_gate_detection.py` (citations with no keyword, locator, label, chip link or footnote).
-- With auth off and a public scope, nothing enforces `selected_sources`. With the gate off, a retriever that ignored the scope would still be served.
+- Seven documented detector limits stay strict xfails in `test_mr_r3_evidence_gate_detection.py` (citations with no keyword, locator, label, chip link or footnote). Accepted for development and local testing only (D2).
+- With auth off and a public scope, nothing enforces `selected_sources`. With the gate off, a retriever that ignored the scope would still be served. The owner rejected this (D3 below), so it is an open finding to fix, not an accepted limit.
 - Recheck happens near egress. No atomic guarantee across graph, jobs store, Redis and network. Old history is not re-evaluated. Private checkpoint retention is unchanged.
 
-## Owner decisions still open
+## Owner decisions (Anh, 2026-12-14 Asia/Saigon, 2026-12-13 17:24 UTC)
 
-1. Keep or drop `4e1f8bc2` on #311 (inert Markdown and math accepted as prose).
-2. Accept the detector false-positive rate (0.7% synthetic) and the seven documented limits.
-3. #319 replaced two earlier test contracts (#308, PR-R3-02) with stricter ones. Confirm.
-4. Auth-off public scope stays unchecked (above).
-5. Human annotators for the 156 priority items of Dataset v2. Nothing is human-validated yet.
-6. A benchmark environment with pinned models, index and dataset. Benchmark: **NOT RUN**.
-7. Memory Tree embedding identity stays UNKNOWN. No relabel, no production index rebuild.
-8. Earlier decisions carried from #304–#312 (checkpoint retention, paid API budget 0, Redis/HITL/NLI/CRAG off in production).
+These record the owner's answers to the questions this ledger listed as open. They are owner decisions, not review verdicts or release approvals. Production release stays **NO-GO**.
+
+| # | Topic | Decision | What it means for the code and the next rounds |
+|---|---|---|---|
+| D1 | `4e1f8bc2` on #311 (inert Markdown and math) | **KEEP** | Harmless Markdown and math stay checked plain text. No unverified Markdown or HTML renderer is turned on. Safe Markdown and mathematical rendering is a Round 6 item. |
+| D2 | Citation detector limits | **Accepted for development and local testing only.** Not accepted as a production release risk. | 0.7% is the false-positive rate on a synthetic set, not a production rate. The seven undetected citation forms stay open findings, and their strict xfails stay until each is really fixed. Next step is research on structured citations and typed answer blocks rather than more regex. |
+| D3 | Auth-off public scope | **REJECTED: unchecked public scope is not accepted.** | Authentication and authorization are separate. Anonymous users may retrieve only documents explicitly granted public access, never the whole corpus by default. A scope that cannot be determined fails closed. Local evaluation uses an isolated corpus and scope. The current behaviour (`test_auth_off_public_corpus_is_not_enforced`) is now an open finding to fix, not an accepted boundary. |
+| D4 | Human annotation of Dataset v2 | **Prepare human review of the 156 priority questions; status PENDING.** | The owner plans to review and to arrange a cross-checker. Until a person confirms an item it stays PENDING. AI-generated labels are never marked human-validated. Corpus v2 was committed to the repository, so it cannot be called a blind confirmatory test. |
+| D5 | Benchmark | **Free models only, local or existing cloud.** | Extra API budget 0. No rented GPU, no paid FPT or Gemini calls, no benchmark on production EC2. Check pinned revisions, checksums, PyTorch loader safety and environment isolation. Benchmark: **NOT RUN** until then. |
+| Other | Memory Tree embedding identity | **Stays UNKNOWN** | No relabel, no production index rebuild. |
+| Other | Production checkpoint | **Not deleted, not vacuumed** | Unchanged. |
+| Other | Production feature flags | **Unchanged** | Redis, HITL, NLI, CRAG and the Adaptive Router stay off in production. |
+| Other | Two test contracts replaced in #319 | **Verify they are stronger** | Verified below. |
+
+## The two test contracts #319 replaced
+
+The owner asked for confirmation that the two replacements are stronger than what they replaced. Method: on integ `9918580a`, the old test bodies (from `3e255587`, the #319 base) were run beside the new ones, against the real code and against five code mutations. Local run by Claude (author of #319), Redis and PostgreSQL local, not rerun by a reviewer. Probe files were temporary and are not in the repo.
+
+| Code under test | `test_invalidate_all_never_resets_an_epoch` old / new | `test_out_of_scope_is_non_fatal_and_redacted` old / new |
+|---|---|---|
+| integ `9918580a` as is | fail / pass | fail / pass |
+| `invalidate_all` resets the epoch hash (new nonce) | fail / fail | n/a |
+| `invalidate_all` sets the counter back to 0, then bumps (token from before comes back, ABA) | **pass** / fail | n/a |
+| `invalidate_all` without the bump (pre-#319 code) | pass / fail | n/a |
+| retrieval scope rejection removed (out-of-scope chunk reaches generation) | n/a | **pass** / fail |
+| rejection log carries the document stem | n/a | fail / fail |
+
+- **Cache epoch (#308 test).** The old body asserted that the token is unchanged after `invalidate_all`. That was the pre-fence contract; it fails now by design, and it missed the ABA case, the very reset the test name guards against. The new body asserts the same nonce, a counter exactly one higher, and a token that differs from every token handed out before. It catches all three epoch mutations. **Stronger.**
+- **Evidence projection (PR-R3-02 test).** The old body asserted that the out-of-scope chunk stays in `retrieved_chunks` and reaches generation: it pinned the leak that EVIDENCE-CONSUMER-01 named, and passes when the fix is removed. The new body keeps the projection's own contract (non-fatal, log redacted) as a unit check, and asserts INVALID_SCOPE/403, empty retrieved lists, a reason-code log, and no chunk text or document stem in the log. **Stronger.**
+- Limits of this check: the epoch test runs with Redis on only (`redis_on`), and the ABA case relies on the counter being above 0 before `invalidate_all`, which the test sets up by calling `invalidate_query_caches` first. The graph part of the new projection test no longer shows the projection's warning inside a graph run, because retrieval now stops first.

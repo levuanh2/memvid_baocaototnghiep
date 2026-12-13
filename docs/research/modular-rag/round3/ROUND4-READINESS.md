@@ -28,10 +28,12 @@ Starting point: `integ/modular-rag` at `9918580a12f42c095ad89358e33b65ac34862681
 
 | Blocker | Why it matters | Who |
 |---|---|---|
-| Human review of the 156 Dataset v2 items | Any routing, claim-support or citation-quality conclusion needs human labels | Owner names reviewers |
-| Pinned benchmark environment (models, index, dataset) | Quality, latency and cost comparisons | Owner approves; free local only, paid API budget 0 |
+| Human review of the 156 Dataset v2 items (D4: PENDING) | Any routing, claim-support or citation-quality conclusion needs human labels. AI labels are never marked human-validated, and corpus v2 is not a blind confirmatory test | Owner reviews and arranges a cross-checker |
+| Pinned benchmark environment (models, index, dataset) | Quality, latency and cost comparisons | D5: free models, local or existing cloud; API budget 0; no rented GPU, paid FPT or Gemini, or production EC2; check pinned revisions, checksums, PyTorch loader safety and isolation |
+| Auth-off public scope (D3: unchecked scope rejected) | Anonymous users must get only explicitly public documents; an undetermined scope fails closed; local evaluation uses an isolated corpus and scope | Fix belongs to the Round 4+ plan in the Master SPEC |
 | Memory Tree embedding identity UNKNOWN | No relabel from dimension, no production index rebuild | Owner |
-| Gate limits (seven undetected citation forms, false-positive rate, auth-off public scope unchecked, recheck near egress, no cross-store atomicity) | Need a decision before the gate flag is turned on anywhere | Owner, with an independent review |
+| Gate limits (seven undetected citation forms, recheck near egress, no cross-store atomicity) | D2: accepted for development and local testing only, not as a production risk; strict xfails stay; structured citations and typed answer blocks to be researched | Owner, with an independent review |
+| Rendering | D1: `4e1f8bc2` kept, answers stay checked plain text; safe Markdown and math rendering is Round 6 | Master SPEC |
 | Production flags | Redis, HITL, NLI, CRAG and the Adaptive Router stay off in production | Owner |
 
 ## Rules that still hold
