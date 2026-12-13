@@ -170,6 +170,11 @@ def build_query_graph(
     cache_facade: Any = None,
     usage_context_factory: Callable[[Any], Any] | None = None,
     token_sink: Callable[..., Any] | None = None,
+    # Round 3 (EVAL-GRAPH-AUTH-01): auth policy for THIS graph instance. None keeps the
+    # production behaviour (read AUTH_PROTECT_APP_APIS on every request). Evaluation
+    # passes False for its own isolated graph instead of touching the process-wide env,
+    # so concurrent production graphs still enforce auth.
+    auth_required: Callable[[], bool] | bool | None = None,
 ) -> Any:
     """
     LangGraph Query pipeline:
@@ -276,9 +281,24 @@ def build_query_graph(
         except Exception:
             pass
 
-    def _auth_required() -> bool:
+    def _env_auth_required() -> bool:
         return (os.getenv("AUTH_PROTECT_APP_APIS", "false") or "").strip().lower() in (
             "1", "true", "yes", "on")
+
+    if auth_required is None:
+        _auth_required = _env_auth_required
+    elif callable(auth_required):
+        _auth_policy = auth_required
+
+        def _auth_required() -> bool:
+            return bool(_auth_policy())
+    elif isinstance(auth_required, bool):
+        _auth_fixed = auth_required
+
+        def _auth_required() -> bool:
+            return _auth_fixed
+    else:
+        raise TypeError("auth_required must be None, a bool or a callable returning bool")
 
     def check_sources_node(state: dict) -> dict:
         t = _Timer()
