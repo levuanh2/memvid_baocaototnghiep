@@ -427,16 +427,45 @@ def test_node_logs_normal_path_holds_no_raw_text(monkeypatch, log_db, no_trace):
     assert rows and all(MARKER not in (r[3] or "") for r in rows)
 
 
-@pytest.mark.xfail(strict=True, reason="FINDING (not fixed): node_logs error metadata stores "
-                   "str(exception), which can carry query or document text")
-def test_node_logs_error_metadata_holds_no_raw_text(monkeypatch, log_db, no_trace):
+def test_node_logs_error_metadata_holds_no_raw_text(monkeypatch, log_db, trace_file, caplog):
     qb.base_env(monkeypatch)
+    document = f"{MARKER}_document"
+    url = f"https://example.invalid/download?signature={MARKER}_url"
+    token = f"{MARKER}_token"
 
     class Boom(qb.StubRetriever):
         def retrieve(self, q, **kw):
-            raise ValueError(f"cannot read chunk for {q}")
+            raise ValueError(f"fixture error: {q}; {document}; {url}; {token}")
 
     g, _ = qb.build(retriever=Boom([]))
-    qb.run(g, qb.init_state(MARKER_TEXT, job_id="nl-2"), thread_id="nl-2")
+    out = qb.run(g, qb.init_state(MARKER_TEXT, job_id="nl-2"), thread_id="nl-2")
     rows = _rows(log_db, "nl-2")
     assert rows and all(MARKER not in (r[3] or "") for r in rows)
+    assert {"error_class": "ValueError"} in [json.loads(r[3]) for r in rows]
+    assert MARKER not in trace_file.read_text()
+    assert out["status_code"] == 500 and MARKER not in json.dumps(out["payload"])
+    assert MARKER not in caplog.text
+    assert "stage=RetrieveFAISS error_class=ValueError" in caplog.text
+
+
+def test_read_node_events_sanitizes_existing_metadata(monkeypatch, log_db):
+    lg.log_node_event("old-job", "RetrieveFAISS", "error", 1.0, {"chunks": 2})
+    with sqlite3.connect(log_db) as conn:
+        conn.execute("UPDATE node_logs SET metadata=?", (
+            json.dumps({"error": MARKER, "reason": MARKER, "chunks": 2}),
+        ))
+    assert lg.read_job_events("old-job")[0]["metadata"] == {"chunks": 2}
+
+
+def test_trace_allowlist_refuses_secret_looking_like_a_code(trace_file):
+    trace = lt._Trace("test", False)
+    trace.add_event("RerankDocuments", "ok", 1.0, {
+        "backend": MARKER,
+        "status": "fallback",
+        "candidates": 3,
+        "kept": 2,
+    })
+    lt.write_record(trace.build({"status_code": 200, "error_code": MARKER}, None))
+    text = trace_file.read_text()
+    assert MARKER not in text
+    assert _records(trace_file)[0]["rerank"]["status"] == "fallback"

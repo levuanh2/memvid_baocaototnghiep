@@ -11,6 +11,7 @@ import hashlib
 import json
 import re
 import os
+import logging
 import threading
 from collections import OrderedDict
 from contextlib import contextmanager
@@ -20,6 +21,7 @@ from typing import Any, Iterator, Optional
 import numpy as np
 
 from shared.config import DEFAULT_LOCAL_MODEL
+from app.log_privacy import exception_kind
 from langchain_core.embeddings import Embeddings as _LCEmbeddings
 
 try:
@@ -27,6 +29,8 @@ try:
     load_project_env(override=False)
 except Exception:
     pass
+
+_log = logging.getLogger(__name__)
 
 PROVIDERS: list[str] = []
 
@@ -313,9 +317,7 @@ def _invoke_chat(
                     # metering ledger refuses the late event. Log enough to reconcile by
                     # hand (Codex task30 re-check); a guaranteed late record needs a
                     # metering policy for terminal reservations (not in this PR).
-                    print(f"[llm] late usage NOT recorded attempt={usage_attempt_id} "
-                          f"provider={provider} err={type(exc).__name__}: {str(exc)[:160]}",
-                          flush=True)
+                    _log.warning("llm_late_usage_not_recorded error_class=%s", exception_kind(exc))
                 finally:
                     if slot is not None:
                         slot.release()
@@ -502,27 +504,31 @@ class _FptChatLLM:
                 timeout=(min(10.0, self.timeout), self.timeout),
             )
         except Exception as exc:
-            # `exc` của requests không chứa header, nhưng vẫn chỉ lấy tên lớp + URL
-            # để chắc chắn không có gì từ Authorization lọt ra log.
-            raise RuntimeError(
-                f"FPT request failed: {type(exc).__name__} khi gọi {self._url}") from None
+            # Neither the configured URL nor the SDK exception is safe to propagate.
+            raise RuntimeError(f"FPT request failed: {exception_kind(exc)}") from None
 
         if r.status_code >= 400:
             raise RuntimeError(
-                f"FPT HTTP {r.status_code}: {r.text[:200]}")
+                f"FPT HTTP {r.status_code}")
 
         try:
             body = r.json()
         except ValueError:
             raise RuntimeError(
-                f"FPT trả về thân không phải JSON: {r.text[:200]}") from None
+                "FPT trả về thân không phải JSON") from None
 
         # FPT gói mã lỗi nghiệp vụ TRONG thân, kèm HTTP 200. Không kiểm thì một
         # {"code": 500, "data": null} sẽ đi tiếp và vỡ ở bước bóc `data`.
+        if not isinstance(body, dict):
+            raise RuntimeError("FPT trả về JSON không phải object")
         ma = body.get("code")
-        if ma is not None and int(ma) >= 400:
-            raise RuntimeError(
-                f"FPT API error code={ma}: {str(body.get('message'))[:200]}")
+        if ma is not None:
+            try:
+                code = int(ma)
+            except (TypeError, ValueError, OverflowError):
+                raise RuntimeError("FPT trả về mã lỗi không hợp lệ") from None
+            if code >= 400:
+                raise RuntimeError(f"FPT API error code={code}")
 
         # FPT trả HAI hình dạng tuỳ endpoint/model. Tài liệu marketplace mô tả bản có
         # wrapper `data`, nhưng `gpt-oss-120b` (đo thật 2026-09-03) trả thẳng hình dạng
@@ -532,12 +538,11 @@ class _FptChatLLM:
         choices = loi.get("choices")
         if not isinstance(choices, list) or not choices:
             raise RuntimeError(
-                f"FPT thiếu `choices` (đã thử cả `data.choices` lẫn `choices`): "
-                f"{str(body)[:200]}")
+                "FPT thiếu `choices` (đã thử cả `data.choices` lẫn `choices`)")
         message = choices[0].get("message") if isinstance(choices[0], dict) else None
         if not isinstance(message, dict) or "content" not in message:
             raise RuntimeError(
-                f"FPT thiếu `choices[0].message.content`: {str(body)[:200]}")
+                "FPT thiếu `choices[0].message.content`")
 
         raw_usage = loi.get("usage") if isinstance(loi.get("usage"), dict) else None
         usage = None
@@ -578,9 +583,9 @@ class _FptChatLLM:
                               timeout=(min(10.0, self.timeout), self.timeout), stream=True)
         except Exception as exc:
             raise RuntimeError(
-                f"FPT stream request failed: {type(exc).__name__}") from None
+                f"FPT stream request failed: {exception_kind(exc)}") from None
         if r.status_code >= 400:
-            raise RuntimeError(f"FPT stream HTTP {r.status_code}: {r.text[:200]}")
+            raise RuntimeError(f"FPT stream HTTP {r.status_code}")
 
         # BẮT BUỘC. FPT trả `content-type: text/event-stream` KHÔNG kèm charset, nên
         # requests áp mặc định ISO-8859-1 của HTTP và `decode_unicode=True` sẽ giải mã
@@ -980,7 +985,7 @@ class FptEmbeddings(_LCEmbeddings):
                     # Không gọi tới nơi: hết thời gian chờ, đứt kết nối, DNS hỏng.
                     # KHÔNG kèm chuỗi lỗi gốc — nó có thể mang URL kèm tham số.
                     raise _loi.EmbeddingProviderUnavailable(
-                        f"không gọi được dịch vụ embedding: {type(exc).__name__}") from None
+                        f"không gọi được dịch vụ embedding: {exception_kind(exc)}") from None
                 time.sleep(self._cho_bao_lau(None, lan, tran_cho))
                 continue
             if r.status_code == 429 or r.status_code >= 500:
@@ -1005,28 +1010,31 @@ class FptEmbeddings(_LCEmbeddings):
                 f"dịch vụ embedding chưa sẵn sàng (HTTP {r.status_code})")
         if r.status_code >= 400:
             raise _loi.EmbeddingRequestFailed(
-                f"FPT embeddings HTTP {r.status_code}: {r.text[:200]}")
+                f"FPT embeddings HTTP {r.status_code}")
         try:
             body = r.json()
         except ValueError:
             raise _loi.EmbeddingRequestFailed(
-                f"FPT embeddings thân không phải JSON: {r.text[:200]}") from None
-        muc = body.get("data")
+                "FPT embeddings thân không phải JSON") from None
+        muc = body.get("data") if isinstance(body, dict) else None
         if not isinstance(muc, list) or len(muc) != len(texts):
             raise _loi.EmbeddingRequestFailed(
                 f"FPT embeddings trả {len(muc) if isinstance(muc, list) else '?'} vector "
-                f"cho {len(texts)} đầu vào: {str(body)[:200]}")
+                f"cho {len(texts)} đầu vào")
         # `index` cho biết vector nào ứng với đầu vào nào. Giả định thứ tự giữ
         # nguyên là cách lặng lẽ gán nhầm vector cho chunk.
         theo_idx: dict[int, list[float]] = {}
         for it in muc:
             if not isinstance(it, dict) or not isinstance(it.get("embedding"), list):
                 raise _loi.EmbeddingRequestFailed(
-                    f"FPT embeddings phần tử thiếu `embedding`: {str(it)[:120]}")
-            theo_idx[int(it.get("index", len(theo_idx)))] = [float(x) for x in it["embedding"]]
+                    "FPT embeddings phần tử thiếu `embedding`")
+            try:
+                theo_idx[int(it.get("index", len(theo_idx)))] = [float(x) for x in it["embedding"]]
+            except (TypeError, ValueError, OverflowError):
+                raise _loi.EmbeddingRequestFailed("FPT embeddings giá trị số không hợp lệ") from None
         if sorted(theo_idx) != list(range(len(texts))):
             raise _loi.EmbeddingRequestFailed(
-                f"FPT embeddings thiếu/lệch `index`: {sorted(theo_idx)[:10]}")
+                "FPT embeddings thiếu/lệch `index`")
         if usage_context is not None and usage_attempt_id and isinstance(body.get("usage"), dict):
             from app.domains.usage import commit_reservation, normalize_provider_usage
             commit_reservation(
@@ -1378,7 +1386,6 @@ def ask_ai(
             timeout=_tighter(timeout, total_timeout),
         )
 
-    last_error: Exception | None = None
     errors: list[str] = []
 
     # Nếu không truyền model cụ thể, tự động chọn theo feature
@@ -1424,17 +1431,12 @@ def ask_ai(
                 return _invoke_chat(llm, prompt, system_prompt, timeout=budget,
                                     **({"slot": slot} if budget is not None else {}), **usage)
             except Exception as e:
-                # Chỉ giữ `last_error` là nuốt mất lỗi của provider ĐẦU. Khi Ollama
-                # timeout rồi rơi sang Gemini hết hạn key, thông báo cuối là "Gemini
-                # 401" — người đọc đi sửa nhầm chỗ hoàn toàn. Log từng provider và
-                # gộp hết vào lỗi cuối.
-                errors.append(f"{provider}: {type(e).__name__}: {str(e)[:200]}")
-                print(f"[llm] provider '{provider}' thất bại (feature={feature}, "
-                      f"model={effective_model}): {type(e).__name__}: {str(e)[:200]}",
-                      flush=True)
-                last_error = e
+                # Keep a safe diagnostic per attempt, never SDK exception text.
+                kind = exception_kind(e)
+                errors.append(f"{provider}: {kind}")
+                _log.warning("llm_provider_failed provider=%s error_class=%s", provider, kind)
                 if isinstance(e, RuntimeError) and str(e).startswith("LLM busy"):
-                    raise   # no slot for the next provider: same as before the chain started
+                    raise RuntimeError("LLM busy (in-process)") from None
                 continue
     finally:
         if not slot.handed_off:
@@ -1447,7 +1449,7 @@ def ask_ai(
         )
 
     raise RuntimeError(
-        "All AI providers failed — " + " | ".join(errors or [str(last_error)]))
+        "All AI providers failed — " + " | ".join(errors or ["no available provider"]))
 
 
 def summarize_results(

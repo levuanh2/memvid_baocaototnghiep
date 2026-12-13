@@ -46,7 +46,7 @@ def _ollama_models(host: str) -> set[str]:
             body = json.load(response)
         return {str(model.get("name")) for model in body.get("models", []) if isinstance(model, dict)}
     except Exception as exc:
-        raise PreflightError("NOT_RUN", f"local Ollama is unavailable at {host}: {type(exc).__name__}") from exc
+        raise PreflightError("NOT_RUN", f"local Ollama is unavailable: {type(exc).__name__}") from exc
 
 
 def check_provider(env: Mapping[str, str], *, generator_model: str | None,

@@ -206,7 +206,7 @@ def main(argv=None) -> int:
         print(f"evaluation stopped: {exc}", file=sys.stderr)
         return 2
     except Exception as exc:
-        print(f"evaluation failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        print(f"evaluation failed: {type(exc).__name__}", file=sys.stderr)
         return 3
 
 
