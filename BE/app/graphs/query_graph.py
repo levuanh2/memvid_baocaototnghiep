@@ -301,6 +301,29 @@ def build_query_graph(
     else:
         raise TypeError("auth_required must be None, a bool or a callable returning bool")
 
+    def _out_of_scope_evidence(state: dict, stems) -> int:
+        """EVIDENCE-CONSUMER-01: retrieved stems outside the route scope (0 = none, or
+        no scope enforced). Independent of RAG_EVIDENCE_SET / RAG_EVIDENCE_GATE."""
+        return _query_scope.evidence_scope_violations(state, stems, auth_required=_auth_required())
+
+    def _evidence_scope_rejected(state: dict, node: str, count: int, ms: float) -> dict:
+        """Fail closed like CheckSources: same INVALID_SCOPE payload and 403, nothing
+        generated, nothing cached, no retrieved text left in state. Logs a fixed reason
+        code and a count, never a stem or document text."""
+        log_sink(state["job_id"], node, "error", ms,
+                 {"status": "invalid_scope", "reason": _query_scope.SCOPE_EVIDENCE_OUTSIDE,
+                  "n": int(count)})
+        logging.getLogger(__name__).warning(
+            "query_scope_rejected reason=%s stage=%s count=%d",
+            _query_scope.SCOPE_EVIDENCE_OUTSIDE, node, count)
+        payload = {"error": "Không thể xác minh phạm vi tài liệu cho câu hỏi này.",
+                   "answer": None, "scope_status": "INVALID_SCOPE"}
+        return {**state, "payload": payload, "status_code": 403, "done": True,
+                "cache_write_allowed": False, "runtime_path": "invalid_scope",
+                "retrieved_chunks": [], "retrieved_chunk_ids": [], "retrieved_stems": [],
+                "retrieved_sources": [], "rerank_scores": [], "current_node": node,
+                "error": None}
+
     def check_sources_node(state: dict) -> dict:
         t = _Timer()
         try:
@@ -438,6 +461,12 @@ def build_query_graph(
                     log_sink(state["job_id"], "RetrieveMemory", "timeout", t.ms(),
                                    {"timeout_sec": MEMORY_TREE_TIMEOUT, "phase": "candidates"})
                     return {**state, "progress": 15, "current_node": "RetrieveMemory", "error": None}
+                if cand and _out_of_scope_evidence(state, _query_scope.memory_candidate_stems(cand)):
+                    # EVIDENCE-CONSUMER-01: like find_memory_candidates' own out-of-scope
+                    # drop, no memory answer is generated; the scope-checked hybrid path runs.
+                    logging.getLogger(__name__).warning(
+                        "memory_scope_rejected reason=%s", _query_scope.SCOPE_EVIDENCE_OUTSIDE)
+                    cand = None
                 if not cand:
                     route_info = {"route": "hybrid", "route_reason": "no_memory_candidates"}
                 else:
@@ -458,6 +487,14 @@ def build_query_graph(
                     log_sink(state["job_id"], "RetrieveMemory", "timeout", t.ms(), {"timeout_sec": MEMORY_TREE_TIMEOUT})
                     return {**state, "progress": 15, "current_node": "RetrieveMemory", "error": None}
 
+            if (mem_result and isinstance(mem_result, dict) and _out_of_scope_evidence(
+                    state, [e.get("stem") for e in (mem_result.get("evidence") or [])
+                            if isinstance(e, dict)])):
+                # One-shot legacy adapter (no production caller): its generator already ran,
+                # but the answer is neither published nor cached; hybrid runs instead.
+                logging.getLogger(__name__).warning(
+                    "memory_scope_rejected reason=%s", _query_scope.SCOPE_EVIDENCE_OUTSIDE)
+                mem_result = None
             if mem_result and isinstance(mem_result, dict) and (mem_result.get("answer") or "").strip():
                 if state.get("processing_message"):
                     mem_result["processing_message"] = state["processing_message"]
@@ -535,6 +572,8 @@ def build_query_graph(
                         category=f_category,
                         language=f_language,
                     )
+                if _out_of_scope_evidence(state, [getattr(c, "video_stem", None) for c in out or []]):
+                    return out   # rejected below; never written to the retrieval cache
                 retrieval_cache_put(
                     retrieve_q, selected_sources, RETRIEVE_TOP_K, f_category, f_language, out, cache_scope,
                     ret_version,
@@ -551,6 +590,11 @@ def build_query_graph(
             # Lần đọc lại đó chỉ mua thêm những lượt vừa ghi trong vài giây trước, còn
             # tầng dưới thì mất trắng phạm vi. Bỏ hẳn: tin tầng đang giữ phạm vi.
             retrieved = _do_hybrid_retrieve()
+            # EVIDENCE-CONSUMER-01: a retriever (or a retrieval-cache entry) that ignored the
+            # scope must not reach ContextBuilder / GenerateAnswer, whatever the evidence flags.
+            _bad = _out_of_scope_evidence(state, [getattr(c, "video_stem", None) for c in retrieved or []])
+            if _bad:
+                return _evidence_scope_rejected(state, "RetrieveFAISS", _bad, t.ms())
 
             if not retrieved:
                 payload = {"answer": "Không tìm thấy dữ liệu phù hợp trong file đã chọn."}

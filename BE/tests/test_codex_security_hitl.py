@@ -45,7 +45,8 @@ def test_scope_mutation_negative_control(monkeypatch):
     assert mutated.items[0].source_stem == "private"
 
 
-@pytest.mark.xfail(strict=True, reason="EVIDENCE-CONSUMER-01: projection failure does not gate legacy generation in Round 2")
+# EVIDENCE-CONSUMER-01 closed: retrieval rejects out-of-scope chunks independently of the
+# evidence flags (docs/research/modular-rag/round3/XFAIL-CLOSURE.md).
 def test_failed_scope_projection_cannot_reach_generator(monkeypatch):
     base_env(monkeypatch, RAG_EVIDENCE_SET="1")
     seen = []

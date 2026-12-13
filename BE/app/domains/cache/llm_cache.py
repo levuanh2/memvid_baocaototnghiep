@@ -850,6 +850,21 @@ def semantic_store(cache_key: str, value: dict) -> None:
         logger.info("[cache] event=cache_unsafe reason=risk_%s", risk_class)
         return
 
+    # Phase E: bucket is scoped by cache_scope (public when flag off / old keys).
+    scope = d.get("cache_scope") or "public"
+    # CACHE-RACE-01: a key without `epoch` / `index_version` (older callers, tests) used to
+    # take the LIVE values after the embedding below, so an invalidation that ran while it
+    # embedded was invisible and the old answer went into the new bucket. Pin the versions
+    # now, before the slow step, so the check after it compares against them.
+    versions = _key_versions(d, scope)
+    if versions is None:
+        METRICS["write_skipped_stale"] += 1
+        logger.info("[cache] event=cache_write_skipped_stale layer=l2")
+        return
+    if "index_version" not in d or "epoch" not in d:
+        d = {**d, "index_version": d.get("index_version", versions[0]),
+             "epoch": d.get("epoch", versions[1])}
+
     vec = encode_query_cached(q)
     if vec is None:
         METRICS["bypass_no_embedding"] += 1
@@ -857,8 +872,6 @@ def semantic_store(cache_key: str, value: dict) -> None:
         return
     qv = np.asarray(vec, dtype=np.float32).reshape(-1)
 
-    # Phase E: bucket is scoped by cache_scope (public when flag off / old keys).
-    scope = d.get("cache_scope") or "public"
     # PR-R3-07 write validation: the key carries the index version and epoch read when
     # its query started. Changed since → the answer may use deleted evidence → refuse.
     # The bucket is built from those SAME versions, so a write that races past this
@@ -1003,7 +1016,16 @@ def retrieval_put(query: str, sources: List[str], top_k: int,
 # --- Invalidation + stats -----------------------------------------------------
 
 def invalidate_all() -> int:
-    """Xoá toàn bộ key cache của namespace/env hiện tại. Best-effort, trả số key đã xoá."""
+    """Xoá toàn bộ key cache của namespace/env hiện tại. Best-effort, trả số key đã xoá.
+
+    CACHE-RACE-01: the corpus epoch moves FIRST, so this is a fence and not only a purge.
+    A `semantic_store` / `retrieval_put` that read its versions before this call is
+    refused by its own check, or (if it raced past that check) writes into a bucket that
+    no reader computes any more. Without the bump, a store paused across the key scan
+    wrote its answer back into the live bucket after the scan had passed it.
+    `main.invalidate_query_caches` already bumps before calling this; the second bump is
+    harmless (epochs only need to move, never by an exact amount)."""
+    bump_epoch()
     r = redis_client.get_redis()
     if r is None:
         return 0
