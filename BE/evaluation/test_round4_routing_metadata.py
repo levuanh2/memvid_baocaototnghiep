@@ -29,7 +29,6 @@ class RoutingMetadataTests(unittest.TestCase):
             ("?", 1, EvidenceState.NOT_ASSESSED, Intent.UNKNOWN, QueryComplexity.AMBIGUOUS, "A"),
             ("Lập bảng dự toán thử nghiệm", 1, EvidenceState.NOT_ASSESSED, Intent.UNKNOWN, QueryComplexity.UNKNOWN, "A"),
             ("AI là gì?", 0, EvidenceState.NOT_ASSESSED, Intent.DEFINITION, QueryComplexity.SIMPLE, "A"),
-            ("?", 1, EvidenceState.EMPTY, Intent.UNKNOWN, QueryComplexity.AMBIGUOUS, "G"),
         )
         for query, source_count, evidence, intent, complexity, expected_route in cases:
             with self.subTest(query=query, evidence=evidence):

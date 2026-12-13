@@ -17,12 +17,12 @@ class FixtureRegistryTests(unittest.TestCase):
 
     def test_existing_mapping_still_returns_original_legacy_and_abstention(self) -> None:
         plans = fixture_plans(self.legacy)
-        self.assertEqual(set(plans), {"A", "B", "D", "G"})
+        self.assertEqual(set(plans), {"A", "B", "D"})
         self.assertEqual(plans["A"].run(self.request).answer, "original legacy answer")
         self.legacy.assert_called_once_with(self.request)
-        self.assertIsNone(plans["G"].run(self.request).answer)
+        self.assertNotIn("G", plans)
         plans.clear()
-        self.assertEqual(set(self.registry.as_dict()), {"A", "B", "D", "G"})
+        self.assertEqual(set(self.registry.as_dict()), {"A", "B", "D"})
 
     def test_fast_retriever_swap_preserves_hierarchy_and_rewires_fallback(self) -> None:
         old_fast = self.registry.fast

@@ -63,7 +63,6 @@ class AbstentionVerdict(StrEnum):
 
 
 class AbstentionReason(StrEnum):
-    INVALID_SCOPE = "invalid_scope"
     INVALID_PROVENANCE = "invalid_provenance"
     INVALID_CITATIONS = "invalid_citations"
     CONTRADICTION = "contradiction"
@@ -118,7 +117,7 @@ class VerificationVerdict:
     citations: CitationVerdict
     semantic_support: SupportVerdict
     contradiction: ContradictionVerdict
-    abstention: AbstentionVerdict
+    abstention: AbstentionVerdict | None
     reasons: tuple[AbstentionReason, ...]
 
 
@@ -189,12 +188,18 @@ def _citation_checks(
 def verify_claims(
     claims: tuple[ClaimFixture, ...] | None, *, evidence: EvidenceVerification
 ) -> VerificationVerdict:
-    """Assess fixture annotations and apply the abstention rule.
+    """Assess fixture annotations, separating retrieval abstention from withholding.
 
     None means the claim step was not run, whereas an empty assessed claim list
     cannot give complete citation coverage. An authored support label never implies
     contradiction was evaluated; explicit ABSENT is required for that axis.
     """
+    if evidence.scope is ScopeVerdict.INVALID:
+        # Authorization failure is terminal; never assess or score it as abstention.
+        return VerificationVerdict(
+            evidence.scope, evidence.provenance, evidence.sufficiency, CitationVerdict.UNKNOWN,
+            SupportVerdict.UNKNOWN, ContradictionVerdict.UNKNOWN, None, (),
+        )
     if claims is None:
         citations = CitationVerdict.UNKNOWN
     else:
@@ -228,7 +233,6 @@ def verify_claims(
 
     # Known failures are ordered before unknowns. No stage can erase another one's result.
     reasons = tuple(reason for triggered, reason in (
-        (evidence.scope is ScopeVerdict.INVALID, AbstentionReason.INVALID_SCOPE),
         (evidence.provenance is ProvenanceVerdict.INVALID, AbstentionReason.INVALID_PROVENANCE),
         (citations is CitationVerdict.INVALID, AbstentionReason.INVALID_CITATIONS),
         (contradiction is ContradictionVerdict.PRESENT, AbstentionReason.CONTRADICTION),
@@ -242,7 +246,18 @@ def verify_claims(
         (support is SupportVerdict.UNKNOWN, AbstentionReason.UNKNOWN_SEMANTIC_SUPPORT),
         (contradiction is ContradictionVerdict.UNKNOWN, AbstentionReason.UNKNOWN_CONTRADICTION),
     ) if triggered)
-    abstention = AbstentionVerdict.REQUIRED if reasons else AbstentionVerdict.NOT_REQUIRED
+    if not reasons:
+        abstention = AbstentionVerdict.NOT_REQUIRED
+    elif (
+        claims is None
+        and evidence.scope is ScopeVerdict.VALID
+        and evidence.provenance is not ProvenanceVerdict.INVALID
+        and evidence.sufficiency is SufficiencyVerdict.INSUFFICIENT
+    ):
+        abstention = AbstentionVerdict.REQUIRED
+    else:
+        # Policy withheld (or preflight not confirmed), not a retrieval abstention.
+        abstention = None
     return VerificationVerdict(evidence.scope, evidence.provenance, evidence.sufficiency,
                                citations, support, contradiction, abstention, reasons)
 

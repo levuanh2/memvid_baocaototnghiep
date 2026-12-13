@@ -138,8 +138,6 @@ class RouteTests(unittest.TestCase):
         for text, sources, evidence, expected in (
             ("Không rõ", 1, EvidenceState.NOT_ASSESSED, "A"),
             ("Không rõ", 1, EvidenceState.AVAILABLE, "A"),
-            ("Không rõ", 1, EvidenceState.EMPTY, "G"),
-            ("Không rõ", 0, EvidenceState.EMPTY, "A"),
             ("AI là gì?", 0, EvidenceState.NOT_ASSESSED, "A"),
             ("AI là gì?", 1, EvidenceState.NOT_ASSESSED, "B"),
             ("Bao nhiêu chương?", 1, EvidenceState.NOT_ASSESSED, "B"),
@@ -208,11 +206,11 @@ class RouteTests(unittest.TestCase):
     def test_offline_cli_entrypoint(self) -> None:
         result = subprocess.run(
             [sys.executable, "-m", "evaluation.round4_shadow", "--source-count", "1",
-             "--synthetic-evidence", "empty", "Tóm tắt file marker"],
+             "--synthetic-evidence", "not_assessed", "Tóm tắt file marker"],
             check=True, capture_output=True, text=True, timeout=5,
         )
         outcome = json.loads(result.stdout)
-        self.assertEqual(outcome["would_route"], "G")
+        self.assertEqual(outcome["would_route"], "D")
         self.assertEqual(outcome["actual_route"], "A")
         self.assertNotIn("marker", result.stdout)
 

@@ -10,7 +10,7 @@ Design context: [Pipeline routing design](../13-PIPELINE-ROUTING-DESIGN.md).
 cd BE
 python -m unittest -v evaluation.test_round4_shadow
 python -m evaluation.round4_shadow --source-count 1 'Tóm tắt tài liệu này'
-python -m evaluation.round4_shadow --source-count 1 --synthetic-evidence empty 'AI là gì?'
+python -m evaluation.round4_shadow --source-count 1 'AI là gì?'
 ```
 
 Use synthetic inputs only. The CLI uses a fixture callback for legacy, invokes it once,
@@ -25,7 +25,7 @@ dataset split was used to tune it. The CLI's time field is not a production benc
 | A (legacy) | Unresolved/ambiguous, negated, comparative, compound or multi-source requests and the default. |
 | B (fast factual) | Single-source definitional, factual or numerical request. |
 | D (hierarchical summary) | An unambiguous summary plus a document/section cue and one selected source. One lexical cue alone is not sufficient. |
-| G (abstain) | Only an explicit fixture outcome of empty scoped retrieval with a nonempty selected scope, never failure to recognize intent. |
+
 
 The routing input carries only an existing source **count**, not IDs or permission to
 change scope. The optional existing rewrite is only used for detected follow-ups;
@@ -34,7 +34,9 @@ references are a lower-bound signal, not named-entity recognition, and accent fo
 can conflate words. Favor legacy rather than make a guess on known ambiguity.
 
 Each candidate has a version, an evidence contract and a fallback policy. **The
-actual callback always remains A.** B/D/G do not execute and no counterfactual is run.
+actual callback always remains A.** B and D do not execute in shadow and no
+counterfactual is run. G is an authorized insufficient-evidence terminal after
+retrieval, never a classifier output. See [typed fixture terminals](R4-03-TYPED-FIXTURE-TERMINALS.md).
 Serving behavior, authorization, cache, HITL and production tracing are unchanged.
 No module registry was added: there are not yet two executing alternative pipelines
 to justify one.

@@ -21,8 +21,9 @@ from evaluation.round4_shadow_execution import ShadowRoute, run_legacy_with_shad
 
 
 def summarize(cases: Iterable[EvaluationCase]) -> dict:
-    would = dict.fromkeys(ShadowRoute, 0)
-    actual = dict.fromkeys(ShadowRoute, 0)
+    # Keep the former G column for reporting compatibility; it is never a route.
+    would = dict.fromkeys((*ShadowRoute, "G"), 0)
+    actual = dict.fromkeys((*ShadowRoute, "G"), 0)
     reasons: Counter[str] = Counter()
     overhead = []
     rows = 0

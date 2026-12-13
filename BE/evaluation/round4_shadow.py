@@ -11,7 +11,7 @@ from enum import StrEnum
 from math import isfinite
 from typing import TypeVar
 
-ROUTER_VERSION = "r4-shadow-v0.2"
+ROUTER_VERSION = "r4-shadow-v0.3"
 
 _PATTERNS = {
     key: re.compile(r"\b(?:" + phrase + r")\b")
@@ -137,11 +137,10 @@ class AdmittedQueryMetadata:
 
 
 class EvidenceState(StrEnum):
-    """A trusted fixture outcome, not a classification inferred from words."""
+    """Compatibility metadata; terminal retrieval outcomes are not router inputs."""
 
     NOT_ASSESSED = "not_assessed"
     AVAILABLE = "available"
-    EMPTY = "empty"
 
 
 @dataclass(frozen=True)
@@ -331,7 +330,6 @@ def _decision(
         "A": ("legacy_contract", "legacy_unchanged"),
         "B": ("scoped_text_passages", "legacy_on_unassessed_or_error"),
         "D": ("scoped_hierarchy_with_linked_passages", "fast_factual_on_hierarchy_miss"),
-        "G": ("trusted_scoped_retrieval_empty", "legacy_when_evidence_is_unassessed"),
     }[pipeline]
     return RouteDecision(pipeline, "v0", reason, intent, evidence, fallback, complexity, deadline)
 
@@ -370,8 +368,6 @@ def choose_route(
         return _decision(pipeline, reason, features.intent, complexity, deadline)
 
     intent = features.intent
-    if selected_source_count and evidence_state == EvidenceState.EMPTY:
-        return decision("G", "scoped_retrieval_empty")
     if features.negated or features.ambiguous or not selected_source_count:
         return decision("A", "ambiguous_or_unsupported_context")
     if intent == Intent.COMPARISON or features.multi_intent or features.multiple_sources or features.entity_signal_count > 1:

@@ -18,7 +18,6 @@ class ShadowRoute(StrEnum):
     LEGACY = "A"
     FACTUAL = "B"
     HIERARCHICAL = "D"
-    ABSTAIN = "G"
 
 
 class ShadowReason(StrEnum):
@@ -27,7 +26,6 @@ class ShadowReason(StrEnum):
     LEGACY_DEFAULT = "legacy_default"
     SINGLE_SOURCE_FACTUAL = "single_source_factual"
     SINGLE_SOURCE_SUMMARY = "single_source_summary"
-    SCOPED_RETRIEVAL_EMPTY = "scoped_retrieval_empty"
     INVALID_INPUT = "invalid_shadow_input"
     CLASSIFIER_ERROR = "shadow_classifier_error"
 
@@ -38,7 +36,6 @@ _ROUTE_FOR_REASON = {
     ShadowReason.LEGACY_DEFAULT: ShadowRoute.LEGACY,
     ShadowReason.SINGLE_SOURCE_FACTUAL: ShadowRoute.FACTUAL,
     ShadowReason.SINGLE_SOURCE_SUMMARY: ShadowRoute.HIERARCHICAL,
-    ShadowReason.SCOPED_RETRIEVAL_EMPTY: ShadowRoute.ABSTAIN,
 }
 
 

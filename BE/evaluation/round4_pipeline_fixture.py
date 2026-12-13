@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Literal, Protocol
@@ -99,18 +99,76 @@ class PipelineOutcome:
     verification: VerificationVerdict | None = None
 
 
+class FixtureTerminalStatus(StrEnum):
+    INVALID_SCOPE = "invalid_scope"
+    INVALID_PROVENANCE = "invalid_fixture_provenance"
+    INVALID_RERANK = "invalid_reranker_output"
+    VERIFICATION_WITHHELD = "verification_withheld"
+    RETRIEVAL_ERROR = "fixture_retrieval_error"
+    TIMEOUT = "fixture_timeout"
+    CANCELLED = "fixture_cancelled"
+    EXECUTION_STOPPED = "fixture_execution_stopped"
+
+
+@dataclass(frozen=True)
+class FixtureTerminalError:
+    """Failed evaluation record, not a route, abstention, or publishable answer."""
+
+    status: FixtureTerminalStatus
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.status, FixtureTerminalStatus):
+            raise TypeError("terminal error requires a typed fixture status")
+
+    @property
+    def reason(self) -> str:
+        return self.status.value
+
+    @property
+    def status_code(self) -> int | None:
+        # Offline mapping to the existing INVALID_SCOPE contract; no HTTP wiring.
+        return 403 if self.status is FixtureTerminalStatus.INVALID_SCOPE else None
+
+    @property
+    def pipeline_id(self) -> None:
+        return None
+
+    @property
+    def answer(self) -> None:
+        return None
+
+
+@dataclass(frozen=True)
+class FixtureVerificationWithheld(FixtureTerminalError):
+    """A completed draft failed claim/citation policy; safe diagnostics, no draft."""
+
+    status: FixtureTerminalStatus = field(init=False, default=FixtureTerminalStatus.VERIFICATION_WITHHELD)
+    semantic_assessment: ClaimAssessment
+    complete_citations: bool
+    verification: VerificationVerdict | None = None
+
+    @property
+    def enough_evidence(self) -> bool:
+        return True
+
+    @property
+    def provenance(self) -> Provenance:
+        return Provenance.VERIFIED_FIXTURE
+
+
+FixtureResult = PipelineOutcome | FixtureTerminalError
+
+
+class FixtureControlSignal(Exception):
+    """Cooperative orchestrator interruption, not a failed retrieval callback."""
+
+
 @dataclass(frozen=True)
 class LegacyPlan:
     callback: Callable[[FixtureRequest], str]
 
     def run(self, request: FixtureRequest) -> PipelineOutcome:
         return PipelineOutcome("A", "legacy_fixture", self.callback(request))
-
-
-@dataclass(frozen=True)
-class AbstentionPlan:
-    def run(self, request: FixtureRequest) -> PipelineOutcome:
-        return PipelineOutcome("G", "fixture_abstained")
 
 
 @dataclass(frozen=True)
@@ -126,31 +184,56 @@ class RetrievalPlan:
     on_insufficient: RetrievalPlan | None = None
     shared_verifier: SharedVerifier | None = None
 
-    def run(self, request: FixtureRequest) -> PipelineOutcome:
-        retrieved = self.retriever(request)
+    def run(self, request: FixtureRequest) -> FixtureResult:
+        if type(request.source_ids) is not frozenset or any(
+            not isinstance(source, str) or not source or source != source.strip()
+            for source in request.source_ids
+        ):
+            return FixtureTerminalError(FixtureTerminalStatus.INVALID_SCOPE)
+        try:
+            retrieved = self.retriever(request)
+        except FixtureControlSignal:
+            raise
+        except TimeoutError:
+            return FixtureTerminalError(FixtureTerminalStatus.TIMEOUT)
+        except Exception:
+            return FixtureTerminalError(FixtureTerminalStatus.RETRIEVAL_ERROR)
+        if type(retrieved) is not tuple or any(not isinstance(item, FixtureEvidence) for item in retrieved):
+            return FixtureTerminalError(FixtureTerminalStatus.RETRIEVAL_ERROR)
         evidence_options = dict(allowed_source_ids=request.source_ids, trusted_catalog=self.trusted_catalog)
         initial = verify_evidence(retrieved, **evidence_options)
-        if initial.scope is ScopeVerdict.INVALID or initial.provenance is ProvenanceVerdict.INVALID:
-            return PipelineOutcome(
-                "G", "invalid_fixture_provenance", provenance=Provenance.INVALID,
-                verification=self.shared_verifier(None, evidence=initial) if self.shared_verifier else None,
-            )
+        if initial.scope is not ScopeVerdict.VALID:
+            return FixtureTerminalError(FixtureTerminalStatus.INVALID_SCOPE)
+        if initial.provenance is ProvenanceVerdict.INVALID or (
+            retrieved and initial.provenance is not ProvenanceVerdict.VERIFIED_FIXTURE
+        ):
+            return FixtureTerminalError(FixtureTerminalStatus.INVALID_PROVENANCE)
         ranked = self.reranker(request, retrieved)
         if len(set(ranked)) != len(ranked) or not set(ranked).issubset(retrieved):
-            return PipelineOutcome("G", "invalid_reranker_output", provenance=Provenance.INVALID)
-        enough = self.enough(ranked)
+            return FixtureTerminalError(FixtureTerminalStatus.INVALID_RERANK)
+        # An empty result can only be observed after the callback completed and
+        # the explicit scope was checked. A permissive policy cannot make it enough.
+        enough = self.enough(ranked) and bool(ranked)
+        insufficient_reason = "empty_fixture_retrieval" if not retrieved else "insufficient_fixture_evidence"
         if not enough and self.on_insufficient is not None:
             return self.on_insufficient.run(request)
         if self.shared_verifier is not None:
             evidence = verify_evidence(ranked, **evidence_options, structurally_sufficient=enough)
-            if not evidence.can_generate:
+            if evidence.scope is not ScopeVerdict.VALID:
+                return FixtureTerminalError(FixtureTerminalStatus.INVALID_SCOPE)
+            if evidence.provenance is ProvenanceVerdict.INVALID:
+                return FixtureTerminalError(FixtureTerminalStatus.INVALID_PROVENANCE)
+            if not enough:
                 return PipelineOutcome(
-                    "G", "insufficient_fixture_evidence", enough_evidence=False,
+                    "G", insufficient_reason, enough_evidence=False,
                     verification=self.shared_verifier(None, evidence=evidence),
                 )
+            if not evidence.can_generate:
+                return FixtureTerminalError(FixtureTerminalStatus.INVALID_PROVENANCE)
             draft = self.generator(request, self.context_builder(ranked), ranked)
             proof = self.shared_verifier(draft.claims, evidence=evidence)
-            approved = proof.abstention is AbstentionVerdict.NOT_REQUIRED
+            if proof.scope is ScopeVerdict.INVALID:
+                return FixtureTerminalError(FixtureTerminalStatus.INVALID_SCOPE)
             if proof.contradiction is ContradictionVerdict.PRESENT:
                 semantic = ClaimAssessment.CONTRADICTED
             else:
@@ -159,23 +242,22 @@ class RetrievalPlan:
                     SupportVerdict.UNSUPPORTED: ClaimAssessment.UNSUPPORTED,
                     SupportVerdict.UNKNOWN: ClaimAssessment.UNASSESSED,
                 }[proof.semantic_support]
+            complete = proof.citations is CitationVerdict.COMPLETE
+            if proof.abstention is not AbstentionVerdict.NOT_REQUIRED:
+                return FixtureVerificationWithheld(semantic, complete, proof)
             return PipelineOutcome(
-                self.pipeline_id if approved else "G",
-                "verified_fixture_answer" if approved else "unverified_fixture_answer",
-                answer=draft.text if approved else None,
+                self.pipeline_id, "verified_fixture_answer", answer=draft.text,
                 provenance=Provenance.VERIFIED_FIXTURE, enough_evidence=True,
-                complete_citations=proof.citations is CitationVerdict.COMPLETE,
-                semantic_assessment=semantic, verification=proof,
+                complete_citations=complete, semantic_assessment=semantic, verification=proof,
             )
         if not enough:
-            return PipelineOutcome("G", "insufficient_fixture_evidence", enough_evidence=False)
+            return PipelineOutcome("G", insufficient_reason, enough_evidence=False)
         draft = self.generator(request, self.context_builder(ranked), ranked)
         verdict = self.verifier(draft, frozenset(item.evidence_id for item in ranked))
-        approved = verdict.complete_citations and verdict.semantic_assessment is ClaimAssessment.SUPPORTED
+        if not verdict.complete_citations or verdict.semantic_assessment is not ClaimAssessment.SUPPORTED:
+            return FixtureVerificationWithheld(verdict.semantic_assessment, verdict.complete_citations)
         return PipelineOutcome(
-            self.pipeline_id if approved else "G",
-            "verified_fixture_answer" if approved else "unverified_fixture_answer",
-            answer=draft.text if approved else None,
+            self.pipeline_id, "verified_fixture_answer", answer=draft.text,
             provenance=Provenance.VERIFIED_FIXTURE,
             enough_evidence=True,
             complete_citations=verdict.complete_citations,
@@ -183,17 +265,16 @@ class RetrievalPlan:
         )
 
 
-PipelinePlan = LegacyPlan | RetrievalPlan | AbstentionPlan
+PipelinePlan = LegacyPlan | RetrievalPlan
 
 
 @dataclass(frozen=True)
 class PipelineRegistry:
-    """A snapshot of the four fixture plans. D always falls back to this snapshot's B."""
+    """A/B/D execution plans. G can only be a terminal result of a retrieval plan."""
 
     legacy: LegacyPlan
     fast: RetrievalPlan
     hierarchical: RetrievalPlan
-    abstention: AbstentionPlan
 
     def __post_init__(self) -> None:
         if self.fast.pipeline_id != "B" or self.hierarchical.pipeline_id != "D":
@@ -204,8 +285,8 @@ class PipelineRegistry:
             object.__setattr__(self, "hierarchical", replace(self.hierarchical, on_insufficient=self.fast))
 
     def as_dict(self) -> dict[str, PipelinePlan]:
-        """Return the legacy A/B/D/G mapping without a mutable internal registry."""
-        return {"A": self.legacy, "B": self.fast, "D": self.hierarchical, "G": self.abstention}
+        """Return executable A/B/D plans without exposing the internal registry."""
+        return {"A": self.legacy, "B": self.fast, "D": self.hierarchical}
 
     def with_retrieval_overrides(
         self,
@@ -312,7 +393,7 @@ def fixture_registry(
         fast, pipeline_id="D", retriever=_hierarchical_retriever,
         enough=_contains_linked_hierarchy,
     )
-    return PipelineRegistry(LegacyPlan(legacy), fast, hierarchical, AbstentionPlan())
+    return PipelineRegistry(LegacyPlan(legacy), fast, hierarchical)
 
 
 def fixture_plans(legacy: Callable[[FixtureRequest], str]) -> dict[str, PipelinePlan]:

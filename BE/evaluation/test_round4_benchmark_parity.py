@@ -18,7 +18,7 @@ _BUDGET = QueryBudget(fallback=FallbackPolicy.D_TO_B_ON_INSUFFICIENCY)
 
 
 def _observe(request, *, shared, evidence_state=EvidenceState.NOT_ASSESSED,
-             budget=_BUDGET, provider_failure=False):
+             budget=_BUDGET, provider_failure=False, empty_retrieval=False):
     """Instrument the same fake callbacks in both adaptive registry variants."""
     contexts = []
     admission = []
@@ -42,7 +42,8 @@ def _observe(request, *, shared, evidence_state=EvidenceState.NOT_ASSESSED,
                 raise FixtureProviderError("fixture provider unavailable")
             return plan.generator(req, context, evidence)
 
-        return replace(plan, context_builder=context_builder, generator=generator)
+        return replace(plan, context_builder=context_builder, generator=generator,
+                       retriever=(lambda _request: ()) if empty_retrieval else plan.retriever)
 
     registry = replace(registry, fast=instrument(registry.fast),
                        hierarchical=instrument(registry.hierarchical))
@@ -104,8 +105,9 @@ class FixtureParityTests(unittest.TestCase):
 
     def test_g_budget_skip_and_provider_failure_remain_paired(self):
         request = FixtureRequest("Kế hoạch có bao nhiêu giai đoạn?", frozenset({"guide"}))
-        g, g0, g1 = self._pair(request, evidence_state=EvidenceState.EMPTY)
-        self.assertEqual(g, ("G", (), (), (), (), False))
+        g, g0, g1 = self._pair(request, empty_retrieval=True)
+        self.assertEqual(g, ("B", ("B",), (), (), (), False))
+        self.assertEqual((g0.pipeline.pipeline_id, g1.pipeline.pipeline_id), ("G", "G"))
         self.assertEqual((g0.pipeline.answer, g1.pipeline.answer), (None, None))
 
         skip, s0, s1 = self._pair(request, budget=replace(_BUDGET, max_provider_calls=0))

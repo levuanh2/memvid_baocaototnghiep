@@ -57,7 +57,6 @@ SYNTHETIC_FIXTURES = (
     EvaluationCase("Còn cái đó thì sao?", 1, "B", "followup", rewrite="Quang hợp là gì?"),
     EvaluationCase("Lập bảng tính và gửi ra ngoài", 1, "A", "unsupported_intent"),
     EvaluationCase("Tạo sơ đồ quy trình từ tài liệu", 1, "A", "unsupported_intent"),
-    EvaluationCase("?", 1, "G", "trusted_empty_retrieval", evidence=EvidenceState.EMPTY),
 )
 
 

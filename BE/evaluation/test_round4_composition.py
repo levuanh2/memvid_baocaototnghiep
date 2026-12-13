@@ -39,7 +39,8 @@ class PipelineCompositionTests(unittest.TestCase):
         self.legacy.assert_called_once_with(self.request)
         self.assertEqual(legacy.answer, "legacy string must be preserved")
         self.assertEqual(legacy.provenance, Provenance.NOT_CHECKED)
-        abstention = self.plans["G"].run(self.request)
+        empty_retrieval = replace(self.plans["B"], retriever=lambda _request: ())
+        abstention = empty_retrieval.run(self.request)
         self.assertEqual(abstention.pipeline_id, "G")
         self.assertIsNone(abstention.answer)
 
@@ -89,9 +90,8 @@ class PipelineCompositionTests(unittest.TestCase):
         generator = Mock()
         no_catalog = replace(plan, trusted_catalog={}, generator=generator)
         result = no_catalog.run(self.request)
-        self.assertEqual(result.provenance, Provenance.INVALID)
-        self.assertIsNone(result.enough_evidence)
-        self.assertIsNone(result.complete_citations)
+        self.assertEqual(result.reason, "invalid_fixture_provenance")
+        self.assertIsNone(result.pipeline_id)
         self.assertIsNone(result.answer)
         generator.assert_not_called()
 
@@ -110,7 +110,8 @@ class PipelineCompositionTests(unittest.TestCase):
                     ),
                 )
                 output = candidate.run(self.request)
-                self.assertEqual(output.pipeline_id, "G")
+                self.assertEqual(output.reason, "verification_withheld")
+                self.assertIsNone(output.pipeline_id)
                 self.assertEqual(output.provenance, Provenance.VERIFIED_FIXTURE)
                 self.assertTrue(output.enough_evidence)
                 self.assertEqual(output.complete_citations, complete)

@@ -27,7 +27,6 @@ class ShadowExecutionTests(unittest.TestCase):
             ("?", EvidenceState.NOT_ASSESSED, ShadowRoute.LEGACY),
             ("AI là gì?", EvidenceState.NOT_ASSESSED, ShadowRoute.FACTUAL),
             ("Tóm tắt tài liệu này", EvidenceState.NOT_ASSESSED, ShadowRoute.HIERARCHICAL),
-            ("?", EvidenceState.EMPTY, ShadowRoute.ABSTAIN),
         ):
             with self.subTest(would=would):
                 expected = object()
@@ -95,21 +94,19 @@ class ShadowExecutionTests(unittest.TestCase):
                 self.assertIsNone(trace.elapsed_ms)
 
     def test_evaluator_executes_existing_legacy_plan_and_never_runs_other_fixtures(self):
-        from evaluation.round4_pipeline_fixture import AbstentionPlan, LegacyPlan, RetrievalPlan
+        from evaluation.round4_pipeline_fixture import LegacyPlan, RetrievalPlan
         from evaluation.round4_router_eval import SYNTHETIC_FIXTURES
         from evaluation.round4_shadow_execution_eval import summarize
 
         with (
             patch.object(LegacyPlan, "run", autospec=True, side_effect=LegacyPlan.run) as legacy,
             patch.object(RetrievalPlan, "run", side_effect=AssertionError("unexpected retrieval plan")) as retrieval,
-            patch.object(AbstentionPlan, "run", side_effect=AssertionError("unexpected abstention plan")) as abstention,
         ):
             summary = summarize(SYNTHETIC_FIXTURES)
         self.assertEqual(legacy.call_count, len(SYNTHETIC_FIXTURES))
         self.assertEqual(summary["legacy_callback_calls"], len(SYNTHETIC_FIXTURES))
-        self.assertGreater(summary["would_route"]["G"], 0)
+        self.assertEqual(summary["would_route"]["G"], 0)
         retrieval.assert_not_called()
-        abstention.assert_not_called()
 
     def test_cli_quarantines_historical_scope_and_emits_only_aggregates(self):
         development = {"split": "development", "document_id": "scope_marker", "benchmark_category": "fact",

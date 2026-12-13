@@ -130,13 +130,13 @@ class BudgetFixtureTests(TestCase):
             self.hierarchy, request, replace(explicit, max_retrieval_calls=1), clock=self.clock
         )
         admit = run_budgeted(self.hierarchy, request, explicit, clock=self.clock)
-        self.assertEqual(abstain.pipeline.reason, "insufficient_fixture_evidence")
+        self.assertEqual(abstain.pipeline.reason, "empty_fixture_retrieval")
         self.assertEqual((denied.stop, denied.fallback_taken), (BudgetStop.RETRIEVAL_CALLS, False))
         self.assertEqual((admit.pipeline.pipeline_id, admit.fallback_taken), ("B", True))
         self.assertEqual((admit.retrieval_calls, admit.provider_calls), (2, 1))
 
     def test_invalid_fixture_provenance_does_not_fallback(self):
-        out_of_fixture = FixtureEvidence("unknown", "fixture", "s", "passage", "mock")
+        out_of_fixture = FixtureEvidence("unknown", "guide", "s", "passage", "mock")
         plan = replace(self.hierarchy, retriever=lambda request: (out_of_fixture,))
         report = run_budgeted(
             plan, self.request,
@@ -195,5 +195,7 @@ class BudgetFixtureTests(TestCase):
         self.assertEqual((legacy.stop, legacy.provider_calls), (BudgetStop.PROVIDER_CALLS, 0))
         enough = run_budgeted(self.plans["A"], self.request, QueryBudget(), clock=self.clock)
         self.assertEqual((enough.pipeline.pipeline_id, enough.provider_calls), ("A", 1))
-        abstain = run_budgeted(self.plans["G"], self.request, none, clock=self.clock)
-        self.assertEqual((abstain.pipeline.reason, abstain.stop, abstain.timings), ("fixture_abstained", None, ()))
+        empty = replace(self.fast, retriever=lambda request: ())
+        abstain = run_budgeted(empty, self.request, QueryBudget(max_provider_calls=0), clock=self.clock)
+        self.assertEqual((abstain.pipeline.reason, abstain.stop), ("empty_fixture_retrieval", None))
+        self.assertEqual((abstain.retrieval_calls, abstain.provider_calls), (1, 0))

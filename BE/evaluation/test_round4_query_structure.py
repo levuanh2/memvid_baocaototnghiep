@@ -8,7 +8,6 @@ import unicodedata
 import unittest
 
 from evaluation.round4_shadow import (
-    EvidenceState,
     Intent,
     QueryStructure,
     choose_route,
@@ -100,10 +99,8 @@ class QueryStructureTests(unittest.TestCase):
         formula = extract_features("Công thức tính lực là gì?")
         self.assertEqual(formula.intent, Intent.FORMULA)
         self.assertEqual(choose_route(formula, selected_source_count=1).pipeline_id, "A")
-        self.assertEqual(
-            choose_route(formula, selected_source_count=1, evidence_state=EvidenceState.EMPTY).pipeline_id,
-            "G",
-        )
+        with self.assertRaises(TypeError):
+            choose_route(formula, selected_source_count=1, evidence_state="empty")
 
     def test_public_cli_reports_candidate_not_execution(self) -> None:
         result = subprocess.run(

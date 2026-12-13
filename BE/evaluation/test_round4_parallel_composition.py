@@ -11,7 +11,6 @@ from evaluation.round4_verification_fixture import (
     ClaimAssessment,
     ClaimFixture,
     ContradictionVerdict,
-    ScopeVerdict,
 )
 
 
@@ -37,8 +36,9 @@ class CombinedFixtureTests(unittest.TestCase):
         other = plan.retriever(FixtureRequest("Khi nào họp?", frozenset({"appendix"})))
         bad = replace(plan, retriever=lambda _: other, reranker=Mock(), generator=Mock())
         result = run_budgeted(bad, self.request, QueryBudget())
-        self.assertEqual(result.pipeline.verification.scope, ScopeVerdict.INVALID)
-        self.assertEqual(result.pipeline.pipeline_id, "G")
+        self.assertEqual(result.pipeline.reason, "invalid_scope")
+        self.assertEqual(result.pipeline.status_code, 403)
+        self.assertIsNone(result.pipeline.pipeline_id)
         self.assertIsNone(result.pipeline.answer)
         self.assertEqual(result.provider_calls, 0)
         bad.reranker.assert_not_called()
@@ -56,7 +56,8 @@ class CombinedFixtureTests(unittest.TestCase):
         ))
         self.assertTrue(result.fallback_taken)
         self.assertEqual((result.retrieval_calls, result.provider_calls), (2, 1))
-        self.assertEqual(result.pipeline.pipeline_id, "G")
+        self.assertIsNone(result.pipeline.pipeline_id)
+        self.assertEqual(result.pipeline.reason, "verification_withheld")
         self.assertEqual(result.pipeline.verification.citations, CitationVerdict.INVALID)
         self.assertIsNone(result.pipeline.answer)
 
@@ -72,5 +73,6 @@ class CombinedFixtureTests(unittest.TestCase):
         result = run_budgeted(replace(plan, shared_verifier=verifier), self.request, QueryBudget(),
                               cancelled=lambda: cancelled)
         self.assertEqual(result.stop, BudgetStop.CANCELLED)
-        self.assertEqual(result.pipeline.pipeline_id, "G")
+        self.assertEqual(result.pipeline.reason, "fixture_cancelled")
+        self.assertIsNone(result.pipeline.pipeline_id)
         self.assertIsNone(result.pipeline.answer)

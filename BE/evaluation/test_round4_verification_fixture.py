@@ -59,8 +59,10 @@ class VerificationFixtureTests(unittest.TestCase):
         self.assertFalse(invalid.can_generate)
         self.assertEqual(verify_claims((SUPPORTED,), evidence=unknown).reasons,
                          (AbstentionReason.UNKNOWN_SCOPE,))
-        self.assertEqual(verify_claims((SUPPORTED,), evidence=invalid).reasons,
-                         (AbstentionReason.INVALID_SCOPE,))
+        invalid_result = verify_claims((SUPPORTED,), evidence=invalid)
+        self.assertEqual(invalid_result.scope, ScopeVerdict.INVALID)
+        self.assertIsNone(invalid_result.abstention)
+        self.assertEqual(invalid_result.reasons, ())
 
     def test_missing_catalog_and_known_catalog_mismatch_are_distinct(self):
         options = {"allowed_source_ids": BOTH_SOURCES, "structurally_sufficient": True}
@@ -135,7 +137,7 @@ class VerificationFixtureTests(unittest.TestCase):
         self.assertEqual(result.sufficiency, SufficiencyVerdict.SUFFICIENT)
         self.assertEqual(result.semantic_support, SupportVerdict.UNKNOWN)
         self.assertEqual(result.reasons, (AbstentionReason.UNKNOWN_SEMANTIC_SUPPORT,))
-        self.assertEqual(result.abstention, AbstentionVerdict.REQUIRED)
+        self.assertIsNone(result.abstention)
 
     def test_support_and_contradiction_can_coexist_without_publication(self):
         evidence = self._guide_only()
@@ -144,7 +146,7 @@ class VerificationFixtureTests(unittest.TestCase):
         self.assertEqual(result.semantic_support, SupportVerdict.SUPPORTED)
         self.assertEqual(result.contradiction, ContradictionVerdict.PRESENT)
         self.assertEqual(result.reasons, (AbstentionReason.CONTRADICTION,))
-        self.assertEqual(result.abstention, AbstentionVerdict.REQUIRED)
+        self.assertIsNone(result.abstention)
 
     def test_no_conflict_label_is_unknown_not_absent(self):
         evidence = self._guide_only()
@@ -152,7 +154,7 @@ class VerificationFixtureTests(unittest.TestCase):
         result = verify_claims((SUPPORTED, incomplete), evidence=evidence)
         self.assertEqual(result.contradiction, ContradictionVerdict.UNKNOWN)
         self.assertEqual(result.reasons, (AbstentionReason.UNKNOWN_CONTRADICTION,))
-        self.assertEqual(result.abstention, AbstentionVerdict.REQUIRED)
+        self.assertIsNone(result.abstention)
 
     def test_explicit_unsupported_claim_does_not_imply_a_contradiction(self):
         evidence = self._guide_only()
@@ -167,8 +169,7 @@ class VerificationFixtureTests(unittest.TestCase):
         legacy = assess_claim_fixtures((old,), evidence_ids=frozenset({GUIDE.evidence_id}))
         self.assertTrue(legacy.evidence_sufficient)
         self.assertFalse(legacy.would_abstain)
-        self.assertEqual(verify_claims((old,), evidence=self._guide_only()).abstention,
-                         AbstentionVerdict.REQUIRED)
+        self.assertIsNone(verify_claims((old,), evidence=self._guide_only()).abstention)
 
     @staticmethod
     def _guide_only():

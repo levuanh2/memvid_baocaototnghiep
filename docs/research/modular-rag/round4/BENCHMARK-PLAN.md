@@ -14,7 +14,8 @@ protocol identity. Their configurations differ only in the treatment:
 Authorization, scope and mandatory publication safety are fixed across all
 arms. “Off” retains the control's existing checks; it does not disable a
 required safety check. The additional research treatment applies to B/D
-retrieval paths. A and G remain legacy and abstention paths respectively.
+retrieval paths. A remains the legacy path; G is an authorized pre-generation
+insufficiency terminal, not a selectable arm or a failed evaluation record.
 The current B/D fixture adds a pre-generation evidence preflight and
 changes post-generation publication. The adaptive comparison is therefore
 a **verification-policy bundle**, not the effect of only a claim verifier.

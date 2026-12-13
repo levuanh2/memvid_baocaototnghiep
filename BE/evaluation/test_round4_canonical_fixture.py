@@ -6,7 +6,7 @@ from dataclasses import replace
 from unittest.mock import Mock, patch
 
 from evaluation.round4_canonical_fixture import CanonicalFixtureAdapter
-from evaluation.round4_pipeline_fixture import AbstentionPlan, RetrievalPlan, fixture_registry
+from evaluation.round4_pipeline_fixture import RetrievalPlan, fixture_registry
 from evaluation.round4_shadow_execution import run_legacy_with_shadow
 from shared.interfaces.rag import AuthorizedScope, EvidenceSet
 
@@ -99,7 +99,6 @@ class CanonicalFixtureAdapterTests(unittest.TestCase):
         registry = fixture_registry(legacy)
         with (
             patch.object(RetrievalPlan, "run", side_effect=AssertionError("unexpected alternate execution")),
-            patch.object(AbstentionPlan, "run", side_effect=AssertionError("unexpected abstention execution")),
         ):
             outcome, trace = run_legacy_with_shadow(
                 lambda: registry.legacy.run(request), query=request.query,

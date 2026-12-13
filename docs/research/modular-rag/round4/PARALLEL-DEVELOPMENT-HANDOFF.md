@@ -56,3 +56,10 @@ The [Master SPEC review PR #320](https://github.com/levuanh2/memvid_baocaototngh
 - **102 combined offline tests passed** with networking disabled. The backend entrypoint invoking the same suite passed, not an additional 102 tests. Shadow aggregate still executes A once per case (150 development including forced-legacy unknowns, 135 declared-primary on its own diagnostic, and 14 synthetic). The comparable development metric remains 80/135 vs the v0 69/135; held-out was not evaluated/tuned.
 
 Resume only after final Round 3 integration is confirmed before feature-branch synchronization and independent review. This draft is not a production rollout or study result.
+
+### CL-R4-001/002 follow-up
+
+See [typed fixture terminals](R4-03-TYPED-FIXTURE-TERMINALS.md) for the current
+112-test snapshot, unchanged development routing, and the retired synthetic
+router G case. Earlier synthetic counts and the A/B/D/G route wording above
+are historical. No runtime enablement.

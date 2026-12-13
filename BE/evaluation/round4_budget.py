@@ -19,7 +19,10 @@ from evaluation.round4_pipeline_fixture import (
     FixtureEvidence,
     FixtureRequest,
     LegacyPlan,
-    PipelineOutcome,
+    FixtureControlSignal,
+    FixtureResult,
+    FixtureTerminalError,
+    FixtureTerminalStatus,
     PipelinePlan,
     RetrievalPlan,
 )
@@ -144,7 +147,7 @@ class ModuleTiming:
 
 @dataclass(frozen=True)
 class BudgetedOutcome:
-    pipeline: PipelineOutcome
+    pipeline: FixtureResult
     stop: BudgetStop | None
     retrieval_calls: int
     provider_calls: int
@@ -155,7 +158,7 @@ class BudgetedOutcome:
     tokens: FixtureTokenReport | None = None
 
 
-class _Stopped(Exception):
+class _Stopped(FixtureControlSignal):
     def __init__(self, reason: BudgetStop):
         super().__init__(reason.value)
         self.reason = reason
@@ -371,10 +374,16 @@ def run_budgeted(
     try:
         run.checkpoint()
         result = run.wrap(plan).run(request)
-        run.checkpoint()
+        if not isinstance(result, FixtureTerminalError) or result.status is not FixtureTerminalStatus.INVALID_SCOPE:
+            run.checkpoint()
     except _Stopped as exc:
         stop = exc.reason
-        result = PipelineOutcome("G", stop.value)
+        status = (
+            FixtureTerminalStatus.CANCELLED if stop is BudgetStop.CANCELLED
+            else FixtureTerminalStatus.TIMEOUT if stop in {BudgetStop.DEADLINE, BudgetStop.RETRIEVAL_TIME}
+            else FixtureTerminalStatus.EXECUTION_STOPPED
+        )
+        result = FixtureTerminalError(status)
     return BudgetedOutcome(
         result, stop, run.retrieval_calls, run.provider_calls, run.retries,
         run.fallback_taken, (clock() - run.start) * 1000, tuple(run.timings), run.token_report(),
