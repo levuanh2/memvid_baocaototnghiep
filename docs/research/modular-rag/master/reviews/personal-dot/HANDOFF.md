@@ -23,3 +23,11 @@ This is a docs-only review PR; independent reviewer required before merge.
 - [#313 REQUEST_CHANGES](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6321668050): Dot Business owns R4-PD-004; add typed malformed-rerank result and affirmative regression. Keep offline.
 - [#324 APPROVE, scoped](https://github.com/levuanh2/memvid_baocaototnghiep/pull/324#pullrequestreview-6321667616): fixed on Draft; wait for independent merge process and later rollout requirements. No other agents notified outside GitHub.
 - Ledger branch is docs only and needs a separate reviewer.
+
+## Current handoff — second wake
+
+- [#325 design changes](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6322231327): Claude owns SEC-04 proposal; address SEC-PD-004 before implementation/rollout. No changes to public access.
+- [#313 scoped approval](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6322231796): R4-PD-004 fixed, stay offline.
+- [#322 scoped approval](https://github.com/levuanh2/memvid_baocaototnghiep/pull/322#pullrequestreview-6322232198): R3-PD-002 fixed, engineering acceptance unchanged.
+- [#326 scoped approval](https://github.com/levuanh2/memvid_baocaototnghiep/pull/326#pullrequestreview-6322232690): scoped POSIX teardown fixtures, not end-to-end evaluation.
+- #320 and #324 unchanged. No merge/deploy by Personal Dot; review ledger needs a separate reviewer.

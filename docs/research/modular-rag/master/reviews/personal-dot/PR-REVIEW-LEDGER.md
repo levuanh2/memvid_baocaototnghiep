@@ -32,3 +32,16 @@ All use base `9918580a12f42c095ad89358e33b65ac34862681`. Scoped technical verdic
 | [#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6321668050) | `2172d8e5922830385bea1f62e0d8b0c0887373f5` | REQUEST_CHANGES, R4-PD-004; 110 data-free passes plus independent wrong-shape failure, CI 7 passed / 7 skipped |
 | [#322](https://github.com/levuanh2/memvid_baocaototnghiep/pull/322#pullrequestreview-6321668463) | `528053ebd945779fef002c09d3668ba1bddc4463` | REQUEST_CHANGES, R3-PD-002 ledger correction; three document delta, CI 4 passed / 10 skipped |
 | [#320](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#pullrequestreview-6321668943) | `2b968e6c15c11d67b69ab4ac00f652eca2a645aa` | APPROVE, documents only; decision/research/serving-contract delta, CI 4 passed / 10 skipped |
+
+## 14 Dec 2026 ICT — second wake
+
+Base for each row: `9918580a12f42c095ad89358e33b65ac34862681`. Advisory exact-head review; no older verdict transfers.
+
+| PR | Head | Scope and decision |
+|---|---|---|
+| [#325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6322231327) | `16225e583d3adcdb58856952ab070d5cd0ea53be` | REQUEST_CHANGES, SEC-PD-004 design; public-only storage/index and revision agreement missing |
+| [#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6322231796) | `78a61079c4828497e5b59461c182a0a879579cd6` | APPROVE offline only, R4-PD-004 resolved; 111 independent fixture tests |
+| [#322](https://github.com/levuanh2/memvid_baocaototnghiep/pull/322#pullrequestreview-6322232198) | `034873bbab5216dc6f1c77644d1bd04d05773e9b` | APPROVE documents only, R3-PD-002 resolved |
+| [#326](https://github.com/levuanh2/memvid_baocaototnghiep/pull/326#pullrequestreview-6322232690) | `10a7aa22d22fdf23e78104336b028d7f1dd3ecd6` | APPROVE scoped POSIX test coverage; three independent controls |
+
+#320 and #324 unchanged. No runtime/benchmark or production approval.
