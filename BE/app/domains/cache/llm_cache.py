@@ -691,13 +691,22 @@ def semantic_lookup(
                         bool(d.get("use_memory_tree")), scope,
                         index_ver=versions[0], epoch=versions[1])
 
+    def accept_candidate(entry: dict, kind: str, sim: Optional[float] = None) -> Optional[dict]:
+        # Selection/validation may finish after the snapshot changes. Recheck before
+        # handing the candidate to the caller or incrementing hit counters.
+        index_ver, epoch = versions
+        if index_version() != index_ver or read_epoch(scope) != epoch:
+            METRICS["stale_key_lookups"] += 1
+            return None
+        return _hit(entry, kind, bucket, sim)
+
     try:
         # 1) exact repeat: O(1), không cần embed
         raw = r.get(_entry_key(bucket, _eid(q_norm)))
         if raw:
             entry = json.loads(raw)
             if _answer_ok(entry):
-                return _hit(entry, "exact", bucket)
+                return accept_candidate(entry, "exact")
 
         judge_active = _JUDGE_ENABLED and THRESHOLD >= _JUDGE_LOW
 
@@ -719,7 +728,7 @@ def semantic_lookup(
                 entry = json.loads(raw)
                 if _answer_ok(entry):
                     if not judge_active:
-                        return _hit(entry, "exact_nodia", bucket)
+                        return accept_candidate(entry, "exact_nodia")
                     judge_ok = (
                         judge_reuse(
                             q, str(entry.get("q", "")), usage_context=usage_context,
@@ -729,7 +738,7 @@ def semantic_lookup(
                         else judge_reuse(q, str(entry.get("q", "")))
                     )
                     if judge_ok:
-                        return _hit(entry, "exact_nodia", bucket)
+                        return accept_candidate(entry, "exact_nodia")
                     METRICS["misses"] += 1
                     logger.info("[cache] event=cache_miss reason=nodia_judge_denied q=%r", q[:80])
                     return None
@@ -780,7 +789,7 @@ def semantic_lookup(
         if best_entry is not None:
             if judge_active:
                 if best_sim >= max(THRESHOLD, _JUDGE_HIGH):
-                    return _hit(best_entry, "semantic", bucket, best_sim)
+                    return accept_candidate(best_entry, "semantic", best_sim)
                 if best_sim >= _JUDGE_LOW:
                     judge_ok = (
                         judge_reuse(
@@ -791,13 +800,13 @@ def semantic_lookup(
                         else judge_reuse(q, str(best_entry.get("q", "")))
                     )
                     if judge_ok:
-                        return _hit(best_entry, "semantic_judged", bucket, best_sim)
+                        return accept_candidate(best_entry, "semantic_judged", best_sim)
                     METRICS["misses"] += 1
                     logger.info("[cache] event=cache_miss reason=judge_denied sim=%.4f q=%r",
                                 best_sim, q[:80])
                     return None
             elif best_sim >= THRESHOLD:
-                return _hit(best_entry, "semantic", bucket, best_sim)
+                return accept_candidate(best_entry, "semantic", best_sim)
 
         if best_entry is not None and best_sim >= THRESHOLD - _NEAR_THRESHOLD_MARGIN:
             logger.info("[cache] semantic near-threshold sim=%.4f (threshold=%.2f) q=%r",
@@ -947,6 +956,10 @@ def retrieval_get(query: str, sources: List[str], top_k: int,
             return None
         from app.domains.retrieval.hybrid import RetrievedChunk  # lazy: tránh import cycle
         chunks = [RetrievedChunk(**c) for c in json.loads(raw)]
+        # Decode first; hand off only a candidate whose original snapshot still matches.
+        if data_version(cache_scope) != live:
+            METRICS["ret_stale_lookups"] += 1
+            return None
         METRICS["ret_hits"] += 1
         return chunks
     except Exception as e:
