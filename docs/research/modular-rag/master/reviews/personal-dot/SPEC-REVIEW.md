@@ -1,4 +1,8 @@
-# Master SPEC review — REQUEST_CHANGES (research contract)
+# Master SPEC review — APPROVE (docs only, advisory)
+
+[Delta review](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#pullrequestreview-6320578171): exact head `869b042da26e3a9c254ac0203e45b14eb08b86ca`, base `5eae795607ee0c4b841f2a98002d19f55b21fe3b`. The ten-file delta closes all three documentation findings. Committed candidate test data is not mislabeled blind; the new blind test has independent custody and freeze; Fixed B vs Fixed D is a paired retrieval-only control and keeps misses; verification remains a policy bundle unless runtime parity supports a verifier-only estimand. Docs CI passed, no runtime, research outcome or release approval.
+
+## Historical initial review (superseded)
 
 [Exact advisory review](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#pullrequestreview-6320530078). PR #320 head `76a9fa1ddebc1b9bad5df804ae5ea79eea6b5843`, base `5eae795607ee0c4b841f2a98002d19f55b21fe3b`. Earlier “not on integration” recorded the checked integration snapshot only; the 13-document candidate is now visible on #320. This is not yet an implementation, rollout, or runtime approval.
 
