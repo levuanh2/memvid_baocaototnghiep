@@ -49,6 +49,7 @@ def _fixture(tmp_path: Path, monkeypatch, *, fail: bool, no_gold: bool = False):
 
     monkeypatch.setitem(sys.modules, "evaluation.adapters", types.SimpleNamespace(
         EvaluationPipeline=Pipeline, ProductionEvaluationAdapter=Adapter))
+    monkeypatch.setattr(runner, "run", runner._run_worker)  # injected in-process worker fixture
     monkeypatch.setattr(runner, "check_preflight", lambda *a, **k: {"ok": True})
     monkeypatch.setattr(reproducibility, "run_manifest", lambda **k: {"config": k["config"]})
     return runner, config, dataset, tmp_path / "reports"
