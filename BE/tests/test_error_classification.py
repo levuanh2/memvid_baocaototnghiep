@@ -113,7 +113,8 @@ def test_4xx_khac_thi_ra_REQUEST_FAILED(monkeypatch, ma_http):
     with pytest.raises(loi.EmbeddingRequestFailed) as ex:
         e.embed_query("q")
     assert loi.ma_loi(ex.value) == loi.EMBEDDING_REQUEST_FAILED
-    assert "model not found" in str(ex.value), "giữ lại thông điệp upstream hữu ích"
+    assert f"HTTP {ma_http}" in str(ex.value)
+    assert "model not found" not in str(ex.value), "không trả raw response body"
 
 
 def test_than_khong_phai_json_thi_ra_REQUEST_FAILED(monkeypatch):
@@ -219,14 +220,14 @@ def test_lech_danh_tinh_VAN_khuyen_rebuild(monkeypatch):
     assert "rebuild index" in ra["payload"]["error"].lower()
 
 
-def test_khong_co_ma_thi_giu_nguyen_hop_dong_cu(monkeypatch):
-    """Tương thích ngược: lỗi chưa phân loại vẫn trả `error` như trước, không thêm
+def test_khong_co_ma_thi_tra_loi_an_toan_khong_co_code(monkeypatch):
+    """Tương thích ngược: lỗi chưa phân loại vẫn trả `error` (đã lọc chi tiết), không thêm
     `code` rỗng để client cũ khỏi phải đoán."""
     monkeypatch.setattr(qg, "log_node_event", lambda *a, **k: None)
     xu_ly = _node("error_handler_node", _set_job=lambda *a, **k: None)
 
     ra = xu_ly({"job_id": "j", "error": "cái gì đó", "error_code": None})
-    assert ra["payload"] == {"error": "cái gì đó"}
+    assert ra["payload"] == {"error": qg.QUERY_FAILURE_MESSAGE}
     assert "code" not in ra["payload"]
 
 
