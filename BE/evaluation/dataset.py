@@ -33,6 +33,7 @@ V2_ANSWERABILITY = {
 
 V2_PRIMARY_SCOPE = "primary_document"
 V2_SCOPE_UNRESOLVED = "independent_scope_required"
+V2_SCOPE_BLOCKED_REASON = "Corpus v2 includes items without independent evaluation scope; benchmark not run"
 V2_CANDIDATE_PROVENANCE = {"ai_draft": "ai_generated", "needs_human_review": "pending_human_review"}
 
 
@@ -57,12 +58,16 @@ def v2_needs_independent_scope(candidate: dict) -> bool:
     return candidate.get("benchmark_category") == "multi_doc" or len(candidate["selected_doc_ids"]) > 1
 
 
+class V2EvaluationScopeError(ValueError):
+    """An item in the requested dataset lacks an independent scope."""
+
+
 def require_benchmarkable_v2_scope(root: Path, manifest: dict, *, split: str | None = None) -> None:
     if is_corpus_v2(manifest) and any(
         row.get("evaluation_scope_status") != V2_PRIMARY_SCOPE
         for row in load_jsonl(root / "queries.jsonl") if split is None or row["split"] == split
     ):
-        raise ValueError("Corpus v2 includes items without independent evaluation scope; benchmark not run")
+        raise V2EvaluationScopeError(V2_SCOPE_BLOCKED_REASON)
 
 
 def validate_selected_sources(value, documents: dict, split: str, qid: str) -> list[str]:

@@ -178,4 +178,27 @@ def test_unresolved_oracle_scope_blocks_final_freeze_and_preflight_before_models
     with pytest.raises(preflight.PreflightError, match="without independent evaluation scope") as error:
         preflight.check_preflight({"split": "development"}, root, root)
     assert error.value.status == "INVALID"
+    assert error.value.__suppress_context__
     blocked_model.assert_not_called()
+
+
+def test_scope_preflight_formats_only_fixed_codes(development_package, monkeypatch):
+    root = development_package
+    manifest = json.loads((root / "dataset_manifest.json").read_text(encoding="utf-8"))
+    monkeypatch.setattr(preflight, "check_dataset_hashes", lambda _: manifest)
+    monkeypatch.setattr(preflight, "check_dependencies", lambda: None)
+    monkeypatch.setattr(preflight, "validate_dataset", lambda _: None)
+    model = Mock(side_effect=AssertionError("provider/model must not run"))
+    monkeypatch.setattr(preflight, "check_local_models", model)
+    benign_marker = "synthetic document payload marker"
+    for failure, expected in (
+        (preflight.V2EvaluationScopeError(benign_marker), preflight.V2_SCOPE_BLOCKED_REASON),
+        (ValueError(benign_marker), "dataset validation failed: ValueError"),
+    ):
+        monkeypatch.setattr(preflight, "require_benchmarkable_v2_scope", Mock(side_effect=failure))
+        with pytest.raises(preflight.PreflightError) as error:
+            preflight.check_preflight({"split": "development"}, root, root)
+        assert error.value.status == "INVALID"
+        assert str(error.value) == expected
+        assert error.value.__suppress_context__
+    model.assert_not_called()
