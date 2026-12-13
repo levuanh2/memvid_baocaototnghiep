@@ -1,0 +1,81 @@
+{
+  "reference_commit": "206441369209a39ed1c6f1df1c801e568ca8f2aa",
+  "validated_tree": "47d7587a345c8d87ad6faa25a16fde4ddc217906",
+  "local_checkout": "ac3e7df706dc88e6604e1aaba4dd8e3ba9424554",
+  "environment": {
+    "postgres": "17.12",
+    "redis": "8.0.2",
+    "network": "loopback only; nonloopback ENETUNREACH",
+    "production_dotenv": false,
+    "local_migrations": "pass",
+    "local_grpc": true
+  },
+  "full_backend": {
+    "counts": {
+      "skipped": 103,
+      "passed": 4329,
+      "xfail": 2,
+      "failure": 0,
+      "error": 0,
+      "xpass": 0
+    },
+    "expected_failures": [
+      {
+        "test": "test_invalidation_during_embedding_prevents_late_redis_write",
+        "reason": "CACHE-RACE-01: semantic_store has no shared invalidation epoch"
+      },
+      {
+        "test": "test_failed_scope_projection_cannot_reach_generator",
+        "reason": "EVIDENCE-CONSUMER-01: projection failure does not gate legacy generation in Round 2"
+      }
+    ],
+    "skip_reasons": {
+      "collection skipped": 2,
+      "needs TEST_DATABASE_URL (app role) and TEST_MIGRATION_DATABASE_URL (owner)": 95,
+      "Supabase Storage chưa cấu hình": 1,
+      "Thiếu reports/evaluation/datasets/smoke_v1 — dữ liệu thực nghiệm không theo git": 1,
+      "set RUN_LOAD_TEST=1 to run": 1,
+      "FLUSHDB only on a non-default test db (env5.sh uses db 5)": 1,
+      "could not import 'fakeredis': No module named 'fakeredis'": 1,
+      "dat VISION_LIVE=1 de goi mo hinh that (cham ~20s)": 1
+    },
+    "selected_groups": {
+      "test_codex_hitl_singleflight": {
+        "passed": 4
+      },
+      "test_codex_races": {
+        "xfail": 1,
+        "passed": 4
+      },
+      "test_evaluation_process_isolation": {
+        "passed": 9
+      },
+      "test_index_khoa_that": {
+        "passed": 16
+      },
+      "test_log_privacy_sinks": {
+        "passed": 7
+      },
+      "test_mr_r3_cache_epoch": {
+        "passed": 31,
+        "skipped": 2
+      },
+      "test_mr_r3_dataset_v2_import": {
+        "passed": 14
+      },
+      "test_mr_r3_evidence_gate": {
+        "passed": 163
+      }
+    }
+  },
+  "separate_least_privilege": {
+    "passed": 150,
+    "skipped": 0
+  },
+  "separate_frontend": {
+    "tree": "b3f4e4b2d6bea0bf744ef1c7f3ddd2b478c33c26",
+    "files": 316,
+    "passed": 2470
+  },
+  "benchmark": "NOT RUN"
+}

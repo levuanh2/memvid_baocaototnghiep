@@ -1,0 +1,10 @@
+{
+  "egress_probe_errno": 101,
+  "external_ipv4_routes": 0,
+  "namespace": "net:[4026532327]",
+  "uid": 1000,
+  "ambient_environment_inherited": false,
+  "dotenv": "disabled",
+  "postgres": "16.2, synthetic local studymap_test",
+  "redis": "synthetic local port 56379"
+}
