@@ -12,7 +12,13 @@ from urllib.parse import urljoin
 from urllib.request import urlopen
 
 from app.log_privacy import exception_kind
-from evaluation.dataset import load_jsonl, validate_dataset
+from evaluation.dataset import (
+    V2_SCOPE_BLOCKED_REASON,
+    V2EvaluationScopeError,
+    load_jsonl,
+    require_benchmarkable_v2_scope,
+    validate_dataset,
+)
 from evaluation.reproducibility import sha256_path
 
 
@@ -192,6 +198,9 @@ def check_preflight(cfg: dict, dataset_dir: Path, index_dir: Path, *,
         raise PreflightError("INVALID", f"frozen dataset manifest unreadable: {exception_kind(exc)}") from None
     try:
         validate_dataset(dataset_dir)
+        require_benchmarkable_v2_scope(Path(dataset_dir), manifest, split=cfg.get("split", "test"))
+    except V2EvaluationScopeError:
+        raise PreflightError("INVALID", V2_SCOPE_BLOCKED_REASON) from None
     except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
         raise PreflightError("INVALID", f"dataset validation failed: {exception_kind(exc)}") from None
     index_path = Path(index_dir) / "evaluation_index_manifest.json"

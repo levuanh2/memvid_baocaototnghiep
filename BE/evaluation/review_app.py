@@ -12,12 +12,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from .dataset import load_jsonl, validate_candidate_package
+from .dataset import is_corpus_v2, load_jsonl, reviewed_v2_answerability_label, validate_candidate_package
 from .review import (
     ARTIFACT_REVIEW_FIELDS,
     CITATION_REVIEW_FIELDS,
     CONTRADICTION_REVIEW_FIELDS,
     REVIEW_FIELDS,
+    V2_REVIEW_FIELDS,
     _validate_evidence,
 )
 
@@ -72,6 +73,8 @@ class ReviewWorkspace:
 
     def __init__(self, root: Path):
         self.root = Path(root).resolve()
+        manifest = json.loads((self.root / "dataset_manifest.json").read_text(encoding="utf-8"))
+        self.is_corpus_v2 = is_corpus_v2(manifest)
         validate_candidate_package(self.root)
         self.documents = {d["doc_id"]: d for d in load_jsonl(self.root / "documents.jsonl")}
         self.queries = load_jsonl(self.root / "query_candidates.jsonl")
@@ -94,7 +97,6 @@ class ReviewWorkspace:
             if len(records) != expected:
                 raise ValueError(f"duplicate IDs in {kind}")
         self.candidate_hashes = {name: sha256(self.root / name) for name in self.guarded_files}
-        manifest = json.loads((self.root / "dataset_manifest.json").read_text(encoding="utf-8"))
         self.package_hash = manifest.get("candidate_package_hash")
 
     def validate_reviewer(self, reviewer_id: str) -> str:
@@ -238,7 +240,9 @@ class ReviewWorkspace:
 
     def _candidate_evidence(self, query: dict, payload: dict) -> list[dict]:
         corrected = payload.get("corrected_evidence")
-        evidence = corrected if corrected not in (None, "") else query.get("candidate_evidence_spans", [])
+        evidence = corrected if corrected not in (None, "") else (
+            query.get("candidate_evidence_spans", []) + query.get("candidate_cross_document_evidence_spans", [])
+        )
         if isinstance(evidence, str):
             evidence = json.loads(evidence)
         if not isinstance(evidence, list):
@@ -260,6 +264,10 @@ class ReviewWorkspace:
             if answerability not in {"answerable", "ambiguous", "insufficient_evidence"}:
                 raise ValueError("an explicit answerability decision is required")
             query = self.by_kind[kind][item_id]
+            if self.is_corpus_v2:
+                decision["reviewed_answerability_label"] = reviewed_v2_answerability_label(
+                    payload.get("reviewed_answerability_label"), answerability,
+                )
             if action == "edit" and not str(payload.get("corrected_query") or "").strip():
                 raise ValueError("Edit + Approve requires corrected query text")
             if answerability == "answerable":
@@ -275,7 +283,12 @@ class ReviewWorkspace:
                     evidence = self._candidate_evidence(query, payload)
                     if not evidence:
                         raise ValueError("answerable query needs evidence")
-                    _validate_evidence(self.root, query["document_id"], evidence)
+                    by_doc: dict[str, list[dict]] = {}
+                    for span in evidence:
+                        doc_id = span.get("doc_id") or query["document_id"]
+                        by_doc.setdefault(doc_id, []).append(span)
+                    for doc_id, spans in by_doc.items():
+                        _validate_evidence(self.root, doc_id, spans)
             return decision
         if kind == "citations":
             if payload.get("claim_decision") not in {"approve", "edit", "reject"}:
@@ -380,10 +393,16 @@ class ReviewWorkspace:
         for row in query_rows:
             d = state["decisions"]["queries"][row["query_id"]]
             row.update({"reviewer_id": reviewer_id, "reviewer_notes": d.get("notes", "")})
+            if self.is_corpus_v2:
+                row["candidate_answerability_label"] = self.by_kind["queries"][row["query_id"]]["answerability_label"]
+                row["reviewed_answerability_label"] = d.get("reviewed_answerability_label") or ""
             if d["query_decision"] == "reject" or d.get("answer_decision") == "reject":
                 row["review_decision"] = "reject"
                 continue
-            edited = d["query_decision"] == "edit" or d.get("answer_decision") == "edit" or bool(d.get("corrected_evidence"))
+            edited = (
+                d["query_decision"] == "edit" or d.get("answer_decision") == "edit"
+                or bool(d.get("corrected_evidence")) or d.get("answerability") != row["answerability"]
+            )
             row.update({
                 "review_decision": "edit" if edited else "approve",
                 "approve_query": "yes", "approve_answerability": "yes",
@@ -396,7 +415,7 @@ class ReviewWorkspace:
                 "corrected_answerability": d.get("answerability", "") if d.get("answerability") != row["answerability"] else "",
                 "corrected_evidence_json": json.dumps(d.get("corrected_evidence"), ensure_ascii=False) if d.get("corrected_evidence") else "",
             })
-        write_csv(export_root / "human_review_queries.csv", REVIEW_FIELDS, query_rows)
+        write_csv(export_root / "human_review_queries.csv", V2_REVIEW_FIELDS if self.is_corpus_v2 else REVIEW_FIELDS, query_rows)
 
         citation_rows = read_csv(self.root / "human_review_citations.csv")
         for row in citation_rows:

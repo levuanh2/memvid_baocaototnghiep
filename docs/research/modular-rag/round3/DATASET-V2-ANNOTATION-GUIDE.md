@@ -16,6 +16,8 @@ Review order:
 
 Reviewer rules:
 
+- The draft selection in existing candidate sheets is an annotation aid, not a retrieval input.
+  Use the sources to verify evidence; do not treat the listed sources as an independently authored benchmark scope.
 - Do not look at system outputs (retrieval results, generated answers) for **test** items while reviewing. Review test items against the source text only.
 - Work from the source file in `sources/`, not from memory or the internet. Every organisation, place and number in the documents is fictional, so outside knowledge cannot confirm or refute an answer.
 - If you are unsure, choose `reject` or add a note. Do not approve to save time.
@@ -65,6 +67,9 @@ Use the existing columns of `human_review_queries.csv` (schema `review.py:REVIEW
 - `corrected_*`: fill only for `edit`. `corrected_evidence_json` replaces the item's whole evidence list, both documents. Each span must reference the same `locator` (`{"type": "document"}`) with exact `start_offset`/`end_offset` into `source_units.jsonl` text; the importer rejects mismatches. A span from another document needs `"doc_id"` (default: the item's own document); that document must be in the approved corpus and in the same split, and at least one span must come from the item's own document. Corrected spans are numbered `{query_id}_s01`, `_s02`, … in the order you give them.
 - `corrected_supporting_span_ids_json` (citations sheet): candidate IDs (`{query_id}_candidate_sNN`) are matched to the imported span with the same quote; final IDs (`{query_id}_sNN`) are taken as written. Leave it empty to keep the candidate claim's own spans. If you corrected the item's evidence and removed a quote that a kept claim cites, the import stops: reject that claim or give its corrected span IDs.
 - Contradiction pairs (`human_review_contradictions.csv`): both spans of an approved or edited pair must be imported. If you reject a pair's query, or make it non-answerable, or remove one of its quotes, reject the pair too; otherwise the import stops with an error naming the pair. Three pairs use a second document's quote (`cv2_a1_q26_pair01`, `cv2_a1_q27_pair01`, `cv2_b1_q26_pair01`); `cv2_b5_q14_pair01` uses two quotes of one document.
+- In the Corpus v2 review UI and exported CSV, `candidate_answerability_label` is the AI proposal.
+  Set `reviewed_answerability_label` only after separately verifying the five-way label. Leave it blank
+  if uncertain; approval of coarse answerability does not approve a fine label.
 - `reviewer_id`: the same ID in every row and in `human_review_summary.json` / `corpus_approval.json`.
 
 Reject when: the question has no single defensible answer, the answer needs outside knowledge, the evidence does not support the answer and cannot be fixed by a small edit, or the item duplicates another item.
@@ -94,3 +99,13 @@ False-premise items (`question_type = false_premise`, 10 items) follow spec D4 r
 3. `import_review` imports the whole evidence of each approved answerable item, including the second document's quotes of the 30 `multi_doc` items: their `relevant_doc_ids` keep both documents, each span keeps its own `doc_id`, and candidate span numbers are kept, so claims and contradiction pairs cite the same quotes after import. The importer refuses, without writing any label file, a kept claim or pair that cites a quote that was not imported.
 4. Run `python -m evaluation.dataset validate evaluation/datasets/corpus_v2` after the import. It checks that every claim and contradiction cites an existing span of the right query, that every span's document is in its query's `relevant_doc_ids`, and that items and claims without a reviewer correction kept exactly the candidate evidence.
 5. `memory_ok` labels for the Memory Tree calibration fixture (spec §4) are not drafted. A human must add them for `development` items only.
+
+
+## Evaluation scope after review
+
+Single-document items use the item's primary document as the user-visible selection, independently
+of its qrels. Historical multi-document selections were derived from evidence; imported items keep
+their spans and claim mappings but carry `independent_scope_required` and no `selected_sources`.
+This blocks final benchmark freeze and any official run containing unresolved items, rather than
+silently dropping them or searching the answer documents. Define an independent, user-visible scope
+before benchmarking them. No serving authorization rules are changed.
