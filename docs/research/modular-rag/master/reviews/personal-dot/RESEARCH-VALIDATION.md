@@ -15,3 +15,7 @@ The corrected comparison is 80/135 vs 69/135 on the same development subset, aga
 ## R7 follow-up
 
 [RES-PD-002](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#pullrequestreview-6321143525): gate still rejects unresolved multi-document scope. Accept only source access scopes independently declared before evidence review and versioned; do not use evidence-derived IDs as execution scope. The committed v2 candidate split is not blind. Verified protocol requirements, not candidate rows or human results. Import only canonical adjudicated labels with provenance; keep independent rater packets locked and report missingness/coarse/fine agreement separately. Synthetic checks are tooling evidence. No benchmark.
+
+## Current Master SPEC delta
+
+[#320 exact-head review](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#pullrequestreview-6321668943) confirms 78+78 priority labels pending, tentative second rater, adjudication separate, answer graders separate from corpus annotations, and committed candidate-test exploratory. Independent math sanity check with no data: idealized 78 independent pairs, McNemar exact two-sided conditional test gives 42.46% at d=.20 and +10 pp; passes 85% at 16 pp for d=.20 (15 pp is 84.42%) and 19 pp for d=.30 (18 pp is 80.97%). Not corpus power, runtime parity, or a result. Held-out rows not opened. Benchmark NOT RUN.

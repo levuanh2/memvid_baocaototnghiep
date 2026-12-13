@@ -16,8 +16,10 @@ This is a docs-only review PR; independent reviewer required before merge.
 - #311 merged; SI-PD-001 passes the independent component recheck. Keep full-runtime evidence and individual approvals accurately attributed in [#322](https://github.com/levuanh2/memvid_baocaototnghiep/pull/322#pullrequestreview-6321096340). R3-PD-001 targets docs only, not a rollback or code change.
 - #313 latest base-sync [delta reviewed](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6321095935); fake-prototype continuation only. Never treat this as evidence of runtime parity or quality.
 
-## Latest owner/closeout check
+## Current owner and PR delta
 
-- #322: [docs-only advisory APPROVE](https://github.com/levuanh2/memvid_baocaototnghiep/pull/322#pullrequestreview-6321143042); evidence provenance corrected and independently verified.
-- #320: [findings for architecture and research](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#pullrequestreview-6321143525); exact docs approval stands. DECISION-LOG still lists earlier D1–D8/O1–O3; no newer release-specific risk acceptance found there. Existing engineering acceptance is not authorization to enable any flag.
-- #313: prior exact base-sync and fixture evidence remain current. Keep prototype offline and route any implementation change through Dot Business.
+- [#322 REQUEST_CHANGES](https://github.com/levuanh2/memvid_baocaototnghiep/pull/322#pullrequestreview-6321668463): Claude can correct the unverified reachability wording (R3-PD-002). D1–D5 are recorded; Round 3 technical baseline unchanged.
+- [#320 APPROVE, docs only](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#pullrequestreview-6321668943): OD-R4-01–05 are recorded, including D3 rejecting unchecked public scope. No releases or flags approved.
+- [#313 REQUEST_CHANGES](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6321668050): Dot Business owns R4-PD-004; add typed malformed-rerank result and affirmative regression. Keep offline.
+- [#324 APPROVE, scoped](https://github.com/levuanh2/memvid_baocaototnghiep/pull/324#pullrequestreview-6321667616): fixed on Draft; wait for independent merge process and later rollout requirements. No other agents notified outside GitHub.
+- Ledger branch is docs only and needs a separate reviewer.

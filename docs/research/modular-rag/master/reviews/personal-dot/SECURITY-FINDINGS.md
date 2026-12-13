@@ -13,3 +13,8 @@ At `9918580a12f42c095ad89358e33b65ac34862681`, identical tree to #311 merge head
 ## SEC-PD-002 / SEC-PD-003
 
 [Defensive review](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#pullrequestreview-6321143525): connection-string logging and raw Redis/queue exceptions are present in code; fix before affected Redis paths are enabled with real credentials. No production log or exposure tested. The reserved-word namespace is rejected by Protected AuthorizedScope; three reserved forms and normal UUID/public separation were checked without network. The string helper still shares the same namespace contract; prefer versioned disjoint namespaces before identity adapters expand. No active collision demonstrated.
+
+## Current delta
+
+- SEC-PD-002: [#324](https://github.com/levuanh2/memvid_baocaototnghiep/pull/324#pullrequestreview-6321667616) removes URI/exception content on the touched Redis/queue paths; six independent isolated controls passed. Fixed on PR, not yet integrated, with no claims about historical logs or unrelated fields.
+- SEC-PD-003: [R3-PD-002](https://github.com/levuanh2/memvid_baocaototnghiep/pull/322#pullrequestreview-6321668463) asks the closeout ledger to state sentinel hardening versus an observed collision. Review basis is reserved ID rejection, scope creation before cache keying and UUID-backed account IDs. Acceptance: label reachability unverified and keep typed, versioned namespace separation as a follow-up. This is independent of SEC-04 authorization.

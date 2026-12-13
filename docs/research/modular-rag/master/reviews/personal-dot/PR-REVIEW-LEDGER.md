@@ -21,3 +21,14 @@
 Latest #320 reviews 10 changed Master docs against `76a9fa1`; required docs CI 49125869338 (4 successful, 10 skipped). Latest #313 reviewed scoped plan and parity/routing metadata/token budget fixture tests only, 16 independent passes; no broader technical approval. See TEST-EVIDENCE. #311 unchanged.
 
 #322 delta: two documentation files; verified both raw CI job summaries (each 4574 pass, 103 skip, 7 xfail) and separate job/run provenance. Exact docs CI 49139256821 passed (4 success/10 skipped). #313 still Draft at `399124e4d720b545cffae11b6f7161bde1ae5382` on `9918580a12f42c095ad89358e33b65ac34862681`; no new head or dependency, so retain the previously posted 101-test scoped verdict and do not re-post.
+
+## 2026-12-14 ICT — current exact-head delta reviews
+
+All use base `9918580a12f42c095ad89358e33b65ac34862681`. Scoped technical verdicts are GitHub COMMENTs, not formal approval. Older verdicts are historical.
+
+| PR | Reviewed exact head | Verdict / evidence |
+|---|---|---|
+| [#324](https://github.com/levuanh2/memvid_baocaototnghiep/pull/324#pullrequestreview-6321667616) | `6258aad088f2e635e40785fb0e6754b88757d94d` | APPROVE, scoped Redis/queue diagnostics; six independent checks, CI 7 passed / 7 skipped |
+| [#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6321668050) | `2172d8e5922830385bea1f62e0d8b0c0887373f5` | REQUEST_CHANGES, R4-PD-004; 110 data-free passes plus independent wrong-shape failure, CI 7 passed / 7 skipped |
+| [#322](https://github.com/levuanh2/memvid_baocaototnghiep/pull/322#pullrequestreview-6321668463) | `528053ebd945779fef002c09d3668ba1bddc4463` | REQUEST_CHANGES, R3-PD-002 ledger correction; three document delta, CI 4 passed / 10 skipped |
+| [#320](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#pullrequestreview-6321668943) | `2b968e6c15c11d67b69ab4ac00f652eca2a645aa` | APPROVE, documents only; decision/research/serving-contract delta, CI 4 passed / 10 skipped |

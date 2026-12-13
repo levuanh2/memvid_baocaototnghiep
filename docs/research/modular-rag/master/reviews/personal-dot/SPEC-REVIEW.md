@@ -15,3 +15,7 @@
 ## Engineering disposition
 
 Minimal deterministic routing, interchangeable seams and legacy-only shadow are appropriate at this stage. Defer C/E and a learned router unless evidence warrants them. Scope stays authoritative, and citation provenance and semantic support are distinct. Do not close #311, claim latency, or change serving gates from docs validation. Read the linked review for pinned sources and acceptance detail.
+
+## Current exact-head disposition
+
+[#320](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#pullrequestreview-6321668943) documents-only APPROVE at `2b968e6c15c11d67b69ab4ac00f652eca2a645aa`; SPEC-PD-001/002/003 retained after integration sync. OD-R4-01–05 are policy constraints, not rollout approval; SEC-04 and real benchmark prerequisites still open.
