@@ -85,12 +85,14 @@ def index_manifest(index_dir: Path, *, corpus_version: str, representation: dict
 
 
 def run_manifest(*, config: dict, dataset_dir: Path, index_dir: Path) -> dict:
+    from evaluation.metrics import RETRIEVAL_METRIC_VERSION
     dataset_dir = Path(dataset_dir)
     frozen_manifest = json.loads((dataset_dir / "dataset_manifest.json").read_text(encoding="utf-8"))
     return {
         "schema_version": "memvid-run-manifest-v1", **git_snapshot(), "python": platform.python_version(),
         "config": config, "dataset_hash": frozen_manifest.get("dataset_hash"),
         "dataset_hash_algorithm": "freeze_dataset_jsonl_v1",
+        "retrieval_metric_version": RETRIEVAL_METRIC_VERSION,
         "dataset_content_hash": content_hash(list(dataset_dir.glob("*.json*"))),
         "index_hash": content_hash(list(Path(index_dir).glob("*"))),
     }
