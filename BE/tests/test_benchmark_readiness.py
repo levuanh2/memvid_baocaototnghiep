@@ -1,5 +1,4 @@
 """Synthetic, data-free tests for readiness envelope v1."""
-import copy
 import io
 import json
 from pathlib import Path
@@ -19,7 +18,7 @@ def example():
     limits = {
         "python": "3.11.0", "torch": "2.10.0", "cpu_threads": 4,
         "ram_available_bytes": 8 * 2**30, "disk_free_bytes": 20 * 2**30,
-        "requires_gpu": False, "requires_generator": False,
+        "requires_gpu": False, "requires_generator": True,
     }
     receipt = {"verdict": "PASS", "attestor": "fixture-reviewer",
                "code_sha": identity["code_sha"],
@@ -27,7 +26,18 @@ def example():
     attestations = {key: dict(receipt, ref=f"receipt:{key}") for key in readiness.ATTESTATIONS}
     for field, keys in readiness.LINKED_IDENTITIES.items():
         attestations[field].update({key: identity[key] for key in keys})
-    attestations["frozen_configuration"]["resource_minimums"] = dict(limits)
+    attestations["frozen_configuration"].update(
+        resource_minimums=dict(limits),
+        track="whole_system",
+        arm_config_sha256="c" * 64,
+        model_role_applicability={"embedder": "required", "reranker": "required", "generator": "required"},
+    )
+    attestations["local_generator"] = dict(receipt, ref="receipt:local-generator")
+    models = {
+        role: {"model_id": "invented-org/fixture-" + role, "revision": "a" * 40,
+               "files_manifest_sha256": "b" * 64, "format": "safetensors"}
+        for role in ("embedder", "reranker", "generator")
+    }
     return {
         "schema_version": 1, "expected": identity, "observed": dict(identity),
         "identity_provenance": {
@@ -37,11 +47,8 @@ def example():
         "resource_minimums": limits,
         "host": {"python": "3.12.5", "torch": "2.10.0+cpu", "cpu_threads": 8,
                  "ram_available_bytes": 12 * 2**30, "disk_free_bytes": 30 * 2**30},
-        "expected_models": {"embedder": {"model_id": "invented-org/fixture-embedder", "revision": "a" * 40,
-                                         "files_manifest_sha256": "b" * 64, "format": "safetensors"}},
-        "observed_models": {"embedder": {"model_id": "invented-org/fixture-embedder", "revision": "a" * 40,
-                                         "files_manifest_sha256": "b" * 64, "format": "safetensors",
-                                         "trust_remote_code": False}},
+        "expected_models": models,
+        "observed_models": {role: dict(pin, trust_remote_code=False) for role, pin in models.items()},
         "attestations": attestations,
     }
 
@@ -182,6 +189,53 @@ class ReadinessTests(unittest.TestCase):
                 e["attestations"]["cor03"][key] = value
                 self.check(e, "cor03", "FAIL", "RECEIPT_WRONG_LOCK")
 
+    def test_complete_approved_whole_system_covers_all_required_roles(self):
+        e = example()
+        result = self.check(e, "model_role_coverage", "PASS", "MODEL_POLICY_APPROVED_FOR_LOCK")
+        self.assertEqual(result["readiness"], "READY_FOR_REVIEW")
+        self.check(e, "local_generator", "PASS", "ATTESTED_FOR_LOCK")
+
+    def test_equal_but_incomplete_model_lists_block(self):
+        e = example()
+        for side in ("expected_models", "observed_models"):
+            del e[side]["reranker"]
+            del e[side]["generator"]
+        self.assertEqual(set(e["expected_models"]), set(e["observed_models"]))
+        self.check(e, "model_inventory", "PENDING", "MODEL_REQUIRED_PIN_MISSING")
+
+    def test_resource_flag_cannot_make_whole_system_generator_not_applicable(self):
+        e = example()
+        e["resource_minimums"]["requires_generator"] = False
+        e["attestations"]["frozen_configuration"]["resource_minimums"] = dict(e["resource_minimums"])
+        self.check(e, "model_role_coverage", "FAIL", "MODEL_POLICY_RESOURCE_CONFLICT")
+        self.check(e, "local_generator", "FAIL", "MODEL_ROLE_COVERAGE_UNVERIFIED")
+
+    def test_retrieval_only_generator_na_requires_explicit_approved_policy(self):
+        e = example()
+        e["resource_minimums"]["requires_generator"] = False
+        config = e["attestations"]["frozen_configuration"]
+        config["resource_minimums"] = dict(e["resource_minimums"])
+        config["track"] = "retrieval_only"
+        roles = config["model_role_applicability"]
+        del roles["generator"]
+        del e["attestations"]["local_generator"]
+        for side in ("expected_models", "observed_models"):
+            del e[side]["generator"]
+        self.check(e, "model_role_coverage", "PENDING", "MODEL_ROLE_APPLICABILITY_MISSING")
+        roles["generator"] = "N/A"
+        result = self.check(e, "local_generator", "N/A", "NOT_REQUIRED_BY_LOCK")
+        self.assertEqual(result["readiness"], "READY_FOR_REVIEW")
+        config["verdict"] = "PENDING"
+        self.check(e, "model_role_coverage", "PENDING", "MODEL_POLICY_UNAPPROVED")
+
+    def test_unapproved_extra_role_and_wrong_track_are_contradictions(self):
+        e = example()
+        e["expected_models"]["rogue"] = e["expected_models"]["embedder"]
+        self.check(e, "model_inventory", "FAIL", "UNAPPROVED_MODEL_ROLE")
+        e = example()
+        e["attestations"]["frozen_configuration"]["track"] = "retrieval_only"
+        self.check(e, "model_role_coverage", "FAIL", "MODEL_POLICY_TRACK_CONFLICT")
+
     def test_below_minimum_and_bad_resource_types(self):
         e = example()
         e["host"]["disk_free_bytes"] = 1
@@ -198,8 +252,7 @@ class ReadinessTests(unittest.TestCase):
 
     def test_generator_requires_evidence_not_a_binary_probe(self):
         e = example()
-        e["resource_minimums"]["requires_generator"] = True
-        e["attestations"]["frozen_configuration"]["resource_minimums"] = copy.copy(e["resource_minimums"])
+        del e["attestations"]["local_generator"]
         self.check(e, "local_generator", "PENDING", "RECEIPT_MISSING")
 
     def test_local_host_uses_injected_readonly_os_and_package_metadata(self):

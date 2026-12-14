@@ -156,14 +156,55 @@ def _minimum(field: str, minimum: Any, actual: Any, parse: Callable[[Any], Any])
     return Gate(field, "PASS", "RESOURCE_MINIMUM_MET")
 
 
-def _models(expected: Any, observed: Any, torch: Any) -> Gate:
+def _model_roles(
+    policy: Gate,
+    config: Mapping[str, Any],
+    limits: Mapping[str, Any],
+) -> tuple[Gate, set[str]]:
+    field = "model_role_coverage"
+    if policy.status == "FAIL":
+        return Gate(field, "FAIL", "MODEL_POLICY_INVALID"), set()
+    if policy.status != "PASS":
+        return Gate(field, "PENDING", "MODEL_POLICY_UNAPPROVED"), set()
+    track = config.get("track")
+    arm_lock = config.get("arm_config_sha256")
+    roles = config.get("model_role_applicability")
+    if track is None or arm_lock is None or roles is None:
+        return Gate(field, "PENDING", "MODEL_POLICY_MISSING"), set()
+    if (track not in ("whole_system", "retrieval_only") or not _match(DIGEST, arm_lock)
+            or not isinstance(roles, dict)
+            or any(not _match(EVIDENCE_ID, key) or value not in ("required", "N/A")
+                   for key, value in roles.items())):
+        return Gate(field, "FAIL", "MODEL_POLICY_FORMAT"), set()
+    if not {"embedder", "reranker", "generator"} <= roles.keys():
+        return Gate(field, "PENDING", "MODEL_ROLE_APPLICABILITY_MISSING"), set()
+    generator_required = track == "whole_system"
+    if (roles["embedder"] != "required"
+            or (roles["generator"] == "required") != generator_required):
+        return Gate(field, "FAIL", "MODEL_POLICY_TRACK_CONFLICT"), set()
+    required_by_resource = limits.get("requires_generator")
+    if required_by_resource is None:
+        return Gate(field, "PENDING", "MODEL_RESOURCE_APPLICABILITY_MISSING"), set()
+    if required_by_resource is not generator_required:
+        return Gate(field, "FAIL", "MODEL_POLICY_RESOURCE_CONFLICT"), set()
+    return Gate(field, "PASS", "MODEL_POLICY_APPROVED_FOR_LOCK"), {
+        role for role, value in roles.items() if value == "required"
+    }
+
+
+def _models(expected: Any, observed: Any, torch: Any,
+            role_gate: Gate, required_roles: set[str]) -> Gate:
+    if role_gate.status != "PASS":
+        return Gate("model_inventory", role_gate.status, "MODEL_ROLE_COVERAGE_UNVERIFIED")
     if expected is None or observed is None:
         return Gate("model_inventory", "PENDING", "MODEL_INVENTORY_MISSING")
-    if not isinstance(expected, dict) or not isinstance(observed, dict) or not expected:
+    if not isinstance(expected, dict) or not isinstance(observed, dict):
         return Gate("model_inventory", "FAIL", "MODEL_INVENTORY_FORMAT")
-    if set(observed) - set(expected):
-        return Gate("model_inventory", "FAIL", "UNAPPROVED_MODEL")
-    if set(expected) - set(observed):
+    if (set(expected) | set(observed)) - required_roles:
+        return Gate("model_inventory", "FAIL", "UNAPPROVED_MODEL_ROLE")
+    if required_roles - set(expected):
+        return Gate("model_inventory", "PENDING", "MODEL_REQUIRED_PIN_MISSING")
+    if required_roles - set(observed):
         return Gate("model_inventory", "PENDING", "MODEL_CACHE_MISSING")
     for role, spec in expected.items():
         report = observed[role]
@@ -235,16 +276,21 @@ def assess(
     gates.extend(_evidence_gate(field, ev.get(field), expected) for field in ATTESTATIONS)
     limits = _object(root.get("resource_minimums"))
     inventory = _object(root.get("host")) if host is None else host
-    gates.append(_models(root.get("expected_models"), root.get("observed_models"), inventory.get("torch")))
+    config = _object(ev.get("frozen_configuration"))
+    policy = _receipt("frozen_configuration", ev.get("frozen_configuration"), *lock)
+    role_gate, required_roles = _model_roles(policy, config, limits)
+    gates.append(role_gate)
+    gates.append(_models(root.get("expected_models"), root.get("observed_models"),
+                         inventory.get("torch"), role_gate, required_roles))
     for field in ("python", "torch", "cpu_threads", "ram_available_bytes", "disk_free_bytes"):
         parse = _version if field in ("python", "torch") else lambda v: v if _positive(v) else None
         gates.append(_minimum(field, limits.get(field), inventory.get(field), parse))
     for field, name in (("gpu", "requires_gpu"), ("local_generator", "requires_generator")):
         required = limits.get(name)
-        if required is False:
+        if field == "local_generator" and role_gate.status != "PASS":
+            state = role_gate.status, "MODEL_ROLE_COVERAGE_UNVERIFIED"
+        elif required is False:
             # Applicability must be supported by the frozen configuration, not an unchecked toggle.
-            policy = _receipt("frozen_configuration", ev.get("frozen_configuration"), *lock)
-            config = _object(ev.get("frozen_configuration"))
             state = ("N/A", "NOT_REQUIRED_BY_LOCK") if (
                 policy.status == "PASS" and _object(config.get("resource_minimums")) == limits
             ) else ("PENDING", "APPLICABILITY_UNVERIFIED")
@@ -257,7 +303,6 @@ def assess(
             state = "FAIL", "APPLICABILITY_FORMAT"
         gates.append(Gate(field, *state))
     # Minima themselves must be bound to the protocol; raising/lowering unsigned minima is not readiness.
-    config = _object(ev.get("frozen_configuration"))
     if not limits or _object(config.get("resource_minimums")) != limits:
         gates.append(Gate("resource_lock", "PENDING", "RESOURCE_MINIMUMS_UNVERIFIED"))
     return _result(gates)
