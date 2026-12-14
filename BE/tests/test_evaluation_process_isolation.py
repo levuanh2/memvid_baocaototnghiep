@@ -48,8 +48,24 @@ record["host_keys"] = sorted(k for k in os.environ if k in (
 ))
 payload = json.dumps({"retrieval_metric_version": "unique-credit-original-ranks-v2"})
 (out / "manifest.json").write_text(payload)
+rows = [payload, payload]
+if rid == "short":
+    rows.pop()
+elif rid == "extra":
+    rows.append(payload)
+elif rid == "late-absent":
+    rows[-1] = "{}"
+elif rid in ("late-unknown", "late-conflict"):
+    label = "bogus" if rid == "late-unknown" else "occurrence-credit-v1"
+    rows[-1] = json.dumps({"retrieval_metric_version": label})
+elif rid == "bad-json":
+    rows[-1] = "{"
+elif rid == "bad-shape":
+    rows[-1] = "[]"
+if rid != "missing-file":
+    (out / "retrieval.jsonl").write_text(chr(10).join(rows) + chr(10))
 for name in ("aggregate.json", "aggregate_metrics.json"):
-    (staged / name).write_text(payload)
+    (staged / name).write_text(json.dumps({**json.loads(payload), "n_queries": 2}))
 (out / "started.json").write_text(json.dumps(record))
 if rid.startswith("simultaneous") or rid == "terminate":
     deadline = time.monotonic() + 5
@@ -62,7 +78,7 @@ if rid == "timeout":
 if rid == "crash":
     os._exit(7)
 if rid != "incomplete":
-    (staged / ".worker-completion.json").write_text(json.dumps({"n_questions": 1, "n_completed": 1}))
+    (staged / ".worker-completion.json").write_text(json.dumps({"n_questions": 2, "n_completed": 2}))
 """
     )
     original = process_isolation.worker_environment
@@ -117,10 +133,16 @@ def test_parent_serving_config_and_two_evaluations_remain_independent(
     assert all(record["host_keys"] == [] and record["SKIP_DOTENV"] == "1" for record in records)
     assert all(record["HF_HUB_OFFLINE"] == "1" and not Path(record["DATA_DIR"]).exists()
                for record in records)
-    assert all(json.loads((path / "run_status.json").read_text())["status"] == "SUCCESS" for path in paths)
+    for path in paths:
+        status = json.loads((path / "run_status.json").read_text())
+        assert status["status"] == "SUCCESS" and status["n_completed"] == 2
+        for name in ("aggregate.json", "aggregate_metrics.json"):
+            assert json.loads((path / name).read_text())["n_queries"] == 2
 
 
-@pytest.mark.parametrize("rid", ["crash", "timeout", "incomplete"])
+@pytest.mark.parametrize("rid", ["crash", "timeout", "incomplete", "short", "extra",
+                                 "late-absent", "late-unknown", "late-conflict", "bad-json",
+                                 "bad-shape", "missing-file"])
 def test_abnormal_worker_exit_never_leaves_official_metrics(tmp_path, config, synthetic_worker, rid):
     root = tmp_path / "reports"
     expected = "timed out" if rid == "timeout" else "worker"
@@ -301,9 +323,10 @@ def test_promotion_rejects_unverified_second_aggregate(tmp_path, label):
     stage.mkdir()
     version = {"retrieval_metric_version": "unique-credit-original-ranks-v2"}
     (tmp_path / "manifest.json").write_text(json.dumps(version))
-    (stage / "aggregate.json").write_text(json.dumps(version))
+    (tmp_path / "retrieval.jsonl").write_text(json.dumps(version) + "\n")
+    (stage / "aggregate.json").write_text(json.dumps({**version, "n_queries": 1}))
     (stage / "aggregate_metrics.json").write_text(json.dumps(
-        {"retrieval_metric_version": label} if label else {}))
+        {"n_queries": 1, **({"retrieval_metric_version": label} if label else {})}))
     (stage / process_isolation.WORKER_COMPLETION).write_text('{"n_questions":1,"n_completed":1}')
     with pytest.raises(process_isolation.EvaluationWorkerError):
         process_isolation._promote_outputs(tmp_path, stage)

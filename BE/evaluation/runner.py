@@ -204,6 +204,8 @@ def _run_worker(config_path: Path, dataset_dir: Path, reports_root: Path, *, run
                 qrels_by_query.setdefault(qrel["query_id"], set()).add(int(qrel["chunk_id"]))
         questions = [q for q in load_jsonl(Path(dataset_dir) / "queries.jsonl")
                      if q.get("split") == cfg.get("split", "test")]
+        if not questions:
+            (run_dir / "retrieval.jsonl").touch(exist_ok=False)
         for q in questions:
             trace = QueryTrace(cfg["experiment_id"], rid, q["query_id"], q["query"],
                                chunking_mode=cfg.get("representation_id", "canonical"))
