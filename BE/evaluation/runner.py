@@ -226,7 +226,7 @@ def _run_worker(config_path: Path, dataset_dir: Path, reports_root: Path, *, run
             row = {"query_id": q["query_id"], **retrieval_metrics(trace.final_evidence_ids, relevant, metric_k,
                                                                    metric_version=metric_version)}
             rows.append(row)
-            append_jsonl(run_dir / "retrieval.jsonl", row)
+            append_jsonl(run_dir / "retrieval.jsonl", {**row, "retrieval_metric_version": metric_version})
             append_jsonl(run_dir / "timing.jsonl", {"query_id": q["query_id"], **trace.timing_ms})
             append_jsonl(run_dir / "qa.jsonl", {"query_id": q["query_id"], "answer": trace.system_answer,
                                              "human_labels": None, "judge_raw": None})

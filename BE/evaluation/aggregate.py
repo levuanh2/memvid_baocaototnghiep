@@ -53,20 +53,15 @@ def aggregate(reports_root: Path) -> Path:
             elif validate_retrieval_metric_version(payload["retrieval_metric_version"]) != metric_version:
                 raise ValueError(f"run {run_dir.name}: aggregate metric version does not match its manifest")
             artifacts[name] = payload
-        for row in load_jsonl(run_dir / "retrieval.jsonl"):
-            if row.get("retrieval_metric_version", metric_version) != metric_version:
-                raise ValueError(
-                    f"run {run_dir.name}: retrieval row metric version does not match its manifest"
-                )
-            if not verified:
-                continue
-            retrieval.append({
-                **row, "run_id": run_dir.name, "experiment_id": experiment,
-                "retrieval_metric_version": metric_version,
-            })
         if not verified:
             bo_qua.append(f"{run_dir.name} (unverified aggregate metric version)")
             continue
+        run_rows = load_jsonl(run_dir / "retrieval.jsonl")
+        if any(row.get("retrieval_metric_version") != metric_version for row in run_rows):
+            bo_qua.append(f"{run_dir.name} (unverified retrieval row metric version)")
+            continue
+        retrieval.extend({**row, "run_id": run_dir.name, "experiment_id": experiment}
+                         for row in run_rows)
         for row in load_jsonl(run_dir / "qa.jsonl"):
             qa.append({"run_id": run_dir.name, "experiment_id": experiment, **row})
         aggregate_metrics[run_dir.name] = {"experiment_id": experiment, "retrieval_metric_version": metric_version,

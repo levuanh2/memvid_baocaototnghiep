@@ -63,7 +63,8 @@ def test_export_marks_old_and_new_versions_without_rewriting_runs(tmp_path):
             manifest["retrieval_metric_version"] = version
         (root / "manifest.json").write_text(json.dumps(manifest))
         (root / "run_status.json").write_text(json.dumps({"status": "SUCCESS"}))
-        (root / "retrieval.jsonl").write_text(json.dumps({"query_id": "q1", "recall@3": 3 if name == "legacy" else 1}) + "\n")
+        (root / "retrieval.jsonl").write_text(json.dumps({"query_id": "q1", "recall@3": 3 if name == "legacy" else 1,
+                                                         **({"retrieval_metric_version": version} if version else {})}) + "\n")
         (root / "qa.jsonl").write_text('{}\n')
         for artifact in ("aggregate.json", "aggregate_metrics.json"):
             (root / artifact).write_text(json.dumps({"retrieval_metric_version": version} if version else {}))
@@ -150,9 +151,12 @@ def test_aggregate_refuses_conflicting_run_versions(tmp_path, manifest_version, 
         encoding="utf-8",
     )
     (root / "qa.jsonl").write_text("{}\n", encoding="utf-8")
-    with pytest.raises(ValueError, match=match):
-        aggregate(tmp_path)
-    assert not (tmp_path / "results" / "retrieval_results.csv").exists()
+    if manifest_version == "unknown":
+        with pytest.raises(ValueError, match=match):
+            aggregate(tmp_path)
+    else:
+        out = aggregate(tmp_path)
+        assert not list(csv.DictReader((out / "retrieval_results.csv").read_text().splitlines()))
 
 
 def test_f1_checks_no_gold_row_version_without_scoring_it(tmp_path):

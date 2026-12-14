@@ -90,7 +90,9 @@ def test_cli_records_executed_metric(tmp_path, monkeypatch, version, recall):
     aggregate = json.loads((run / "aggregate.json").read_text())
     assert aggregate == json.loads((run / "aggregate_metrics.json").read_text())
     assert aggregate["retrieval_metric_version"] == version
-    assert json.loads((run / "retrieval.jsonl").read_text())["recall@2"] == recall
+    row = json.loads((run / "retrieval.jsonl").read_text())
+    assert row["retrieval_metric_version"] == version
+    assert row["recall@2"] == recall
 
 
 def test_missing_module_stops_before_question_one(tmp_path):
