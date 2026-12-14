@@ -3,7 +3,7 @@
 A throwaway PostgreSQL cluster is created with `initdb` in a temporary directory, on a
 Unix socket only (no TCP), with invented records, and removed afterwards. It never
 touches TEST_DATABASE_URL or any other database. Sessions are driven through `psql`, so
-no Python driver is needed. Skipped where PostgreSQL server binaries are not installed.
+no Python driver is needed. Skipped where PostgreSQL server binaries are not installed (a failure on GitHub Actions).
 
 Order is read from the database itself: a blocked statement is shown waiting on a lock
 in `pg_stat_activity`, and outcomes are read back from the tables. No two clocks are
@@ -13,12 +13,9 @@ inserts a lease only while the document is public; withdrawal marks the row
 """
 from __future__ import annotations
 
-import glob
 import os
-import shutil
-import socket
 import subprocess
-import tempfile
+import sys
 import time
 
 import pytest
@@ -38,59 +35,21 @@ FINALIZE = ("UPDATE docs SET state = 'private', revision = revision + 1 WHERE id
             "AND state = 'outstanding') RETURNING state;")
 
 
-def _bindir():
-    for d in sorted(glob.glob("/usr/lib/postgresql/*/bin"), reverse=True):
-        if os.path.exists(os.path.join(d, "initdb")) and os.path.exists(os.path.join(d, "pg_ctl")):
-            return d
-    return None
+sys.path.insert(0, os.path.dirname(__file__))
+from _sec04_ci import require  # noqa: E402
+from _sec04_pg_cluster import Cluster, available, psql_cmd as _psql_cmd, psql_once as _psql_once  # noqa: E402
 
-
-BINDIR = _bindir()
-pytestmark = pytest.mark.skipif(BINDIR is None or shutil.which("psql") is None,
-                                reason="PostgreSQL server binaries not installed")
-
-
-def _as_pg(cmd):
-    # initdb refuses to run as root; when the suite runs as root, use the postgres user.
-    if os.geteuid() == 0:
-        return ["runuser", "-u", "postgres", "--"] + cmd
-    return cmd
+require(available(), "PostgreSQL server binaries not installed")
 
 
 @pytest.fixture(scope="module")
 def cluster():
-    root = tempfile.mkdtemp(prefix="sec04pg-")
-    data = os.path.join(root, "data")
-    os.chmod(root, 0o755)
-    if os.geteuid() == 0:
-        shutil.chown(root, "postgres", "postgres")
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    subprocess.run(_as_pg([os.path.join(BINDIR, "initdb"), "-D", data, "-U", "postgres",
-                           "--auth=trust", "-E", "UTF8", "--no-instructions"]),
-                   check=True, capture_output=True)
-    opts = f"-c listen_addresses='' -c unix_socket_directories='{root}' -p {port} -c fsync=off"
-    subprocess.run(_as_pg([os.path.join(BINDIR, "pg_ctl"), "-D", data, "-o", opts, "-w", "-t", "60",
-                           "-l", os.path.join(root, "log"), "start"]), check=True, capture_output=True)
+    c = Cluster()
     try:
-        conn = {"host": root, "port": str(port)}
-        _psql_once(conn, SCHEMA)
-        yield conn
+        _psql_once(c.conn, SCHEMA)
+        yield c.conn
     finally:
-        subprocess.run(_as_pg([os.path.join(BINDIR, "pg_ctl"), "-D", data, "-m", "immediate", "stop"]),
-                       capture_output=True)
-        shutil.rmtree(root, ignore_errors=True)
-
-
-def _psql_cmd(conn):
-    return ["psql", "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-h", conn["host"],
-            "-p", conn["port"], "-U", "postgres", "-d", "postgres"]
-
-
-def _psql_once(conn, sql):
-    return subprocess.run(_psql_cmd(conn), input=sql, text=True, check=True,
-                          capture_output=True).stdout.strip()
+        c.stop()
 
 
 class Session:

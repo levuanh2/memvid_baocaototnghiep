@@ -14,7 +14,7 @@ import uuid
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _sec04_publication_fixture as fx  # noqa: E402
 
-_STORE = fx.Store(os.environ["SEC04_STORE"])
+_STORE = fx.store_from_env()
 
 
 def pre_fork(server, worker):

@@ -4,15 +4,14 @@ Production runs Gunicorn (`BE/Dockerfile`: one gthread worker). These cases run 
 fixture gate under a real Gunicorn arbiter with its own hooks (`_sec04_gunicorn_conf.py`):
 the arbiter issues each worker's incarnation id in `pre_fork` and fences it in
 `child_exit`, after it has reaped that worker. Invented payloads, loopback only.
-Skipped where Gunicorn is not installed (CI installs it from requirements.txt).
+Skipped where Gunicorn is not installed; on GitHub Actions that is a failure instead
+(`_sec04_ci.require`), since CI installs it from requirements.txt.
 """
 from __future__ import annotations
 
-import http.client
+import importlib.util
 import os
 import signal
-import socket
-import subprocess
 import sys
 import threading
 import time
@@ -20,76 +19,13 @@ import uuid
 
 import pytest
 
-pytest.importorskip("gunicorn")
-if not hasattr(signal, "SIGKILL"):
-    pytest.skip("POSIX only", allow_module_level=True)
-
 sys.path.insert(0, os.path.dirname(__file__))
-import _sec04_publication_fixture as fx  # noqa: E402
+from _sec04_ci import require  # noqa: E402
 
-TESTS = os.path.dirname(os.path.abspath(__file__))
-DOC = "doc-public-g"
+require(importlib.util.find_spec("gunicorn") is not None, "gunicorn not installed")
+require(hasattr(signal, "SIGKILL"), "POSIX only")
 
-
-def _free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
-def _wait(pred, timeout=20.0):
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        if pred():
-            return True
-        time.sleep(0.05)
-    return False
-
-
-class Gunicorn:
-    def __init__(self, tmp_path, worker_class, timeout):
-        self.store = fx.Store(str(tmp_path / "sec04g.sqlite"))
-        self.store.init([DOC])
-        self.pause = str(tmp_path / "pause")
-        self.port = _free_port()
-        env = dict(os.environ, SEC04_STORE=self.store.path, SEC04_DOC=DOC, SEC04_PAUSE_FILE=self.pause)
-        cmd = [sys.executable, "-m", "gunicorn", "-c", os.path.join(TESTS, "_sec04_gunicorn_conf.py"),
-               "--chdir", TESTS, "-w", "1", "-k", worker_class, "--timeout", str(timeout),
-               "-b", f"127.0.0.1:{self.port}", "--log-level", "warning"]
-        if worker_class == "gthread":
-            cmd += ["--threads", "4"]
-        self.proc = subprocess.Popen(cmd + ["_sec04_publication_fixture:gunicorn_app()"], env=env)
-        assert _wait(self._up, 30), "gunicorn did not start"
-
-    def _up(self):
-        try:
-            with socket.create_connection(("127.0.0.1", self.port), timeout=1):
-                return bool(self.workers())
-        except OSError:
-            return False
-
-    def workers(self):
-        return [tuple(e[5].split(":")) for e in self.store.events() if e[1] == "worker_started"]
-
-    def get(self, trace, box):
-        try:
-            c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=40)
-            c.request("GET", f"/doc?trace={trace}")
-            r = c.getresponse()
-            box["status"], box["body"] = r.status, r.read()
-            c.close()
-        except Exception as exc:          # a killed worker drops the connection
-            box["error"] = repr(exc)
-
-    def stop(self):
-        if os.path.exists(self.pause):
-            os.remove(self.pause)
-        self.proc.terminate()
-        try:
-            self.proc.wait(20)
-        except subprocess.TimeoutExpired:
-            self.proc.kill()
-            self.proc.wait(10)
+from _sec04_gunicorn_harness import DOC, Gunicorn, wait as _wait  # noqa: E402
 
 
 def _seq(ev, kind, trace=None):

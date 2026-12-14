@@ -408,11 +408,20 @@ if __name__ == "__main__" and len(sys.argv) >= 6 and sys.argv[1] == "worker":
     _worker_main(*sys.argv[2:6])
 
 
+def store_from_env():
+    """The lease store named by the environment: PostgreSQL (`SEC04_PG_HOST`,
+    `SEC04_PG_PORT`, see `_sec04_pg_store`) or the SQLite file in `SEC04_STORE`."""
+    if os.environ.get("SEC04_PG_HOST"):
+        from _sec04_pg_store import PgStore
+        return PgStore(os.environ["SEC04_PG_HOST"], os.environ["SEC04_PG_PORT"])
+    return Store(os.environ["SEC04_STORE"])
+
+
 def gunicorn_app():
     """Factory for the Gunicorn adapter cases (`module:gunicorn_app()`). Gunicorn calls it
     in the worker after `post_fork`, so the supervisor-issued incarnation id is in the
     environment. A pause file holds the gate between grant and `yield` while it exists."""
-    store = Store(os.environ["SEC04_STORE"])
+    store = store_from_env()
     pause_file = os.environ.get("SEC04_PAUSE_FILE", "")
 
     def after_grant(unit, lease):
