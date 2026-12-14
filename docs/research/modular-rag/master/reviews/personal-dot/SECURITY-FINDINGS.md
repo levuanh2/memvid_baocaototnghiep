@@ -34,3 +34,5 @@ At `9918580a12f42c095ad89358e33b65ac34862681`, identical tree to #311 merge head
 ## SEC-PD-006 · no-grace handoff authority
 
 [#325 design review](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6324947797): the new owner decision supersedes the earlier grace proposal. The design must prove a valid lock through publication, deny on lost authority and distinguish a per-writer timeout from an end-to-end withdrawal bound. No security reproduction or production testing.
+
+[#325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6325172039) replaces session locks with durable leases, but the zero-grace guarantee still needs a check at the true handoff boundary. A precheck and same-thread execution do not independently establish a hard bound. Keep unproven egress off for anonymous; no runtime reproduction.
