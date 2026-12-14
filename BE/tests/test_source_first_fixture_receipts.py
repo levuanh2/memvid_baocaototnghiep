@@ -1,7 +1,7 @@
 """Unit tests with invented receipt metadata only."""
 import unittest
 
-from evaluation.scripts.source_first_fixture_receipts import verify_fixture
+from evaluation.scripts.source_first_fixture_receipts import verify_fixture, verify_packet_coverage
 
 ROSTER = ("fixture:reviewer-a", "fixture:reviewer-b")
 
@@ -100,6 +100,76 @@ class FixtureTests(unittest.TestCase):
     def test_duplicate_fixture_roster_is_invalid(self):
         self.assertEqual(verify_fixture([row()], confirmed_fixture_reviewers=(ROSTER[0], ROSTER[0])),
                          ["FIXTURE_REVIEWER_ID_DUPLICATE"])
+
+
+class PacketCoverageTests(unittest.TestCase):
+    CASES = ["fixture:case1", "fixture:case2", "fixture:case3"]
+
+    def export(self, reviewer, case_ids=None, *, split="development"):
+        return {"reviewer": reviewer, "split": split,
+                "case_ids": self.CASES[:] if case_ids is None else case_ids}
+
+    def check(self, exports, *, manifest=None):
+        if manifest is None:
+            manifest = {"split": "development", "case_ids": self.CASES[:]}
+        return verify_packet_coverage(manifest, exports, confirmed_fixture_reviewers=ROSTER)
+
+    def test_complete_exports_can_arrive_in_any_order(self):
+        self.assertEqual(self.check([
+            self.export(ROSTER[1], list(reversed(self.CASES))),
+            self.export(ROSTER[0], [self.CASES[i] for i in (1, 2, 0)]),
+        ]), [])
+
+    def test_same_missing_case_in_both_exports_does_not_pass(self):
+        self.assertEqual(self.check([
+            self.export(ROSTER[0], self.CASES[:2]), self.export(ROSTER[1], self.CASES[:2]),
+        ]), ["FIXTURE_PACKET_CASE_MISSING"])
+
+    def test_equal_counts_do_not_hide_an_extra_or_repeated_case(self):
+        for third, reason in (
+            ("fixture:extra", "FIXTURE_PACKET_CASE_EXTRA"),
+            (self.CASES[0], "FIXTURE_PACKET_CASE_DUPLICATE"),
+        ):
+            with self.subTest(reason=reason):
+                self.assertEqual(set(self.check([
+                    self.export(ROSTER[0]),
+                    self.export(ROSTER[1], [*self.CASES[:2], third]),
+                ])), {reason, "FIXTURE_PACKET_CASE_MISSING", "FIXTURE_PACKET_PEER_INCOMPLETE"})
+
+    def test_matching_case_ids_in_wrong_split_are_rejected(self):
+        self.assertEqual(self.check([
+            self.export(ROSTER[0]), self.export(ROSTER[1], split="candidate-test"),
+        ]), ["FIXTURE_PACKET_PEER_INCOMPLETE", "FIXTURE_PACKET_SPLIT_MISMATCH"])
+        self.assertEqual(self.check([
+            self.export(ROSTER[0], split="candidate-test"),
+            self.export(ROSTER[1], split="candidate-test"),
+        ], manifest={"split": "candidate-test", "case_ids": self.CASES[:]}), [])
+
+    def test_absent_and_partial_peer_are_incomplete(self):
+        a = self.export(ROSTER[0])
+        self.assertEqual(self.check([a]), ["FIXTURE_PACKET_PEER_INCOMPLETE"])
+        self.assertEqual(self.check([a, self.export(ROSTER[1], [])]),
+                         ["FIXTURE_PACKET_CASE_MISSING", "FIXTURE_PACKET_PEER_INCOMPLETE"])
+
+    def test_two_exports_cannot_be_submitted_by_same_rater(self):
+        a = self.export(ROSTER[0])
+        self.assertEqual(self.check([a, a]), ["FIXTURE_PACKET_PEER_INCOMPLETE",
+                                              "FIXTURE_PACKET_REVIEWER_EXPORT_DUPLICATE"])
+
+    def test_manifest_must_provide_unique_invented_ids(self):
+        exports = [self.export(ROSTER[0]), self.export(ROSTER[1])]
+        self.assertEqual(self.check(exports, manifest={
+            "split": "development", "case_ids": [self.CASES[0]] * 2,
+        }), ["FIXTURE_PACKET_MANIFEST_CASE_DUPLICATE"])
+        self.assertEqual(self.check(exports, manifest={
+            "split": "development", "case_ids": ["non-fixture-id"],
+        }), ["FIXTURE_PACKET_MANIFEST_INVALID"])
+
+    def test_packet_coverage_does_not_override_missing_lock_evidence(self):
+        exports = [self.export(ROSTER[0]), self.export(ROSTER[1])]
+        self.assertEqual(self.check(exports), [])
+        self.assertIn("FIXTURE_REQUIRED_LOCK_INCOMPLETE",
+                      verify_fixture([row()], confirmed_fixture_reviewers=ROSTER))
 
 
 if __name__ == "__main__":

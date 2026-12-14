@@ -132,3 +132,74 @@ def verify_fixture(rows: Any, *, confirmed_fixture_reviewers: Any) -> list[str]:
            r["adjudication_ref"] in rating_refs for r in rows):
         issues.add("FIXTURE_RAW_RATING_NOT_SEPARATE")
     return sorted(issues)
+
+
+def verify_packet_coverage(
+    manifest: Any, rater_exports: Any, *, confirmed_fixture_reviewers: Any,
+) -> list[str]:
+    """Compare synthetic per-rater export metadata against an independent manifest.
+
+    The caller supplies the approved manifest separately from either export.
+    An empty result means coverage only for this packet and split; it does not
+    verify lock receipts or authorize reveal or adjudication. Use
+    verify_fixture separately to check per-case receipt ordering.
+    """
+    if (not isinstance(confirmed_fixture_reviewers, tuple) or
+            len(confirmed_fixture_reviewers) != 2 or
+            not all(_matches(_ID, x) for x in confirmed_fixture_reviewers)):
+        return ["FIXTURE_ROSTER_INVALID"]
+    reviewers = set(confirmed_fixture_reviewers)
+    if len(reviewers) != 2:
+        return ["FIXTURE_REVIEWER_ID_DUPLICATE"]
+
+    if not isinstance(manifest, dict) or set(manifest) != {"split", "case_ids"}:
+        return ["FIXTURE_PACKET_MANIFEST_INVALID"]
+    split = manifest["split"]
+    case_ids = manifest["case_ids"]
+    if (split not in ("development", "candidate-test") or not isinstance(case_ids, list) or
+            not case_ids or not all(_matches(_ID, v) for v in case_ids)):
+        return ["FIXTURE_PACKET_MANIFEST_INVALID"]
+    expected = set(case_ids)
+    if len(expected) != len(case_ids):
+        return ["FIXTURE_PACKET_MANIFEST_CASE_DUPLICATE"]
+
+    if not isinstance(rater_exports, list):
+        return ["FIXTURE_PACKET_EXPORTS_INVALID"]
+    issues: set[str] = set()
+    seen: set[str] = set()
+    complete: set[str] = set()
+    if len(rater_exports) > 2:
+        issues.add("FIXTURE_PACKET_EXPORT_COUNT_INVALID")
+    for export in rater_exports:
+        if not isinstance(export, dict) or set(export) != {"reviewer", "split", "case_ids"}:
+            issues.add("FIXTURE_PACKET_EXPORT_INVALID")
+            continue
+        reviewer = export["reviewer"]
+        if not _matches(_ID, reviewer):
+            issues.add("FIXTURE_PACKET_EXPORT_INVALID")
+            continue
+        if reviewer not in reviewers:
+            issues.add("FIXTURE_PACKET_REVIEWER_UNCONFIRMED")
+            continue
+        if reviewer in seen:
+            issues.add("FIXTURE_PACKET_REVIEWER_EXPORT_DUPLICATE")
+        seen.add(reviewer)
+
+        if export["split"] != split:
+            issues.add("FIXTURE_PACKET_SPLIT_MISMATCH")
+        values = export["case_ids"]
+        if not isinstance(values, list) or not all(_matches(_ID, v) for v in values):
+            issues.add("FIXTURE_PACKET_EXPORT_INVALID")
+            continue
+        actual = set(values)
+        if len(actual) != len(values):
+            issues.add("FIXTURE_PACKET_CASE_DUPLICATE")
+        if expected - actual:
+            issues.add("FIXTURE_PACKET_CASE_MISSING")
+        if actual - expected:
+            issues.add("FIXTURE_PACKET_CASE_EXTRA")
+        if actual == expected and len(actual) == len(values) and export["split"] == split:
+            complete.add(reviewer)
+    if seen != reviewers or len(complete) == 1:
+        issues.add("FIXTURE_PACKET_PEER_INCOMPLETE")
+    return sorted(issues)
