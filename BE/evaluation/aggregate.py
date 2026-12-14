@@ -6,10 +6,7 @@ import json
 from pathlib import Path
 
 from evaluation.publication import Sources, publication
-from evaluation.metrics import (
-    LEGACY_RETRIEVAL_METRIC_VERSION,
-    validate_retrieval_metric_version,
-)
+from evaluation.metrics import validate_retrieval_metric_version
 
 
 def aggregate(reports_root: Path, version: str | None = None) -> Path:
@@ -48,29 +45,36 @@ def _write_results(root, result_dir, sources):
             continue
         manifest = json.loads(sources.read(run_dir / "manifest.json"))
         experiment = manifest["config"]["experiment_id"]
-        metric_version = validate_retrieval_metric_version(
-            manifest.get("retrieval_metric_version", LEGACY_RETRIEVAL_METRIC_VERSION)
-        )
-        sources.metrics[run_dir.name] = {"effective": metric_version,
-                                        "recorded": manifest.get("retrieval_metric_version")}
-        for row in sources.rows(run_dir / "retrieval.jsonl"):
-            if row.get("retrieval_metric_version", metric_version) != metric_version:
-                raise ValueError(
-                    f"run {run_dir.name}: retrieval row metric version does not match its manifest"
-                )
-            retrieval.append({
-                **row, "run_id": run_dir.name, "experiment_id": experiment,
-                "retrieval_metric_version": metric_version,
-            })
+        metric_version = manifest.get("retrieval_metric_version")
+        if "retrieval_metric_version" in manifest:
+            validate_retrieval_metric_version(metric_version)
+        artifacts = {}
+        verified = metric_version is not None
+        for name in ("aggregate.json", "aggregate_metrics.json"):
+            path = run_dir / name
+            payload = json.loads(sources.read(path)) if path.exists() else {}
+            if "retrieval_metric_version" not in payload:
+                verified = False
+            elif validate_retrieval_metric_version(payload["retrieval_metric_version"]) != metric_version:
+                raise ValueError(f"run {run_dir.name}: aggregate metric version does not match its manifest")
+            artifacts[name] = payload
+        if not verified:
+            bo_qua.append(f"{run_dir.name} (unverified aggregate metric version)")
+            continue
+        run_rows = sources.rows(run_dir / "retrieval.jsonl")
+        if any(row.get("retrieval_metric_version") != metric_version for row in run_rows):
+            bo_qua.append(f"{run_dir.name} (unverified retrieval row metric version)")
+            continue
+        sources.metrics[run_dir.name] = {"recorded": metric_version}
+        retrieval.extend({**row, "run_id": run_dir.name, "experiment_id": experiment}
+                         for row in run_rows)
         for row in sources.rows(run_dir / "qa.jsonl"):
             qa.append({"run_id": run_dir.name, "experiment_id": experiment, **row})
-        agg_path = run_dir / "aggregate_metrics.json"
-        if agg_path.exists():
-            aggregate_metrics[run_dir.name] = {"experiment_id": experiment, "retrieval_metric_version": metric_version,
-                                               "metrics": json.loads(sources.read(agg_path))}
-            ablations.append({"run_id": run_dir.name, "experiment_id": experiment,
-                              "retrieval_metric_version": metric_version,
-                              "representation_id": manifest["config"].get("representation_id")})
+        aggregate_metrics[run_dir.name] = {"experiment_id": experiment, "retrieval_metric_version": metric_version,
+                                           "metrics": artifacts["aggregate_metrics.json"]}
+        ablations.append({"run_id": run_dir.name, "experiment_id": experiment,
+                          "retrieval_metric_version": metric_version,
+                          "representation_id": manifest["config"].get("representation_id")})
     def write_csv(name, rows):
         path = result_dir / name
         fields = sorted({k for row in rows for k in row})

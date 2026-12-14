@@ -63,8 +63,7 @@ def main(argv=None) -> int:
             cfg = manifest["config"]
             metric = validate_retrieval_metric_version(
                 manifest.get("retrieval_metric_version", LEGACY_RETRIEVAL_METRIC_VERSION))
-            sources.metrics[run_dir.name] = {"effective": metric,
-                                            "recorded": manifest.get("retrieval_metric_version")}
+            sources.metrics[run_dir.name] = {"recorded": manifest.get("retrieval_metric_version")}
             seed = int(cfg.get("seed") or 20260811)
             so_nhan = nhan_vang_theo_query(args.dataset, cfg.get("representation_id"), sources)
 

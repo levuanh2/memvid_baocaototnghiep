@@ -66,14 +66,15 @@ def publication(root, kind, version, sources):
         stage = Path(temp) / "artifacts"
         stage.mkdir()
         yield stage, final
-        manifest = {"schema_version": 1, "version": version, "operation": kind,
+        scope = {"aggregate": "official_export", "recalculate": "historical_replay"}[kind]
+        manifest = {"schema_version": 2, "scope": scope, "version": version, "operation": kind,
                     "sources": {str(p): h for p, h in sources.inputs.items()},
                     "metric_identity": sources.metrics, "outputs": output_hashes(stage)}
         raw = json.dumps(manifest, sort_keys=True, indent=2).encode()
         (stage / "publication.json").write_bytes(raw)
         verify(stage, digest(raw))
         stage.rename(final)
-        print(f"Published {final}  publication.json sha256={digest(raw)}")
+        print(f"Published {scope} {final}  publication.json sha256={digest(raw)}")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,7 @@
 """Exercise both offline publication CLIs using only invented data."""
+import csv
 import hashlib
+import shutil
 import json
 import subprocess
 import sys
@@ -28,7 +30,8 @@ def archive(tmp_path):
             "manifest.json": {"config": {"experiment_id": name}, **metadata},
             "retrieval.jsonl": {"query_id": "q", "recall@2": 0.5, **metadata},
             "qa.jsonl": {"query_id": "q"},
-            "aggregate_metrics.json": {"recall@2": {"mean": 0.25}},
+            "aggregate.json": metadata,
+            "aggregate_metrics.json": {"recall@2": {"mean": 0.25}, **metadata},
         }.items():
             (run / file).write_text(json.dumps(data) + "\n")
     (tmp_path / "queries.jsonl").write_text('{"query_id":"q","gold_evidence_chunk_ids":[1]}\n')
@@ -61,13 +64,15 @@ def test_cli_publication(archive, kind):
     final = archive / "publications" / kind / "v1"
     verify(final, receipt)
     manifest = json.loads((final / "publication.json").read_bytes())
-    assert manifest["metric_identity"]["old"] == {"effective": LEGACY_RETRIEVAL_METRIC_VERSION,
-                                                   "recorded": None}
     assert manifest["metric_identity"]["new"]["recorded"] == RETRIEVAL_METRIC_VERSION
-    for path, digest in before.items():
-        if path.parts[0] == "runs" and path.name != "qa.jsonl":
-            assert manifest["sources"][str(archive / path)] == digest
+    for path, digest in manifest["sources"].items():
+        assert before[Path(path).relative_to(archive)] == digest
+    if kind == "aggregate":
+        assert manifest["scope"] == "official_export"
+        assert "old" not in manifest["metric_identity"]
     if kind == "recalculate":
+        assert manifest["scope"] == "historical_replay"
+        assert manifest["metric_identity"]["old"] == {"recorded": None}
         agg = json.loads((final / "new/aggregate_metrics.json").read_bytes())
         assert agg["recall@2"]["mean"] == 0.5 and "retrieval_metric_version" not in agg
         assert "retrieval_metric_version" not in (final / "old/retrieval.jsonl").read_text()
@@ -109,4 +114,32 @@ def test_invalid_input_after_first_run(archive):
     result = subprocess.run(command(archive, "recalculate", "broken"), cwd=BE)
     assert result.returncode != 0
     assert not (archive / "publications/recalculate/broken").exists()
+    assert hashes(archive / "runs") == before
+
+@pytest.mark.parametrize("bad_version", [None, "unknown", LEGACY_RETRIEVAL_METRIC_VERSION])
+def test_official_receipt_quarantines_entire_run(archive, bad_version):
+    bad = archive / "runs/bad"
+    shutil.copytree(archive / "runs/new", bad)
+    row = {"query_id": "invalid-final", "recall@2": 0.5}
+    if bad_version is not None:
+        row["retrieval_metric_version"] = bad_version
+    with (bad / "retrieval.jsonl").open("a") as handle:
+        print(json.dumps(row), file=handle)
+    before = hashes(archive / "runs")
+    result = subprocess.run(command(archive, "aggregate", "combined"), cwd=BE,
+                            capture_output=True, text=True, check=True)
+    final = archive / "publications/aggregate/combined"
+    receipt = result.stdout.split("sha256=")[1].split()[0]
+    verify(final, receipt)
+    manifest = json.loads((final / "publication.json").read_bytes())
+    assert manifest["metric_identity"] == {"new": {"recorded": RETRIEVAL_METRIC_VERSION}}
+    assert manifest["scope"] == "official_export"
+    for name in ("new", "bad"):
+        for file in ("manifest.json", "retrieval.jsonl", "aggregate.json", "aggregate_metrics.json"):
+            path = Path(name) / file
+            assert manifest["sources"][str(archive / "runs" / path)] == before[path]
+    for name in ("retrieval_results.csv", "qa_results.csv", "ablation_results.csv"):
+        with (final / name).open() as handle:
+            assert [row["run_id"] for row in csv.DictReader(handle)] == ["new"]
+    assert list(json.loads((final / "aggregate_metrics.json").read_bytes())) == ["new"]
     assert hashes(archive / "runs") == before
