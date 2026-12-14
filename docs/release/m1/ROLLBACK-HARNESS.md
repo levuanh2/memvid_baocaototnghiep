@@ -43,3 +43,9 @@ python BE/scripts/m1_rollback_reader.py --candidate <CANDIDATE_SHA> --known-good
 
 `ROLLBACK-READER-HARNESS-VALIDATION.md` is the tool check on `main` vs `integ` and lists
 what the offline mode does not cover (vector index, Memory Tree, published answers).
+
+## Reader verdicts and options (added 2026-12-14)
+
+- Every route gets a verdict: `compatible` (both 2xx, same), `difference`, `inconclusive` (a 5xx or a crash on either side, even when both match), or `violation` (marker W or `_publication` reached a response).
+- `--evidence-gate on|off` sets `RAG_EVIDENCE_GATE` for the writer and both readers. Run both for a release, because the candidate's withholding depends on it (RG-11).
+- The withheld-publication probe is seeded through the candidate's own `jobs_store` and labelled as seeded in `write_facts.withheld_probe`.

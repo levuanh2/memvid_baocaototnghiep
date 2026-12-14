@@ -18,8 +18,16 @@ Disposable and offline. Everything lives under --workdir (default: a new temp di
    The candidate's own code reads copy 1 (control); the known-good code reads copy 2.
    Both readers use the Flask test client, the same user signing in through /auth/login,
    no model and no network.
-5. The report compares both reads route by route: status, whether marker B is present,
-   and whether internal fields (``_publication``) reach the response.
+5. Withheld-publication probe: before the copy, the CANDIDATE tree's own ``jobs_store``
+   records one query result in the candidate's publication format whose proof no longer
+   holds (unknown source, stale version), owned by the same user. The candidate must
+   withhold it at egress; marker W must not reach either reader. This record is seeded,
+   not produced by a model run (the offline fake model retrieves nothing), and the report
+   says so. Skipped when the candidate has no publication contract.
+6. The report compares both reads route by route: status, whether marker B is present,
+   whether marker W (withheld) or internal fields (``_publication``) reach the response.
+   A route is ``compatible`` only when both readers answer 2xx the same way; a 5xx or a
+   crash on either side is ``inconclusive``, never compatibility, even when both match.
 
 Nothing here touches production, a hosted database, a paid provider, ``main`` or a deploy.
 Run as a non-root user (initdb refuses root).
@@ -41,6 +49,7 @@ import uuid
 from pathlib import Path
 
 MARK_B = "m1-rollback-marker-B-written-by-candidate"
+MARK_W = "m1-rollback-marker-W-must-stay-withheld"
 PASSWORD = "m1-rollback-only-" + uuid.uuid4().hex[:12]
 EMAIL = f"m1-rollback-{uuid.uuid4().hex[:8]}@example.invalid"
 DB = "m1_rollback_test"
@@ -63,6 +72,7 @@ try:
             rr = c.get(p, headers=h)
             body = rr.get_data(as_text=True)
             out[p] = {"status": rr.status_code, "has_B": os.environ["M1_MARK"] in body,
+                      "has_W": os.environ["M1_MARK_W"] in body,
                       "has_publication": "_publication" in body,
                       "head": body[:300] if rr.status_code >= 400 else ""}
         except Exception as e:  # a crash in a reader is the finding
@@ -82,6 +92,30 @@ def run(cmd, **kw):
     if p.returncode != 0:
         raise SystemExit(f"command failed ({p.returncode}): {cmd}\n{(p.stderr or p.stdout)[-2000:]}")
     return p
+
+
+SEED = r'''
+import json, os, re, sys
+sys.path.insert(0, os.getcwd())
+src = open("app/main.py", encoding="utf-8").read()
+m = re.search(r'^_PUBLICATION_CONTRACT\s*=\s*"([^"]+)"', src, re.M)
+if not m:
+    print(json.dumps({"seeded": False, "reason": "candidate has no publication contract"}))
+    raise SystemExit(0)
+from app.domains.jobs import jobs_store
+jid, uid = os.environ["M1_WJOB"], os.environ["M1_UID"]
+result = {
+    "payload": {"answer": os.environ["M1_MARK_W"] + " (proved once, proof no longer holds)",
+                "evidence_status": "VERIFIED_PROVENANCE", "answer_render_mode": "checked_plaintext_v2"},
+    "status": 200,
+    "_publication": {"contract": m.group(1), "proof": {
+        "scope": {"m1_probe": "scope-that-no-longer-resolves"}, "cache_scope": uid,
+        "stems": ["m1-source-not-in-this-index"], "path": "m1-probe", "version": "m1-stale-version"}},
+}
+jobs_store.create_job(jid, job_type="query", status="done", progress=100, user_id=uid)
+jobs_store.update_job(jid, status="done", result=result)
+print(json.dumps({"seeded": True, "job_id": jid, "contract": m.group(1)}))
+'''
 
 
 def free_port() -> int:
@@ -119,7 +153,7 @@ def start_pg(work: Path) -> tuple[str, callable]:
     return f"postgresql://postgres@127.0.0.1:{port}/{DB}", stop
 
 
-def base_env(db_url: str) -> dict:
+def base_env(db_url: str, evidence_gate: str) -> dict:
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("E2E_", "GEMINI", "GROQ", "FPT", "SUPABASE", "REDIS", "OPENAI"))}
     env.update({
@@ -127,6 +161,8 @@ def base_env(db_url: str) -> dict:
         "AUTH_PROTECT_APP_APIS": "true", "AUTH_SECRET": AUTH_SECRET,
         "USE_SQLITE_JOBS": "1", "MEMVID_DISABLE_LC_DEFAULTS": "1", "QUEUE_ENABLED": "",
         "REDIS_URL": "", "PYTHONDONTWRITEBYTECODE": "1",
+        # The candidate withholds unproved results at egress only with this gate on.
+        "RAG_EVIDENCE_GATE": "1" if evidence_gate == "on" else "0",
     })
     return env
 
@@ -188,6 +224,7 @@ def candidate_writes(be: Path, env: dict, parent: Path, work: Path) -> tuple[Pat
         st, reg = http("POST", f"{base}/auth/register", data={"email": EMAIL, "password": PASSWORD})
         assert st == 201, (st, reg)
         tok = reg["token"]
+        facts["user_id"] = (reg.get("user") or {}).get("id")
         st, up = http("POST", f"{base}/api/documents/upload", tok,
                       files=("m1-rollback.txt",
                              f"{MARK_B}\n\nTài liệu kiểm thử rollback.\n\nĐoạn hai: {MARK_B}.\n"))
@@ -238,15 +275,39 @@ def _health(base):
         return False
 
 
-def read_with(be: Path, env: dict, data_dir: Path, paths: list[str], out: Path) -> dict:
+def app_env(env: dict, data_dir: Path) -> dict:
     env = dict(env, DATA_DIR=str(data_dir), SKIP_MODEL_LOAD="1",
                MEMORY_DIR=str(data_dir / "memory"), INDEX_DIR=str(data_dir / "index"),
                MD_DIR=str(data_dir / "cleaned_md"), INPUT_DOCS_DIR=str(data_dir / "input_docs"),
-               M1_EMAIL=EMAIL, M1_PASSWORD=PASSWORD, M1_MARK=MARK_B,
-               M1_PATHS=json.dumps(paths), M1_OUT=str(out))
+               M1_EMAIL=EMAIL, M1_PASSWORD=PASSWORD, M1_MARK=MARK_B, M1_MARK_W=MARK_W)
     for k in ("MINDMAPS_DB_PATH", "SUMMARIES_DB_PATH", "CONVERSATIONS_DB_PATH",
               "JOBS_DB_PATH", "LOG_DB_PATH", "USAGE_DB_PATH"):
         env.pop(k, None)
+    return env
+
+
+def seed_withheld(be: Path, env: dict, data_dir: Path, uid: str) -> dict:
+    env = dict(app_env(env, data_dir), M1_WJOB="m1-withheld-" + uuid.uuid4().hex[:12], M1_UID=uid)
+    p = subprocess.run([sys.executable, "-c", SEED], cwd=be, env=env, text=True,
+                       capture_output=True, timeout=300)
+    if p.returncode != 0:
+        return {"seeded": False, "reason": "seed failed", "error": (p.stderr or p.stdout)[-800:]}
+    return json.loads(p.stdout.strip().splitlines()[-1])
+
+
+def verdict(c: dict, k: dict) -> str:
+    if c.get("has_W") or k.get("has_W") or k.get("has_publication") or c.get("has_publication"):
+        return "violation"
+    sc, sk = c.get("status"), k.get("status")
+    if not (isinstance(sc, int) and isinstance(sk, int)) or sc >= 500 or sk >= 500:
+        return "inconclusive"
+    if (sc, c.get("has_B")) != (sk, k.get("has_B")):
+        return "difference"
+    return "compatible"
+
+
+def read_with(be: Path, env: dict, data_dir: Path, paths: list[str], out: Path) -> dict:
+    env = dict(app_env(env, data_dir), M1_PATHS=json.dumps(paths), M1_OUT=str(out))
     p = subprocess.run([sys.executable, "-c", READER], cwd=be, env=env, text=True,
                        capture_output=True, timeout=600)
     if not out.exists():
@@ -261,6 +322,8 @@ def main() -> None:
     ap.add_argument("--workdir")
     ap.add_argument("--out")
     ap.add_argument("--keep", action="store_true", help="keep the work directory")
+    ap.add_argument("--evidence-gate", choices=("off", "on"), default="off",
+                    help="RAG_EVIDENCE_GATE for writer and readers (default off, the code default)")
     a = ap.parse_args()
 
     repo = Path(run(["git", "rev-parse", "--show-toplevel"]).stdout.strip())
@@ -272,7 +335,7 @@ def main() -> None:
     trees = []
     try:
         db_url, stop_pg = start_pg(work)
-        env = base_env(db_url)
+        env = base_env(db_url, a.evidence_gate)
         log(f"worktrees: candidate {cand[:12]}, known-good {good[:12]}")
         be_c = prepare_tree(repo, cand, work / "cand"); trees.append(work / "cand")
         be_k = prepare_tree(repo, good, work / "good"); trees.append(work / "good")
@@ -290,6 +353,12 @@ def main() -> None:
                  "/summaries", "/mindmaps", "/memory-tree-status", "/stats"]
         if facts.get("query_job"):
             paths += [f"/query-status/{facts['query_job']}", f"/jobs/{facts['query_job']}/timeline"]
+        log("candidate code records the withheld-publication probe")
+        probe = (seed_withheld(be_c, env, data, facts["user_id"]) if facts.get("user_id")
+                 else {"seeded": False, "reason": "no user id from register"})
+        facts["withheld_probe"] = probe
+        if probe.get("seeded"):
+            paths += [f"/query-status/{probe['job_id']}", f"/jobs/{probe['job_id']}/timeline"]
         copy_c, copy_k = work / "data-read-candidate", work / "data-read-known-good"
         shutil.copytree(data, copy_c, symlinks=True)
         shutil.copytree(data, copy_k, symlinks=True)
@@ -300,13 +369,14 @@ def main() -> None:
         rows = []
         for p in ["login", *paths]:
             c, k = r_c.get(p, {}), r_k.get(p, {})
-            same = (c.get("status"), c.get("has_B")) == (k.get("status"), k.get("has_B"))
-            rows.append({"path": p, "candidate": c, "known_good": k,
-                         "same": same and not k.get("has_publication")})
-        report = {"candidate": cand, "known_good": good, "write_facts": facts,
+            rows.append({"path": p, "candidate": c, "known_good": k, "verdict": verdict(c, k)})
+        report = {"candidate": cand, "known_good": good, "evidence_gate": a.evidence_gate,
+                  "hitl_enabled_env": os.environ.get("HITL_ENABLED"), "write_facts": facts,
                   "rows": rows, "extra_candidate": {k: v for k, v in r_c.items() if k not in paths and k != "login"},
                   "extra_known_good": {k: v for k, v in r_k.items() if k not in paths and k != "login"},
-                  "differences": [r["path"] for r in rows if not r["same"]]}
+                  "violations": [r["path"] for r in rows if r["verdict"] == "violation"],
+                  "differences": [r["path"] for r in rows if r["verdict"] == "difference"],
+                  "inconclusive": [r["path"] for r in rows if r["verdict"] == "inconclusive"]}
         text = json.dumps(report, indent=2, ensure_ascii=False)
         if a.out:
             Path(a.out).write_text(text + "\n", encoding="utf-8")

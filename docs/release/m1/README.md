@@ -10,7 +10,7 @@ production data, `main`, deploy, paid APIs or hosted SQL.
 | Restore rehearsal (A before capture, B after) | `BE/tests/test_m1_restore_rehearsal.py`, `BE/tests/_m1_release.py` | EC2 data dir via `backup.sh`/`restore.sh`, WAL capture, running job → interrupted, Postgres exported snapshot; checkpoint WAL gap as strict xfail (M1-RB-01) |
 | Code-only rollback | `BE/scripts/m1_rollback_compat.py`, `BE/scripts/m1_rollback_reader.py`, `ROLLBACK-HARNESS.md` | Static report and reader check both validated on `main` vs `integ` (no read differences; offline mode does not write the vector index). Candidate-specific run waits for both exact refs |
 | Store inventory | `STORE-INVENTORY.md` | Per store: capture, cutoff, pending state, rollback concern, evidence |
-| Release gate review | `RELEASE-GATE-REVIEW.md` | RG-01 … RG-10; proposals only |
+| Release gate review | `RELEASE-GATE-REVIEW.md` | RG-01 … RG-11; proposals only |
 | Release posture (RG-01, RG-02) | `BE/tests/test_m1_release_posture.py`, `patches/M1-RG01-RG02-readiness-posture.patch` | Per Dot Business decisions: 14 strict xfails + 4 controls; patch proposed, checked in a scratch tree, not applied |
 | Export ownership (M1-PD-001) | `BE/tests/test_m1_export_ownership.py`, `patches/M1-PD-001-export-ownership.patch` | Gap reproduced (4 strict xfails); patch proposed and checked in a scratch tree, not applied |
 
