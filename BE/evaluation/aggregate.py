@@ -5,17 +5,22 @@ import csv
 import json
 from pathlib import Path
 
-from evaluation.dataset import load_jsonl
+from evaluation.publication import Sources, publication
 from evaluation.metrics import (
     LEGACY_RETRIEVAL_METRIC_VERSION,
     validate_retrieval_metric_version,
 )
 
 
-def aggregate(reports_root: Path) -> Path:
+def aggregate(reports_root: Path, version: str | None = None) -> Path:
     root = Path(reports_root)
-    result_dir = root / "results"
-    result_dir.mkdir(parents=True, exist_ok=True)
+    sources = Sources()
+    with publication(root, "aggregate", version, sources) as (stage, final):
+        _write_results(root, stage, sources)
+    return final
+
+
+def _write_results(root, result_dir, sources):
     retrieval, qa, ablations, aggregate_metrics = [], [], [], {}
     bo_qua: list[str] = []
     for run_dir in sorted((root / "runs").glob("*")):
@@ -23,14 +28,14 @@ def aggregate(reports_root: Path) -> Path:
             continue
         status_path = run_dir / "run_status.json"
         if status_path.exists():
-            status = json.loads(status_path.read_text(encoding="utf-8")).get("status")
+            status = json.loads(sources.read(status_path)).get("status")
             if status != "SUCCESS":
                 bo_qua.append(f"{run_dir.name} (status {status})")
                 continue
         else:
             # Legacy archives predate run_status. Exclude any trace with an adapter error.
             trace_path = run_dir / "per_query.jsonl"
-            if trace_path.exists() and any(row.get("error") for row in load_jsonl(trace_path)):
+            if trace_path.exists() and any(row.get("error") for row in sources.rows(trace_path)):
                 bo_qua.append(f"{run_dir.name} (legacy adapter error)")
                 continue
         # Run DỞ DANG (bị giết giữa chừng, hết pin, Ctrl+C) thiếu retrieval.jsonl/qa.jsonl.
@@ -41,12 +46,14 @@ def aggregate(reports_root: Path) -> Path:
         if thieu:
             bo_qua.append(f"{run_dir.name} (thiếu {', '.join(thieu)})")
             continue
-        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        manifest = json.loads(sources.read(run_dir / "manifest.json"))
         experiment = manifest["config"]["experiment_id"]
         metric_version = validate_retrieval_metric_version(
             manifest.get("retrieval_metric_version", LEGACY_RETRIEVAL_METRIC_VERSION)
         )
-        for row in load_jsonl(run_dir / "retrieval.jsonl"):
+        sources.metrics[run_dir.name] = {"effective": metric_version,
+                                        "recorded": manifest.get("retrieval_metric_version")}
+        for row in sources.rows(run_dir / "retrieval.jsonl"):
             if row.get("retrieval_metric_version", metric_version) != metric_version:
                 raise ValueError(
                     f"run {run_dir.name}: retrieval row metric version does not match its manifest"
@@ -55,12 +62,12 @@ def aggregate(reports_root: Path) -> Path:
                 **row, "run_id": run_dir.name, "experiment_id": experiment,
                 "retrieval_metric_version": metric_version,
             })
-        for row in load_jsonl(run_dir / "qa.jsonl"):
+        for row in sources.rows(run_dir / "qa.jsonl"):
             qa.append({"run_id": run_dir.name, "experiment_id": experiment, **row})
         agg_path = run_dir / "aggregate_metrics.json"
         if agg_path.exists():
             aggregate_metrics[run_dir.name] = {"experiment_id": experiment, "retrieval_metric_version": metric_version,
-                                               "metrics": json.loads(agg_path.read_text(encoding="utf-8"))}
+                                               "metrics": json.loads(sources.read(agg_path))}
             ablations.append({"run_id": run_dir.name, "experiment_id": experiment,
                               "retrieval_metric_version": metric_version,
                               "representation_id": manifest["config"].get("representation_id")})
@@ -77,9 +84,11 @@ def aggregate(reports_root: Path) -> Path:
     # Kêu ra thay vì bỏ qua im lặng: người đọc bảng phải biết có run nào không được tính.
     if bo_qua:
         print("[aggregate] BỎ QUA %d run dở dang: %s" % (len(bo_qua), "; ".join(bo_qua)))
-    return result_dir
+
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(); p.add_argument("reports_root", type=Path, nargs="?", default=Path("reports/evaluation"))
-    print(aggregate(p.parse_args().reports_root))
+    p.add_argument("--version")
+    args = p.parse_args()
+    print(aggregate(args.reports_root, args.version))
