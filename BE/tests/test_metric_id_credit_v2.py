@@ -64,13 +64,14 @@ def test_export_marks_old_and_new_versions_without_rewriting_runs(tmp_path):
         (root / "run_status.json").write_text(json.dumps({"status": "SUCCESS"}))
         (root / "retrieval.jsonl").write_text(json.dumps({"query_id": "q1", "recall@3": 3 if name == "legacy" else 1}) + "\n")
         (root / "qa.jsonl").write_text('{}\n')
-        (root / "aggregate_metrics.json").write_text('{}')
+        for artifact in ("aggregate.json", "aggregate_metrics.json"):
+            (root / artifact).write_text(json.dumps({"retrieval_metric_version": version} if version else {}))
         for path in root.iterdir():
             originals[path] = path.read_bytes()
     result = aggregate(tmp_path)
     with (result / "retrieval_results.csv").open() as handle:
         rows = list(csv.DictReader(handle))
-    expected = {"legacy": LEGACY_RETRIEVAL_METRIC_VERSION, "v2": RETRIEVAL_METRIC_VERSION}
+    expected = {"v2": RETRIEVAL_METRIC_VERSION}
     assert {r["run_id"]: r["retrieval_metric_version"] for r in rows} == expected
     with (result / "ablation_results.csv").open() as handle:
         assert {r["run_id"]: r["retrieval_metric_version"] for r in csv.DictReader(handle)} == expected

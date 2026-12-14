@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory, TemporaryFile
 from time import monotonic, sleep
 from urllib.parse import urlsplit
 
+from evaluation.metrics import validate_retrieval_metric_version
 from evaluation.preflight import PreflightError
 from evaluation.status import RunStatus, write_status
 
@@ -203,6 +204,12 @@ def _promote_outputs(run_dir: Path, staged: Path) -> int:
         if (type(count) is not int or count < 0 or completion["n_completed"] != count
                 or not all((staged / name).is_file() for name in _AGGREGATES)):
             raise ValueError("incomplete worker output")
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        version = validate_retrieval_metric_version(manifest["retrieval_metric_version"])
+        for name in _AGGREGATES:
+            payload = json.loads((staged / name).read_text(encoding="utf-8"))
+            if payload["retrieval_metric_version"] != version:
+                raise ValueError("aggregate metric version differs from manifest")
     except (OSError, KeyError, TypeError, ValueError) as exc:
         _fail(run_dir, "evaluation worker did not produce a complete outcome")
         raise EvaluationWorkerError("evaluation worker did not produce a complete outcome") from exc

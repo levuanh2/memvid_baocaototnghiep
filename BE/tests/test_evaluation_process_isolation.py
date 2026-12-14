@@ -46,8 +46,10 @@ record["host_keys"] = sorted(k for k in os.environ if k in (
     "AUTH_PROTECT_APP_APIS", "GEMINI_API_KEY", "COHERE_API_KEY", "DATABASE_URL",
     "SUPABASE_URL", "REDIS_URL", "HTTP_PROXY", "SLM_MODEL",
 ))
+payload = json.dumps({"retrieval_metric_version": "unique-credit-original-ranks-v2"})
+(out / "manifest.json").write_text(payload)
 for name in ("aggregate.json", "aggregate_metrics.json"):
-    (staged / name).write_text("{}")
+    (staged / name).write_text(payload)
 (out / "started.json").write_text(json.dumps(record))
 if rid.startswith("simultaneous") or rid == "terminate":
     deadline = time.monotonic() + 5
@@ -291,3 +293,19 @@ sys.exit(request["exit_code"])
                 if time.monotonic() >= deadline:
                     pytest.fail("owned descendant did not stop after its worker exited")
                 time.sleep(0.01)
+
+
+@pytest.mark.parametrize("label", [None, "unknown", "occurrence-credit-v1"])
+def test_promotion_rejects_unverified_second_aggregate(tmp_path, label):
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    version = {"retrieval_metric_version": "unique-credit-original-ranks-v2"}
+    (tmp_path / "manifest.json").write_text(json.dumps(version))
+    (stage / "aggregate.json").write_text(json.dumps(version))
+    (stage / "aggregate_metrics.json").write_text(json.dumps(
+        {"retrieval_metric_version": label} if label else {}))
+    (stage / process_isolation.WORKER_COMPLETION).write_text('{"n_questions":1,"n_completed":1}')
+    with pytest.raises(process_isolation.EvaluationWorkerError):
+        process_isolation._promote_outputs(tmp_path, stage)
+    assert not list(tmp_path.glob("aggregate*.json"))
+    assert json.loads((tmp_path / "run_status.json").read_text())["status"] != "SUCCESS"
