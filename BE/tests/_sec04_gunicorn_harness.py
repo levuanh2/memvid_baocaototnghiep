@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 import time
+import uuid
 
 import _sec04_publication_fixture as fx
 
@@ -43,11 +44,12 @@ class Gunicorn:
         else:                                 # PgStore
             store_env = {"SEC04_PG_HOST": store.conn["host"], "SEC04_PG_PORT": store.conn["port"]}
         self.store = store
-        # Only workers started by THIS arbiter count: a shared store may hold earlier ones.
-        self.since = max([e[0] for e in store.events()], default=0)
+        # Every worker event names the arbiter that started it (SEC04_ARBITER, set below and
+        # inherited by its workers), so a shared store cannot mix two arbiters' workers.
+        self.arbiter = uuid.uuid4().hex
         self.pause = str(tmp_path / "pause")
         self.port = _free_port()
-        env = dict(os.environ, SEC04_DOC=doc, SEC04_PAUSE_FILE=self.pause, **store_env)
+        env = dict(os.environ, SEC04_ARBITER=self.arbiter, SEC04_DOC=doc, SEC04_PAUSE_FILE=self.pause, **store_env)
         cmd = [sys.executable, "-m", "gunicorn", "-c", os.path.join(TESTS, "_sec04_gunicorn_conf.py"),
                "--chdir", TESTS, "-w", "1", "-k", worker_class, "--timeout", str(timeout),
                "-b", f"127.0.0.1:{self.port}", "--log-level", "warning"]
@@ -64,8 +66,13 @@ class Gunicorn:
             return False
 
     def workers(self):
-        return [tuple(e[5].split(":")) for e in self.store.events()
-                if e[1] == "worker_started" and e[0] > self.since]
+        out = []
+        for e in self.store.events():
+            if e[1] == "worker_started":
+                inst, pid, arbiter = e[5].split(":")
+                if arbiter == self.arbiter:
+                    out.append((inst, pid))
+        return out
 
     def get(self, trace, box):
         try:

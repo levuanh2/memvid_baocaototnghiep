@@ -33,7 +33,8 @@ def post_fork(server, worker):
             _STORE.server_accept(m.group(1).decode(), int(m.group(2)))
         return out
     wsgi.Response.write = write
-    _STORE.note("worker_started", detail=f"{worker.sec04_id}:{os.getpid()}")
+    _STORE.note("worker_started",
+                detail=f"{worker.sec04_id}:{os.getpid()}:{os.environ.get('SEC04_ARBITER', '')}")
 
 
 def child_exit(server, worker):
