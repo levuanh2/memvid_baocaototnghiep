@@ -7,6 +7,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Literal, Protocol
 
+from evaluation.round4_canonical_fixture import CanonicalFixtureAdapter
 from evaluation.round4_verification_fixture import (
     AbstentionVerdict,
     CitationVerdict,
@@ -28,6 +29,7 @@ from evaluation.round4_verification_fixture import (
 class FixtureRequest:
     query: str
     source_ids: frozenset[str]
+    canonical: CanonicalFixtureAdapter | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -190,6 +192,12 @@ class RetrievalPlan:
             for source in request.source_ids
         ):
             return FixtureTerminalError(FixtureTerminalStatus.INVALID_SCOPE)
+        adapter = request.canonical
+        if adapter is not None and (
+            type(adapter) is not CanonicalFixtureAdapter
+            or request.source_ids != frozenset(adapter.scope.source_stems)
+        ):
+            return FixtureTerminalError(FixtureTerminalStatus.INVALID_SCOPE)
         try:
             retrieved = self.retriever(request)
         except FixtureControlSignal:
@@ -208,6 +216,13 @@ class RetrievalPlan:
             retrieved and initial.provenance is not ProvenanceVerdict.VERIFIED_FIXTURE
         ):
             return FixtureTerminalError(FixtureTerminalStatus.INVALID_PROVENANCE)
+        batch = None
+        if adapter is not None:
+            try:
+                batch = adapter.batch(retrieved)
+            except (TypeError, ValueError):
+                return FixtureTerminalError(FixtureTerminalStatus.INVALID_PROVENANCE)
+            retrieved = batch.fixture_rows()
         ranked = self.reranker(request, retrieved)
         if type(ranked) is not tuple or any(
             type(item) is not FixtureEvidence or any(
@@ -218,9 +233,16 @@ class RetrievalPlan:
             for item in ranked
         ):
             return FixtureTerminalError(FixtureTerminalStatus.INVALID_RERANK)
-        ranked_set = set(ranked)
-        if len(ranked_set) != len(ranked) or not ranked_set.issubset(retrieved):
-            return FixtureTerminalError(FixtureTerminalStatus.INVALID_RERANK)
+        if batch is not None:
+            try:
+                batch = batch.select(ranked)
+            except (TypeError, ValueError):
+                return FixtureTerminalError(FixtureTerminalStatus.INVALID_RERANK)
+            ranked = batch.fixture_rows()
+        else:
+            ranked_set = set(ranked)
+            if len(ranked_set) != len(ranked) or not ranked_set.issubset(retrieved):
+                return FixtureTerminalError(FixtureTerminalStatus.INVALID_RERANK)
         # An empty result can only be observed after the callback completed and
         # the explicit scope was checked. A permissive policy cannot make it enough.
         enough = self.enough(ranked) and bool(ranked)
@@ -263,7 +285,11 @@ class RetrievalPlan:
         if not enough:
             return PipelineOutcome("G", insufficient_reason, enough_evidence=False)
         draft = self.generator(request, self.context_builder(ranked), ranked)
-        verdict = self.verifier(draft, frozenset(item.evidence_id for item in ranked))
+        evidence_ids = (
+            frozenset(item.chunk_id for item in batch.carrier.items)
+            if batch is not None else frozenset(item.evidence_id for item in ranked)
+        )
+        verdict = self.verifier(draft, evidence_ids)
         if not verdict.complete_citations or verdict.semantic_assessment is not ClaimAssessment.SUPPORTED:
             return FixtureVerificationWithheld(verdict.semantic_assessment, verdict.complete_citations)
         return PipelineOutcome(

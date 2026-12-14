@@ -5,9 +5,42 @@ This module does not authorize a query, create a scope, dispatch a plan, or run 
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Literal
 
-from evaluation.round4_pipeline_fixture import FixtureEvidence, FixtureRequest
+if TYPE_CHECKING:
+    from evaluation.round4_pipeline_fixture import FixtureEvidence, FixtureRequest
 from shared.interfaces.rag import AuthorizedScope, EvidenceItem, EvidenceSet
+
+
+@dataclass(frozen=True, slots=True)
+class _CanonicalFixtureBatch:
+    """Canonical data plus only the fixture-specific section/heading metadata."""
+
+    carrier: EvidenceSet
+    labels: tuple[tuple[str, Literal["passage", "heading"]], ...]
+
+    def fixture_rows(self) -> tuple[FixtureEvidence, ...]:
+        from evaluation.round4_pipeline_fixture import FixtureEvidence
+
+        return tuple(
+            FixtureEvidence(item.chunk_id, item.source_stem, section, kind, item.text)
+            for item, (section, kind) in zip(self.carrier.items, self.labels, strict=True)
+        )
+
+    def select(self, ranked: tuple[FixtureEvidence, ...]) -> _CanonicalFixtureBatch:
+        from evaluation.round4_pipeline_fixture import FixtureEvidence
+
+        if type(ranked) is not tuple or any(type(item) is not FixtureEvidence for item in ranked):
+            raise TypeError("ranked evidence must be a tuple of FixtureEvidence")
+        lookup = {item.evidence_id: (index, item) for index, item in enumerate(self.fixture_rows())}
+        indices = []
+        for item in ranked:
+            match = lookup.get(item.evidence_id) if type(item.evidence_id) is str else None
+            if match is None or match[1] != item:
+                raise ValueError("rerank may only select unchanged retrieved fixture evidence")
+            indices.append(match[0])
+        canonical = replace(self.carrier.reorder_by(indices), stage="fixture_rerank")
+        return _CanonicalFixtureBatch(canonical, tuple(self.labels[index] for index in indices))
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,11 +60,20 @@ class CanonicalFixtureAdapter:
             raise ValueError("fixture index version must be non-empty when supplied")
 
     def request(self, query: str) -> FixtureRequest:
-        return FixtureRequest(query=query, source_ids=frozenset(self.scope.source_stems))
+        from evaluation.round4_pipeline_fixture import FixtureRequest
+
+        return FixtureRequest(query=query, source_ids=frozenset(self.scope.source_stems), canonical=self)
+
+    def batch(self, evidence: tuple[FixtureEvidence, ...]) -> _CanonicalFixtureBatch:
+        carrier = self.retrieval(evidence)
+        labels = tuple((item.section_id, item.kind) for item in evidence)
+        return _CanonicalFixtureBatch(carrier, labels)
 
     def retrieval(self, evidence: tuple[FixtureEvidence, ...]) -> EvidenceSet:
         """Map fixture identities and order to the canonical contract; no scores are invented."""
-        if not isinstance(evidence, tuple) or any(not isinstance(item, FixtureEvidence) for item in evidence):
+        from evaluation.round4_pipeline_fixture import FixtureEvidence
+
+        if type(evidence) is not tuple or any(type(item) is not FixtureEvidence for item in evidence):
             raise TypeError("fixture evidence must be a tuple of FixtureEvidence")
         allowed_sources = frozenset(self.scope.source_stems)
         if any(
@@ -61,16 +103,4 @@ class CanonicalFixtureAdapter:
         self, retrieved: tuple[FixtureEvidence, ...], ranked: tuple[FixtureEvidence, ...],
     ) -> EvidenceSet:
         """Only reorder/cut the checked canonical evidence, with no fabricated score."""
-        before = self.retrieval(retrieved)
-        if not isinstance(ranked, tuple) or any(not isinstance(item, FixtureEvidence) for item in ranked):
-            raise TypeError("ranked evidence must be a tuple of FixtureEvidence")
-
-        lookup = {item.evidence_id: (index, item) for index, item in enumerate(retrieved)}
-        indices = []
-        for item in ranked:
-            match = lookup.get(item.evidence_id) if isinstance(item.evidence_id, str) else None
-            # Fixture-only fields (heading/passage and section) must not mutate either.
-            if match is None or match[1] != item:
-                raise ValueError("rerank may only select unchanged retrieved fixture evidence")
-            indices.append(match[0])
-        return replace(before.reorder_by(indices), stage="fixture_rerank")
+        return self.batch(retrieved).select(ranked).carrier

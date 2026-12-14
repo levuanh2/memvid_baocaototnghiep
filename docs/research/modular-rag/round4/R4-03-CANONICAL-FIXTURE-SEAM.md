@@ -34,3 +34,27 @@ python -m unittest discover -s evaluation -p 'test_round4*.py' -q
 Five new synthetic checks passed; 107 tests passed in the complete Round 4
 offline suite. The existing backend CI entry point runs that same suite and
 passed locally. No held-out cases, models, providers, or production data used.
+
+## CL-R4-003 follow-up: canonical carrier on the adapted fixture path
+
+The earlier projection above was a parity check. Now an adapted request
+actually runs B/D on a canonical `EvidenceSet` after retrieval is checked.
+Reranking reorders or cuts that set. Structural policy, context building,
+generation and verification consume derived views; only section and kind are
+stored as fixture-only metadata. Exact enumerated scope stays bound to the
+request across D-to-B fallback. Empty successful retrieval may yield G;
+scope denial stays a typed error, never G.
+
+This is an **opt-in offline** path. Direct, non-adapted fixture requests stay
+as backward-compatible controls. The context contract still returns text
+only; binding citation verification to the IDs included in that text is a
+separate CL-R4-004 task. No serving/LLM, public authorization, production
+index, or benchmark claims. Scoped CL-R4-007 advisory review and
+[exact CI](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49175696460)
+passed on predecessor `5a88154a1b745fd2847accee446fd45276eeedc1`, not on this delta.
+
+118 offline tests passed on Dot cloud in an isolated network namespace,
+including B/D with both verifiers, canonical rerank order, scope binding,
+and D-to-B fallback. The default development-data aggregate CLI test was
+omitted; no development, held-out or corpus assets were needed. This delta
+needs fresh independent review.
