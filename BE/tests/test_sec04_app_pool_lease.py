@@ -45,7 +45,7 @@ from test_sec04_gunicorn_pg_joined import (  # noqa: E402
     _assert_controlled_withdrawal_trace, _controlled_withdrawal)
 
 DOCS = ["doc-a-trace", "doc-a-lock", "doc-a-pool", "doc-a-term", "doc-a-before", "doc-a-after",
-        "doc-a-fence", "doc-a-receipt", "doc-a-pooler"]
+        "doc-a-fence", "doc-a-receipt", "doc-a-pooler", "doc-a-own"]
 _PG_ENV = ("PGHOSTADDR", "PGHOST", "PGPORT", "PGDATABASE", "PGSERVICE", "PGSERVICEFILE")
 
 
@@ -79,6 +79,14 @@ def _admin(appdb, sql, **params):
     """A statement on the application's own engine (the protected pool)."""
     with appdb.get_engine().begin() as c:
         return c.execute(text(sql), params)
+
+
+def _terminate_store_backends(store):
+    with store.engine.connect() as c:
+        me = c.execute(text("SELECT pg_backend_pid()")).scalar()
+        c.execute(text("SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                       "WHERE application_name = :a AND pid <> :me"), dict(a=APP_NAME, me=me))
+    store.engine.pool.dispose()
 
 
 def _anon_backends(appdb):
@@ -211,6 +219,7 @@ def test_terminated_backend_is_replaced_before_next_grant(appdb, store):
 
 
 def test_unknown_outcome_before_server_commit_is_refused_and_unresolved(appdb, store):
+    assert store.unresolved == {}
     doc = DOCS[4]
     trace = uuid.uuid4().hex
 
@@ -225,8 +234,8 @@ def test_unknown_outcome_before_server_commit_is_refused_and_unresolved(appdb, s
     assert len(store.unresolved) == 1
     lease = next(iter(store.unresolved))
     assert store.lease_by_id(lease) is None          # this time the server did not commit
-    assert store.resolve_unresolved("inst-before") == [lease]
-    assert store.unresolved == set()
+    assert store.resolve_unresolved() == [lease]
+    assert store.unresolved == {}
     store.begin_withdrawal(doc)
     assert store.try_finalize(doc) == "finalized"
 
@@ -254,8 +263,18 @@ def test_unknown_outcome_after_server_commit_blocks_withdrawal_until_own_receipt
     store.register_worker(other, None)
     assert store.fence(other) == []
     assert store.try_finalize(doc) == "pending"
-    # Its own background receipt closes it.
-    assert store.resolve_unresolved(inst) == [lease]
+    # Neither a replaced connection nor an unreachable pool resolves it.
+    _terminate_store_backends(store)
+    held = [store.engine.connect() for _ in range(2)]
+    try:
+        assert store.resolve_unresolved() == []
+    finally:
+        for c in held:
+            c.close()
+    assert lease in store.unresolved and store.lease_by_id(lease) == "outstanding"
+    assert store.try_finalize(doc) == "pending"
+    # Its own background receipt, by its own holder, closes it.
+    assert store.resolve_unresolved() == [lease]
     assert store.lease_by_id(lease) == "ended"
     assert store.try_finalize(doc) == "finalized"
     assert store.doc_state(doc) == ("private", 2)
@@ -272,7 +291,7 @@ def test_unresolved_claim_of_dead_worker_is_closed_by_its_fence(store):
     finally:
         store.hook_after_commit = None
     lease = next(iter(store.unresolved))
-    store.unresolved.discard(lease)          # the worker died before its background receipt
+    store.unresolved.pop(lease)          # the worker died before its background receipt
     store.begin_withdrawal(doc)
     assert store.try_finalize(doc) == "pending"
     assert store.fence(inst) == [lease]
@@ -310,3 +329,61 @@ def test_no_session_level_lock_or_setting_survives_a_grant(store):
         assert settings == ("0", "0")        # SET LOCAL only: nothing leaks to the session
     finally:
         one.dispose()
+
+
+def test_unresolved_claim_is_closed_only_for_its_own_holder(store):
+    doc = DOCS[9]
+    trace = uuid.uuid4().hex
+    store.hook_after_commit = lambda conn: (_ for _ in ()).throw(ConnectionError("lost"))
+    try:
+        assert store.grant(doc, "inst-own", trace, 0) is None
+    finally:
+        store.hook_after_commit = None
+    lease = next(iter(store.unresolved))
+    assert store.unresolved[lease] == "inst-own"
+    # A forged entry under another holder does not close it.
+    store.unresolved[lease] = "inst-other"
+    assert store.resolve_unresolved() == []
+    assert store.lease_by_id(lease) == "outstanding"
+    store.unresolved[lease] = "inst-own"
+    assert store.resolve_unresolved() == [lease]
+    assert store.lease_by_id(lease) == "ended"
+
+
+def test_authenticated_work_completes_while_anonymous_budget_is_at_capacity(appdb, store):
+    """Anonymous pool held at capacity and anonymous grants queued behind it; the app's own
+    pool still runs eight concurrent write transactions to completion."""
+    _admin(appdb, "CREATE TABLE IF NOT EXISTS auth_probe (id int PRIMARY KEY, v text)")
+    held = [store.engine.connect() for _ in range(2)]
+    refused, results = [], {}
+    stop = threading.Event()
+
+    def anon():
+        while not stop.is_set():
+            refused.append(store.grant(DOCS[2], "inst-cap", uuid.uuid4().hex, 0))
+
+    def auth(i):
+        t0 = time.monotonic()
+        with appdb.session_scope() as s:
+            s.execute(text("INSERT INTO auth_probe VALUES (:i, 'ok')"), dict(i=i))
+            s.execute(text("SELECT pg_sleep(0.2)"))
+        results[i] = time.monotonic() - t0
+    anons = [threading.Thread(target=anon, daemon=True) for _ in range(4)]
+    for t in anons:
+        t.start()
+    try:
+        auths = [threading.Thread(target=auth, args=(i,)) for i in range(8)]
+        for t in auths:
+            t.start()
+        for t in auths:
+            t.join(20)
+    finally:
+        stop.set()
+        for t in anons:
+            t.join(10)
+        for c in held:
+            c.close()
+    assert sorted(results) == list(range(8)), results
+    assert max(results.values()) < 5.0, results
+    assert _admin(appdb, "SELECT count(*) FROM auth_probe WHERE v = 'ok'").scalar() == 8
+    assert refused and all(r is None for r in refused)

@@ -64,7 +64,9 @@ class SaLeaseStore:
         self.path = "app-driver"         # display only
         self._kw = engine_kwargs(url, pool_size, pool_timeout)
         self._engine = None
-        self.unresolved: set[str] = set()
+        # lease id -> holder that sent COMMIT for it. Recorded only on a refused grant, so the
+        # gate never yielded that unit: the claim is known non-yieldable.
+        self.unresolved: dict[str, str] = {}
         self.refusals: dict[str, int] = {}
         # Test hooks around the grant's commit (fault injection only).
         self.hook_before_commit = None
@@ -150,7 +152,7 @@ class SaLeaseStore:
         except Exception:
             if commit_issued:
                 # COMMIT was sent and its outcome is unknown: refuse delivery, keep the id.
-                self.unresolved.add(lease_id)
+                self.unresolved[lease_id] = holder
                 return self._refuse("unknown_commit")
             return self._refuse("db")
         finally:
@@ -173,14 +175,35 @@ class SaLeaseStore:
             return n
         return self._tx(fn)
 
-    def resolve_unresolved(self, holder):
-        """Background close of unknown-outcome grants: write `ended` for each (idempotent;
-        a grant that never committed has no row and is simply dropped)."""
+    def resolve_unresolved(self):
+        """Close unknown-outcome claims, each by its own lease id and its own holder (2g item 5).
+
+        A claim leaves `unresolved` only when the database confirms it is closed: no row (the
+        grant never committed), the holder's own `ended` receipt applied, or the row already
+        not outstanding (fenced). A timeout, an unreachable pool or a replaced connection
+        leaves it unresolved. Returns the ids closed in this call."""
         done = []
-        for lease_id in sorted(self.unresolved):
-            self.receipt(lease_id, "ended", holder)
-            done.append(lease_id)
-        self.unresolved.difference_update(done)
+        for lease_id, holder in sorted(self.unresolved.items()):
+            def fn(c, lease_id=lease_id, holder=holder):
+                row = c.execute(text("SELECT state, holder, trace, doc_id, unit FROM leases "
+                                     "WHERE lease_id = :l FOR UPDATE"), dict(l=lease_id)).first()
+                if row is None:
+                    self._event(c, "unresolved_absent", None, None, None, lease_id)
+                    return True
+                if row[0] != "outstanding":
+                    return True
+                if row[1] != holder:
+                    return False
+                c.execute(text("UPDATE leases SET state = 'ended' WHERE lease_id = :l"), dict(l=lease_id))
+                self._event(c, "ended", row[2], row[3], row[4], lease_id)
+                return True
+            try:
+                closed = self._tx(fn)
+            except (LeaseUnavailable, sa_exc.DBAPIError):
+                closed = False
+            if closed:
+                self.unresolved.pop(lease_id, None)
+                done.append(lease_id)
         return done
 
     def server_accept(self, trace, unit):
