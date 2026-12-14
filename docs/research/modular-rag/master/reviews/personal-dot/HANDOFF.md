@@ -60,3 +60,11 @@ This is a docs-only review PR; independent reviewer required before merge.
 Integration remains `900b4a998ccdad4a7a496cd9d4ef29e70496162e`; runtime baseline remains `9918580a`. Exact CI runs 49214675394, 49214652443 and 49213514809 succeeded respectively. No real benchmark, serving or production release.
 
 [#323](https://github.com/levuanh2/memvid_baocaototnghiep/pull/323#pullrequestreview-6325171273) reconciled the Claude docs snapshot; [#325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6325172039) remains blocked for zero-grace handoff proof. Benchmark NOT RUN; production NO-GO.
+
+## 14 Dec ICT — metric export, benchmark preflight, public design
+
+- [#327](https://github.com/levuanh2/memvid_baocaototnghiep/pull/327#pullrequestreview-6325425883) `b8aac991cdd01f6ca24e0b2bff94ddb8a759d33f` on `900b4a998ccdad4a7a496cd9d4ef29e70496162e`: REQUEST_CHANGES, COR-PD-003 unlabelled retrieval row silently stamped at export; reproduced with two invented runs.
+- [#328](https://github.com/levuanh2/memvid_baocaototnghiep/pull/328#pullrequestreview-6325427997) `abc2931ed338662be54e3653df6dba99e608db12` on `900b4a998ccdad4a7a496cd9d4ef29e70496162e`: APPROVE, documents-only preflight; COR-03 and run conditions still pending.
+- [#325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6325427064) `0ff1289c3e5d9d8e4933188cfea83a3b3562a98c` on `9918580a12f42c095ad89358e33b65ac34862681`: REQUEST_CHANGES, design only; SEC-PD-007 require non-reused worker incarnation and lease-specific fence.
+
+#327 static review plus local two-run data-free check (no full suite). #325/#328 static doc inspection. Integration unchanged, no benchmark or production authorization.
