@@ -1,6 +1,6 @@
 # SEC-04 · Auth-off document authorization (design proposal)
 
-Status: **PROPOSED, design only, revised for Personal Dot SEC-PD-004 and SEC-PD-005, then redesigned in 2c for owner decision Q5 (no grace window); the 2c redesign waits for Dot Business review; implementation gated by 5a.** Owner of this proposal: Claude Duet (TASK-QUEUE SEC-04, #320 at `2b968e6c`). Implementation waits for design review by Dot Business and Personal Dot. Nothing here changes a flag, a deployment or production data.
+Status: **PROPOSED, design only, revised for Personal Dot SEC-PD-004 and SEC-PD-005, then redesigned in 2c for owner decision Q5 (no grace window) and Personal Dot SEC-PD-006 (lease-based handoff); the 2c redesign waits for Dot Business review; implementation gated by 5a.** Owner of this proposal: Claude Duet (TASK-QUEUE SEC-04, #320 at `2b968e6c`). Implementation waits for design review by Dot Business and Personal Dot. Nothing here changes a flag, a deployment or production data.
 
 AS-IS: `integ/modular-rag@9918580a12f42c095ad89358e33b65ac34862681`.
 Owner decision: OD-R4-03 / D3, recorded by the owner on [#320](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#issuecomment-7678461342).
@@ -65,14 +65,22 @@ Today one store serves every principal. The chunk index is a single `INDEX_DIR/i
 
 **Owner decision (Q5, Anh, 2026-12-14).** There is no grace window. From the moment a change to private takes effect, the application must not hand any more data of that document to the transport layer, including units admitted earlier. Data handed off before that moment cannot be recalled. Any path that cannot guarantee this stays off for the anonymous principal, and a redesign goes to Dot Business for review. Production stays NO-GO. The earlier `T_admit` proposal is withdrawn.
 
-**Handoff.** The handoff is the moment application code gives bytes to the WSGI server or socket: the return of a response body iterator item, each `yield` of a stream generator, each chunk of a download. Everything after that point (WSGI server buffers, kernel, reverse proxy, CDN, client) is transport and is not recalled.
+**Handoff.** The handoff is the moment application code gives bytes to the WSGI server: the return of a response body item, each `yield` of a stream generator, each chunk of a download iterator. Everything after that point (WSGI server buffers, socket, kernel, reverse proxy, CDN, client) is transport and is not recalled.
 
-**Effective point.** A withdrawal takes effect at the commit of one catalog transaction that sets the document private and increments `visibility_revision`. Each handoff is ordered strictly before or strictly after that commit:
+**Effective point.** A withdrawal takes effect at the commit of the catalog transaction that sets the document private and increments `visibility_revision` (the *final commit* below).
 
-- *Handoff gate.* Before handing a unit off, the writer takes a **shared** lock on every public document in the unit (proposed: a Postgres advisory lock keyed by document id, `pg_advisory_lock_shared`, on a connection pinned to the response), re-reads the committed visibility under that lock, and refuses the unit if any document is no longer public. It holds the shared lock until the unit has been handed off (for a generator, until the server asks for the next item; for a single body, until the body iterator closes), then releases it.
-- *Withdrawal.* The withdrawal transaction takes the **exclusive** lock on the document first, so it waits for handoffs already in progress, then commits. A handoff that starts after the commit sees the document private and is refused.
-- *Result.* Every handoff either finished before the commit or was refused after it. No unit admitted earlier can be handed off after the commit, because admission and handoff are the same locked step.
-- *Bounded wait.* A stalled writer delays the withdrawal; it never leaks after it. Each handoff has a write timeout; on timeout the writer releases the lock and aborts the response without handing off the unit. Withdrawal therefore waits at most that timeout before it commits.
+**Publication primitive: database-time leases, not session locks** (revised for Personal Dot SEC-PD-006). A session-scoped lock is not used, because a database session can be lost while the writer process still runs, and the lock would then vanish without stopping the writer. Instead, lock validity and handoff are coupled by a lease whose expiry both sides can check without trusting each other's session:
+
+- *Lease grant.* Before each unit, the writer records its local monotonic time `t0`, then in one short transaction inserts a lease row `(lease_id, document_id, expires_at = db_now() + L)` for every public document in the unit, which succeeds only if the document is still public and not marked `withdrawing` (the document row is read `FOR SHARE`). `L` is a fixed lease length (for example 2 s).
+- *Handoff rule (fail closed).* The writer hands the unit off only if its local monotonic clock shows less than `t0 + L − m` (a safety margin `m` for clock-rate drift and scheduling). Because `t0` is taken before the grant, the writer's local deadline is always earlier than the lease's database expiry. If the grant fails, the database is unreachable, or the deadline has passed, the writer aborts the response or stream and hands off nothing. Losing the database session therefore stops publication instead of keeping it alive.
+- *Release.* After the handoff the writer deletes its lease rows. If it cannot (crash, cancellation, lost session), the rows simply expire.
+- *Withdrawal.* (1) Mark the document `withdrawing` and commit: from now on no new lease is granted. (2) Wait until no unexpired lease row for the document remains, by database time (released or `expires_at < db_now()`). (3) Final commit: set private and increment `visibility_revision`. Any lease granted before step 1 has expired or been released before step 3, and every writer holding one has passed its local deadline by then, so no unit is handed off after the final commit.
+
+**Two different bounds, kept separate.**
+- *Writer timeout* is local: a writer stops trying to hand off a unit once it passes `t0 + L − m`. It limits one writer, nothing else.
+- *Withdrawal bound* is end to end and does not depend on writer behavior: because step 1 blocks new grants, step 2 waits at most `L` past the last grant made before step 1, so the final commit happens within `L` plus the time of the two transactions, for any number of writers, crashed or not. If the database is unavailable, withdrawal does not report done, and every anonymous writer fails closed because it cannot get a lease.
+
+**Assumptions to verify, not assumed true.** The writer host's monotonic clock does not run more than `m / L` slower than the database clock over one lease (monotonic clocks drift by parts per million; `m` is chosen well above that). The handoff happens in the same thread right after the deadline check, with no awaitable or blocking call in between. Any egress that cannot hold to this is off for the anonymous principal.
 
 **Paths that cannot meet this today, so stay off for the anonymous principal:**
 
@@ -81,13 +89,13 @@ Today one store serves every principal. The chunk index is a single `INDEX_DIR/i
 | `/api/documents/<id>/file` (L3947-L3965) | Returns a storage signed URL valid 60–3600 s; the URL keeps working after withdrawal, outside any application handoff | the app streams the file itself through the handoff gate, or the path stays off |
 | Memory Tree path | No public-only tree (2a) | a public-only tree exists |
 | Any response sent through `wsgi.file_wrapper` / `sendfile` | The server writes the file without returning to application code per chunk | replaced by a chunked iterator through the gate |
-| Any deployment whose database cannot provide shared/exclusive locks across workers (for example a local SQLite-only setup) | The ordering above needs a cross-process lock | Postgres (or an equivalent lock service) is in place |
+| Any deployment without a shared database that every worker reaches (for example a local SQLite-only setup) | Leases must be visible to every writer and to withdrawal | Postgres (or an equivalent) is in place |
 
 **What is not guaranteed.** Bytes handed off before the commit are not recalled. No cross-store atomicity is assumed: the gate re-reads the catalog, so a stale index, cache entry or job result cannot be handed off after the commit even if its store still holds it.
 
-**Costs to review.** One lock round trip per unit, one pinned connection per open anonymous stream, and withdrawal latency up to the handoff timeout. Dot Business to review whether these fit the deployment.
+**Costs to review.** One short write transaction per unit (lease insert and delete), a lease table that needs index and cleanup, and withdrawal latency up to `L` plus two transactions. Dot Business to review whether these fit the deployment.
 
-**Tests (synthetic, in-process, controlled boundaries).** A real local Postgres (or a fake lock service with the same shared/exclusive semantics) and a fake transport with hooks: withdrawal committed before a handoff → refused at each egress point (response, stream batch, chunked download, job/status result, cache hit, resume); withdrawal requested during a handoff → waits, the unit finishes, the next unit is refused; two workers writing while a third withdraws → no unit of the document handed off after the commit; writer stalls past its timeout → aborted, nothing handed off, lock released; each "stays off" path above → refused for the anonymous principal. No real network, model or data.
+**Tests (affirmative, with the real primitive).** Run against a real local Postgres and the real WSGI adapter (Werkzeug test server and a Gunicorn worker), with hooks only to place events, never a fake lock: withdrawal finalized before a grant → refused at each egress point (response, stream batch, chunked download, job/status result, cache hit, resume); withdrawal started during a stream → the in-flight unit finishes only if its lease is valid, the next grant is refused, the final commit waits for the lease; database session killed mid-stream (`pg_terminate_backend`) → the writer hands off nothing more and withdrawal completes after expiry; writer cancelled or killed → lease expires, withdrawal completes within the bound; several writers in two worker processes → no unit of the document handed off after the final commit (checked by timestamps recorded at the WSGI boundary against the commit time from the database); writer stalls past its local deadline → aborted, nothing handed off. These checks need an independent reviewer to run them. No real network, model or data.
 
 ## 2d. Readiness criteria for any public release
 
@@ -109,7 +117,7 @@ Public release stays gated until each of these has an affirmative test at the ex
 | S4 | `AuthorizedScope.allows` checks membership for every shape; `build_query_scope` never returns an unlisted public `all_sources` | scope built from an empty registry allows nothing |
 | S5 | `check_state_scope` / `evidence_scope_violations` enforce for the anonymous scope; missing scope fails closed when the route is the HTTP surface (unit-test callers that pass no scope keep an explicit test-only builder) | the contract checks in `test_sec04_public_authz_contract.py` turn from strict xfail to pass |
 | S6a | Public-only catalog, chunk index and keyword index identities; producer inventory test; Memory Tree off for anonymous | inventory test fails if a new anonymous producer is not mapped; private row unreadable through public identities |
-| S6b | `visibility_revision` in the catalog; stores report their build revision; results, checkpoints and job results carry it; handoff gate (shared lock + re-read) at every egress point; withdrawal takes the exclusive lock, then commits; listed paths off for anonymous | mismatch gives `PUBLIC_REVISION_MISMATCH` safe miss; the controlled-boundary tests in 2c |
+| S6b | `visibility_revision` in the catalog; stores report their build revision; results, checkpoints and job results carry it; database-time lease per unit at every egress point with the fail-closed handoff rule; three-step withdrawal (mark, drain leases, final commit); listed paths off for anonymous | mismatch gives `PUBLIC_REVISION_MISMATCH` safe miss; the controlled-boundary tests in 2c |
 | S6c | Public cache namespace keyed on the revision (hand-off to SEC-03) | older-revision cache entry is a miss |
 | S7 | Evaluation runners take an isolated corpus and explicit scope | manifest records the scope digest |
 
@@ -139,7 +147,9 @@ Owner answers above were given to Claude Duet in the Claude Duet chat on 2026-12
 From Personal Dot's design approval of `d9021f78` (advisory), updated for owner decision Q5, before any implementation step goes active:
 
 - Dot Business has reviewed the no-grace redesign in 2c (owner Q5), including its costs and the paths kept off for the anonymous principal.
-- The visibility check and the handoff are one locked step; no unit is handed off on an earlier check.
+- Handoff happens only under a valid lease, checked against the writer's local deadline right before the handoff; lost database authority means no handoff.
+- The withdrawal bound is shown end to end (any number of writers, crashed writers, lost sessions), separately from the per-writer timeout.
+- The affirmative checks in 2c run with the real lease table and WSGI adapter and are run by an independent reviewer.
 - Unavailable, older or mismatched revisions are denied.
 - Stalled writers and multi-worker writers, and every egress point (job, cache, resume, stream, download), are tested against the stated boundary before public activation.
 - Any path that cannot meet the boundary fails closed.
