@@ -1,6 +1,6 @@
 # SEC-04 · Auth-off document authorization (design proposal)
 
-Status: **PROPOSED, design only, revised for Personal Dot SEC-PD-004 and SEC-PD-005, then redesigned in 2c for owner decision Q5 (no grace window) and Personal Dot SEC-PD-006 (lease-based handoff, then release receipts at the outermost boundary and fencing instead of a clock deadline); the 2c redesign waits for Dot Business review; implementation gated by 5a.** Owner of this proposal: Claude Duet (TASK-QUEUE SEC-04, #320 at `2b968e6c`). Implementation waits for design review by Dot Business and Personal Dot. Nothing here changes a flag, a deployment or production data.
+Status: **PROPOSED, design only, revised for Personal Dot SEC-PD-004 and SEC-PD-005, then redesigned in 2c for owner decision Q5 (no grace window) and Personal Dot SEC-PD-006 (lease-based handoff, then release receipts at the outermost boundary and fencing instead of a clock deadline, then completion vs cancellation, owned boundaries and isolated fixture evidence for Dot Business at `0ff1289c`, see 2e); the 2c redesign waits for Dot Business review; implementation gated by 5a.** Owner of this proposal: Claude Duet (TASK-QUEUE SEC-04, #320 at `2b968e6c`). Implementation waits for design review by Dot Business and Personal Dot. Nothing here changes a flag, a deployment or production data.
 
 AS-IS: `integ/modular-rag@9918580a12f42c095ad89358e33b65ac34862681`.
 Owner decision: OD-R4-03 / D3, recorded by the owner on [#320](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#issuecomment-7678461342).
@@ -71,10 +71,13 @@ Today one store serves every principal. The chunk index is a single `INDEX_DIR/i
 
 **Publication primitive: leases with release receipts at the boundary** (revised again for Personal Dot SEC-PD-006 at `4473be99`). The `4473be99` version relied on a deadline checked in application code before the handoff. That check is not enforced at the WSGI acceptance boundary: a thread can be descheduled for any length of time between the check and the handoff, so a clock margin does not prove that no unit is handed off after the final commit. This version does not rely on that check for correctness. It orders every handoff before the final commit by a receipt that can only be written after the handoff has happened:
 
-- *Lease grant.* Before each unit, the gate inserts in one short transaction a lease row `(lease_id, document_id, holder = host + worker pid + boot id, granted_at = db_now())` for every public document in the unit. The insert succeeds only if the document is still public and not marked `withdrawing` (the document row is read `FOR SHARE`). If the grant fails or the database is unreachable, the gate aborts the response or stream and hands off nothing.
+- *Lease grant.* Before each unit, the gate inserts in one short transaction a lease row `(lease_id, document_id, holder = the worker's random instance id, granted_at = db_now())` for every public document in the unit. The insert succeeds only if the document is still public and not marked `withdrawing` (the document row is read `FOR SHARE`). If the grant fails or the database is unreachable, the gate aborts the response or stream and hands off nothing.
 - *Handoff.* The gate yields the unit to the WSGI server. The gate is a wrapper iterable at the outermost layer, so this `yield` (or the return of the body item) is the handoff itself.
-- *Release receipt.* The gate writes the receipt (deletes the lease row) only when the server resumes it after the handoff: on the server's next `next()` call, or in the wrapper's `close()`, which the WSGI server calls after it has taken every item. Code after a `yield` cannot run before the server has taken the yielded item, so a receipt implies that unit's handoff already happened. If the receipt cannot be written (database lost, cancellation), the gate aborts the stream and hands off nothing more. The unreleased lease then waits for fencing.
-- *Fencing.* A holder is fenced when its worker process is confirmed gone: the process supervisor (Gunicorn master or the host's process manager) reports the pid with that boot id terminated, and the fence is recorded in the database. A dead process hands off nothing more. Fencing is what lets withdrawal finish when a writer crashed, hung or lost its database session.
+- *Receipts: clean completion and cancellation are different* (revised for Dot Business at `0ff1289c`). A lease leaves `outstanding` in exactly two ways, each written by the gate itself:
+  - `acked`: the server resumed the gate's iterator (its next `next()` call) after the unit was yielded. On a supported adapter (below) the server writes each item before it asks for the next one, so `acked` means that unit was taken.
+  - `ended`: the gate's own generator has been finalized (by the server's `close()`, by an exception thrown in, or by a refused grant) in the same thread that iterated it. A finalized generator cannot yield again, so `ended` proves the response can never hand off another unit. It does **not** prove that the last yielded unit was taken; that unit was handed off before the receipt or not at all, which is all the final commit needs.
+  - Anything else leaves the lease `outstanding` until a trusted fence: `close()` from another thread, finalization the gate cannot observe in the iterating thread, a receipt write that fails, a worker that hangs or dies. `close()` alone is never read as "all items were taken".
+- *Fencing* (revised for Dot Business at `0ff1289c`). Each worker gets a random instance id when it starts (not a pid, which can be reused). A holder is fenced only by the supervisor that spawned that exact instance and has reaped it (its exit status is collected). An unknown instance id, a worker that is still running, or any doubt about which process held the lease is not a fence, and the withdrawal stays pending. A dead process hands off nothing more.
 - *Withdrawal.* (1) Mark the document `withdrawing` and commit: from now on no new lease is granted. (2) Wait until every lease for the document has a receipt or a recorded fence. (3) Final commit: set private and increment `visibility_revision`. Every unit was handed off before its receipt or before its holder died, so before step 3; the next unit needs a new lease, which step 1 refuses. No unit is handed off after the final commit, without any assumption about clocks or scheduling.
 
 **What each failure does, kept apart.**
@@ -84,7 +87,23 @@ Today one store serves every principal. The chunk index is a single `INDEX_DIR/i
 
 **Withdrawal latency is a deployment requirement, not a proved bound.** In the normal case withdrawal finishes once in-flight units are released (one unit's duration). With a hung writer it finishes when the supervisor fences it, which depends on the supervisor's own timeout (for example Gunicorn's worker timeout) and on the database being reachable. Those are deployment properties to configure and test, not something this design proves. The earlier claim of a hard bound of `L` plus two transactions is withdrawn. A lease age can still trigger the fencing request (`db_now() − granted_at > L`), but it only affects when fencing is asked for, never correctness.
 
-**Requirements on the deployment, to check before enabling any anonymous path.** The gate is the outermost WSGI layer. Every worker reaches the same database. The process supervisor can confirm a worker's termination by pid and boot id and record it. If any of these does not hold for a path, that path stays off for the anonymous principal.
+**Boundaries the gate owns, and everything else off for the anonymous principal** (revised for Dot Business at `0ff1289c`).
+
+| Mechanism | Status for the anonymous surface |
+|---|---|
+| Ordinary iterable body (list of units) through the gate | Supported on a supported adapter |
+| Streamed generator body through the gate | Supported on a supported adapter |
+| Adapter: stdlib `wsgiref` (threaded) | Demonstrated in 2e (reference server for the evidence, not a deployment target) |
+| Adapter: Werkzeug dev server (threaded) | Demonstrated in 2e where Werkzeug is installed (CI); counts only once those cases pass at the exact head |
+| Adapter: Gunicorn (any worker type) | **Unsupported, off** until it is demonstrated the same way |
+| WSGI `write()` callable returned by `start_response` | **Off**: the gate's `write()` refuses |
+| `wsgi.file_wrapper`, `sendfile`, any server-managed file output | **Off**: the gate removes `wsgi.file_wrapper` from the environ |
+| Redirects (3xx) and any `Location` header, signed URLs, other capability URLs | **Off**: the gate refuses the response with 403 and no document data |
+| A body item that is not a gated unit | **Off**: the gate ends the response; nothing of it is handed off |
+| Middleware or a proxy layer that buffers outside the gate | **Off**: startup check refuses the anonymous surface |
+| Any route serving document data to anonymous without the gate | **Off** (S6a producer inventory) |
+
+**Requirements on the deployment, to check before enabling any anonymous path.** The gate is the outermost WSGI layer. Every worker reaches the same database. The process supervisor can confirm a worker's termination by its unique instance id, from its own reaping of that process, and record it. If any of these does not hold for a path, that path stays off for the anonymous principal.
 
 **Paths that cannot meet this today, so stay off for the anonymous principal:**
 
@@ -118,6 +137,27 @@ Public release stays gated until each of these has an affirmative test at the ex
 - Withdrawal: the controlled-boundary tests in section 2c pass for every egress point: no unit of a withdrawn document is handed off after the withdrawal commit, across workers and stalled writers, and every path listed as staying off is refused for the anonymous principal.
 - Mismatch: a store reporting an older or missing revision gives a safe miss, never a widened or stale answer.
 - The contract checks in `test_sec04_public_authz_contract.py` pass with no strict xfail left for SEC-04.
+
+## 2e. Isolated fixture evidence (synthetic, for Dot Business at `0ff1289c`)
+
+`BE/tests/_sec04_publication_fixture.py` is a test-only model of 2c (stdlib only): an outermost gate, a lease store, a supervisor and a recording wrapper on the server's socket file. `BE/tests/test_sec04_publication_fixture.py` runs it against real loopback servers with invented payloads. Nothing here is product runtime, nothing is enabled, and no hostile reproduction is attempted.
+
+**How order is established.** One SQLite file holds the document state, the leases and one event log. Every write runs in `BEGIN IMMEDIATE`, so the log's `seq` follows commit order. The server-side `server_accept` event is committed inside the server's own write call, after the bytes were written to its socket file, so `server_accept.seq < finalized.seq` implies the write happened before the final commit. No two clocks are compared.
+
+| Test | Shows |
+|---|---|
+| `test_ordinary_response_is_accepted_then_acked_before_finalize` | accept < `acked` < final commit; after the commit a new request gets 403 and no data |
+| `test_stream_withdrawal_mid_stream_refuses_next_grant` | finalize is `pending` while unit 1 is granted; unit 1 is taken, unit 2's grant is refused, no accept after the commit |
+| `test_withdrawal_stays_pending_while_grant_outstanding` | a pause between grant and `yield` keeps finalize `pending` for as long as it lasts |
+| `test_client_disconnect_closes_iterator_and_ends_lease` | a client reset makes the server close the iterator: `ended`, then finalize succeeds |
+| `test_explicit_early_close_ends_lease_in_iterating_thread` | early `close()` gives `ended`, and the closed gate cannot yield again |
+| `test_close_from_another_thread_leaves_grant_outstanding` | a cross-thread `close()` is not a receipt; finalize stays `pending` |
+| `test_unmediated_paths_are_refused` (4 cases) | `write()` callable, redirect with `Location`, `wsgi.file_wrapper`, raw bytes: 403, no data, no lease |
+| `test_killed_worker_blocks_finalize_until_trusted_fence` | `SIGKILL`ed child worker: pending while alive, pending for an unknown instance id, finalized only after the supervisor reaps that instance and fences it |
+
+The server cases run on `wsgiref` and Werkzeug (Werkzeug is skipped where it is not installed). Local result: 11 passed, 4 Werkzeug cases skipped, 8 repeated runs stable. Negative controls, each restored afterwards: finalizing with outstanding leases fails 4 tests; acking before the handoff fails 7; treating a cross-thread close as `ended` fails 1; fencing without reaping fails 1.
+
+**Limits.** SQLite stands in for Postgres (its database-wide write lock is stronger than `FOR SHARE`), so Postgres behavior, `pg_terminate_backend` and multi-host fencing are not shown. Gunicorn is not shown and stays off. The killed-worker case uses `wsgiref` in a child process. This is evidence for the design's ordering rules on these adapters, not for any deployment.
 
 ## 3. Proposed changes, in reviewable steps
 
@@ -162,7 +202,8 @@ From Personal Dot's design approval of `d9021f78` (advisory), updated for owner 
 - Every handoff happens under a lease granted by the outermost-layer gate; the final commit waits for a release receipt (written only after the server takes the unit) or a recorded fence for every lease. No clock deadline is relied on for correctness.
 - A failed grant hands off nothing; a lost database during a held lease aborts the stream and delays withdrawal. The two are tested separately.
 - Withdrawal latency, clock continuity and supervisor timeouts are deployment requirements, checked per deployment, not claimed as a proved bound.
-- The affirmative checks in 2c run locally with the real lease table, the real WSGI adapters and controlled timing, and are run by an independent reviewer.
+- The affirmative checks in 2c run locally with the real lease table, the real WSGI adapters and controlled timing, and are run by an independent reviewer. The synthetic fixture in 2e is a first step, not a substitute.
+- Only the mechanisms marked supported in 2c are used for anonymous delivery; every other mechanism stays off.
 - Unavailable, older or mismatched revisions are denied.
 - Stalled writers and multi-worker writers, and every egress point (job, cache, resume, stream, download), are tested against the stated boundary before public activation.
 - Any path that cannot meet the boundary fails closed.
