@@ -7,7 +7,9 @@ the flag is off, and `cache_scope or "public"` wherever a value may be missing
 `_make_query_cache_key`, `_cache_key_is_current`). Separation is by value, not by type.
 This module models the typed replacement so its contracts can be tested in isolation:
 
-- `CacheScope` has exactly three kinds: `legacy_open` (flag off, single-tenant dev),
+- `CacheScope` has exactly three kinds: `legacy_open` (an isolated single-tenant
+  compatibility profile, chosen only by an explicit deployment profile, never by auth
+  being off, and never for a public request),
   `public` (the SEC-04 trusted public registry, carrying its authoritative revision) and
   `account` (one verified user id). There is no default and no fallback: a missing or
   unknown scope builds no key, so nothing is read, written or coalesced.
@@ -16,9 +18,14 @@ This module models the typed replacement so its contracts can be tested in isola
 - A schema version in the tag makes the move from the string scheme a versioned
   transition: every key of the old scheme is unreachable from the new one, with no
   migration of any stored entry.
-- A public entry records the identity of its evidence, `(doc_id, visibility_revision)`
-  per document, and a hit is served only while every one of them is still public at
-  that revision. A hit is a delivery, so under SEC-04 it still needs a lease per unit.
+- An answer carries an immutable, server-owned `EvidenceSnapshot` captured at retrieval:
+  `(doc_id, visibility_revision, content_hash)` per document and the registry revision.
+  The cache compares it with the registry and never replaces it with current revisions,
+  so an answer generated before a registry change cannot be stored as if it came from
+  the new revision. A missing, empty or incomplete snapshot is unverified.
+- A bucket partitions reuse and never authorizes: every hit still runs the caller's
+  own authorization over the snapshot. Eligibility is not delivery: under SEC-04 a hit
+  or a follower's result still needs a lease per unit.
 - Job owners are typed principals. A public (anonymous) principal has no identity, so
   two of them are never the same owner; a public job is reachable only through a
   capability bound when it is created.
@@ -74,6 +81,30 @@ class CacheScope:
         return cls("account", user_id)
 
 
+PROFILES = ("enforced", "single_tenant_legacy")
+
+
+def select_scope(*, profile, user_id=None, public_request=False, registry_revision=None):
+    """Choose the request's scope from an EXPLICIT deployment profile, never from the auth
+    flag. `single_tenant_legacy` is an isolated compatibility profile that has to be
+    selected on purpose; auth being off selects nothing (OD-R4-03). A public (anonymous)
+    request never gets `legacy_open`: it gets the trusted public scope at the registry's
+    revision, under the enforced profile only, or no scope at all."""
+    if profile not in PROFILES:
+        raise ScopeError("no explicit deployment profile")
+    if public_request:
+        if profile != "enforced":
+            raise ScopeError("a public request is never served from the legacy profile")
+        if type(registry_revision) is not int:
+            raise ScopeError("no authoritative registry revision")
+        return CacheScope.public(registry_revision)
+    if profile == "single_tenant_legacy":
+        return CacheScope.legacy_open()
+    if not isinstance(user_id, str) or not user_id.strip():
+        raise ScopeError("enforced profile needs a verified user id")
+    return CacheScope.account(user_id)
+
+
 def scope_tag(scope) -> str:
     """Injective encoding: `v2 \\x1f kind \\x1f <len>:<value>`. Raises on anything that is
     not a `CacheScope`, so a missing scope can never become a shared one."""
@@ -117,58 +148,97 @@ def single_flight_key(scope, question, sources, **kw) -> str:
     return f"sf:{bucket_id(scope, sources, **kw)}:{hashlib.sha256(question.encode()).hexdigest()[:16]}"
 
 
+_SNAPSHOT_TOKEN = object()
+
+
+@dataclass(frozen=True)
+class EvidenceSnapshot:
+    """Immutable, server-owned identity of the evidence one answer was generated from:
+    `(doc_id, visibility_revision, content_hash)` per document, captured when retrieval
+    read it. Built only by `Registry.snapshot`; never re-sampled when the answer is stored."""
+    items: tuple
+    complete: bool
+    registry_revision: int
+    _token: object = None
+
+    def __post_init__(self):
+        if self._token is not _SNAPSHOT_TOKEN:
+            raise ScopeError("evidence snapshots are built by the server only")
+
+    @property
+    def doc_ids(self):
+        return tuple(d for d, _, _ in self.items)
+
+
 class Registry:
-    """Fake SEC-04 public registry: per-document state and visibility revision, plus the
-    registry's own authoritative revision, which moves on every visibility change."""
+    """Fake SEC-04 public registry: per-document state, visibility revision and content
+    hash, plus the registry's authoritative revision, which moves on every change."""
 
     def __init__(self):
-        self.docs: dict[str, tuple[str, int]] = {}
+        self.docs: dict[str, tuple[str, int, str]] = {}
         self.revision = 1
 
-    def publish(self, doc_id):
-        st, rev = self.docs.get(doc_id, ("private", 0))
-        self.docs[doc_id] = ("public", rev + 1)
+    def publish(self, doc_id, content="v1"):
+        _, rev, _ = self.docs.get(doc_id, ("private", 0, ""))
+        self.docs[doc_id] = ("public", rev + 1, hashlib.sha256(content.encode()).hexdigest()[:12])
         self.revision += 1
 
     def withdraw(self, doc_id):
-        _, rev = self.docs[doc_id]
-        self.docs[doc_id] = ("private", rev + 1)
+        _, rev, h = self.docs[doc_id]
+        self.docs[doc_id] = ("private", rev + 1, h)
         self.revision += 1
 
-    def evidence(self, doc_ids):
-        return tuple(sorted((d, self.docs[d][1]) for d in doc_ids))
+    def snapshot(self, doc_ids, complete=True):
+        """Taken at retrieval time, from what retrieval actually read."""
+        items = tuple(sorted((d, self.docs[d][1], self.docs[d][2]) for d in doc_ids if d in self.docs))
+        return EvidenceSnapshot(items, bool(complete) and len(items) == len(set(doc_ids)),
+                                self.revision, _token=_SNAPSHOT_TOKEN)
 
-    def still_public(self, evidence) -> bool:
-        return all(self.docs.get(d) == ("public", rev) for d, rev in evidence)
+    def matches(self, snap) -> bool:
+        """The snapshot is verified only if it is a server snapshot, complete, non-empty, and
+        every document is public now at exactly the captured revision and content."""
+        if not isinstance(snap, EvidenceSnapshot) or not snap.complete or not snap.items:
+            return False
+        return all(self.docs.get(d) == ("public", rev, h) for d, rev, h in snap.items)
 
 
 @dataclass
 class Entry:
     answer: str
     scope_tag: str
-    evidence: tuple = ()          # public entries: ((doc_id, visibility_revision), ...)
+    snapshot: EvidenceSnapshot
 
 
 class TypedCache:
+    """A bucket partitions reuse; it never authorizes. Every hit, in every kind, is checked
+    by the caller's own authorization over the entry's evidence, and a public hit also
+    needs a verified snapshot. A hit is still a delivery: under SEC-04 it needs a lease per
+    unit, which this cache does not grant."""
+
     def __init__(self, registry: Registry):
         self.registry = registry
         self.store: dict[str, Entry] = {}
 
-    def put(self, scope, key_parts, answer, doc_ids=()):
+    def put(self, scope, key_parts, answer, snapshot):
+        if not isinstance(snapshot, EvidenceSnapshot):
+            return None                           # no snapshot: unverified, not evidence-free
+        if scope.kind == "public" and (str(snapshot.registry_revision) != scope.value
+                                       or not self.registry.matches(snapshot)):
+            return None                           # compared, never relabelled with current revisions
         key = bucket_id(scope, **key_parts)
-        ev = self.registry.evidence(doc_ids) if scope.kind == "public" else ()
-        if scope.kind == "public" and not self.registry.still_public(ev):
-            return None                           # never store non-public evidence publicly
-        self.store[key] = Entry(answer, scope_tag(scope), ev)
+        self.store[key] = Entry(answer, scope_tag(scope), snapshot)
         return key
 
-    def get(self, scope, key_parts):
-        key = bucket_id(scope, **key_parts)
-        e = self.store.get(key)
+    def get(self, scope, key_parts, authorize):
+        if not callable(authorize):
+            return None                           # no authorization decision: no hit
+        e = self.store.get(bucket_id(scope, **key_parts))
         if e is None or e.scope_tag != scope_tag(scope):
             return None
-        if scope.kind == "public" and not self.registry.still_public(e.evidence):
-            return None                           # evidence identity changed: a miss
+        if scope.kind == "public" and not self.registry.matches(e.snapshot):
+            return None                           # evidence identity changed or unverified
+        if not e.snapshot.complete or not authorize(e.snapshot.doc_ids):
+            return None
         return e.answer
 
 

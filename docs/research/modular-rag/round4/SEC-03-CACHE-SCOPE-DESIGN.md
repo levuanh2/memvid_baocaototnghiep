@@ -1,6 +1,6 @@
 # SEC-03 Typed cache scope: design and isolated fixture
 
-Status: **PROPOSED, design only, with an isolated synthetic fixture.** Owner of this proposal: Claude Duet (TASK-QUEUE SEC-03, Master SPEC #320). It follows the SEC-04 identity design in Draft #325. Dot Business reviewed SEC-04 §2g at `679515b5` and asked for SEC-03 to proceed as a separate lane: a cache-scope design plus an isolated fixture, with typed principals and no anonymous enablement. This PR changes no runtime code, no flag, no deployment, no cache entry and no production data. Anonymous delivery stays off. Production is NO-GO.
+Status: **PROPOSED, design only, with an isolated synthetic fixture.** Owner of this proposal: Claude Duet (TASK-QUEUE SEC-03, Master SPEC #320). It follows the SEC-04 identity design in Draft #325. Revised after review at `fcdac246` (Personal Dot SEC-PD-009, Dot Business 7703268451): immutable generation evidence snapshot, explicit legacy profile, unverified evidence, bucket is not authorization. Dot Business reviewed SEC-04 §2g at `679515b5` and asked for SEC-03 to proceed as a separate lane: a cache-scope design plus an isolated fixture, with typed principals and no anonymous enablement. This PR changes no runtime code, no flag, no deployment, no cache entry and no production data. Anonymous delivery stays off. Production is NO-GO.
 
 Code references are to `integ/modular-rag` at `3d8e1b7ea7d2422350ac218ca1142865387badd6`.
 
@@ -33,7 +33,7 @@ The rows that are owned are protected elsewhere: `AuthorizedScope.from_authorize
 ## 2. Design
 
 1. **A typed scope with three closed kinds.**
-   - `legacy_open`: flag off, single tenant.
+   - `legacy_open`: an isolated single-tenant compatibility profile. It is selected only by an explicit deployment profile (`single_tenant_legacy`), never by auth being off. Auth off selects nothing: with no explicit profile there is no scope and nothing is cached. A public (anonymous) request never gets `legacy_open`, under any profile (OD-R4-03); it gets `public(registry_revision)` under the enforced profile or is refused. No other kind can reach the legacy bucket.
    - `public(registry_revision)`: SEC-04's trusted public registry, carrying its authoritative revision.
    - `account(user_id)`: one verified user.
 
@@ -41,7 +41,11 @@ The rows that are owned are protected elsewhere: `AuthorizedScope.from_authorize
 2. **An injective tag.** `v2 \x1f kind \x1f <byte length>:<value>`. The kind is part of the tag and the value is length-prefixed, so no account id can encode to another kind's tag, whatever it contains.
 3. **Versioned transition by storage namespace.** Typed keys live under their own key namespace (for example `…:sc2:` and `…:ret2:` next to today's `…:sc:` and `…:ret:`), not only a new hash input. Old entries are never migrated or rewritten. They stop being reachable and expire by their TTL. The epoch state gets its own field names under the new namespace.
 4. **The public scope moves with the registry.** The public tag carries the registry's authoritative revision (SEC-04 §2b). Every publish or withdrawal moves it, so the live public scope never finds an entry made before the change.
-5. **Evidence identity on public entries.** A public entry stores `(doc_id, visibility_revision)` for each document its answer used. It is stored only if all are public at write time, and served only if all are still public at those exact revisions. Under SEC-04, a hit is a delivery, so it still needs a lease per unit at hit time (CL-ASC-004).
+5. **An immutable generation evidence snapshot.** When retrieval reads evidence, the server captures an `EvidenceSnapshot`: `(doc_id, visibility_revision, content_hash)` for every document read, the registry revision it was read under, and whether the capture is complete. It is built by the server only, never from request input, and never changed afterwards. On publication to the cache the snapshot is **compared, not replaced**: a public entry is stored only if the snapshot was taken under the same registry revision as the target scope and every document is still public at exactly the captured revision and content. Current revisions are never sampled to relabel an answer. So an answer generated before a withdrawal, a re-publication, a content change or any other registry revision change cannot be stored as if it came from the new revision. It is served only if the same comparison still holds at hit time.
+
+   A missing, empty or incomplete snapshot is **unverified**. It is not proof of an evidence-free answer, and it is never stored or served under the public scope.
+9. **A bucket partitions reuse; it does not authorize.** The bucket, the tag and single-flight only decide which entries can be reused together. Every hit, in every kind, still runs the caller's own document authorization over the entry's snapshot, and a hit with no authorization decision is a miss. A public hit also needs the snapshot comparison above.
+10. **Cache or follower eligibility does not replace the SEC-04 delivery lease.** An entry that passes items 5 and 9, and a single-flight follower that receives a leader's result, are only eligible. Sending any of it to a client is a delivery under SEC-04 and needs a lease per unit at that time (CL-ASC-004, Q5). This PR implements no lease at hit time.
 6. **Single-flight uses the typed bucket.** Leaders and followers coalesce only under the same typed key. A follower never takes a result across kinds, accounts or registry revisions.
 7. **Typed job owners.** An account principal owns by verified user id. A public principal has no identity, so two of them are never the same owner, and a public job is reached only through a capability minted at creation (stored as an HMAC). HITL and resume stay off for anonymous callers until CL-ASC-005 is designed.
 8. **Conversation scope.** Conversation hashes take the typed scope too. A public principal keeps no conversation state.
@@ -57,7 +61,7 @@ The rows that are owned are protected elsewhere: `AuthorizedScope.from_authorize
 - the flag-off scope and an anonymous scope that reused `"public"` give the same `_bucket_id`;
 - the cache layer accepts the raw id `"public"`, while `AuthorizedScope` rejects it.
 
-**Typed contracts** (25 cases, plain Python):
+**Typed contracts** (36 cases, plain Python):
 - tags are injective over adversarial ids: `"public"` and its case and space variants, the route's no-user sentinel, separators, an id that spells a typed tag, digit ids, and combining characters;
 - kinds never share a tag, even when values match (`account("7")` vs `public(7)`);
 - a missing or untyped scope raises and builds no key, and malformed scopes are rejected;
@@ -66,6 +70,11 @@ The rows that are owned are protected elsewhere: `AuthorizedScope.from_authorize
 - the public bucket moves with the registry revision;
 - single-flight never coalesces across scopes;
 - a public hit needs the same evidence identity: withdrawal, and re-publishing after it, both turn the old entry into a miss, even for a caller holding the old revision;
+- an unchanged snapshot is admitted and stored exactly as captured, not re-sampled;
+- an answer generated before a registry change is refused under the new revision, for three changes: withdraw then re-publish, a content change, and an unrelated publication that only moves the registry revision;
+- a missing, incomplete or empty snapshot is unverified and never stored publicly, and a snapshot cannot be built outside the server;
+- a bucket hit does not authorize: a caller who lost access to the evidence misses, and a hit with no authorization decision misses in every kind;
+- auth off never selects `legacy_open` for a public request, under any profile, and `legacy_open` comes only from the explicit single-tenant profile and is reachable from no other kind;
 - non-public evidence is never stored publicly;
 - account and legacy entries are never served to the public scope or to another account;
 - job owners are typed: anonymous principals never share ownership, and a public job needs its capability.
@@ -80,10 +89,19 @@ The rows that are owned are protected elsewhere: `AuthorizedScope.from_authorize
 | no evidence check on hit | 1 |
 | anonymous principals share ownership | 1 |
 | public scope without a revision | 3 |
+| put re-samples current revisions instead of keeping the snapshot | 1 |
+| put skips the registry-revision match | 1 |
+| missing snapshot treated as an evidence-free answer | 2 |
+| incomplete snapshot accepted | 1 |
+| bucket hit treated as authorization | 1 |
+| no profile (auth off) falls back to `legacy_open` | 2 |
+| public request under the legacy profile gets `legacy_open` | 1 |
+| snapshot can be built from outside the server | 1 |
 
 ## 4. Not claimed, and next steps
 
 - No production exposure is claimed. No real data or real cache is used, and no fixture collision is used as evidence of one.
 - No runtime change and no cache migration. Moving the app to typed scopes is a later, separate PR for Dot Business to plan. It touches `llm_cache`, `main.py` and `query_graph.py` together, and it needs the SEC-04 registry revision to exist first.
 - The characterization cases are expected to change when that PR lands. They pin today's behaviour, not the target.
+- The snapshot, its comparison and the profile selection are fixture contracts. Where the app takes the snapshot (retrieval) and how it carries it to the cache write is part of the later runtime PR.
 - Still open from SEC-04: a lease at hit time, gthread termination, multi-host fencing, and the deployment's connection budget.

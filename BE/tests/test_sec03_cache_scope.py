@@ -22,7 +22,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(__file__))
 from _sec03_scope import (  # noqa: E402
-    KINDS, CacheScope, Jobs, Principal, Registry, ScopeError, SingleFlight, TypedCache, bucket_id,
+    KINDS, PROFILES, CacheScope, EvidenceSnapshot, Jobs, Principal, Registry, ScopeError, SingleFlight, TypedCache, bucket_id, select_scope,
     legacy_bucket_id, legacy_scope_string, scope_tag, single_flight_key)
 
 # Values chosen to collide under string schemes: the literal, case and space variants,
@@ -148,6 +148,16 @@ def test_single_flight_never_coalesces_across_scopes():
     assert len(keys) == len(_all_scopes())
 
 
+def _public_only(reg):
+    """Caller-side authorization for a public request: every document public now."""
+    return lambda ids: all(reg.docs.get(d, ("",))[0] == "public" for d in ids)
+
+
+def _owner(owned):
+    """Caller-side authorization for an account request: the caller can read these documents."""
+    return lambda ids: set(ids) <= set(owned)
+
+
 def test_public_hit_requires_same_evidence_identity():
     reg = Registry()
     reg.publish("d1")
@@ -155,16 +165,75 @@ def test_public_hit_requires_same_evidence_identity():
     cache = TypedCache(reg)
     parts = dict(sources=["d1", "d2"])
     pinned = CacheScope.public(reg.revision)
-    assert cache.put(pinned, parts, "answer", doc_ids=["d1", "d2"]) is not None
-    assert cache.get(pinned, parts) == "answer"
+    snap = reg.snapshot(["d1", "d2"])
+    assert cache.put(pinned, parts, "answer", snap) is not None
+    assert cache.get(pinned, parts, _public_only(reg)) == "answer"
     # Withdrawal moves the registry revision: the live public scope no longer finds it.
     reg.withdraw("d2")
-    assert cache.get(CacheScope.public(reg.revision), parts) is None
+    assert cache.get(CacheScope.public(reg.revision), parts, _public_only(reg)) is None
     # Even a caller still holding the old revision gets a miss: evidence identity changed.
-    assert cache.get(pinned, parts) is None
+    assert cache.get(pinned, parts, lambda ids: True) is None
     # Re-publishing gives d2 a new visibility revision; the old entry stays dead.
     reg.publish("d2")
-    assert cache.get(pinned, parts) is None
+    assert cache.get(pinned, parts, lambda ids: True) is None
+
+
+def test_unchanged_snapshot_is_admitted():
+    reg = Registry()
+    reg.publish("d1")
+    reg.publish("d2")
+    snap = reg.snapshot(["d1", "d2"])            # captured at retrieval
+    cache = TypedCache(reg)
+    scope = CacheScope.public(reg.revision)
+    assert cache.put(scope, dict(sources=["d1", "d2"]), "a", snap) is not None
+    stored = cache.store[bucket_id(scope, sources=["d1", "d2"])].snapshot
+    assert stored is snap                        # kept as captured, not re-sampled
+    assert stored.items == (("d1", 1, reg.docs["d1"][2]), ("d2", 1, reg.docs["d2"][2]))
+
+
+@pytest.mark.parametrize("change", ["withdraw_and_republish", "content_changed", "unrelated_publish"])
+def test_output_generated_before_a_registry_change_is_not_republished_as_new(change):
+    reg = Registry()
+    reg.publish("d1")
+    reg.publish("d2")
+    snap = reg.snapshot(["d1", "d2"])            # generation starts at this revision
+    if change == "withdraw_and_republish":
+        reg.withdraw("d2")
+        reg.publish("d2")                        # public again, but a new visibility revision
+    elif change == "content_changed":
+        reg.publish("d1", content="v2")          # same doc, new content and revision
+    else:
+        reg.publish("d9")                        # registry revision moves, evidence unchanged
+    cache = TypedCache(reg)
+    parts = dict(sources=["d1", "d2"])
+    # The finished answer may not be stored under the current public scope...
+    assert cache.put(CacheScope.public(reg.revision), parts, "old answer", snap) is None
+    # ...nor under the old scope when its evidence no longer matches.
+    if change != "unrelated_publish":
+        assert cache.put(CacheScope.public(snap.registry_revision), parts, "old answer", snap) is None
+    assert cache.store == {}
+
+
+@pytest.mark.parametrize("evidence", ["missing", "incomplete", "empty", "forged"])
+def test_missing_or_incomplete_evidence_is_unverified(evidence):
+    reg = Registry()
+    reg.publish("d1")
+    cache = TypedCache(reg)
+    parts = dict(sources=["d1"])
+    scope = CacheScope.public(reg.revision)
+    if evidence == "missing":
+        snap = None
+    elif evidence == "incomplete":
+        snap = reg.snapshot(["d1", "d-unknown"])   # retrieval read a document the registry lacks
+        assert snap.complete is False
+    elif evidence == "empty":
+        snap = reg.snapshot([])                    # an "evidence-free" answer
+    else:
+        with pytest.raises(ScopeError):
+            EvidenceSnapshot((("d1", 1, reg.docs["d1"][2]),), True, reg.revision)
+        return
+    assert cache.put(scope, parts, "a", snap) is None
+    assert cache.store == {}
 
 
 def test_non_public_evidence_is_never_stored_publicly():
@@ -174,7 +243,7 @@ def test_non_public_evidence_is_never_stored_publicly():
     reg.withdraw("d2")
     cache = TypedCache(reg)
     assert cache.put(CacheScope.public(reg.revision), dict(sources=["d1", "d2"]), "x",
-                     doc_ids=["d1", "d2"]) is None
+                     reg.snapshot(["d1", "d2"])) is None
     assert cache.store == {}
 
 
@@ -183,11 +252,56 @@ def test_account_and_legacy_entries_are_not_served_to_public():
     reg.publish("d1")
     cache = TypedCache(reg)
     parts = dict(sources=["d1"])
-    cache.put(CacheScope.account("u1"), parts, "private")
-    cache.put(CacheScope.legacy_open(), parts, "legacy")
-    assert cache.get(CacheScope.public(reg.revision), parts) is None
-    assert cache.get(CacheScope.account("u2"), parts) is None
-    assert cache.get(CacheScope.account("u1"), parts) == "private"
+    cache.put(CacheScope.account("u1"), parts, "private", reg.snapshot(["d1"]))
+    cache.put(CacheScope.legacy_open(), parts, "legacy", reg.snapshot(["d1"]))
+    assert cache.get(CacheScope.public(reg.revision), parts, _public_only(reg)) is None
+    assert cache.get(CacheScope.account("u2"), parts, _owner(["d1"])) is None
+    assert cache.get(CacheScope.account("u1"), parts, _owner(["d1"])) == "private"
+
+
+def test_a_bucket_hit_does_not_authorize():
+    reg = Registry()
+    reg.publish("d1")
+    cache = TypedCache(reg)
+    parts = dict(sources=["d1", "d7"])
+    acct = CacheScope.account("u1")
+    cache.put(acct, parts, "answer from d1", reg.snapshot(["d1"]))
+    # Same bucket, but the caller has since lost access to d1: no hit.
+    assert cache.get(acct, parts, _owner(["d7"])) is None
+    # No authorization decision at all: no hit, in any kind.
+    assert cache.get(acct, parts, None) is None
+    pub = CacheScope.public(reg.revision)
+    cache.put(pub, dict(sources=["d1"]), "public answer", reg.snapshot(["d1"]))
+    assert cache.get(pub, dict(sources=["d1"]), None) is None
+    assert cache.get(pub, dict(sources=["d1"]), lambda ids: False) is None
+    assert cache.get(pub, dict(sources=["d1"]), _public_only(reg)) == "public answer"
+
+
+def test_auth_off_never_selects_legacy_open_for_a_public_request():
+    for profile in PROFILES:
+        with pytest.raises(ScopeError):
+            select_scope(profile=profile, public_request=True)        # no registry revision
+    with pytest.raises(ScopeError):
+        select_scope(profile="single_tenant_legacy", public_request=True, registry_revision=4)
+    with pytest.raises(ScopeError):
+        select_scope(profile=None, public_request=True, registry_revision=4)   # "auth off"
+    with pytest.raises(ScopeError):
+        select_scope(profile=None)                                     # no profile, no scope
+    got = select_scope(profile="enforced", public_request=True, registry_revision=4)
+    assert got == CacheScope.public(4) and got.kind != "legacy_open"
+
+
+def test_legacy_open_only_from_the_explicit_single_tenant_profile():
+    assert select_scope(profile="single_tenant_legacy") == CacheScope.legacy_open()
+    assert select_scope(profile="enforced", user_id="u1") == CacheScope.account("u1")
+    with pytest.raises(ScopeError):
+        select_scope(profile="enforced")                               # no verified user
+    for bad in ("legacy", "auth_off", "", "LEGACY_OPEN"):
+        with pytest.raises(ScopeError):
+            select_scope(profile=bad, user_id="u1")
+    # Isolated: the legacy bucket is reachable from no other kind.
+    legacy = bucket_id(CacheScope.legacy_open(), ["s"])
+    assert legacy not in {bucket_id(s, ["s"]) for s in _all_scopes() if s.kind != "legacy_open"}
 
 
 def test_job_owners_are_typed_and_anonymous_needs_a_capability():
