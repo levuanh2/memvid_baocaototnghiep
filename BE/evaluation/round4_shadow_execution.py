@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from functools import cache
 from math import isfinite
 from time import perf_counter_ns
 from typing import Literal, TypeVar
@@ -131,6 +132,31 @@ def _elapsed_ms(start: int | None, end: int | None) -> float | None:
         return None
 
 
+def prepare_legacy_shadow(
+    legacy: Callable[[], T],
+    *,
+    query: str,
+    selected_source_count: int,
+    rewritten_query: str | None = None,
+    evidence_state: router.EvidenceState = router.EvidenceState.NOT_ASSESSED,
+    admitted: router.AdmittedQueryMetadata | None = None,
+) -> tuple[T, Callable[[], ShadowObservation]]:
+    """Return the legacy result before timing or classification in a serial offline caller.
+
+    The caller can publish the result to its fixture sink before it observes, or
+    discard the observation. No worker, network, or serving integration is created.
+    """
+    result = legacy()
+
+    @cache
+    def observe() -> ShadowObservation:
+        started = _tick()
+        observation = _recommend(query, selected_source_count, rewritten_query, evidence_state, admitted)
+        return replace(observation, elapsed_ms=_elapsed_ms(started, _tick()))
+
+    return result, observe
+
+
 def run_legacy_with_shadow(
     legacy: Callable[[], T],
     *,
@@ -140,13 +166,9 @@ def run_legacy_with_shadow(
     evidence_state: router.EvidenceState = router.EvidenceState.NOT_ASSESSED,
     admitted: router.AdmittedQueryMetadata | None = None,
 ) -> tuple[T, ShadowObservation]:
-    """Return the same legacy result; observe a decision without calling another route.
-
-    Run the only executable callback first, once. Legacy failures propagate unchanged,
-    with no retry; classifier/clock failures do not replace a successful legacy result.
-    Evidence state, if supplied, is a pre-existing observation, not a retrieval request.
-    """
-    result = legacy()
-    started = _tick()
-    observation = _recommend(query, selected_source_count, rewritten_query, evidence_state, admitted)
-    return result, replace(observation, elapsed_ms=_elapsed_ms(started, _tick()))
+    """Compatibility entry point for callers that collect the observation immediately."""
+    result, observe = prepare_legacy_shadow(
+        legacy, query=query, selected_source_count=selected_source_count,
+        rewritten_query=rewritten_query, evidence_state=evidence_state, admitted=admitted,
+    )
+    return result, observe()

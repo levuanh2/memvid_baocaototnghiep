@@ -101,3 +101,14 @@ budget, flag or production change. The prior `0823c13` CL-R4-004 passed
 [exact CI](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49201894537)
 and [scoped advisory review](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6324237229).
 Fresh exact review applies separately to this change.
+
+## CL-R4-006: deferred observation boundary
+
+A serial offline caller can receive the legacy result, hand it to its fixture
+sink, and only then run the deferred observer. It can also discard the observer.
+Tests prove the classifier and observation clock do not run before return,
+legacy runs once, observation is reused on a second serial call, and timing
+covers only observation. The existing immediate collector remains compatible.
+No background task, serving integration, telemetry, or production latency
+claim. 128 data-free offline tests passed with networking isolated and the
+default-development aggregate CLI test excluded. Fresh exact review required.
