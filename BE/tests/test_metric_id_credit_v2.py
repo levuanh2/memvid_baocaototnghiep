@@ -177,3 +177,13 @@ def test_f1_checks_no_gold_row_version_without_scoring_it(tmp_path):
                     encoding="utf-8")
     with pytest.raises(ValueError, match="mix"):
         summarize_csv(path, samples=10)
+
+
+def test_f1_rejects_unknown_csv_label(tmp_path):
+    from evaluation.scripts.f1_at_k import summarize_csv
+
+    path = tmp_path / "unknown.csv"
+    path.write_text("experiment_id,run_id,n_relevant,precision@6,recall@6,retrieval_metric_version\n"
+                    "fixture_R1,run,1,0.5,1,bogus\n")
+    with pytest.raises(ValueError, match="unknown retrieval metric version"):
+        summarize_csv(path)
