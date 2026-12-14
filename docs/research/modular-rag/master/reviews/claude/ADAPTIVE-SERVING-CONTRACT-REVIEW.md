@@ -26,7 +26,7 @@ The gaps are where it meets SEC-04 and the anonymous principal. The contract ass
 ### CL-ASC-001 — P1 — The anonymous principal has no admission budget
 
 Evidence at `3d8e1b7e`:
-- `main.query` reserves usage only `if req_user_id:` (L5150–L5172).
+- `main.query` reserves usage only `if req_user_id:` (L5151–L5172).
 - `llm_factory` wraps a model for metering only when `usage_context is not None` (L850–L869). So for a caller with no account, rewrite (`rewrite.py` L101–L135), generation and any judge run unmetered.
 - The ingress rate limit is off by default and fails open when Redis is unavailable (L891–L916).
 - With `RATE_LIMIT_SCOPE=user` the limit keys on the client-supplied `session_id` (L884–L888), which a client can change per request.
@@ -68,7 +68,7 @@ Without them, the gate cannot grant one lease per document per unit, and a withd
 
 ### CL-ASC-004 — P1 — Cache eligibility needs a typed principal and leases at hit time
 
-Evidence: at `3d8e1b7e` the cache scope is the user id or the literal `"public"` (`main.py` L5145, `rag.py` L80, `llm_cache._scope_tag`). That separates the key spaces by value, not by type. This is a design gap, not a claim that any deployment shared data.
+Evidence: at `3d8e1b7e` the cache scope is the user id or the literal `"public"` (`main.py` L5149, `rag.py` L80, `llm_cache._scope_tag`). That separates the key spaces by value, not by type. This is a design gap, not a claim that any deployment shared data.
 
 The contract binds eligibility to "actor/scope, data/index/epoch …". It does not say that the actor is typed, that a public entry carries the public revision, or that a hit is an egress point. Hits come from three places: pre-graph, the single-flight follower via `_finalize_from_cache`, and in-graph.
 
