@@ -17,64 +17,69 @@ def aggregate(reports_root: Path, version: str | None = None) -> Path:
     return final
 
 
+def _official_run(run_dir, sources):
+    def document(name):
+        value = json.loads(sources.read(run_dir / name))
+        if not isinstance(value, dict):
+            raise ValueError(f"{name}: expected object")
+        return value
+
+    status = document("run_status.json")
+    count = status.get("n_questions")
+    if (status.get("status") != "SUCCESS" or type(count) is not int or count < 0
+            or type(status.get("n_completed")) is not int or status["n_completed"] != count
+            or type(status.get("n_errors")) is not int or status["n_errors"] != 0):
+        raise ValueError("incomplete SUCCESS record")
+    manifest = document("manifest.json")
+    version = validate_retrieval_metric_version(manifest.get("retrieval_metric_version"))
+    config = manifest["config"]
+    if not isinstance(config, dict) or not isinstance(config.get("experiment_id"), str):
+        raise ValueError("invalid experiment config")
+    for name in ("aggregate.json", "aggregate_metrics.json"):
+        metrics = document(name)
+        if (metrics.get("retrieval_metric_version") != version
+                or type(metrics.get("n_queries")) is not int or metrics["n_queries"] != count):
+            raise ValueError(f"{name}: inconsistent metric version or count")
+
+    def read_rows(name):
+        lines = sources.read(run_dir / name).splitlines()
+        if len(lines) != count:
+            raise ValueError(f"{name}: inconsistent row count")
+        rows = [json.loads(line) for line in lines]
+        if any(not isinstance(row, dict) or not isinstance(row.get("query_id"), str)
+               or not row["query_id"] for row in rows):
+            raise ValueError(f"{name}: invalid row")
+        return rows
+
+    retrieval = read_rows("retrieval.jsonl")
+    qa = read_rows("qa.jsonl")
+    if any(row.get("retrieval_metric_version") != version for row in retrieval):
+        raise ValueError("unverified retrieval row metric version")
+    return config, version, metrics, retrieval, qa
+
+
 def _write_results(root, result_dir, sources):
     retrieval, qa, ablations, aggregate_metrics = [], [], [], {}
     bo_qua: list[str] = []
     for run_dir in sorted((root / "runs").glob("*")):
-        if not run_dir.is_dir() or not (run_dir / "manifest.json").exists():
+        if not run_dir.is_dir():
             continue
-        status_path = run_dir / "run_status.json"
-        if status_path.exists():
-            status = json.loads(sources.read(status_path)).get("status")
-            if status != "SUCCESS":
-                bo_qua.append(f"{run_dir.name} (status {status})")
-                continue
-        else:
-            # Legacy archives predate run_status. Exclude any trace with an adapter error.
-            trace_path = run_dir / "per_query.jsonl"
-            if trace_path.exists() and any(row.get("error") for row in sources.rows(trace_path)):
-                bo_qua.append(f"{run_dir.name} (legacy adapter error)")
-                continue
-        # Run DỞ DANG (bị giết giữa chừng, hết pin, Ctrl+C) thiếu retrieval.jsonl/qa.jsonl.
-        # Bản cũ ném FileNotFoundError và CHẾT — kéo theo mọi run phía sau không được gộp,
-        # nên báo cáo ra thiếu số mà KHÔNG BÁO GÌ. Đã thực sự xảy ra: một thí nghiệm bị
-        # dừng tay làm hai thí nghiệm hoàn chỉnh sau nó biến mất khỏi bảng kết quả.
-        thieu = [t for t in ("retrieval.jsonl", "qa.jsonl") if not (run_dir / t).exists()]
-        if thieu:
-            bo_qua.append(f"{run_dir.name} (thiếu {', '.join(thieu)})")
+        try:
+            cfg, metric_version, metrics, run_rows, qa_rows = _official_run(run_dir, sources)
+        except (OSError, ValueError, KeyError) as exc:
+            bo_qua.append(f"{run_dir.name} ({exc})")
             continue
-        manifest = json.loads(sources.read(run_dir / "manifest.json"))
-        experiment = manifest["config"]["experiment_id"]
-        metric_version = manifest.get("retrieval_metric_version")
-        if "retrieval_metric_version" in manifest:
-            validate_retrieval_metric_version(metric_version)
-        artifacts = {}
-        verified = metric_version is not None
-        for name in ("aggregate.json", "aggregate_metrics.json"):
-            path = run_dir / name
-            payload = json.loads(sources.read(path)) if path.exists() else {}
-            if "retrieval_metric_version" not in payload:
-                verified = False
-            elif validate_retrieval_metric_version(payload["retrieval_metric_version"]) != metric_version:
-                raise ValueError(f"run {run_dir.name}: aggregate metric version does not match its manifest")
-            artifacts[name] = payload
-        if not verified:
-            bo_qua.append(f"{run_dir.name} (unverified aggregate metric version)")
-            continue
-        run_rows = sources.rows(run_dir / "retrieval.jsonl")
-        if any(row.get("retrieval_metric_version") != metric_version for row in run_rows):
-            bo_qua.append(f"{run_dir.name} (unverified retrieval row metric version)")
-            continue
+        experiment = cfg["experiment_id"]
         sources.metrics[run_dir.name] = {"recorded": metric_version}
         retrieval.extend({**row, "run_id": run_dir.name, "experiment_id": experiment}
                          for row in run_rows)
-        for row in sources.rows(run_dir / "qa.jsonl"):
-            qa.append({"run_id": run_dir.name, "experiment_id": experiment, **row})
+        for row in qa_rows:
+            qa.append({**row, "run_id": run_dir.name, "experiment_id": experiment})
         aggregate_metrics[run_dir.name] = {"experiment_id": experiment, "retrieval_metric_version": metric_version,
-                                           "metrics": artifacts["aggregate_metrics.json"]}
+                                           "metrics": metrics}
         ablations.append({"run_id": run_dir.name, "experiment_id": experiment,
                           "retrieval_metric_version": metric_version,
-                          "representation_id": manifest["config"].get("representation_id")})
+                          "representation_id": cfg.get("representation_id")})
     def write_csv(name, rows):
         path = result_dir / name
         fields = sorted({k for row in rows for k in row})

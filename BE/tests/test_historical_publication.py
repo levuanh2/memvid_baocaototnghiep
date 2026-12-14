@@ -30,10 +30,12 @@ def archive(tmp_path):
             "manifest.json": {"config": {"experiment_id": name}, **metadata},
             "retrieval.jsonl": {"query_id": "q", "recall@2": 0.5, **metadata},
             "qa.jsonl": {"query_id": "q"},
-            "aggregate.json": metadata,
-            "aggregate_metrics.json": {"recall@2": {"mean": 0.25}, **metadata},
+            "aggregate.json": {"n_queries": 1, **metadata},
+            "aggregate_metrics.json": {"n_queries": 1, "recall@2": {"mean": 0.25}, **metadata},
         }.items():
             (run / file).write_text(json.dumps(data) + "\n")
+    from evaluation.status import RunStatus, write_status
+    write_status(tmp_path / "runs/new", RunStatus.SUCCESS, n_questions=1, n_completed=1)
     (tmp_path / "queries.jsonl").write_text('{"query_id":"q","gold_evidence_chunk_ids":[1]}\n')
     results = tmp_path / "results"
     results.mkdir()
@@ -123,8 +125,7 @@ def test_official_receipt_quarantines_entire_run(archive, bad_version):
     row = {"query_id": "invalid-final", "recall@2": 0.5}
     if bad_version is not None:
         row["retrieval_metric_version"] = bad_version
-    with (bad / "retrieval.jsonl").open("a") as handle:
-        print(json.dumps(row), file=handle)
+    (bad / "retrieval.jsonl").write_text(json.dumps(row) + "\n")
     before = hashes(archive / "runs")
     result = subprocess.run(command(archive, "aggregate", "combined"), cwd=BE,
                             capture_output=True, text=True, check=True)
@@ -142,4 +143,46 @@ def test_official_receipt_quarantines_entire_run(archive, bad_version):
         with (final / name).open() as handle:
             assert [row["run_id"] for row in csv.DictReader(handle)] == ["new"]
     assert list(json.loads((final / "aggregate_metrics.json").read_bytes())) == ["new"]
+    assert hashes(archive / "runs") == before
+
+
+def test_official_cli_reconciles_committed_evidence(archive):
+    good = archive / "runs/new"
+
+    def variant(name):
+        return shutil.copytree(good, archive / "runs" / name)
+
+    for filename in ("retrieval.jsonl", "qa.jsonl"):
+        for suffix, data in (("missing", None), ("short", b""), ("extra", (good / filename).read_bytes() * 2),
+                             ("malformed", b"{"), ("nonobject", b"[]"), ("blank", b"\n")):
+            path = variant(f"{filename}-{suffix}") / filename
+            if data is None:
+                path.unlink()
+            else:
+                path.write_bytes(data)
+    for name in ("aggregate.json", "aggregate_metrics.json"):
+        for value in (0, True, "1"):
+            path = variant(f"{name}-{type(value).__name__}") / name
+            payload = json.loads(path.read_bytes())
+            path.write_text(json.dumps({**payload, "n_queries": value}))
+    (variant("absent-status") / "run_status.json").unlink()
+    for field, value in (("status", "INVALID"), ("n_completed", 0), ("n_questions", True),
+                         ("n_errors", 1)):
+        path = variant(field) / "run_status.json"
+        path.write_text(json.dumps({**json.loads(path.read_bytes()), field: value}))
+
+    # Timing is a runner diagnostic. The four official outputs consume no timing rows.
+    (good / "timing.jsonl").write_bytes(b"not a timing row\n{}\n")
+    before = hashes(archive / "runs")
+    result = subprocess.run(command(archive, "aggregate", "strict"), cwd=BE, capture_output=True,
+                            text=True, check=True)
+    final = archive / "publications/aggregate/strict"
+    verify(final, result.stdout.split("sha256=")[1].split()[0])
+    receipt = json.loads((final / "publication.json").read_bytes())
+    assert receipt["scope"] == "official_export" and set(receipt["metric_identity"]) == {"new"}
+    assert str(good / "timing.jsonl") not in receipt["sources"]
+    for name in ("retrieval_results.csv", "qa_results.csv", "ablation_results.csv"):
+        with (final / name).open() as handle:
+            assert [row["run_id"] for row in csv.DictReader(handle)] == ["new"]
+    assert set(json.loads((final / "aggregate_metrics.json").read_bytes())) == {"new"}
     assert hashes(archive / "runs") == before

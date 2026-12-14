@@ -89,6 +89,9 @@ def test_cli_records_executed_metric(tmp_path, monkeypatch, version, recall):
     run = reports / "runs" / "fixture"
     aggregate = json.loads((run / "aggregate.json").read_text())
     assert aggregate == json.loads((run / "aggregate_metrics.json").read_text())
+    from evaluation.aggregate import aggregate as export
+    published = export(reports)
+    assert set(json.loads((published / "aggregate_metrics.json").read_bytes())) == {"fixture"}
     assert aggregate["retrieval_metric_version"] == version
     row = json.loads((run / "retrieval.jsonl").read_text())
     assert row["retrieval_metric_version"] == version
