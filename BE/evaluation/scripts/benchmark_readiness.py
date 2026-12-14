@@ -39,6 +39,13 @@ IDENTITY = (
     "authorized_scope_sha256", "qrels_manifest_sha256",
     "protocol_manifest_sha256", "metric_version",
 )
+# Embedded identities are in existing v1 attestations, not new envelope fields.
+# An exact-byte digest alone does not establish a manifest's semantic linkage.
+LINKED_IDENTITIES = {
+    "independent_scope": ("authorized_scope_sha256", "dataset_split_manifest_sha256"),
+    "annotation_readiness": ("qrels_manifest_sha256", "dataset_split_manifest_sha256"),
+    "index_embedding_parity": ("index_manifest_sha256", "corpus_manifest_sha256"),
+}
 ATTESTATIONS = (
     "model_cache", "model_revision", "model_checksums", "loader_safety",
     "index_embedding_parity", "independent_scope", "annotation_readiness",
@@ -110,6 +117,31 @@ def _receipt(
     if rec.get("code_sha") != code_sha or rec.get("protocol_manifest_sha256") != protocol_sha:
         return Gate(field, "FAIL", "RECEIPT_WRONG_LOCK")
     return Gate(field, "PASS", "ATTESTED_FOR_LOCK")
+
+
+def _evidence_gate(
+    field: str,
+    value: Any,
+    expected: Mapping[str, Any],
+) -> Gate:
+    gate = _receipt(field, value, expected.get("code_sha"), expected.get("protocol_manifest_sha256"))
+    if gate.status != "PASS" or field not in LINKED_IDENTITIES:
+        return gate
+    receipt = _object(value)
+    missing = False
+    for key in LINKED_IDENTITIES[field]:
+        actual = receipt.get(key)
+        planned = expected.get(key)
+        if actual is None or planned is None:
+            missing = True
+            continue
+        if not _match(DIGEST, actual):
+            return Gate(field, "FAIL", "EMBEDDED_LINK_FORMAT")
+        if actual != planned:
+            return Gate(field, "FAIL", "EMBEDDED_LINK_CONFLICT")
+    if missing:
+        return Gate(field, "PENDING", "EMBEDDED_LINK_UNVERIFIED")
+    return Gate(field, "PASS", "ATTESTED_LINK_MATCH")
 
 
 def _minimum(field: str, minimum: Any, actual: Any, parse: Callable[[Any], Any]) -> Gate:
@@ -200,7 +232,7 @@ def assess(
                     gate = Gate(field, "PENDING", "RECOMPUTATION_UNVERIFIED")
         gates.append(gate)
     lock = (expected.get("code_sha"), expected.get("protocol_manifest_sha256"))
-    gates.extend(_receipt(field, ev.get(field), *lock) for field in ATTESTATIONS)
+    gates.extend(_evidence_gate(field, ev.get(field), expected) for field in ATTESTATIONS)
     limits = _object(root.get("resource_minimums"))
     inventory = _object(root.get("host")) if host is None else host
     gates.append(_models(root.get("expected_models"), root.get("observed_models"), inventory.get("torch")))

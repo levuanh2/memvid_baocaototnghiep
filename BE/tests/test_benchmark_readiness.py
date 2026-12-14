@@ -25,6 +25,8 @@ def example():
                "code_sha": identity["code_sha"],
                "protocol_manifest_sha256": identity["protocol_manifest_sha256"]}
     attestations = {key: dict(receipt, ref=f"receipt:{key}") for key in readiness.ATTESTATIONS}
+    for field, keys in readiness.LINKED_IDENTITIES.items():
+        attestations[field].update({key: identity[key] for key in keys})
     attestations["frozen_configuration"]["resource_minimums"] = dict(limits)
     return {
         "schema_version": 1, "expected": identity, "observed": dict(identity),
@@ -59,6 +61,38 @@ class ReadinessTests(unittest.TestCase):
         self.assertEqual(result["readiness"], "READY_FOR_REVIEW")
         self.assertNotIn("SUCCESS", json.dumps(result))
         self.assertIn("| gpu | N/A |", readiness.markdown(result))
+
+    def test_coherent_scope_qrels_and_index_bindings_pass(self):
+        e = example()
+        for key in ("independent_scope", "annotation_readiness", "index_embedding_parity"):
+            with self.subTest(key=key):
+                self.check(e, key, "PASS", "ATTESTED_LINK_MATCH")
+
+    def test_matching_envelope_hashes_do_not_hide_a_different_scope_split(self):
+        e = example()
+        self.assertEqual(e["expected"], e["observed"])
+        e["attestations"]["independent_scope"]["dataset_split_manifest_sha256"] = "f" * 64
+        self.check(e, "independent_scope", "FAIL", "EMBEDDED_LINK_CONFLICT")
+
+    def test_missing_approved_scope_link_blocks(self):
+        e = example()
+        del e["attestations"]["independent_scope"]["dataset_split_manifest_sha256"]
+        self.check(e, "independent_scope", "PENDING", "EMBEDDED_LINK_UNVERIFIED")
+
+    def test_qrels_and_index_bindings_do_not_fall_back_to_top_level_hashes(self):
+        for field, key in (("annotation_readiness", "dataset_split_manifest_sha256"),
+                           ("index_embedding_parity", "corpus_manifest_sha256")):
+            with self.subTest(field=field):
+                e = example()
+                e["attestations"][field][key] = "f" * 64
+                self.check(e, field, "FAIL", "EMBEDDED_LINK_CONFLICT")
+                e["attestations"][field][key] = None
+                self.check(e, field, "PENDING", "EMBEDDED_LINK_UNVERIFIED")
+
+    def test_untyped_scope_link_is_invalid(self):
+        e = example()
+        e["attestations"]["independent_scope"]["dataset_split_manifest_sha256"] = "fixture:dev"
+        self.check(e, "independent_scope", "FAIL", "EMBEDDED_LINK_FORMAT")
 
     def test_missing_identity_is_not_inferred_from_the_lock(self):
         e = example()
