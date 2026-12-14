@@ -115,3 +115,21 @@ One commit on top of `399124e4`: `round4_canonical_fixture.py`, its test, and `r
 - CL-R4-002, CL-R4-004 and CL-R4-005 are unchanged.
 
 Verdict at `1e9602a7`: **REQUEST_CHANGES** (same scope as above: fix CL-R4-001 and settle CL-R4-002 before these contracts become the runtime shape).
+
+## Delta review of #313 at `cb41e9e8` (2026-12-14)
+
+Reviewer: Claude Duet. Head `cb41e9e860a160ca58b21e9fae9c7846d1fce922`, base `9918580a12f42c095ad89358e33b65ac34862681`, delta from `1e9602a7`. Verdict: **APPROVE (advisory COMMENT, offline fixture scope only)**, [review 6324968487](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6324968487).
+
+Checks: 126 offline `test_round4*` tests OK; `test_round4_terminal_contract` 8 OK. Negative control: reverting the post-retrieval scope check to "invalid scope → G" fails two contract tests. Exact-head CI green.
+
+| ID | Status at `cb41e9e8` |
+|---|---|
+| CL-R4-001 P1 | Resolved: invalid scope is a contentless typed 403 terminal before retrieval and at verification; no abstention verdict |
+| CL-R4-002 P1 | Resolved: no EMPTY router input, no G route; G only a terminal outcome of completed authorized retrieval; router `r4-shadow-v0.3` |
+| CL-R4-003 P2 | Resolved for adapted offline plans |
+| CL-R4-004 P2 | Resolved: context carries `included_ids`, citations bound to emitted evidence |
+| CL-R4-005 P2 | Resolved for synthetic fixtures: count from `AuthorizedScope`, unknown scope recorded as `None`, versioned digest replay |
+| CL-R4-006 P3 | Open |
+| CL-R4-007 P3 | Accepted: conservative A pinned by tests |
+
+Limits: offline only; no HTTP, provider, production flag, held-out data or answer-quality check.
