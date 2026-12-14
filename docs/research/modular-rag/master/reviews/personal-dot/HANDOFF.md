@@ -38,3 +38,9 @@ This is a docs-only review PR; independent reviewer required before merge.
 - [#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6322838419): latest offline test-only delta approved, no scope expansion; CL-R4-003–006 still open.
 - #322 merged into integration at `900b4a998ccdad4a7a496cd9d4ef29e70496162e`. The merge tree equals the reviewed #322 head's tree; the diff from `9918580a` is three Round 3 documentation files only. Engineering baseline unchanged.
 - No main merge, deploy, flag change or benchmark. No notifications to agents outside GitHub.
+
+## Current handoff — canonical fixture and publication design
+
+- [#325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6323500663): proposed design approved. SEC-04 implementation and eventual enablement remain separate; require the reviewed finite expiry, owner release decision and exact egress evidence.
+- [#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6323501428): CL-R4-003 approved offline only. Continue CL-R4-004 binding verification to included context IDs, not the complete reranked set.
+- #322 remains merged docs only; unchanged open PRs not rereviewed. No main merge, deploy, flag changes, or benchmark.

@@ -54,3 +54,12 @@ Base for each row: `9918580a12f42c095ad89358e33b65ac34862681`. Advisory exact-he
 | [#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6322838419) | `5a88154a1b745fd2847accee446fd45276eeedc1` | `9918580a12f42c095ad89358e33b65ac34862681` | APPROVE (offline VN test-only delta; 112 data-free tests) |
 
 #322 merged into integration at `900b4a998ccdad4a7a496cd9d4ef29e70496162e`. The merge tree equals the reviewed #322 head's tree; the diff from `9918580a` is three Round 3 documentation files only. Engineering baseline unchanged. #320, #324 and #326 unchanged.
+
+## 14 Dec 2026 ICT — publication design and canonical fixture
+
+| PR | Exact head | PR base | Technical verdict |
+|---|---|---|---|
+| [#325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6323500663) | `d9021f786c022252c521caf0c0aa02f33dd4a2af` | `9918580a12f42c095ad89358e33b65ac34862681` | APPROVE proposed design only; SEC-PD-005 addressed as design, no implementation proof |
+| [#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6323501428) | `49341ff15aaf9efef3048104ba432a61040b6ad0` | `9918580a12f42c095ad89358e33b65ac34862681` | APPROVE offline CL-R4-003 only; 115 independent tests; CL-R4-004 remains open |
+
+Integration remained `900b4a998ccdad4a7a496cd9d4ef29e70496162e`. No change to #320, #324 or #326.

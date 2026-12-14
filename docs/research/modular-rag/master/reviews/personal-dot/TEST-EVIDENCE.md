@@ -34,3 +34,8 @@ Exact head `76a9fa1ddebc1b9bad5df804ae5ea79eea6b5843`, base `5eae795607ee0c4b841
 ## Third wake
 
 [#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6322838419): 112 exact-head fixture unittests passed with no data assets and Python socket guard; four CLI-named tests omitted. Unicode regression covers NFC/NFD and positive explicit scope controls. CI 49175696460 had seven successful and seven skipped jobs. [#325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6322837776): one docs-file delta; Git whitespace and static review only. CI 49164912437 had seven successful and seven skipped. No real-model evaluation.
+
+## Canonical and design delta
+
+- [#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6323501428): 115 fixture unittests independently passed on a data-free archive with Python socket audit guard; four CLI-named omissions. Scope/reorder/fallback checks apply to canonical offline B/D only. CI 49188397361 seven successful/seven skipped. No real models or providers.
+- [#325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6323500663): static review of one design file and Git whitespace only. CI 49177574370 seven successful/seven skipped. No runtime or security reproduction.

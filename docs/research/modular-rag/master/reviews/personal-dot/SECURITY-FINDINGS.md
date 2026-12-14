@@ -26,3 +26,7 @@ At `9918580a12f42c095ad89358e33b65ac34862681`, identical tree to #311 merge head
 ## SEC-PD-005: publication and revocation ordering
 
 [#325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6322837776) now separates public identities and binds visibility revisions (resolving the previous separation gap). Static review only: §2b.4's last recheck alone does not establish the stated post-commit publication guarantee. Acceptance: define and order the app publication boundary for response, status, resume, stream batches and downloads, explicitly state already-released/in-flight limits and require affirmative tests. Public rollout remains blocked; no runtime incident, atomicity or credential claim.
+
+## SEC-PD-005 design resolution only
+
+[#325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6323500663) specifies one bounded admission per publication unit, refusal of new admissions after revocation commit and completion after the bound. Transport already handed off is outside the guarantee. Implementation still needs owner-accepted grace and semantics, an expiry tied to the authoritative snapshot and bounded handoff, fail-closed checks and independent cross-egress coverage. No runtime exposure or closure claim.
