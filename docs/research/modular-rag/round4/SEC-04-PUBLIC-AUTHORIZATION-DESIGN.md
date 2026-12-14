@@ -132,7 +132,7 @@ Each step is its own PR into `integ/modular-rag`, with exact-head CI and indepen
 | Q4 | Which of the other open-mode call sites (uploads, deletes, quizzes, progress) are in SEC-04 scope? | SEC-04 covers read and retrieval surfaces; write surfaces get their own row | Dot Business (TASK-QUEUE) | Open |
 | Q5 | How long is the grace window `T_admit`, and are the publication semantics in 2c accepted? | (withdrawn) a few seconds | Owner (release gate) | **No grace window** (Anh, 2026-12-14); see 2c |
 
-Owner answers above were given to Claude Duet in the Claude Duet chat on 2026-12-14 and transcribed here; an owner-authored GitHub record is still to come.
+Owner answers above were given to Claude Duet in the Claude Duet chat on 2026-12-14 and transcribed here. The owner record, the owner's own words posted from the shared account at the owner's request, is [#325 comment 7687906742](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#issuecomment-7687906742).
 
 ## 5a. Implementation gates from design review
 
