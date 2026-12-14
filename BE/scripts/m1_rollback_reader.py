@@ -1,0 +1,325 @@
+#!/usr/bin/env python3
+"""M1 code-only rollback: dynamic reader check between two exact git refs.
+
+    python BE/scripts/m1_rollback_reader.py --candidate <sha> --known-good <sha> \
+        [--workdir DIR] [--out report.json]
+
+Disposable and offline. Everything lives under --workdir (default: a new temp directory):
+
+1. A throwaway PostgreSQL cluster (initdb, loopback only, database ``m1_rollback_test``),
+   migrated with the CANDIDATE tree's Alembic head.
+2. One ``git worktree`` per ref (detached, removed at the end).
+3. Candidate: ``BE/scripts/run_e2e_server.py`` with ``E2E_REAL_GRAPHS=1`` (offline fake
+   model, the server's own loopback *_test guard) and ``AUTH_PROTECT_APP_APIS=true``.
+   Through normal routes a synthetic user registers, uploads a text document carrying
+   marker B, waits for ingest, asks one question and requests a summary. The server is
+   then stopped. ``USE_SQLITE_JOBS=1`` mirrors the production default.
+4. The data directory the candidate wrote is copied twice (data is never edited in place).
+   The candidate's own code reads copy 1 (control); the known-good code reads copy 2.
+   Both readers use the Flask test client, the same user signing in through /auth/login,
+   no model and no network.
+5. The report compares both reads route by route: status, whether marker B is present,
+   and whether internal fields (``_publication``) reach the response.
+
+Nothing here touches production, a hosted database, a paid provider, ``main`` or a deploy.
+Run as a non-root user (initdb refuses root).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+import uuid
+from pathlib import Path
+
+MARK_B = "m1-rollback-marker-B-written-by-candidate"
+PASSWORD = "m1-rollback-only-" + uuid.uuid4().hex[:12]
+EMAIL = f"m1-rollback-{uuid.uuid4().hex[:8]}@example.invalid"
+DB = "m1_rollback_test"
+AUTH_SECRET = "m1-rollback-local-secret-" + uuid.uuid4().hex
+
+READER = r'''
+import json, os, sys
+sys.path.insert(0, os.getcwd())
+out = {}
+try:
+    import app.main as be
+    c = be.app.test_client()
+    r = c.post("/auth/login", json={"email": os.environ["M1_EMAIL"], "password": os.environ["M1_PASSWORD"]})
+    out["login"] = {"status": r.status_code}
+    tok = (r.get_json(silent=True) or {}).get("token")
+    h = {"Authorization": f"Bearer {tok}"} if tok else {}
+    paths = json.loads(os.environ["M1_PATHS"])
+    for p in paths:
+        try:
+            rr = c.get(p, headers=h)
+            body = rr.get_data(as_text=True)
+            out[p] = {"status": rr.status_code, "has_B": os.environ["M1_MARK"] in body,
+                      "has_publication": "_publication" in body,
+                      "head": body[:300] if rr.status_code >= 400 else ""}
+        except Exception as e:  # a crash in a reader is the finding
+            out[p] = {"status": "exception", "error": f"{type(e).__name__}: {e}"[:300]}
+except Exception as e:
+    out["import"] = {"status": "exception", "error": f"{type(e).__name__}: {e}"[:500]}
+open(os.environ["M1_OUT"], "w").write(json.dumps(out, indent=2, sort_keys=True))
+'''
+
+
+def log(msg: str) -> None:
+    print(f"[m1-rollback] {msg}", flush=True)
+
+
+def run(cmd, **kw):
+    p = subprocess.run(cmd, text=True, capture_output=True, **kw)
+    if p.returncode != 0:
+        raise SystemExit(f"command failed ({p.returncode}): {cmd}\n{(p.stderr or p.stdout)[-2000:]}")
+    return p
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def pg_bin() -> Path:
+    found = shutil.which("initdb")
+    if found:
+        return Path(found).parent
+    cands = sorted(Path("/usr/lib/postgresql").glob("*/bin/initdb"))
+    if not cands:
+        raise SystemExit("initdb not found")
+    return cands[-1].parent
+
+
+def start_pg(work: Path) -> tuple[str, callable]:
+    if os.geteuid() == 0:
+        raise SystemExit("run as a non-root user (initdb refuses root)")
+    b = pg_bin()
+    data, sock = work / "pg", work / "pgsock"
+    sock.mkdir()
+    run([str(b / "initdb"), "-D", str(data), "-U", "postgres", "--auth=trust", "--no-sync"])
+    port = free_port()
+    run([str(b / "pg_ctl"), "-D", str(data), "-l", str(work / "pg.log"), "-w", "start",
+         "-o", f"-h 127.0.0.1 -p {port} -k {sock} -c fsync=off"])
+    run([str(b / "psql"), "-h", "127.0.0.1", "-p", str(port), "-U", "postgres",
+         "-c", f"CREATE DATABASE {DB}"])
+
+    def stop():
+        subprocess.run([str(b / "pg_ctl"), "-D", str(data), "-m", "immediate", "stop"],
+                       capture_output=True)
+    return f"postgresql://postgres@127.0.0.1:{port}/{DB}", stop
+
+
+def base_env(db_url: str) -> dict:
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith(("E2E_", "GEMINI", "GROQ", "FPT", "SUPABASE", "REDIS", "OPENAI"))}
+    env.update({
+        "DATABASE_URL": db_url, "SKIP_DOTENV": "1",
+        "AUTH_PROTECT_APP_APIS": "true", "AUTH_SECRET": AUTH_SECRET,
+        "USE_SQLITE_JOBS": "1", "MEMVID_DISABLE_LC_DEFAULTS": "1", "QUEUE_ENABLED": "",
+        "REDIS_URL": "", "PYTHONDONTWRITEBYTECODE": "1",
+    })
+    return env
+
+
+def prepare_tree(repo: Path, ref: str, dest: Path) -> Path:
+    run(["git", "-C", str(repo), "worktree", "add", "--detach", str(dest), ref])
+    be = dest / "BE"
+    if (be / "scripts" / "build_proto.py").exists():
+        run([sys.executable, "scripts/build_proto.py"], cwd=be)
+    return be
+
+
+def http(method, url, token=None, data=None, files=None):
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    body = None
+    if files:
+        boundary = "m1" + uuid.uuid4().hex
+        name, content = files
+        body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; "
+                f"filename=\"{name}\"\r\nContent-Type: text/plain\r\n\r\n").encode() \
+            + content.encode() + f"\r\n--{boundary}--\r\n".encode()
+        headers["Content-Type"] = f"multipart/form-data; boundary={boundary}"
+    elif data is not None:
+        body = json.dumps(data).encode()
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=body, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, json.loads(r.read() or b"null")
+    except urllib.error.HTTPError as e:
+        raw = e.read()
+        try:
+            return e.code, json.loads(raw or b"null")
+        except ValueError:
+            return e.code, raw[:300].decode(errors="replace")
+
+
+def poll(fn, ok, timeout=180, every=1.0):
+    end = time.time() + timeout
+    last = None
+    while time.time() < end:
+        last = fn()
+        if ok(last):
+            return last
+        time.sleep(every)
+    raise RuntimeError(f"timed out; last={str(last)[:400]}")
+
+
+def candidate_writes(be: Path, env: dict, parent: Path, work: Path) -> tuple[Path, dict]:
+    port = free_port()
+    env = dict(env, E2E_REAL_GRAPHS="1", PORT=str(port), DATA_DIR=str(parent))
+    logf = open(work / "candidate-server.log", "w")
+    proc = subprocess.Popen([sys.executable, "scripts/run_e2e_server.py"], cwd=be, env=env,
+                            stdout=logf, stderr=subprocess.STDOUT, start_new_session=True)
+    base = f"http://127.0.0.1:{port}"
+    facts: dict = {}
+    try:
+        poll(lambda: _health(base), bool, timeout=240, every=2)
+        st, reg = http("POST", f"{base}/auth/register", data={"email": EMAIL, "password": PASSWORD})
+        assert st == 201, (st, reg)
+        tok = reg["token"]
+        st, up = http("POST", f"{base}/api/documents/upload", tok,
+                      files=("m1-rollback.txt",
+                             f"{MARK_B}\n\nTài liệu kiểm thử rollback.\n\nĐoạn hai: {MARK_B}.\n"))
+        assert st == 201, (st, up)
+        doc = up["document_id"]
+        facts["document_id"] = doc
+        st, d = poll(lambda: http("GET", f"{base}/api/documents/{doc}", tok),
+                     lambda r: r[0] == 200 and r[1].get("ingest_status") in ("index_ready", "ready", "error"))
+        facts["ingest_status"] = d.get("ingest_status")
+        st, q = http("POST", f"{base}/query", tok, data={"q": f"Tài liệu nói gì về {MARK_B}?"})
+        facts["query_submit"] = st
+        if st in (200, 202) and isinstance(q, dict) and q.get("job_id"):
+            jid = q["job_id"]
+            facts["query_job"] = jid
+            st, res = poll(lambda: http("GET", f"{base}/query-status/{jid}", tok),
+                           lambda r: r[0] != 200 or (r[1] or {}).get("status") not in
+                           ("pending", "running", "processing"))
+            facts["query_status_candidate_live"] = {"http": st, "status": (res or {}).get("status")}
+        st, lst = http("GET", f"{base}/list-indexed", tok)
+        facts["list_indexed"] = st
+        names = [x.get("video") or x.get("name") for x in (lst or [])] if isinstance(lst, list) else []
+        if names:
+            st, s = http("POST", f"{base}/generate-summary", tok, data={"sources": names[:1]})
+            facts["summary_submit"] = st
+            jid = (s or {}).get("job_id") if isinstance(s, dict) else None
+            if jid:
+                st, res = poll(lambda: http("GET", f"{base}/summary-status/{jid}", tok),
+                               lambda r: r[0] != 200 or (r[1] or {}).get("status") not in
+                               ("pending", "running", "processing"))
+                facts["summary_status_candidate_live"] = (res or {}).get("status")
+    finally:
+        os.killpg(proc.pid, signal.SIGTERM)
+        try:
+            proc.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+        logf.close()
+    dirs = list(parent.glob("memvid_e2e_*"))
+    assert len(dirs) == 1, dirs
+    return dirs[0], facts
+
+
+def _health(base):
+    try:
+        with urllib.request.urlopen(f"{base}/health", timeout=3) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
+def read_with(be: Path, env: dict, data_dir: Path, paths: list[str], out: Path) -> dict:
+    env = dict(env, DATA_DIR=str(data_dir), SKIP_MODEL_LOAD="1",
+               MEMORY_DIR=str(data_dir / "memory"), INDEX_DIR=str(data_dir / "index"),
+               MD_DIR=str(data_dir / "cleaned_md"), INPUT_DOCS_DIR=str(data_dir / "input_docs"),
+               M1_EMAIL=EMAIL, M1_PASSWORD=PASSWORD, M1_MARK=MARK_B,
+               M1_PATHS=json.dumps(paths), M1_OUT=str(out))
+    for k in ("MINDMAPS_DB_PATH", "SUMMARIES_DB_PATH", "CONVERSATIONS_DB_PATH",
+              "JOBS_DB_PATH", "LOG_DB_PATH", "USAGE_DB_PATH"):
+        env.pop(k, None)
+    p = subprocess.run([sys.executable, "-c", READER], cwd=be, env=env, text=True,
+                       capture_output=True, timeout=600)
+    if not out.exists():
+        return {"reader": {"status": "exception", "error": (p.stderr or p.stdout)[-800:]}}
+    return json.loads(out.read_text())
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--candidate", required=True)
+    ap.add_argument("--known-good", required=True)
+    ap.add_argument("--workdir")
+    ap.add_argument("--out")
+    ap.add_argument("--keep", action="store_true", help="keep the work directory")
+    a = ap.parse_args()
+
+    repo = Path(run(["git", "rev-parse", "--show-toplevel"]).stdout.strip())
+    cand = run(["git", "-C", str(repo), "rev-parse", "--verify", f"{a.candidate}^{{commit}}"]).stdout.strip()
+    good = run(["git", "-C", str(repo), "rev-parse", "--verify", f"{a.known_good}^{{commit}}"]).stdout.strip()
+    work = Path(a.workdir or tempfile.mkdtemp(prefix="m1-rollback-"))
+    work.mkdir(parents=True, exist_ok=True)
+    stop_pg = None
+    trees = []
+    try:
+        db_url, stop_pg = start_pg(work)
+        env = base_env(db_url)
+        log(f"worktrees: candidate {cand[:12]}, known-good {good[:12]}")
+        be_c = prepare_tree(repo, cand, work / "cand"); trees.append(work / "cand")
+        be_k = prepare_tree(repo, good, work / "good"); trees.append(work / "good")
+        # Alembic's guard targets TEST_DATABASE_URL and refuses one equal to DATABASE_URL.
+        mig_env = {k: v for k, v in env.items() if k != "DATABASE_URL"}
+        mig_env["TEST_DATABASE_URL"] = db_url
+        run([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=be_c, env=mig_env)
+        parent = work / "data-parent"
+        parent.mkdir()
+        log("candidate writes B")
+        data, facts = candidate_writes(be_c, env, parent, work)
+        doc = facts.get("document_id", "none")
+        paths = ["/api/documents", f"/api/documents/{doc}", f"/api/documents/{doc}/chunks",
+                 f"/api/documents/{doc}/sections", "/list-indexed", "/api/library",
+                 "/summaries", "/mindmaps", "/memory-tree-status", "/stats"]
+        if facts.get("query_job"):
+            paths += [f"/query-status/{facts['query_job']}", f"/jobs/{facts['query_job']}/timeline"]
+        copy_c, copy_k = work / "data-read-candidate", work / "data-read-known-good"
+        shutil.copytree(data, copy_c, symlinks=True)
+        shutil.copytree(data, copy_k, symlinks=True)
+        log("candidate reads its own data (control)")
+        r_c = read_with(be_c, env, copy_c, paths, work / "read-candidate.json")
+        log("known-good reads candidate data")
+        r_k = read_with(be_k, env, copy_k, paths, work / "read-known-good.json")
+        rows = []
+        for p in ["login", *paths]:
+            c, k = r_c.get(p, {}), r_k.get(p, {})
+            same = (c.get("status"), c.get("has_B")) == (k.get("status"), k.get("has_B"))
+            rows.append({"path": p, "candidate": c, "known_good": k,
+                         "same": same and not k.get("has_publication")})
+        report = {"candidate": cand, "known_good": good, "write_facts": facts,
+                  "rows": rows, "extra_candidate": {k: v for k, v in r_c.items() if k not in paths and k != "login"},
+                  "extra_known_good": {k: v for k, v in r_k.items() if k not in paths and k != "login"},
+                  "differences": [r["path"] for r in rows if not r["same"]]}
+        text = json.dumps(report, indent=2, ensure_ascii=False)
+        if a.out:
+            Path(a.out).write_text(text + "\n", encoding="utf-8")
+        print(text)
+    finally:
+        for t in trees:
+            subprocess.run(["git", "-C", str(repo), "worktree", "remove", "--force", str(t)],
+                           capture_output=True)
+        if stop_pg:
+            stop_pg()
+        if not a.keep and not a.workdir:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()

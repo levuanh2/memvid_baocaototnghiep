@@ -8,7 +8,7 @@ production data, `main`, deploy, paid APIs or hosted SQL.
 | --- | --- | --- |
 | Authenticated-only acceptance | `BE/tests/test_m1_auth_only_acceptance.py` | Route sweep over the live url_map with six bad identities, public allowlist pinned, cross-user poll/SSE/resume/timeline, cache scope, adaptive router absent, RG-01 strict xfail |
 | Restore rehearsal (A before capture, B after) | `BE/tests/test_m1_restore_rehearsal.py`, `BE/tests/_m1_release.py` | EC2 data dir via `backup.sh`/`restore.sh`, WAL capture, running job → interrupted, Postgres exported snapshot; checkpoint WAL gap as strict xfail (M1-RB-01) |
-| Code-only rollback | `BE/scripts/m1_rollback_compat.py`, `ROLLBACK-HARNESS.md` | Static report ready; reader check waits for both exact refs |
+| Code-only rollback | `BE/scripts/m1_rollback_compat.py`, `BE/scripts/m1_rollback_reader.py`, `ROLLBACK-HARNESS.md` | Static report and reader check both validated on `main` vs `integ` (no read differences; offline mode does not write the vector index). Candidate-specific run waits for both exact refs |
 | Store inventory | `STORE-INVENTORY.md` | Per store: capture, cutoff, pending state, rollback concern, evidence |
 | Release gate review | `RELEASE-GATE-REVIEW.md` | RG-01 … RG-10; proposals only |
 

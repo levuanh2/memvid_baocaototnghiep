@@ -18,23 +18,28 @@ check on `main` `dd3427e` vs `integ` `3d8e1b7e`, labelled as such; it is not can
 evidence. It already shows one real limitation, RG-07 (`_publication` results read raw
 by the older egress).
 
-## Part 2: reader check (procedure; runs when both refs are supplied)
+## Part 2: reader check (ready, harness-validated)
 
-1. Two `git worktree`s at the exact refs; one disposable loopback `*_test` Postgres
-   (`initdb` in a temp dir, as in `BE/tests/_m1_release.py`), migrated with the
-   candidate's `scripts.run_migrations`; one empty temp data directory.
-2. Candidate: start `BE/scripts/run_e2e_server.py` with `E2E_REAL_GRAPHS=1` (offline fake
-   model, loopback test database only) and `AUTH_PROTECT_APP_APIS=true`. As a synthetic
-   user: upload a small text document, wait for ingest, ask one question, poll to done,
-   generate a summary and a mind map. Each carries marker B. Stop the server.
-3. Known-good: in its worktree, open the same data directory and database with the
-   pytest-style Flask test client (no model, no network), sign a token for the same user,
-   and read B through `/api/documents`, `/query-status/<job>`, `/conversations/<id>/messages`,
-   `/chunk-text/<id>`, `/memory-tree/<stem>`, `/summaries`, `/mindmaps`, `/list-indexed`.
-4. Record every 5xx, every exception from a format, schema, checkpoint or cache change, and
-   every field the old code shows that the candidate withheld (RG-07 class).
-5. Never delete or rewrite data to get a pass. An incompatibility becomes either a
-   backward-compatible fix proposal or a release-specific rollback plan.
+```bash
+# as a non-root user, inside the backend virtual environment
+python BE/scripts/m1_rollback_reader.py --candidate <CANDIDATE_SHA> --known-good <KNOWN_GOOD_SHA> \
+  --out docs/release/m1/ROLLBACK-READER-<short>.json            # add HITL_ENABLED=0 to match prod if HITL is off there
+```
 
-The candidate step needs the backend packages installed in an isolated environment; until
-that is approved the reader check runs only where CI already provides them.
+1. A throwaway local PostgreSQL cluster (`initdb`, loopback, `m1_rollback_test`), migrated
+   with the candidate's Alembic head; one detached `git worktree` per ref.
+2. Candidate: `BE/scripts/run_e2e_server.py` with `E2E_REAL_GRAPHS=1` (offline fake model,
+   its own loopback `*_test` guard), `AUTH_PROTECT_APP_APIS=true`, `USE_SQLITE_JOBS=1`.
+   A synthetic user registers, uploads a text document carrying marker B, waits for ingest,
+   asks one question and requests a summary. The server is stopped.
+3. The data directory is copied twice and never edited. The candidate's own code reads
+   copy 1 (control); the known-good code reads copy 2. Both use the Flask test client and
+   sign in through `/auth/login`; no model, no network.
+4. The JSON report lists each route's status for both readers, whether B is present,
+   and whether `_publication` reaches the response; `differences` names every route where
+   the known-good read is not the same as the control.
+5. Nothing is deleted to get a pass. An incompatibility becomes either a backward-compatible
+   fix proposal or a release-specific rollback plan.
+
+`ROLLBACK-READER-HARNESS-VALIDATION.md` is the tool check on `main` vs `integ` and lists
+what the offline mode does not cover (vector index, Memory Tree, published answers).
