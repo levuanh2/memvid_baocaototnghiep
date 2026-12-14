@@ -1,0 +1,23 @@
+# M1 release-safety evidence (authenticated-only candidate)
+
+Owner of this track: Claude Duet (handoff from Dot Business on #325, 2026-12-14). Scope:
+Tasks 3–6 of the M1 brief. Production stays NO-GO; benchmark NOT RUN; nothing here touches
+production data, `main`, deploy, paid APIs or hosted SQL.
+
+| Part | Files | Status |
+| --- | --- | --- |
+| Authenticated-only acceptance | `BE/tests/test_m1_auth_only_acceptance.py` | Route sweep over the live url_map with six bad identities, public allowlist pinned, cross-user poll/SSE/resume/timeline, cache scope, adaptive router absent, RG-01 strict xfail |
+| Restore rehearsal (A before capture, B after) | `BE/tests/test_m1_restore_rehearsal.py`, `BE/tests/_m1_release.py` | EC2 data dir via `backup.sh`/`restore.sh`, WAL capture, running job → interrupted, Postgres exported snapshot; checkpoint WAL gap as strict xfail (M1-RB-01) |
+| Code-only rollback | `BE/scripts/m1_rollback_compat.py`, `ROLLBACK-HARNESS.md` | Static report ready; reader check waits for both exact refs |
+| Store inventory | `STORE-INVENTORY.md` | Per store: capture, cutoff, pending state, rollback concern, evidence |
+| Release gate review | `RELEASE-GATE-REVIEW.md` | RG-01 … RG-10; proposals only |
+
+Run locally (from `BE/`, as a non-root user for the Postgres case):
+
+```bash
+python -m pytest -q tests/test_m1_restore_rehearsal.py tests/test_m1_auth_only_acceptance.py
+```
+
+On CI (`GITHUB_ACTIONS=true`) missing tools fail the restore rehearsal instead of skipping.
+
+Self-review only. Independent review by Personal Dot is required before any of this counts.

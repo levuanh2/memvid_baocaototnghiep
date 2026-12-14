@@ -186,7 +186,8 @@ def test_job_running_at_capture_is_not_left_running_after_restore(tmp_path, monk
 # --- (A3) checkpoints.sqlite behind a single-file bind mount --------------------------------
 
 @pytest.mark.xfail(strict=True, reason=(
-    "M1-RB-01 (open, release blocker for checkpoint-dependent paths): the backend opens "
+    "M1-RB-01 (open, release blocker for checkpoint-dependent paths; HITL_ENABLED "
+    "defaults to on in code, see RG-02): the backend opens "
     "checkpoints.sqlite through the single-file bind mount, so its WAL is not beside the "
     "host path that scripts/backup.sh snapshots. A committed checkpoint can be missing from "
     "the archive; the checkpoint store has no defined cutoff. See "

@@ -1,0 +1,42 @@
+# M1 release gate review (authenticated-only candidate)
+
+Reviewer: Claude Duet (self-review; not independent approval). Base:
+`integ/modular-rag` `3d8e1b7ea7d2422350ac218ca1142865387badd6`. Read-only review of
+`.github/workflows/deploy.yml`, `scripts/deploy_gate.sh`, `scripts/deploy_remote.sh`,
+`scripts/deploy.sh`, `scripts/_lib.sh`, `scripts/backup_gate.py`, `scripts/backup_signers`,
+`scripts/rollback.sh`, `scripts/restore.sh`, `docker-compose.prod.yml`. No pipeline file,
+branch protection or production setting was changed. Production stays NO-GO.
+
+## What the gate already enforces
+
+| Check | Where | Holds? |
+| --- | --- | --- |
+| Exact release SHA: CI success for a `push` on `main`, same repo and workflow path, remote `main` still equals the run SHA | `deploy_gate.sh`, `deploy.sh` `verify_ci_success`, `require_current_main` before build and before migration | Yes |
+| Signed backup manifest bound to project, release SHA and content hashes (dump, Storage run, EC2 archive) | `backup_gate.py check` before migration, no override flag, break-glass included | Yes |
+| Signature trust root committed and reviewed (`scripts/backup_signers`, principal `studymap-backup`, namespace `studymap-backup-manifest`) | `ssh-keygen -Y verify` | Yes, one owner key |
+| Validity window | `created_utc` within 24 h (`--max-age-hours` default) | Yes, on the manifest, not on the key |
+| Migration ordering: backup gate → `run_migrations` → `verify_db_schema` → `up -d` → `health.sh` → ledger | `deploy.sh` steps 5a–7 | Yes |
+| Rollback target must be ledgered or break-glass; archive-floor preflight | `rollback.sh` | Yes |
+| Frontend only after backend deploy | `deploy.yml` | Yes |
+
+## Findings
+
+| ID | Severity for M1 | Finding | Proposal (separate patch, owner decides) |
+| --- | --- | --- | --- |
+| RG-01 | **Blocker** for an authenticated-only claim | `AUTH_PROTECT_APP_APIS` is not pinned by the deploy. Code default is `false` (`main.py` `_auth_protect_enabled`), `.env.example` says `false`, `docker-compose.prod.yml` does not set it and `validate_env` does not require it. The posture rests on the host `.env` alone, and `/health` does not report it. A missing or misspelled line silently opens every app route (open mode is the documented behaviour of the flag). | (a) Pin `AUTH_PROTECT_APP_APIS: "true"` in the `backend` service `environment:` block next to `PROCESS_ROLE: web`. (b) Make `/ready` fail with reason `auth_off_in_production` when `PROCESS_ROLE` is `web` and the flag is off, mirroring the existing `skip_model_load_in_production` guard. (c) Optional: add a boolean `auth_protect_app_apis` to `/api/config/status` and have `health.sh` probe one protected route for 401. Strict xfail `test_production_compose_pins_authenticated_only_posture` flips when (a) lands. |
+| RG-02 | High (decide before release) | `HITL_ENABLED` defaults to **on** in `shared/config.py` and `.env.example`; the runbook assumes HITL is off in production. Nothing in the deploy pins it. With HITL on, paused reviews live in `checkpoints.sqlite`, which makes M1-RB-01 a data-loss path for pending work. | Owner states the release value. If off: pin `HITL_ENABLED: "0"` in prod compose. If on: M1-RB-01 must be fixed before release. |
+| RG-03 (= M1-RB-01) | Blocker for checkpoint-dependent paths | `backup.sh` archives the host path of a single-file bind mount; commits still in the container's WAL are missed. | Capture checkpoints with SQLite's backup API inside the container (or stop writers first), then archive. Strict xfail already in `test_m1_restore_rehearsal.py`. |
+| RG-04 | Medium | Signer key has no `valid-before`; one owner key, no rotation record. A leaked key stays valid until a reviewed PR removes it. | Add `valid-after`/`valid-before` options to the signers line and a rotation note in the runbook. |
+| RG-05 | Medium | Rollback rebuilds the known-good image from `requirements.txt` ranges with no lock file and no retained image. The rolled-back process can run different LangGraph/LangChain versions than the ones that wrote checkpoints and caches. | Keep the previous image tagged by SHA and roll back to it, or add a lock/constraints file. |
+| RG-06 | Medium | `rollback.sh` and `deploy.sh` accept `/health` 200 without checking that `/health` reports the expected `APP_BUILD_SHA`. A stale container answering 200 passes. | Compare the revision in `/health` with `APP_BUILD_SHA` in `health.sh`. |
+| RG-07 | Medium (rollback limitation) | Candidate stores query results with `_publication` metadata and blocks unproved payloads at egress (`_query_delivery_result`). Known-good `main` (`dd3427e`) returns `jobs.sqlite` results raw. After a code-only rollback, results the candidate withheld become visible to their owner until the rows expire, and `_publication` (cache scope, stems, versions) is returned in the poll body. Owner-scoped, not cross-user. | Either never roll back past the publication contract (known-good must already filter), or a backward-compatible change: store the unproved payload apart from `result`. Decide per release. Not fixed by deleting rows. |
+| RG-08 | Low | Migrations run while the old backend still serves (step 5 before `up -d`). Any non-additive migration breaks the running old code and any code-only rollback alike. | Keep the expand-only rule explicit in the release checklist; `m1_rollback_compat.py` lists candidate-only revisions. |
+| RG-09 | Low (scope) | Backups are three separate captures (Postgres snapshot, Storage run, EC2 tar), not one point in time. Writes between them can be split. Redis, RQ and the worker container's checkpoints are not captured. | Accept and record as the defined cutoff for this release; revisit before enabling Redis or queue mode. |
+| RG-10 | Low | `GET /mindmaps/exports/<job_id>/download` answers 404 for an unknown job before checking identity, and accepts any signed-in user for a legacy export with no owner. | Check identity first; treat ownerless exports as not found under enforcement. Recorded in the acceptance allowlist as `PREAUTH_404`. |
+
+## Not done here, by design
+
+- No merge to `main`, no deploy, no change to `deploy.yml`, `deploy.sh`, compose, branch
+  protection or production flags. Every proposal above is text for Dot Business.
+- Candidate-specific rollback evidence waits for both exact refs from Dot Business.
+- Production RTO/RPO: not claimed. Local timings measure a laptop-sized synthetic set.
