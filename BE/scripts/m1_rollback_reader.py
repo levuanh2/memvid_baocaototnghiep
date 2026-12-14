@@ -37,6 +37,7 @@ Run as a non-root user (initdb refuses root).
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -550,6 +551,11 @@ def main() -> None:
     repo = Path(run(["git", "rev-parse", "--show-toplevel"]).stdout.strip())
     cand = run(["git", "-C", str(repo), "rev-parse", "--verify", f"{a.candidate}^{{commit}}"]).stdout.strip()
     good = run(["git", "-C", str(repo), "rev-parse", "--verify", f"{a.known_good}^{{commit}}"]).stdout.strip()
+    # M1-PD-004: bind the result to the exact inputs, not only to commit names.
+    inputs = {"candidate_tree": run(["git", "-C", str(repo), "rev-parse", f"{cand}^{{tree}}"]).stdout.strip(),
+              "known_good_tree": run(["git", "-C", str(repo), "rev-parse", f"{good}^{{tree}}"]).stdout.strip(),
+              "harness_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+              "harness_git_blob": run(["git", "hash-object", str(Path(__file__).resolve())]).stdout.strip()}
     work = Path(a.workdir or tempfile.mkdtemp(prefix="m1-rollback-"))
     work.mkdir(parents=True, exist_ok=True)
     stop_pg = None
@@ -660,7 +666,8 @@ def main() -> None:
         result, rg11_status = aggregate(rows, rg11_rows, missing)
         report = {"result": result, "coverage": coverage, "missing_required": missing,
                   "rg11": {"status": rg11_status, "rows": rg11_rows},
-                  "candidate": cand, "known_good": good, "evidence_gate": a.evidence_gate,
+                  "candidate": cand, "known_good": good, "inputs": inputs,
+                  "evidence_gate": a.evidence_gate,
                   "writer_graphs": a.writer_graphs,
                   "hitl_enabled_env": os.environ.get("HITL_ENABLED"), "write_facts": facts,
                   "reader_databases": "separate template copies of the captured database",

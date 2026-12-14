@@ -76,16 +76,17 @@ def read(client, who, uid, path):
     return r.status_code, r.get_data(as_text=True), r.get_json(silent=True)
 
 
-def assert_withheld(status, body, js_body):
+SCOPE_ERROR = "Không thể xác minh phạm vi tài liệu cho câu hỏi này."
+# The documented withheld outcome for a stored proof whose scope no longer verifies: the
+# fixed INVALID_SCOPE block of `_query_delivery_result`, compared by value. HTTP 200 alone,
+# or a missing or empty result, does not pass.
+WITHHELD = {"payload": {"error": SCOPE_ERROR, "evidence_status": "INVALID_SCOPE"}, "status": 403}
+
+
+def assert_withheld(status, body, data):
     assert status == 200
-    assert MARK_W not in body
-    assert "_publication" not in body
-    assert (js_body or {}).get("result") != {k: v for k, v in protected_result_public().items()}
-
-
-def protected_result_public():
-    return {"payload": {"answer": MARK_W, "evidence_status": "VERIFIED_PROVENANCE",
-                        "answer_render_mode": "checked_plaintext_v2"}, "status": 200}
+    assert data == {"status": "done", "result": WITHHELD, "error": None, "usage": None}
+    assert MARK_W not in body and "_publication" not in body
 
 
 # --- RG-11: protected records stay protected -------------------------------------------------
@@ -146,8 +147,9 @@ def test_legacy_record_without_metadata_is_served_with_the_gate_off(client, app_
     main, js, who = app_env
     js.create_job("m1-rg11-legacy", "query", status="done", user_id=OWNER)
     js.update_job("m1-rg11-legacy", result={"payload": {"answer": MARK_L}, "status": 200})
-    status, body, data = read(client, who, OWNER, "/query-status/m1-rg11-legacy")
-    assert status == 200 and MARK_L in body and data["result"]["payload"]["answer"] == MARK_L
+    status, _body, data = read(client, who, OWNER, "/query-status/m1-rg11-legacy")
+    assert status == 200
+    assert data["result"] == {"payload": {"answer": MARK_L}, "status": 200}
 
 
 def test_protected_record_with_a_current_proof_is_served(client, app_env, monkeypatch):
@@ -162,8 +164,8 @@ def test_protected_record_with_a_current_proof_is_served(client, app_env, monkey
     js.create_job("m1-rg11-current", "query", status="done", user_id=OWNER)
     js.update_job("m1-rg11-current", result=row)
     status, body, data = read(client, who, OWNER, "/query-status/m1-rg11-current")
-    assert status == 200 and MARK_L in body and "_publication" not in body
-    assert data["result"]["payload"]["answer"] == MARK_L
+    assert status == 200 and "_publication" not in body
+    assert data["result"] == {k: v for k, v in row.items() if k != "_publication"}
 
 
 @pytest.mark.parametrize("uid, expected", [(OTHER, 404), (None, 401)])
@@ -198,3 +200,14 @@ def test_timeline_carries_observability_metadata_only(client, app_env):
         assert set(ev["metadata"]) <= allowed, ev["metadata"]
     raw = json.dumps(data)
     assert "question" not in raw and "payload" not in raw
+
+
+def test_withheld_check_rejects_a_missing_or_different_result():
+    """M1-PD-004: HTTP 200 with no marker is not enough; only the fixed block passes."""
+    for data in (None, {}, {"status": "done", "result": None, "error": None, "usage": None},
+                 {"status": "done", "result": {"payload": {}, "status": 200}, "error": None, "usage": None},
+                 {"status": "done", "result": {**WITHHELD, "status": 200}, "error": None, "usage": None}):
+        with pytest.raises(AssertionError):
+            assert_withheld(200, json.dumps(data), data)
+    assert_withheld(200, json.dumps(WITHHELD),
+                    {"status": "done", "result": WITHHELD, "error": None, "usage": None})
