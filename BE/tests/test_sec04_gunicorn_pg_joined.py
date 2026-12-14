@@ -39,7 +39,7 @@ import _sec04_publication_fixture as fx  # noqa: E402
 require(available(), "PostgreSQL server binaries not installed")
 require(hasattr(signal, "SIGKILL"), "POSIX only")
 
-DOCS = ["doc-j-wsgiref", "doc-j-gthread", "doc-j-hung"]
+DOCS = ["doc-j-wsgiref", "doc-j-gthread", "doc-j-hung", "doc-j-states"]
 
 
 @pytest.fixture(scope="module")
@@ -91,6 +91,8 @@ def _assert_controlled_withdrawal_trace(store, doc, trace, holder):
     assert not [e for e in ev if e[1] == "grant" and e[2] == trace and e[4] != 0]
     assert store.lease_states(trace) == ["acked"]
     assert store.lease_holders(trace) == [holder]
+    # The committed document, not only the event: private, exactly one revision step (1 -> 2).
+    assert store.doc_state(doc) == ("private", 2)
 
 
 def _controlled_withdrawal(store, doc, get, hold, release):
@@ -180,3 +182,24 @@ def test_joined_gunicorn_gthread_postgres_hung_request_pending_until_worker_dies
         assert pg.lease_holders(trace) == [inst]
     finally:
         g.stop()
+
+
+def test_pg_store_finalize_is_a_single_guarded_transition(pg):
+    """SEC-PD-008: `finalized` is reported only when this call's UPDATE moved the row from
+    `withdrawing` to `private`. Without a prior withdrawal nothing transitions, and a repeat
+    after success neither increments the revision nor records a second transition."""
+    doc = DOCS[3]
+
+    def finals():
+        return [e for e in pg.events() if e[1] == "finalized" and e[3] == doc]
+    assert pg.try_finalize(doc) == "noop"                    # never withdrawn
+    assert pg.doc_state(doc) == ("public", 1) and finals() == []
+    pg.begin_withdrawal(doc)
+    assert pg.try_finalize(doc) == "finalized"
+    assert pg.doc_state(doc) == ("private", 2) and len(finals()) == 1
+    assert pg.try_finalize(doc) == "noop"                    # repeat after success
+    pg.begin_withdrawal(doc)                                 # a private row is not re-withdrawn
+    assert pg.try_finalize(doc) == "noop"
+    assert pg.doc_state(doc) == ("private", 2) and len(finals()) == 1
+    noops = [e for e in pg.events() if e[1] == "finalize_noop" and e[3] == doc]
+    assert [e[5] for e in noops] == ["public", "private", "private"]

@@ -129,8 +129,11 @@ class Store:
             if n:
                 self._event(c, "finalize_pending", None, doc_id, None, str(n))
                 return "pending"
-            c.execute("UPDATE docs SET state='private', revision=revision+1 WHERE id=? AND state='withdrawing'",
-                      (doc_id,))
+            upd = c.execute("UPDATE docs SET state='private', revision=revision+1 "
+                            "WHERE id=? AND state='withdrawing'", (doc_id,)).rowcount
+            if upd != 1:            # never withdrawn, or already final: no transition
+                self._event(c, "finalize_noop", None, doc_id)
+                return "noop"
             self._event(c, "finalized", None, doc_id)
             return "finalized"
         return self._tx(fn)
@@ -166,6 +169,14 @@ class Store:
             rows = conn.execute(q + (" WHERE trace=? OR trace IS NULL" if trace else "") + " ORDER BY seq",
                                 (trace,) if trace else ()).fetchall()
             return rows
+        finally:
+            conn.close()
+
+    def doc_state(self, doc_id):
+        conn = self._conn()
+        try:
+            st, rev = conn.execute("SELECT state, revision FROM docs WHERE id=?", (doc_id,)).fetchone()
+            return st, int(rev)
         finally:
             conn.close()
 

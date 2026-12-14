@@ -320,3 +320,17 @@ def test_fence_covers_only_the_exact_incarnation_across_restart(store):
         assert len(_seq(ev, "acked_ignored")) == 2
     finally:
         sup.shutdown()
+
+
+def test_store_finalize_is_a_single_guarded_transition(tmp_path):
+    """SEC-PD-008 (SQLite store): `finalized` only when the UPDATE moved the row."""
+    store = fx.Store(str(tmp_path / "states.sqlite"))
+    store.init(["doc-s"])
+
+    def finals():
+        return [e for e in store.events() if e[1] == "finalized"]
+    assert store.try_finalize("doc-s") == "noop" and store.doc_state("doc-s") == ("public", 1)
+    store.begin_withdrawal("doc-s")
+    assert store.try_finalize("doc-s") == "finalized" and store.doc_state("doc-s") == ("private", 2)
+    assert store.try_finalize("doc-s") == "noop" and store.doc_state("doc-s") == ("private", 2)
+    assert len(finals()) == 1

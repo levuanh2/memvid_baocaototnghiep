@@ -103,17 +103,28 @@ class PgStore:
                   + _ev("'withdrawing'", "NULL", ":'doc'") + "\nCOMMIT;\n", doc=doc_id)
 
     def try_finalize(self, doc_id) -> str:
+        """`finalized` only when this call's UPDATE moved the row from `withdrawing` to
+        `private` (affected-row count from `UPDATE ... RETURNING`); `pending` while a lease
+        is outstanding; `noop` otherwise (never withdrawn, or already final)."""
         out = self._run(
             "BEGIN;\n"
             "SELECT state AS st FROM docs WHERE id = :'doc' FOR UPDATE \\gset\n"
             "SELECT count(*) AS n FROM leases WHERE doc_id = :'doc' AND state = 'outstanding' \\gset\n"
-            "UPDATE docs SET state = 'private', revision = revision + 1 WHERE id = :'doc' "
-            "AND state = 'withdrawing' AND :n = 0;\n"
-            + _ev("CASE WHEN :n = 0 THEN 'finalized' ELSE 'finalize_pending' END", "NULL", ":'doc'",
-                  "NULL", "CASE WHEN :n = 0 THEN NULL ELSE :'n' END") + "\n"
-            "COMMIT;\nSELECT CASE WHEN :n = 0 THEN 'finalized' ELSE 'pending' END;\n",
+            "WITH u AS (UPDATE docs SET state = 'private', revision = revision + 1 WHERE id = :'doc' "
+            "AND state = 'withdrawing' AND :n = 0 RETURNING revision) "
+            "SELECT count(*) AS upd FROM u \\gset\n"
+            + _ev("CASE WHEN :n > 0 THEN 'finalize_pending' WHEN :upd = 1 THEN 'finalized' "
+                  "ELSE 'finalize_noop' END", "NULL", ":'doc'", "NULL",
+                  "CASE WHEN :n > 0 THEN :'n' WHEN :upd = 1 THEN NULL ELSE :'st' END") + "\n"
+            "COMMIT;\nSELECT CASE WHEN :n > 0 THEN 'pending' WHEN :upd = 1 THEN 'finalized' "
+            "ELSE 'noop' END;\n",
             doc=doc_id)
         return out[-1]
+
+    def doc_state(self, doc_id):
+        st, _, rev = self._run("SELECT state || '" + _SEP + "' || revision FROM docs WHERE id = :'doc';",
+                               doc=doc_id)[-1].partition(_SEP)
+        return st, int(rev)
 
     # Worker registry and fencing (supervisor side)
     def register_worker(self, instance_id, pid):
