@@ -80,3 +80,24 @@ review required. The prior `49341ff` carrier slice passed
 [exact CI](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49188397361)
 and [scoped advisory review](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6323501428).
 CL-R4-005 and CL-R4-006 remain open.
+
+## CL-R4-005 follow-up: reproducible synthetic shadow decisions
+
+The offline harness resolves a versioned case ID into a frozen synthetic query
+and optional rewrite. It derives source count only from the enumerated typed
+`AuthorizedScope` (no request count); unresolved scope differs from a verified
+empty selection. The replay record contains case/policy versions, scope state
+and count, input digest, and route/reason. No raw query, rewrite, stems, user
+identity, or timings are recorded. Replay reloads the synthetic inputs, checks
+version and digest, and recomputes route and reason without running legacy or
+any alternate pipeline. The digest checks consistency only and is not a
+signature or reconstruction source. The live fixture observer still executes
+legacy once. Compatibility shadow behavior, production telemetry and serving
+are unchanged; CL-R4-006 remains open.
+
+125 offline data-free tests passed with network isolation, excluding one
+default development aggregate CLI test. No real data, model/provider,
+budget, flag or production change. The prior `0823c13` CL-R4-004 passed
+[exact CI](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49201894537)
+and [scoped advisory review](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6324237229).
+Fresh exact review applies separately to this change.
