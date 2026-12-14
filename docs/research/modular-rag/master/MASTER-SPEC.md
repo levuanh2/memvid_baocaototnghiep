@@ -1,5 +1,19 @@
 # StudyMap Adaptive Modular RAG (SM-MRAG) — Master SPEC
 
+## Accelerated execution V2 · 14/12/2026
+
+Nguồn quản trị duy nhất vẫn là PR #320: đặc tả ở đây, trạng thái và critical path ở [TASK-QUEUE](TASK-QUEUE.md), gate phát hành ở [RELEASE-GATES](RELEASE-GATES.md). V2 cập nhật ownership và thứ tự thực hiện; không thay OD-R4-01…05, không tự tạo waiver hay cho phép production.
+
+- **M1 — Round 3 authenticated-only candidate:** chọn phạm vi tối thiểu và khóa code SHA/tree trước kiểm thử. Không gồm adaptive/public serving. Không dùng toàn bộ integration mặc định.
+- **M2 — Runtime Adaptive RAG:** [serving contract](ADAPTIVE-SERVING-CONTRACT.md) và kiểm thử parity trên graph thật cô lập trước mọi serving changes. #313 vẫn Draft offline; không gộp vào M1.
+- **M3 — Structured citations, safe rendering, grounded generation:** typed blocks và citation provenance qua live/history; 7 strict xfail còn mở; không bật raw Markdown/HTML.
+- **M4 — Human annotation, benchmark và ablation:** hợp đồng preflight metadata-only, chấm độc lập trước reveal, khóa exact run và giữ báo cáo lịch sử nguyên vẹn. BENCHMARK NOT RUN.
+- **M5 — Final production readiness:** chỉ khi các gate tương ứng và owner duyệt exact release; chưa GO.
+
+Critical path: khóa ownership/schema → đóng các PR sẵn sàng theo branch policy → M1 candidate/rollback + M2 contract/parity + M4 tooling chạy song song → independent exact review/CI → owner release decision. Một primary task và một backup task độc lập cho mỗi implementation agent; một reviewer phù hợp, trừ gate security-critical yêu cầu nhiều hơn. Không approve/merge PR mình viết, không skip CI, không main/deploy/paid API/production access.
+
+Mốc kiểm tra: integration `3d8e1b7ea7d2422350ac218ca1142865387badd6`, main `dd3427e120c80552851236fbe23e99a039761371`; đây là baseline, không phải release candidate hoặc ledgered known-good.
+
 **Status: Proposed for independent review**, 2026-12-13 ICT. Delivery lead: Dot Business. Use [current state](CURRENT-STATE.md) for exact refs and [task queue](TASK-QUEUE.md) for execution. No release or production change is approved here.
 
 ## Goals and boundaries

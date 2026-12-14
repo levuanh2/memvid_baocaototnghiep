@@ -1,5 +1,14 @@
 # Adaptive serving contract · proposed, not enabled
 
+## V2 first target-runtime validation slice · R4-SERVE-S01 (proposed)
+
+On integration `3d8e1b7`, test the real Flask entry, compiled LangGraph and existing finalizer with invented authorized identities/documents, isolated stores and injected providers. Keep this in `BE/tests/test_mr_r4_target_shadow.py` plus test helpers, with no serving import, feature flag, production telemetry or runtime adapter. Do not import the serial fixture observer or queue a closure capturing raw query.
+
+- Request/scope: capture only typed data derived after one server-owned scope build and existing admission; validate already-authorized scope instead of reconstructing it from request fields, rewrite or evidence. Unknown/denied/unprotected are not G. Distinguish authorized empty from unknown. Graph uses unchanged serialized grant.
+- Observation: finish collecting the real legacy result via applicable poll/SSE before bounded deterministic observation in the test harness. No classifier in request callbacks or diagnostic graph-finally; no new provider/retriever calls. `actual_route=A` identifies legacy policy only; record whether graph invoked and separately the cache disposition. Pre-graph cache hit may invoke graph zero times, in-graph hit once and no retrieval/generation.
+- Positive controls: invented authorized selected/owned-all/empty paths, relevant cache outcomes, permitted resume when fixture supports it; preserve existing denial regressions. Compare ordered public bytes, graph/retrieval/generation calls, usage, result/history/checkpoint and legacy resume with observation absent/present/throwing/dropped. Do not repeat recommendation on resume or change graph state. No B/D execution; transport overhead and concurrency are later measured evidence, not inferred.
+- Adapter ownership after review: Dot Business owns request/features/decision and parity harness; DOT Anh receives evidence/retrieval adapter only once carrier input/output contract and exact baseline approved; Claude owns publication/authorization review and namespace design; budget/telemetry implementation stays queued until admission and retention contract review. Real adapter/serving requires independent design + applicable SEC-04 gates, and is excluded from M1.
+
 Scope of this document: architecture guardrails before any serving adapter.
 R4-03 on #313 remains offline even when its fixtures pass. Exact AS-IS:
 `integ/modular-rag@9918580a12f42c095ad89358e33b65ac34862681`.
