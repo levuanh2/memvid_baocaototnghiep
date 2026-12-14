@@ -86,3 +86,11 @@ Handoff: await exact CI for #313 and fresh review if head changes. Refresh the #
 Exact head `30561df7cd52e645160a9f1f0a4d687a61172734`, GitHub PR base SHA `9918580a12f42c095ad89358e33b65ac34862681`; current integration `3d8e1b7ea7d2422350ac218ca1142865387badd6` is distinct from that PR base metadata.
 
 [Advisory #325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6325979225). Exact #313 CI 49227421593 and #327 CI 49226921160 completed successfully; exact heads and advisory scopes unchanged. No benchmark run or production work.
+
+## 2026-12-14 14:30 ICT — joined SEC-04 fixture
+
+**Personal Dot advisory REQUEST_CHANGES — SEC-04 joined fixture evidence only.** The new ordinary joined case asserts causal order on one PostgreSQL event stream; §2c no longer depends on cross-clock timestamps. The latest harness attributes worker starts to an explicit arbiter ID. **SEC-PD-008 (fixture correctness):** `PgStore.try_finalize` emits and returns `finalized` whenever the outstanding count is zero, even if `UPDATE … WHERE state = 'withdrawing'` changes nothing. The joined case asserts the event and lease status, not the committed document state or revision. Require the success event and outcome to derive from `UPDATE … RETURNING` (or an equivalent affected-row check). Assert `private` and exactly one revision increment in the ordinary trace. Add a state-machine control: without a prior withdrawal, do not emit a successful transition, and a repeat after success does not increment revision or emit a second transition. This is an evidence-quality issue in a test store, not an allegation about runtime. Inspected the joined test/store, harness/hooks, other change scope and design. Static only; no independent tests. Exact CI 49235930733 pending at check; per-case counts still needed. Keep anonymous delivery off.
+
+Exact head `b1fe49d8617ac6c37306b425dcffd16c4b883b3d`, base `9918580a12f42c095ad89358e33b65ac34862681`.
+
+[Advisory #325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6326291059). Integration remains `3d8e1b7`. #320 R8-01 reported synthetic SQLite checkpoint freshness only; no chosen candidate/actual reader. No benchmark or release.
