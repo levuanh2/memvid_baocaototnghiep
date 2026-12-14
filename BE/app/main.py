@@ -2286,7 +2286,9 @@ def _query_delivery_result(result, user_id: Optional[str]):
     if not isinstance(result, dict):
         return result if not _evidence_gate_on() else None
     public = {k: v for k, v in result.items() if k != "_publication"}
-    if not _evidence_gate_on():
+    # Existing protected records must not fall back to the legacy read path
+    # just because the gate for new answers is disabled.
+    if "_publication" not in result and not _evidence_gate_on():
         return public
     if public.get("payload") == {"answer": None, "cancelled": True}:
         return {"payload": public["payload"], "status": 499}
