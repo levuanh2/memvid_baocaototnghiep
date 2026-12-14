@@ -11,6 +11,7 @@ production data, `main`, deploy, paid APIs or hosted SQL.
 | Code-only rollback | `BE/scripts/m1_rollback_compat.py`, `BE/scripts/m1_rollback_reader.py`, `ROLLBACK-HARNESS.md` | Static report and reader check both validated on `main` vs `integ` (no read differences; offline mode does not write the vector index). Candidate-specific run waits for both exact refs |
 | Store inventory | `STORE-INVENTORY.md` | Per store: capture, cutoff, pending state, rollback concern, evidence |
 | Release gate review | `RELEASE-GATE-REVIEW.md` | RG-01 … RG-10; proposals only |
+| Export ownership (M1-PD-001) | `BE/tests/test_m1_export_ownership.py`, `patches/M1-PD-001-export-ownership.patch` | Gap reproduced (4 strict xfails); patch proposed and checked in a scratch tree, not applied |
 
 Run locally (from `BE/`, as a non-root user for the Postgres case):
 
