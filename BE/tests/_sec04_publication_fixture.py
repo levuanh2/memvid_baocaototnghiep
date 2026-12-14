@@ -406,3 +406,17 @@ def _worker_main(path, instance_id, doc_id, pause):
 
 if __name__ == "__main__" and len(sys.argv) >= 6 and sys.argv[1] == "worker":
     _worker_main(*sys.argv[2:6])
+
+
+def gunicorn_app():
+    """Factory for the Gunicorn adapter cases (`module:gunicorn_app()`). Gunicorn calls it
+    in the worker after `post_fork`, so the supervisor-issued incarnation id is in the
+    environment. A pause file holds the gate between grant and `yield` while it exists."""
+    store = Store(os.environ["SEC04_STORE"])
+    pause_file = os.environ.get("SEC04_PAUSE_FILE", "")
+
+    def after_grant(unit, lease):
+        while pause_file and os.path.exists(pause_file):
+            time.sleep(0.02)
+    return PublicationGate(stream_app(os.environ["SEC04_DOC"], 3), store,
+                           os.environ["SEC04_INSTANCE"], after_grant=after_grant)
