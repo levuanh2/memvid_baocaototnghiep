@@ -43,6 +43,8 @@ class Gunicorn:
         else:                                 # PgStore
             store_env = {"SEC04_PG_HOST": store.conn["host"], "SEC04_PG_PORT": store.conn["port"]}
         self.store = store
+        # Only workers started by THIS arbiter count: a shared store may hold earlier ones.
+        self.since = max([e[0] for e in store.events()], default=0)
         self.pause = str(tmp_path / "pause")
         self.port = _free_port()
         env = dict(os.environ, SEC04_DOC=doc, SEC04_PAUSE_FILE=self.pause, **store_env)
@@ -62,7 +64,8 @@ class Gunicorn:
             return False
 
     def workers(self):
-        return [tuple(e[5].split(":")) for e in self.store.events() if e[1] == "worker_started"]
+        return [tuple(e[5].split(":")) for e in self.store.events()
+                if e[1] == "worker_started" and e[0] > self.since]
 
     def get(self, trace, box):
         try:
