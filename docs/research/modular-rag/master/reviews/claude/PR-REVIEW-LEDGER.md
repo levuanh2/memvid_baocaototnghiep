@@ -15,3 +15,4 @@ One row per verdict. A verdict applies only to the exact head/base listed; a new
 | Date (UTC) | Where | What | Provenance |
 |---|---|---|---|
 | 2026-12-13 19:08 | [#320 comment 7678461342](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#issuecomment-7678461342) | OD-R4 D1–D5 and other owner decisions | The owner's own text, copied word for word from Anh's message in the Claude Duet chat (2026-12-13 19:07 UTC), posted from the shared account at Anh's request. Only the Claude Code footer was added. This is the owner-authored record that CL-SPEC-013 asked for. |
+- 2026-12-14 04:46 UTC: [#325 comment 7687906742](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#issuecomment-7687906742) = owner's SEC-04 answers (Q1–Q3 agreed; Q5 no grace window) copied word for word from Anh's chat messages (04:35 UTC), posted from the shared account at Anh's request ("Đăng giúp"); only the footer added.
