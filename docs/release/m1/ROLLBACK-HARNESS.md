@@ -47,6 +47,7 @@ what the offline mode does not cover (vector index, Memory Tree, published answe
 ## Reader verdicts and options (added 2026-12-14)
 
 - Every route gets a verdict: `compatible` (both 2xx, same), `difference`, `inconclusive` (a 5xx or a crash on either side, even when both match), or `violation` (marker W or `_publication` reached a response).
+- Verdicts follow an expected outcome per route (M1-PD-002): `compatible`, `denied_as_expected`, `difference`, `expectation_failed`, `inconclusive`, `violation`. Details in `REHEARSAL-790139a.md`. Each reader gets its own copy of the captured database and data directory.
 - `--writer-graphs real|mock` picks the candidate writer: real graphs with the offline fake model (default), or `run_e2e_server.py` mocks, which write the index and so allow a mind map and a PDF export.
 - `--evidence-gate on|off` sets `RAG_EVIDENCE_GATE` for the writer and both readers. Run both for a release, because the candidate's withholding depends on it (RG-11).
 - The withheld-publication probe is seeded through the candidate's own `jobs_store` and labelled as seeded in `write_facts.withheld_probe`.

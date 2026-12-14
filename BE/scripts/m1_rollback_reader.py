@@ -24,10 +24,12 @@ Disposable and offline. Everything lives under --workdir (default: a new temp di
    withhold it at egress; marker W must not reach either reader. This record is seeded,
    not produced by a model run (the offline fake model retrieves nothing), and the report
    says so. Skipped when the candidate has no publication contract.
-6. The report compares both reads route by route: status, whether marker B is present,
-   whether marker W (withheld) or internal fields (``_publication``) reach the response.
-   A route is ``compatible`` only when both readers answer 2xx the same way; a 5xx or a
-   crash on either side is ``inconclusive``, never compatibility, even when both match.
+6. Each reader gets its own template copy of the captured database and of the data
+   directory; both copies are fingerprinted before and after the read.
+7. Every route has an expected outcome (M1-PD-002). Positive reads must answer 2xx on both
+   sides with the same canonical payload (JSON minus per-request fields) or the same PDF
+   bytes; named denial controls (second user, no identity) must be refused on both sides.
+   A 5xx or a crash is ``inconclusive``; marker W or ``_publication`` is a ``violation``.
 
 Nothing here touches production, a hosted database, a paid provider, ``main`` or a deploy.
 Run as a non-root user (initdb refuses root).
@@ -56,28 +58,66 @@ DB = "m1_rollback_test"
 AUTH_SECRET = "m1-rollback-local-secret-" + uuid.uuid4().hex
 
 READER = r'''
-import json, os, sys
+import hashlib, json, os, sys
 sys.path.insert(0, os.getcwd())
+# Fields minted per request (download tokens, URLs carrying them, clocks); everything else
+# in a JSON body is part of the canonical comparison.
+VOLATILE = {"download_token", "download_url", "token", "expires_at", "expires_in",
+            "server_time", "now", "request_id", "generated_at"}
+
+def canon(x):
+    if isinstance(x, dict):
+        return {k: canon(v) for k, v in sorted(x.items()) if k not in VOLATILE}
+    if isinstance(x, list):
+        return [canon(v) for v in x]
+    return x
+
+def shape(x):
+    if isinstance(x, dict):
+        return {k: shape(v) for k, v in sorted(x.items())}
+    if isinstance(x, list):
+        return [shape(x[0])] if x else []
+    return type(x).__name__
+
 out = {}
 try:
     import app.main as be
     c = be.app.test_client()
-    r = c.post("/auth/login", json={"email": os.environ["M1_EMAIL"], "password": os.environ["M1_PASSWORD"]})
-    out["login"] = {"status": r.status_code}
-    tok = (r.get_json(silent=True) or {}).get("token")
-    h = {"Authorization": f"Bearer {tok}"} if tok else {}
-    paths = json.loads(os.environ["M1_PATHS"])
-    for p in paths:
+    toks = {"anon": None}
+    for who, email in (("owner", os.environ["M1_EMAIL"]), ("other", os.environ.get("M1_OTHER_EMAIL"))):
+        if not email:
+            continue
+        r = c.post("/auth/login", json={"email": email, "password": os.environ["M1_PASSWORD"]})
+        out["login " + who] = {"status": r.status_code}
+        toks[who] = (r.get_json(silent=True) or {}).get("token")
+    for spec in json.loads(os.environ["M1_SPECS"]):
+        key = spec["as"] + " " + spec["path"]
+        tok = toks.get(spec["as"])
+        h = {"Authorization": f"Bearer {tok}"} if tok else {}
         try:
-            rr = c.get(p, headers=h)
-            body = rr.get_data().decode("utf-8", errors="replace")  # a PDF is binary
-            out[p] = {"status": rr.status_code, "has_B": os.environ["M1_MARK"] in body,
-                      "is_pdf": body.startswith("%PDF"),
-                      "has_W": os.environ["M1_MARK_W"] in body,
-                      "has_publication": "_publication" in body,
-                      "head": body[:300] if rr.status_code >= 400 else ""}
+            rr = c.get(spec["path"], headers=h)
+            raw = rr.get_data()
+            body = raw.decode("utf-8", errors="replace")  # a PDF is binary
+            rec = {"status": rr.status_code, "has_B": os.environ["M1_MARK"] in body,
+                   "is_pdf": raw.startswith(b"%PDF"),
+                   "has_W": os.environ["M1_MARK_W"] in body,
+                   "has_publication": "_publication" in body,
+                   "head": body[:300] if rr.status_code >= 400 else ""}
+            if rec["is_pdf"]:
+                rec["pdf_sha256"] = hashlib.sha256(raw).hexdigest()
+                rec["pdf_bytes"] = len(raw)
+                rec["pdf_pages"] = raw.count(b"/Type /Page") - raw.count(b"/Type /Pages")
+            else:
+                try:
+                    js = json.loads(raw or b"null")
+                    rec["canon_sha256"] = hashlib.sha256(
+                        json.dumps(canon(js), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+                    rec["shape"] = json.dumps(shape(js), sort_keys=True)[:400]
+                except ValueError:
+                    rec["canon_sha256"] = hashlib.sha256(raw).hexdigest()
+            out[key] = rec
         except Exception as e:  # a crash in a reader is the finding
-            out[p] = {"status": "exception", "error": f"{type(e).__name__}: {e}"[:300]}
+            out[key] = {"status": "exception", "error": f"{type(e).__name__}: {e}"[:300]}
 except Exception as e:
     out["import"] = {"status": "exception", "error": f"{type(e).__name__}: {e}"[:500]}
 open(os.environ["M1_OUT"], "w").write(json.dumps(out, indent=2, sort_keys=True))
@@ -152,6 +192,29 @@ def start_pg(work: Path) -> tuple[str, callable]:
         subprocess.run([str(b / "pg_ctl"), "-D", str(data), "-m", "immediate", "stop"],
                        capture_output=True)
     return f"postgresql://postgres@127.0.0.1:{port}/{DB}", stop
+
+
+def clone_db(db_url: str, name: str) -> str:
+    """Copy the captured database (template copy, server stopped) so each reader has its own."""
+    port = db_url.rsplit(":", 1)[1].split("/", 1)[0]
+    run([str(pg_bin() / "psql"), "-h", "127.0.0.1", "-p", port, "-U", "postgres", "-v",
+         "ON_ERROR_STOP=1", "-c", f"CREATE DATABASE {name} TEMPLATE {DB}"])
+    return db_url.rsplit("/", 1)[0] + "/" + name
+
+
+def db_fingerprint(db_url: str) -> dict:
+    """Row count and content hash per public table, to show whether a reader wrote."""
+    port = db_url.rsplit(":", 1)[1].split("/", 1)[0]
+    name = db_url.rsplit("/", 1)[1]
+    psql = [str(pg_bin() / "psql"), "-h", "127.0.0.1", "-p", port, "-U", "postgres", "-d", name, "-At"]
+    tables = run(psql + ["-c", "SELECT tablename FROM pg_tables WHERE schemaname = 'public' "
+                                "ORDER BY tablename"]).stdout.split()
+    out = {}
+    for t in tables:
+        q = (f'SELECT count(*) || \':\' || coalesce(md5(string_agg(x::text, \'\' ORDER BY x::text)), \'\') '
+             f'FROM public."{t}" x')
+        out[t] = run(psql + ["-c", q]).stdout.strip()
+    return out
 
 
 def base_env(db_url: str, evidence_gate: str) -> dict:
@@ -369,7 +432,8 @@ def app_env(env: dict, data_dir: Path) -> dict:
     env = dict(env, DATA_DIR=str(data_dir), SKIP_MODEL_LOAD="1",
                MEMORY_DIR=str(data_dir / "memory"), INDEX_DIR=str(data_dir / "index"),
                MD_DIR=str(data_dir / "cleaned_md"), INPUT_DOCS_DIR=str(data_dir / "input_docs"),
-               M1_EMAIL=EMAIL, M1_PASSWORD=PASSWORD, M1_MARK=MARK_B, M1_MARK_W=MARK_W)
+               M1_EMAIL=EMAIL, M1_PASSWORD=PASSWORD,
+               M1_MARK=MARK_B, M1_MARK_W=MARK_W)
     for k in ("MINDMAPS_DB_PATH", "SUMMARIES_DB_PATH", "CONVERSATIONS_DB_PATH",
               "JOBS_DB_PATH", "LOG_DB_PATH", "USAGE_DB_PATH"):
         env.pop(k, None)
@@ -385,19 +449,43 @@ def seed_withheld(be: Path, env: dict, data_dir: Path, uid: str) -> dict:
     return json.loads(p.stdout.strip().splitlines()[-1])
 
 
-def verdict(c: dict, k: dict) -> str:
+def verdict(c: dict, k: dict, expect: str = "ok") -> str:
+    """Per-route verdict against an expected outcome (M1-PD-002).
+
+    ok: an authorized positive read. Both sides must answer 2xx with the same status and
+    the same canonical payload (JSON minus per-request fields) or the same PDF bytes.
+    A non-2xx answer on a positive path is a failure, never compatibility.
+    deny: a named denial control. Both sides must refuse (401, 403 or 404); a 2xx is a
+    violation. A 5xx, a crash or a missing required artifact is inconclusive."""
     if c.get("has_W") or k.get("has_W") or k.get("has_publication") or c.get("has_publication"):
         return "violation"
     sc, sk = c.get("status"), k.get("status")
     if not (isinstance(sc, int) and isinstance(sk, int)) or sc >= 500 or sk >= 500:
         return "inconclusive"
-    if (sc, c.get("has_B"), c.get("is_pdf")) != (sk, k.get("has_B"), k.get("is_pdf")):
-        return "difference"
+    if expect == "deny":
+        if 200 <= sc < 300 or 200 <= sk < 300 or c.get("is_pdf") or k.get("is_pdf"):
+            return "violation"
+        if sc not in (401, 403, 404) or sk not in (401, 403, 404):
+            return "expectation_failed"
+        return "denied_as_expected" if sc == sk else "difference"
+    if not (200 <= sc < 300 and 200 <= sk < 300):
+        return "expectation_failed"
+    if expect == "pdf" and not (c.get("is_pdf") and k.get("is_pdf")):
+        return "inconclusive"
+    if expect == "need_B" and not (c.get("has_B") and k.get("has_B")):
+        return "expectation_failed"
+    for f in ("status", "has_B", "is_pdf", "pdf_sha256", "canon_sha256"):
+        if c.get(f) != k.get(f):
+            return "difference"
     return "compatible"
 
 
-def read_with(be: Path, env: dict, data_dir: Path, paths: list[str], out: Path) -> dict:
-    env = dict(app_env(env, data_dir), M1_PATHS=json.dumps(paths), M1_OUT=str(out))
+def read_with(be: Path, env: dict, data_dir: Path, specs: list[dict], out: Path,
+              db_url: str, other: bool = False) -> dict:
+    env = dict(app_env(env, data_dir), M1_SPECS=json.dumps(specs), M1_OUT=str(out),
+               DATABASE_URL=db_url)
+    if other:  # the second synthetic user exists only after the export flow ran
+        env["M1_OTHER_EMAIL"] = "other-" + EMAIL
     p = subprocess.run([sys.executable, "-c", READER], cwd=be, env=env, text=True,
                        capture_output=True, timeout=600)
     if not out.exists():
@@ -440,39 +528,75 @@ def main() -> None:
         log("candidate writes B")
         data, facts = candidate_writes(be_c, env, parent, work, a.writer_graphs)
         doc = facts.get("document_id", "none")
-        paths = ["/api/documents", f"/api/documents/{doc}", f"/api/documents/{doc}/chunks",
-                 f"/api/documents/{doc}/sections", "/list-indexed", "/api/library",
-                 "/summaries", "/mindmaps", "/memory-tree-status", "/stats"]
+        specs = [{"path": p, "as": "owner", "expect": "ok"} for p in (
+            "/api/documents", f"/api/documents/{doc}", f"/api/documents/{doc}/chunks",
+            f"/api/documents/{doc}/sections", "/list-indexed", "/api/library",
+            "/summaries", "/mindmaps", "/memory-tree-status", "/stats")]
+        if facts.get("map_id"):  # the map the candidate titled with marker B
+            for sp in specs:
+                if sp["path"] == "/mindmaps":
+                    sp["expect"] = "need_B"
         if facts.get("query_job"):
-            paths += [f"/query-status/{facts['query_job']}", f"/jobs/{facts['query_job']}/timeline"]
+            specs += [{"path": p, "as": "owner", "expect": "ok"} for p in (
+                f"/query-status/{facts['query_job']}", f"/jobs/{facts['query_job']}/timeline")]
         if facts.get("export_job"):
-            paths += [f"/mindmaps/exports/{facts['export_job']}",
-                      f"/mindmaps/exports/{facts['export_job']}/download"]
+            ej = facts["export_job"]
+            specs += [{"path": f"/mindmaps/exports/{ej}", "as": "owner", "expect": "ok"},
+                      {"path": f"/mindmaps/exports/{ej}/download", "as": "owner", "expect": "pdf"}]
+            # Named denial controls, read from the same captured state.
+            specs += [{"path": f"/mindmaps/exports/{ej}", "as": "other", "expect": "deny"},
+                      {"path": f"/mindmaps/exports/{ej}/download", "as": "other", "expect": "deny"},
+                      {"path": f"/mindmaps/exports/{ej}/download", "as": "anon", "expect": "deny"}]
+        specs += [{"path": f"/api/documents/{doc}", "as": "anon", "expect": "deny"}]
+        if facts.get("other_user"):
+            specs += [{"path": f"/api/documents/{doc}", "as": "other", "expect": "deny"}]
         log("candidate code records the withheld-publication probe")
         probe = (seed_withheld(be_c, env, data, facts["user_id"]) if facts.get("user_id")
                  else {"seeded": False, "reason": "no user id from register"})
         facts["withheld_probe"] = probe
         if probe.get("seeded"):
-            paths += [f"/query-status/{probe['job_id']}", f"/jobs/{probe['job_id']}/timeline"]
+            specs += [{"path": p, "as": "owner", "expect": "ok"} for p in (
+                f"/query-status/{probe['job_id']}", f"/jobs/{probe['job_id']}/timeline")]
         copy_c, copy_k = work / "data-read-candidate", work / "data-read-known-good"
         shutil.copytree(data, copy_c, symlinks=True)
         shutil.copytree(data, copy_k, symlinks=True)
+        # Separate copies of the same captured database: no reader sees the other's writes.
+        db_c, db_k = clone_db(db_url, "m1_read_candidate_test"), clone_db(db_url, "m1_read_known_good_test")
+        fp_captured = db_fingerprint(db_url)
         log("candidate reads its own data (control)")
-        r_c = read_with(be_c, env, copy_c, paths, work / "read-candidate.json")
+        other = bool(facts.get("other_user"))
+        r_c = read_with(be_c, env, copy_c, specs, work / "read-candidate.json", db_c, other)
         log("known-good reads candidate data")
-        r_k = read_with(be_k, env, copy_k, paths, work / "read-known-good.json")
+        r_k = read_with(be_k, env, copy_k, specs, work / "read-known-good.json", db_k, other)
+        fp_c, fp_k = db_fingerprint(db_c), db_fingerprint(db_k)
+        side_effects = {
+            "candidate_reader": sorted(t for t in set(fp_captured) | set(fp_c) if fp_captured.get(t) != fp_c.get(t)),
+            "known_good_reader": sorted(t for t in set(fp_captured) | set(fp_k) if fp_captured.get(t) != fp_k.get(t)),
+        }
         rows = []
-        for p in ["login", *paths]:
-            c, k = r_c.get(p, {}), r_k.get(p, {})
-            rows.append({"path": p, "candidate": c, "known_good": k, "verdict": verdict(c, k)})
+        for who in ("owner", "other"):
+            key = "login " + who
+            if key in r_c or key in r_k:
+                rows.append({"path": key, "as": who, "expect": "ok", "candidate": r_c.get(key, {}),
+                             "known_good": r_k.get(key, {}),
+                             "verdict": verdict(r_c.get(key, {}), r_k.get(key, {}), "ok")})
+        for sp in specs:
+            key = sp["as"] + " " + sp["path"]
+            c, k = r_c.get(key, {}), r_k.get(key, {})
+            rows.append({"path": sp["path"], "as": sp["as"], "expect": sp["expect"],
+                         "candidate": c, "known_good": k, "verdict": verdict(c, k, sp["expect"])})
+        keys = {sp["as"] + " " + sp["path"] for sp in specs} | {"login owner", "login other"}
+        by = lambda v: [f"{r['as']} {r['path']}" for r in rows if r["verdict"] == v]
         report = {"candidate": cand, "known_good": good, "evidence_gate": a.evidence_gate,
                   "writer_graphs": a.writer_graphs,
                   "hitl_enabled_env": os.environ.get("HITL_ENABLED"), "write_facts": facts,
-                  "rows": rows, "extra_candidate": {k: v for k, v in r_c.items() if k not in paths and k != "login"},
-                  "extra_known_good": {k: v for k, v in r_k.items() if k not in paths and k != "login"},
-                  "violations": [r["path"] for r in rows if r["verdict"] == "violation"],
-                  "differences": [r["path"] for r in rows if r["verdict"] == "difference"],
-                  "inconclusive": [r["path"] for r in rows if r["verdict"] == "inconclusive"]}
+                  "reader_databases": "separate template copies of the captured database",
+                  "reader_db_side_effects": side_effects,
+                  "rows": rows, "extra_candidate": {k: v for k, v in r_c.items() if k not in keys},
+                  "extra_known_good": {k: v for k, v in r_k.items() if k not in keys},
+                  "violations": by("violation"), "expectation_failed": by("expectation_failed"),
+                  "differences": by("difference"), "inconclusive": by("inconclusive"),
+                  "denied_as_expected": by("denied_as_expected"), "compatible": by("compatible")}
         text = json.dumps(report, indent=2, ensure_ascii=False)
         if a.out:
             Path(a.out).write_text(text + "\n", encoding="utf-8")

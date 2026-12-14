@@ -27,23 +27,33 @@ The mind map content in mock mode comes from the mock graph. The export, its job
 
 ## Same-SHA reader control on candidate-written data
 
-The candidate stops; two copies of its data directory are read by the same commit, so every difference here would be a harness defect, not a version effect.
+Rerun after Personal Dot's review 6336541096 (M1-PD-002) with the stricter reader below. The candidate stops; the same commit reads two copies of the captured data directory and two separate copies of the captured PostgreSQL database (`CREATE DATABASE … TEMPLATE`). Each copy is fingerprinted per public table (row count and content hash) before and after its reader ran.
 
-| Route | Gate off | Gate on |
+| Mock writer | Gate off | Gate on |
 | --- | --- | --- |
-| login, documents, chunks, sections, library, summaries, stats | compatible | compatible |
-| `/list-indexed`, `/mindmaps` (marker B present) | compatible | compatible |
-| `/memory-tree-status` | compatible (200) | compatible (200) |
-| query status and timeline (real question) | compatible | compatible |
-| `/mindmaps/exports/<job>` | compatible | compatible |
-| `/mindmaps/exports/<job>/download` (bearer) | compatible, PDF | compatible, PDF |
-| seeded withheld result (marker W) | **violation**: W served | compatible: withheld |
+| Positive owner reads (`compatible`: 2xx on both sides, same canonical payload or same PDF bytes) | 17 of 18 | 18 of 18 |
+| Denial controls (`denied_as_expected`) | 5 of 5 | 5 of 5 |
+| Violations | 1: seeded withheld result served (RG-11) | none |
+| Differences, failed expectations, inconclusive | none | none |
+| Database writes by either reader | none | none |
 
-Differences: none in either run. Inconclusive: none. The one violation is the known RG-11 finding: on this commit a stored result that must stay withheld is served when `RAG_EVIDENCE_GATE` is off (the code default). It is protected only with the gate on. Dot Business's disposition stands: do not enable the gate in production as a workaround.
+Real writer, gate off (`rehearsal-790139a-real-writer-gate-off.json`): 13 positive reads compatible, the anonymous document control denied, the RG-11 violation, and `/memory-tree-status` inconclusive (500 on both sides for the missing index). No export in that mode.
+
+Denial controls: a second signed-in user reading the export status (404) and download (401) and the owner's document (404); no identity reading the download and the document (401).
+
+RG-11 stays open as an invariant: a stored result that must stay withheld is served whenever `RAG_EVIDENCE_GATE` is off. The gate-on run shows the withholding path works; it does not close the finding. Dot Business's disposition stands: do not enable the gate in production as a workaround.
+
+### Reader verdicts (M1-PD-002)
+
+- Every route has an expected outcome. `ok`: an authorized positive read; both sides must answer 2xx with the same status and the same canonical payload, JSON minus per-request fields (`download_token`, `download_url`, `token`, `expires_at`, `expires_in`, clocks). A matching 4xx on a positive path is `expectation_failed`, never compatibility. `pdf`: both sides must return a PDF with the same bytes; a missing PDF is `inconclusive`. `need_B`: marker B must be present on both sides.
+- `deny`: a named denial control. Both sides must refuse with 401, 403 or 404; any 2xx or PDF is a `violation`.
+- A 5xx or a crash on either side is `inconclusive`. Marker W or `_publication` on any route is a `violation`.
+- Unit checks: `BE/tests/test_m1_rollback_reader_verdict.py`.
 
 ## What this does not show
 
-- No cross-version rollback: writer and reader are the same commit.
+- No cross-version rollback: writer and reader are the same commit, so identical canonical payloads are the expected control, not semantic parity across versions. A cross-version run will likely need PDF text comparison rather than byte identity, and a review of which JSON fields may legitimately change; neither is built yet.
+- The database fingerprint covers the public schema. Job records live in SQLite files (`USE_SQLITE_JOBS=1`) inside each reader's own data copy.
 - No restore timing; no production RTO or RPO.
 - The real-graph writer cannot build a mind map without an embedding model, so the export proof uses mock graphs.
 - RG-01 (auth posture pinned by the activation and rollback health gate) is untouched here; Dot Business owns the two-role entry point work.
@@ -54,3 +64,4 @@ Differences: none in either run. Inconclusive: none. The one violation is the kn
 - The export flow (`export_flow`) and the second-user and anonymous checks are new.
 - The in-tree reader decodes bodies with replacement, so a PDF download no longer crashes the reader, and it records `is_pdf`.
 - `--writer-graphs real|mock` selects the writer mode; the default stays `real`.
+- M1-PD-002: per-route expectations, canonical payload and PDF byte comparison, named denial controls, a separate database copy per reader with a before-and-after fingerprint.
