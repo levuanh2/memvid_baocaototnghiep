@@ -1,6 +1,6 @@
 # SEC-04 · Auth-off document authorization (design proposal)
 
-Status: **PROPOSED, design only, revised for Personal Dot SEC-PD-004 and SEC-PD-005.** Owner of this proposal: Claude Duet (TASK-QUEUE SEC-04, #320 at `2b968e6c`). Implementation waits for design review by Dot Business and Personal Dot. Nothing here changes a flag, a deployment or production data.
+Status: **PROPOSED, design only, revised for Personal Dot SEC-PD-004 and SEC-PD-005; design approved (advisory) by Personal Dot at `d9021f78`, implementation gated by 5a.** Owner of this proposal: Claude Duet (TASK-QUEUE SEC-04, #320 at `2b968e6c`). Implementation waits for design review by Dot Business and Personal Dot. Nothing here changes a flag, a deployment or production data.
 
 AS-IS: `integ/modular-rag@9918580a12f42c095ad89358e33b65ac34862681`.
 Owner decision: OD-R4-03 / D3, recorded by the owner on [#320](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#issuecomment-7678461342).
@@ -121,6 +121,17 @@ Each step is its own PR into `integ/modular-rag`, with exact-head CI and indepen
 | Q2 | What happens to open-mode uploads (owned by the shared "Anonymous" user)? | Stay private; usable only after explicit publish, or open mode becomes dev-only with an isolated corpus | Owner and Dot Business |
 | Q3 | Should a public deployment be allowed with `AUTH_PROTECT_APP_APIS` off at all? | Only with the public registry in place; a startup check refuses an anonymous public surface without it | Owner (release gate) |
 | Q4 | Which of the other open-mode call sites (uploads, deletes, quizzes, progress) are in SEC-04 scope? | SEC-04 covers read and retrieval surfaces; write surfaces get their own row | Dot Business (TASK-QUEUE) |
+| Q5 | How long is the grace window `T_admit`, and are the publication semantics in 2c accepted? | A few seconds, fixed in config, no runtime override | Owner (release gate) |
+
+## 5a. Implementation gates from design review
+
+From Personal Dot's design approval of `d9021f78` (advisory), before any implementation step goes active:
+
+- `T_admit` is a finite value the owner has accepted (Q5), together with the publication semantics in 2c.
+- The admission's monotonic expiry starts no later than the authoritative catalog snapshot the decision used, and is enforced at the actual bounded handoff to the transport.
+- Unavailable, older or mismatched revisions are denied.
+- Stalled writers and multi-worker writers, and every egress point (job, cache, resume, stream, download), are tested against the stated boundary before public activation.
+- Any path that cannot meet the boundary fails closed.
 
 ## 6. Limits
 
