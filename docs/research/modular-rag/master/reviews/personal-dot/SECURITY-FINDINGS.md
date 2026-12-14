@@ -30,3 +30,7 @@ At `9918580a12f42c095ad89358e33b65ac34862681`, identical tree to #311 merge head
 ## SEC-PD-005 design resolution only
 
 [#325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6323500663) specifies one bounded admission per publication unit, refusal of new admissions after revocation commit and completion after the bound. Transport already handed off is outside the guarantee. Implementation still needs owner-accepted grace and semantics, an expiry tied to the authoritative snapshot and bounded handoff, fail-closed checks and independent cross-egress coverage. No runtime exposure or closure claim.
+
+## SEC-PD-006 · no-grace handoff authority
+
+[#325 design review](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6324947797): the new owner decision supersedes the earlier grace proposal. The design must prove a valid lock through publication, deny on lost authority and distinguish a per-writer timeout from an end-to-end withdrawal bound. No security reproduction or production testing.

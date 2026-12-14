@@ -44,3 +44,7 @@ Exact head `76a9fa1ddebc1b9bad5df804ae5ea79eea6b5843`, base `5eae795607ee0c4b841
 
 - [#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6324237229): 118 exact-head data-free fixture unittest passes, four CLI-named omissions, Python socket guard; no corpus/assets/models/network. Verifier membership follows trusted builder IDs, not proof of semantic support. CI 49201894537 seven successful/seven skipped.
 - [#325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6324236565): single documentation delta and Git whitespace check; no runtime. CI 49190406948 seven successful/seven skipped.
+
+## Replay and handoff delta
+
+[#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6324946780) passed 122 independent data-free fixture unittests, four CLI-named omissions. #323/#325 static docs review only. No runtime/benchmark.

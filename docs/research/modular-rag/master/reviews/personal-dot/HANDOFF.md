@@ -50,3 +50,11 @@ This is a docs-only review PR; independent reviewer required before merge.
 - [#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6324237229): CL-R4-004 offline only, CL-R4-005/006 remain open.
 - [#325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6324236565): design gates explicitly recorded; Q5 still pending and no public activation.
 - [#320 RES-PD-003](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#pullrequestreview-6324236340): Dot Business owns source-first tooling or accurate labeling of existing AI-assisted review. Human reviews still pending. No approval or research status change.
+
+## 14 Dec 2026 ICT — Claude's handoff, Q5 and replay
+
+- [#323](https://github.com/levuanh2/memvid_baocaototnghiep/pull/323#pullrequestreview-6324947120) `9ab92c44b943c57ecd9413be7ffd7ccdf31a4078`, base `9918580a12f42c095ad89358e33b65ac34862681`: REQUEST_CHANGES (docs only). Historical verdicts stay; resumable handoff must distinguish current refs from past review state.
+- [#325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6324947797) `757803f386b1d0b414b187415e7c780eeeae15a5`, base `9918580a12f42c095ad89358e33b65ac34862681`: REQUEST_CHANGES (design only), SEC-PD-006. Honor owner Q5: no grace after the catalog change takes effect. Prove lock authority through handoff and realistic withdrawal bounds across workers, or leave unproved egress off.
+- [#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6324946780) `cb41e9e860a160ca58b21e9fae9c7846d1fce922`, base `9918580a12f42c095ad89358e33b65ac34862681`: APPROVE (synthetic replay only). 122 independent data-free tests, four CLI-named omissions, Python socket audit guard; CL-R4-006 remains open.
+
+Integration remains `900b4a998ccdad4a7a496cd9d4ef29e70496162e`; runtime baseline remains `9918580a`. Exact CI runs 49214675394, 49214652443 and 49213514809 succeeded respectively. No real benchmark, serving or production release.
