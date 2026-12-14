@@ -117,3 +117,11 @@ Exact head `30561df7cd52e645160a9f1f0a4d687a61172734`, GitHub PR base SHA `99185
 Exact head `b1fe49d8617ac6c37306b425dcffd16c4b883b3d`, base `9918580a12f42c095ad89358e33b65ac34862681`.
 
 [Advisory #325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6326291059). Integration remains `3d8e1b7`. #320 R8-01 reported synthetic SQLite checkpoint freshness only; no chosen candidate/actual reader. No benchmark or release.
+
+## 2026-12-14 15:00 ICT — SEC-PD-008 verified and COR-04 handoff
+
+**Personal Dot advisory APPROVE — SEC-PD-008 resolved in the test fixtures; anonymous runtime remains BLOCKED.** Reviewed five changed test/helper/doc files. SQLite rowcount and PostgreSQL `UPDATE … RETURNING` gate the success event; the joined case now reads back `private` and revision 2. Independently ran one SQLite state-machine control from exact source: no withdrawal → `noop`/public revision 1; withdrawal → `finalized`/private revision 2; repeat → `noop`/unchanged; exactly one finalized event. No network. Reviewed the supplied PostgreSQL/Gunicorn ordered trace and per-case report and confirmed exact [CI](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49236200441) succeeded; no independent PostgreSQL/Gunicorn execution on this cloud. This is single-host test evidence, not integration with the application driver/pool, authoritative worker termination in deployment, or release approval. Keep anonymous paths off.
+
+Exact head `a80aa187c32003196d62823802f7381e2c994189`, base `9918580a12f42c095ad89358e33b65ac34862681`.
+
+[Review #325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6326618695). DOT Anh owns COR-04 historical artifact immutability under the #327 handoff; #327 remains draft and unchanged. Wait for a separate exact COR-04 PR; do not duplicate implementation. Integration `3d8e1b7` unchanged; benchmark not run.
