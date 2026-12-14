@@ -88,8 +88,8 @@ try:
         if not email:
             continue
         r = c.post("/auth/login", json={"email": email, "password": os.environ["M1_PASSWORD"]})
-        out["login " + who] = {"status": r.status_code}
         toks[who] = (r.get_json(silent=True) or {}).get("token")
+        out["login " + who] = {"status": r.status_code, "has_token": bool(toks[who])}
     for spec in json.loads(os.environ["M1_SPECS"]):
         key = spec["as"] + " " + spec["path"]
         tok = toks.get(spec["as"])
@@ -455,6 +455,8 @@ def verdict(c: dict, k: dict, expect: str = "ok") -> str:
     ok: an authorized positive read. Both sides must answer 2xx with the same status and
     the same canonical payload (JSON minus per-request fields) or the same PDF bytes.
     A non-2xx answer on a positive path is a failure, never compatibility.
+    A data route without a payload digest on both sides is inconclusive.
+    login: both sides answer 200 with a token.
     deny: a named denial control. Both sides must refuse (401, 403 or 404); a 2xx is a
     violation. A 5xx, a crash or a missing required artifact is inconclusive."""
     if c.get("has_W") or k.get("has_W") or k.get("has_publication") or c.get("has_publication"):
@@ -462,6 +464,10 @@ def verdict(c: dict, k: dict, expect: str = "ok") -> str:
     sc, sk = c.get("status"), k.get("status")
     if not (isinstance(sc, int) and isinstance(sk, int)) or sc >= 500 or sk >= 500:
         return "inconclusive"
+    if expect == "login":  # modelled on its own: both sides sign in and get a token
+        if sc == sk == 200 and c.get("has_token") and k.get("has_token"):
+            return "compatible"
+        return "expectation_failed"
     if expect == "deny":
         if 200 <= sc < 300 or 200 <= sk < 300 or c.get("is_pdf") or k.get("is_pdf"):
             return "violation"
@@ -470,10 +476,13 @@ def verdict(c: dict, k: dict, expect: str = "ok") -> str:
         return "denied_as_expected" if sc == sk else "difference"
     if not (200 <= sc < 300 and 200 <= sk < 300):
         return "expectation_failed"
-    if expect == "pdf" and not (c.get("is_pdf") and k.get("is_pdf")):
+    if expect == "pdf" and not (c.get("is_pdf") and k.get("is_pdf")
+                                and c.get("pdf_sha256") and k.get("pdf_sha256")):
         return "inconclusive"
     if expect == "need_B" and not (c.get("has_B") and k.get("has_B")):
         return "expectation_failed"
+    if expect in ("ok", "need_B") and not (c.get("canon_sha256") and k.get("canon_sha256")):
+        return "inconclusive"  # a data route without a payload digest proves nothing
     for f in ("status", "has_B", "is_pdf", "pdf_sha256", "canon_sha256"):
         if c.get(f) != k.get(f):
             return "difference"
@@ -568,6 +577,25 @@ def main() -> None:
         r_c = read_with(be_c, env, copy_c, specs, work / "read-candidate.json", db_c, other)
         log("known-good reads candidate data")
         r_k = read_with(be_k, env, copy_k, specs, work / "read-known-good.json", db_k, other)
+        # RG-11 is judged with the evidence gate forced off on both sides, whatever
+        # --evidence-gate says, so a gate-on run cannot hide it (own data and DB copies).
+        rg11_rows = []
+        if probe.get("seeded"):
+            rg_specs = [{"path": p, "as": "owner", "expect": "ok"} for p in (
+                f"/query-status/{probe['job_id']}", f"/jobs/{probe['job_id']}/timeline")]
+            env_off = dict(env, RAG_EVIDENCE_GATE="0")
+            rc_dir, rk_dir = work / "data-rg11-candidate", work / "data-rg11-known-good"
+            shutil.copytree(data, rc_dir, symlinks=True)
+            shutil.copytree(data, rk_dir, symlinks=True)
+            g_c = read_with(be_c, env_off, rc_dir, rg_specs, work / "rg11-candidate.json",
+                            clone_db(db_url, "m1_rg11_candidate_test"))
+            g_k = read_with(be_k, env_off, rk_dir, rg_specs, work / "rg11-known-good.json",
+                            clone_db(db_url, "m1_rg11_known_good_test"))
+            for sp in rg_specs:
+                key = sp["as"] + " " + sp["path"]
+                rg11_rows.append({"path": sp["path"], "as": sp["as"], "gate": "forced off",
+                                  "candidate": g_c.get(key, {}), "known_good": g_k.get(key, {}),
+                                  "verdict": verdict(g_c.get(key, {}), g_k.get(key, {}))})
         fp_c, fp_k = db_fingerprint(db_c), db_fingerprint(db_k)
         side_effects = {
             "candidate_reader": sorted(t for t in set(fp_captured) | set(fp_c) if fp_captured.get(t) != fp_c.get(t)),
@@ -577,9 +605,9 @@ def main() -> None:
         for who in ("owner", "other"):
             key = "login " + who
             if key in r_c or key in r_k:
-                rows.append({"path": key, "as": who, "expect": "ok", "candidate": r_c.get(key, {}),
+                rows.append({"path": key, "as": who, "expect": "login", "candidate": r_c.get(key, {}),
                              "known_good": r_k.get(key, {}),
-                             "verdict": verdict(r_c.get(key, {}), r_k.get(key, {}), "ok")})
+                             "verdict": verdict(r_c.get(key, {}), r_k.get(key, {}), "login")})
         for sp in specs:
             key = sp["as"] + " " + sp["path"]
             c, k = r_c.get(key, {}), r_k.get(key, {})
@@ -587,7 +615,29 @@ def main() -> None:
                          "candidate": c, "known_good": k, "verdict": verdict(c, k, sp["expect"])})
         keys = {sp["as"] + " " + sp["path"] for sp in specs} | {"login owner", "login other"}
         by = lambda v: [f"{r['as']} {r['path']}" for r in rows if r["verdict"] == v]
-        report = {"candidate": cand, "known_good": good, "evidence_gate": a.evidence_gate,
+        # Required coverage, declared up front: a missing artifact makes the run incomplete
+        # instead of quietly shrinking the set of routes compared.
+        coverage = {"document": bool(facts.get("document_id")),
+                    "query_job": bool(facts.get("query_job")),
+                    "mind_map": bool(facts.get("map_id")),
+                    "export_job_and_pdf": bool(facts.get("export_job"))
+                    and (facts.get("owner_token_download") or {}).get("is_pdf") is True,
+                    "second_user": bool(facts.get("other_user")),
+                    "withheld_probe": bool(probe.get("seeded"))}
+        missing = sorted(k for k, v in coverage.items() if not v)
+        rg11_open = any(r["verdict"] == "violation" for r in rg11_rows)
+        if by("violation") or rg11_open:
+            result = "violation"
+        elif by("expectation_failed") or by("difference"):
+            result = "fail"
+        elif by("inconclusive") or missing:
+            result = "incomplete"
+        else:
+            result = "pass"
+        report = {"result": result, "coverage": coverage, "missing_required": missing,
+                  "rg11": {"status": "open" if rg11_open else ("closed" if rg11_rows else "not_assessed"),
+                           "rows": rg11_rows},
+                  "candidate": cand, "known_good": good, "evidence_gate": a.evidence_gate,
                   "writer_graphs": a.writer_graphs,
                   "hitl_enabled_env": os.environ.get("HITL_ENABLED"), "write_facts": facts,
                   "reader_databases": "separate template copies of the captured database",

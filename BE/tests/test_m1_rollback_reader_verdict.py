@@ -30,6 +30,18 @@ def test_matching_4xx_on_a_positive_path_is_not_compatibility(status):
     assert verdict(r(status, canon_sha256="x"), r(status, canon_sha256="x")) == "expectation_failed"
 
 
+def test_data_route_without_a_payload_digest_is_inconclusive():
+    assert verdict(r(200), r(200)) == "inconclusive"
+    assert verdict(r(200, canon_sha256="a"), r(200)) == "inconclusive"
+    assert verdict(r(200, has_B=True), r(200, has_B=True), "need_B") == "inconclusive"
+
+
+def test_login_is_modelled_on_its_own():
+    assert verdict(r(200, has_token=True), r(200, has_token=True), "login") == "compatible"
+    assert verdict(r(200, has_token=True), r(200, has_token=False), "login") == "expectation_failed"
+    assert verdict(r(401), r(401), "login") == "expectation_failed"
+
+
 def test_5xx_or_crash_is_inconclusive_even_when_both_match():
     assert verdict(r(500), r(500)) == "inconclusive"
     assert verdict(r("exception"), r(200)) == "inconclusive"
@@ -38,6 +50,7 @@ def test_5xx_or_crash_is_inconclusive_even_when_both_match():
 def test_pdf_path_compares_bytes_and_needs_a_pdf_on_both_sides():
     pdf = dict(is_pdf=True, pdf_sha256="p")
     assert verdict(r(200, **pdf), r(200, **pdf), "pdf") == "compatible"
+    assert verdict(r(200, is_pdf=True), r(200, is_pdf=True), "pdf") == "inconclusive"
     assert verdict(r(200, **pdf), r(200, is_pdf=True, pdf_sha256="q"), "pdf") == "difference"
     assert verdict(r(200, **pdf), r(200, canon_sha256="j"), "pdf") == "inconclusive"
 

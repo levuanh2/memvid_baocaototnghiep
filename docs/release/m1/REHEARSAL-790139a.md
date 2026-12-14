@@ -43,11 +43,25 @@ Denial controls: a second signed-in user reading the export status (404) and dow
 
 RG-11 stays open as an invariant: a stored result that must stay withheld is served whenever `RAG_EVIDENCE_GATE` is off. The gate-on run shows the withholding path works; it does not close the finding. Dot Business's disposition stands: do not enable the gate in production as a workaround.
 
+### Run result, coverage and RG-11 (Personal Dot review 6337120495)
+
+Each report now opens with `result` (`violation`, `fail`, `incomplete` or `pass`), `coverage` and `missing_required`. Required coverage is declared before the reads: the owned document, a finished question, a mind map, an export job with a PDF, a second user and the withheld probe. A missing artifact makes the run `incomplete`; it no longer shrinks the set of compared routes without notice.
+
+RG-11 is judged in every run with `RAG_EVIDENCE_GATE` forced off on both readers, on their own data and database copies, whatever `--evidence-gate` says. The report's `rg11.status` is `open` in all three runs, so all three results are `violation`, including the gate-on run whose ordinary reads are 18 of 18 compatible.
+
+| Run | result | missing_required | RG-11 |
+| --- | --- | --- | --- |
+| Mock writer, gate off | violation | none | open |
+| Mock writer, gate on | violation (RG-11 only) | none | open |
+| Real writer, gate off | violation | mind map, export with PDF, second user | open |
+
 ### Reader verdicts (M1-PD-002)
 
 - Every route has an expected outcome. `ok`: an authorized positive read; both sides must answer 2xx with the same status and the same canonical payload, JSON minus per-request fields (`download_token`, `download_url`, `token`, `expires_at`, `expires_in`, clocks). A matching 4xx on a positive path is `expectation_failed`, never compatibility. `pdf`: both sides must return a PDF with the same bytes; a missing PDF is `inconclusive`. `need_B`: marker B must be present on both sides.
 - `deny`: a named denial control. Both sides must refuse with 401, 403 or 404; any 2xx or PDF is a `violation`.
 - A 5xx or a crash on either side is `inconclusive`. Marker W or `_publication` on any route is a `violation`.
+- A data route needs a payload digest on both sides (JSON canonical hash or body hash); without one it is `inconclusive`. A PDF route needs a PDF digest on both sides.
+- Sign-in is modelled on its own (`login`): both sides answer 200 with a token.
 - Unit checks: `BE/tests/test_m1_rollback_reader_verdict.py`.
 
 ## What this does not show
