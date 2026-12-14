@@ -6684,7 +6684,9 @@ def _export_job_owner_or_404(job_id: str, uid: Optional[str]):
     job = jobs_store.get_job(job_id)
     if not job or job.get("job_type") != export_jobs.EXPORT_JOB_TYPE:
         return None, (jsonify({"error": "Export job not found"}), 404)
-    if _auth_protect_enabled() and job.get("user_id") and job.get("user_id") != uid:
+    # Fail closed under auth: an export with no recorded owner (a legacy row
+    # written while auth was off) belongs to nobody who is signed in now.
+    if _auth_protect_enabled() and (not job.get("user_id") or job.get("user_id") != uid):
         return None, (jsonify({"error": "Export job not found"}), 404)
     return job, None
 
@@ -6944,13 +6946,13 @@ def download_mindmap_export(job_id: str):
     token = request.args.get("token") or ""
     token_payload = export_jobs.read_download_token(token) if token else None
     token_ok = bool(token_payload) and token_payload.get("job_id") == job_id and (
-        not _auth_protect_enabled() or not job_owner or token_payload.get("uid") == job_owner
+        not _auth_protect_enabled() or (bool(job_owner) and token_payload.get("uid") == job_owner)
     )
 
     bearer_ok = False
     if not token_ok:
         uid = _current_user_id()
-        bearer_ok = (not _auth_protect_enabled()) or (uid is not None and (not job_owner or uid == job_owner))
+        bearer_ok = (not _auth_protect_enabled()) or (uid is not None and bool(job_owner) and uid == job_owner)
 
     if not (token_ok or bearer_ok):
         return jsonify({"error": "unauthorized"}), 401
