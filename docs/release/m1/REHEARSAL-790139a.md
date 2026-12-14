@@ -55,6 +55,8 @@ RG-11 is judged in every run with `RAG_EVIDENCE_GATE` forced off on both readers
 | Mock writer, gate on | violation (RG-11 only) | none | open |
 | Real writer, gate off | violation | mind map, export with PDF, second user | open |
 
+The run result and the RG-11 status come from one pure function, `aggregate` (M1-PD-003, Personal Dot review 6337590468). RG-11 is `closed` only when both required forced-off routes are `compatible` on both readers; any violation makes it `open`; a missing route, an inconclusive read, a difference or a failed expectation makes it `unresolved`, and with no probe it is `not_assessed`. A violation anywhere makes the run `violation`; otherwise a difference or failed expectation anywhere, RG-11 rows included, makes it `fail`; otherwise a missing artifact, an inconclusive row or an RG-11 status other than `closed` makes it `incomplete`. Only all-compatible or denied-as-expected rows with RG-11 `closed` and full coverage give `pass`. Recomputed over the three committed reports, the function gives the recorded values: `violation`, RG-11 `open`.
+
 ### Reader verdicts (M1-PD-002)
 
 - Every route has an expected outcome. `ok`: an authorized positive read; both sides must answer 2xx with the same status and the same canonical payload, JSON minus per-request fields (`download_token`, `download_url`, `token`, `expires_at`, `expires_in`, clocks). A matching 4xx on a positive path is `expectation_failed`, never compatibility. `pdf`: both sides must return a PDF with the same bytes; a missing PDF is `inconclusive`. `need_B`: marker B must be present on both sides.

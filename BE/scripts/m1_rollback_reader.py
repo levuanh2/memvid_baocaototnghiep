@@ -489,6 +489,38 @@ def verdict(c: dict, k: dict, expect: str = "ok") -> str:
     return "compatible"
 
 
+RG11_ROUTES = 2  # the withheld probe's query status and timeline
+
+
+def aggregate(rows: list[dict], rg11_rows: list[dict], missing: list[str]) -> tuple[str, str]:
+    """(result, rg11_status) from per-route verdicts (M1-PD-003).
+
+    RG-11 is closed only when every required forced-off route was read and compatible
+    on both readers (compatible already excludes marker W and _publication). A violation
+    anywhere dominates; a difference or failed expectation anywhere fails the run; an
+    inconclusive row, an unresolved RG-11 or a missing artifact leaves it incomplete."""
+    rg = [r.get("verdict") for r in rg11_rows]
+    if "violation" in rg:
+        rg11 = "open"
+    elif not rg:
+        rg11 = "not_assessed"
+    elif len(rg) == RG11_ROUTES and all(v == "compatible" for v in rg):
+        rg11 = "closed"
+    else:
+        rg11 = "unresolved"
+    vs = [r.get("verdict") for r in rows] + rg
+    if "violation" in vs:
+        result = "violation"
+    elif "expectation_failed" in vs or "difference" in vs:
+        result = "fail"
+    elif (missing or rg11 != "closed"
+          or any(v not in ("compatible", "denied_as_expected") for v in vs)):
+        result = "incomplete"
+    else:
+        result = "pass"
+    return result, rg11
+
+
 def read_with(be: Path, env: dict, data_dir: Path, specs: list[dict], out: Path,
               db_url: str, other: bool = False) -> dict:
     env = dict(app_env(env, data_dir), M1_SPECS=json.dumps(specs), M1_OUT=str(out),
@@ -625,18 +657,9 @@ def main() -> None:
                     "second_user": bool(facts.get("other_user")),
                     "withheld_probe": bool(probe.get("seeded"))}
         missing = sorted(k for k, v in coverage.items() if not v)
-        rg11_open = any(r["verdict"] == "violation" for r in rg11_rows)
-        if by("violation") or rg11_open:
-            result = "violation"
-        elif by("expectation_failed") or by("difference"):
-            result = "fail"
-        elif by("inconclusive") or missing:
-            result = "incomplete"
-        else:
-            result = "pass"
+        result, rg11_status = aggregate(rows, rg11_rows, missing)
         report = {"result": result, "coverage": coverage, "missing_required": missing,
-                  "rg11": {"status": "open" if rg11_open else ("closed" if rg11_rows else "not_assessed"),
-                           "rows": rg11_rows},
+                  "rg11": {"status": rg11_status, "rows": rg11_rows},
                   "candidate": cand, "known_good": good, "evidence_gate": a.evidence_gate,
                   "writer_graphs": a.writer_graphs,
                   "hitl_enabled_env": os.environ.get("HITL_ENABLED"), "write_facts": facts,

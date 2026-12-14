@@ -77,3 +77,56 @@ def test_reader_drops_only_per_request_fields_from_the_canonical_payload():
     volatile = set(re.findall(r'"(\w+)"', block))
     assert {"download_token", "download_url", "expires_at"} <= volatile
     assert not volatile & {"status", "result", "nodes", "title", "user_id", "answer"}
+
+
+# --- M1-PD-003: run result and RG-11 status are aggregated, not read off one verdict ---
+aggregate = reader.aggregate
+
+
+def rows(*verdicts):
+    return [{"verdict": v} for v in verdicts]
+
+
+GOOD = rows("compatible", "compatible", "denied_as_expected")
+RG_CLOSED = rows("compatible", "compatible")
+
+
+def test_genuine_pass_control():
+    assert aggregate(GOOD, RG_CLOSED, []) == ("pass", "closed")
+
+
+@pytest.mark.parametrize("rg, status", [
+    (rows("violation", "compatible"), "open"),
+    (rows("inconclusive", "compatible"), "unresolved"),
+    (rows("difference", "compatible"), "unresolved"),
+    (rows("expectation_failed", "compatible"), "unresolved"),
+    (rows("compatible"), "unresolved"),            # one required route missing
+    ([], "not_assessed"),
+])
+def test_rg11_closes_only_on_every_required_route_compatible(rg, status):
+    assert aggregate(GOOD, rg, [])[1] == status
+
+
+def test_rg11_inconclusive_keeps_an_otherwise_passing_run_incomplete():
+    assert aggregate(GOOD, rows("inconclusive", "compatible"), []) == ("incomplete", "unresolved")
+    assert aggregate(GOOD, [], []) == ("incomplete", "not_assessed")
+
+
+def test_rg11_difference_or_failed_expectation_fails_the_run():
+    assert aggregate(GOOD, rows("difference", "compatible"), [])[0] == "fail"
+    assert aggregate(GOOD, rows("compatible", "expectation_failed"), [])[0] == "fail"
+
+
+def test_violation_dominates_everything():
+    assert aggregate(rows("difference", "inconclusive"), rows("violation", "compatible"), ["mind_map"]) \
+        == ("violation", "open")
+    assert aggregate(rows("violation"), RG_CLOSED, [])[0] == "violation"
+
+
+def test_missing_coverage_or_inconclusive_row_is_incomplete():
+    assert aggregate(GOOD, RG_CLOSED, ["export_job_and_pdf"])[0] == "incomplete"
+    assert aggregate(rows("compatible", "inconclusive"), RG_CLOSED, [])[0] == "incomplete"
+
+
+def test_unknown_verdict_never_counts_as_pass():
+    assert aggregate(rows("compatible", None), RG_CLOSED, [])[0] == "incomplete"
