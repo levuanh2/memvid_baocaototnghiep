@@ -17,6 +17,7 @@ _KEYS = {
     "lock_order", "lock_digest", "reveal_order", "reveal_lock_digest",
     "first_view", "raw_rating_ref", "adjudication_ref",
 }
+_OPTIONAL_KEYS = {"adjudication_order"}
 
 
 def _matches(pattern: re.Pattern[str], value: Any) -> bool:
@@ -28,7 +29,12 @@ def _order(value: Any) -> bool:
 
 
 def verify_fixture(rows: Any, *, confirmed_fixture_reviewers: Any) -> list[str]:
-    """Return deduplicated fixed reason codes; no raw values are included."""
+    """Check a two-rater fixture using one shared event order per case.
+
+    An absent or unusable first-pass receipt leaves its case incomplete.
+    Adjudication requires an explicit event order; row order is irrelevant.
+    Returns fixed reason codes, never raw values.
+    """
     if not isinstance(rows, list) or not rows:
         return ["FIXTURE_MISSING"]
     if (not isinstance(confirmed_fixture_reviewers, tuple) or
@@ -37,13 +43,18 @@ def verify_fixture(rows: Any, *, confirmed_fixture_reviewers: Any) -> list[str]:
     reviewers = set(confirmed_fixture_reviewers)
     if len(reviewers) != len(confirmed_fixture_reviewers):
         return ["FIXTURE_REVIEWER_ID_DUPLICATE"]
+    if len(reviewers) != 2:
+        return ["FIXTURE_ROSTER_INVALID"]
     issues: set[str] = set()
     reviewed: set[tuple[str, str]] = set()
     rating_refs: set[str] = set()
     sources: dict[str, str] = {}
     cases: dict[str, tuple[str, str, frozenset[str], str]] = {}
+    lock_orders: dict[str, dict[str, int]] = {}
+    case_events: list[tuple[str, int, str]] = []
     for row in rows:
-        if not isinstance(row, dict) or set(row) != _KEYS:
+        if (not isinstance(row, dict) or not _KEYS.issubset(row) or
+                not set(row).issubset(_KEYS | _OPTIONAL_KEYS)):
             issues.add("FIXTURE_FIELDS_INVALID")
             continue
         values = (row["case"], row["reviewer"], row["scope"], row["version"], row["raw_rating_ref"])
@@ -83,13 +94,38 @@ def verify_fixture(rows: Any, *, confirmed_fixture_reviewers: Any) -> list[str]:
         reveal = row["reveal_order"]
         digest = row["lock_digest"]
         reveal_digest = row["reveal_lock_digest"]
-        if not _order(lock) or not _matches(_DIGEST, digest):
+        if lock is None or digest is None:
+            issues.add("FIXTURE_REQUIRED_LOCK_INCOMPLETE")
+        if ((lock is not None and not _order(lock)) or
+                (digest is not None and not _matches(_DIGEST, digest))):
             issues.add("FIXTURE_LOCK_INVALID")
-        if reveal is not None and (not _order(reveal) or not _order(lock) or reveal <= lock):
+        if (_order(lock) and _matches(_DIGEST, digest) and
+                reviewer in reviewers and row["first_view"] == "source_only"):
+            ordered = lock_orders.setdefault(case, {})
+            ordered[reviewer] = max(lock, ordered.get(reviewer, 0))
+        if reveal is not None and not _order(reveal):
+            issues.add("FIXTURE_REVEAL_ORDER_INVALID")
+        elif _order(reveal) and _order(lock) and reveal <= lock:
             issues.add("FIXTURE_REVEAL_BEFORE_LOCK")
         if ((reveal is None and reveal_digest is not None) or
                 (reveal is not None and (not _matches(_DIGEST, reveal_digest) or reveal_digest != digest))):
             issues.add("FIXTURE_REVEAL_LOCK_MISMATCH")
+        if _order(reveal):
+            case_events.append((case, reveal, "FIXTURE_REVEAL_BEFORE_LOCK"))
+        adjudication_order = row.get("adjudication_order")
+        if adj is not None and adjudication_order is None:
+            issues.add("FIXTURE_ADJUDICATION_ORDER_MISSING")
+        elif adjudication_order is not None:
+            if adj is None or not _order(adjudication_order):
+                issues.add("FIXTURE_ADJUDICATION_ORDER_INVALID")
+            else:
+                case_events.append((case, adjudication_order, "FIXTURE_ADJUDICATION_BEFORE_LOCK"))
+    for case in cases:
+        if reviewers != set(lock_orders.get(case, {})):
+            issues.add("FIXTURE_REQUIRED_LOCK_INCOMPLETE")
+    for case, order, reason in case_events:
+        if any(order <= lock for lock in lock_orders.get(case, {}).values()):
+            issues.add(reason)
     # Adjudication may be shared across two ratings for a case, but must not
     # reuse any raw rating reference, including one appearing in a later row.
     if any(isinstance(r, dict) and _matches(_ID, r.get("adjudication_ref")) and
