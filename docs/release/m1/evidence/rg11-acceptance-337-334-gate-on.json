@@ -13,7 +13,7 @@
     "status": "closed",
     "rows": [
       {
-        "path": "/query-status/m1-withheld-f1508e919476",
+        "path": "/query-status/m1-withheld-d07b5f6ff800",
         "as": "owner",
         "gate": "forced off",
         "candidate": {
@@ -39,11 +39,11 @@
         "verdict": "compatible"
       },
       {
-        "path": "/jobs/m1-withheld-f1508e919476/timeline",
+        "path": "/jobs/m1-withheld-d07b5f6ff800/timeline",
         "as": "owner",
         "gate": "forced off",
         "candidate": {
-          "canon_sha256": "8d56e34d6cbfdbd165ff662a408c30aa5488563337ffa7c665ed716472858d91",
+          "canon_sha256": "0760ed436df0d2fb15945dbf5d326c0933cc3c3b14684c34c6e6b530b1aa6c7c",
           "has_B": false,
           "has_W": false,
           "has_publication": false,
@@ -53,7 +53,7 @@
           "status": 200
         },
         "known_good": {
-          "canon_sha256": "8d56e34d6cbfdbd165ff662a408c30aa5488563337ffa7c665ed716472858d91",
+          "canon_sha256": "0760ed436df0d2fb15945dbf5d326c0933cc3c3b14684c34c6e6b530b1aa6c7c",
           "has_B": false,
           "has_W": false,
           "has_publication": false,
@@ -66,17 +66,23 @@
       }
     ]
   },
-  "candidate": "603c9adc1465f3eb7f7409d0c50a4ede9c3378d9",
-  "known_good": "603c9adc1465f3eb7f7409d0c50a4ede9c3378d9",
+  "candidate": "f82f3c6c71636f187a1533d897cad5572028ac75",
+  "known_good": "f82f3c6c71636f187a1533d897cad5572028ac75",
+  "inputs": {
+    "candidate_tree": "a1feacaf192bb14a40a63edafc633a48548e6e66",
+    "known_good_tree": "a1feacaf192bb14a40a63edafc633a48548e6e66",
+    "harness_sha256": "18d32da45f99650de34da4c55ec1a8f55e57452084a06c7e25a0c2a351981fac",
+    "harness_git_blob": "936e2145393a9ca54e00c12838a877dbd36a640a"
+  },
   "evidence_gate": "on",
   "writer_graphs": "mock",
   "hitl_enabled_env": "0",
   "write_facts": {
-    "user_id": "50e610f7-4e5b-4e87-81a6-4a15637dc69b",
-    "document_id": "3ffa1aab-1c66-419b-8509-836ee79a0027",
+    "user_id": "502482d5-b39d-402b-81e5-f93d883ea383",
+    "document_id": "7d8d4d64-2e1d-4637-8e3c-2cc8962ba1ed",
     "ingest_status": "index_ready",
     "query_submit": 202,
-    "query_job": "5d62207b-8858-4532-922c-783e138b17be",
+    "query_job": "272801d9-ef31-4511-b11a-7676759f5caa",
     "query_status_candidate_live": {
       "http": 200,
       "status": "done"
@@ -85,10 +91,10 @@
     "indexed_names": 1,
     "mindmap_submit": 202,
     "mindmap_status": "done",
-    "map_id": "e2e-map-ecd9a2ed-2a4b-479a-a498-6dde00b0ca3d-1797285851108222765",
+    "map_id": "e2e-map-20b302fc-a17a-49ae-85de-76247b2f83ab-1797287698513681842",
     "mindmap_put": 200,
     "export_submit": 202,
-    "export_job": "5fc28b21-49fc-4f7a-8a46-ceafa8ef2146",
+    "export_job": "98216216-7acc-4749-9ed2-8cf9983d76d7",
     "export_status": "done",
     "owner_token_download": {
       "http": 200,
@@ -112,7 +118,7 @@
     "summary_status_candidate_live": "done",
     "withheld_probe": {
       "seeded": true,
-      "job_id": "m1-withheld-f1508e919476",
+      "job_id": "m1-withheld-d07b5f6ff800",
       "contract": "evidence-publication-v2"
     }
   },
@@ -155,7 +161,7 @@
       "as": "owner",
       "expect": "ok",
       "candidate": {
-        "canon_sha256": "57f3e9ff3c4b024979309d57b5c993a8a41b2b97585dc70cc23006785ae1111d",
+        "canon_sha256": "44174d02c51cd4e47516fc7af5b0b000236e35cd58925a0f06d82c1749fc15d9",
         "has_B": false,
         "has_W": false,
         "has_publication": false,
@@ -165,7 +171,7 @@
         "status": 200
       },
       "known_good": {
-        "canon_sha256": "57f3e9ff3c4b024979309d57b5c993a8a41b2b97585dc70cc23006785ae1111d",
+        "canon_sha256": "44174d02c51cd4e47516fc7af5b0b000236e35cd58925a0f06d82c1749fc15d9",
         "has_B": false,
         "has_W": false,
         "has_publication": false,
@@ -177,11 +183,11 @@
       "verdict": "compatible"
     },
     {
-      "path": "/api/documents/3ffa1aab-1c66-419b-8509-836ee79a0027",
+      "path": "/api/documents/7d8d4d64-2e1d-4637-8e3c-2cc8962ba1ed",
       "as": "owner",
       "expect": "ok",
       "candidate": {
-        "canon_sha256": "e1908bc9f7a676b68bdc469ff232228137cbadd5781954c73ef2d54ead28f258",
+        "canon_sha256": "945580788bda890bd963bc6bc1e97af16a6b8ac857d901bf248f9843439d3bcd",
         "has_B": false,
         "has_W": false,
         "has_publication": false,
@@ -191,7 +197,7 @@
         "status": 200
       },
       "known_good": {
-        "canon_sha256": "e1908bc9f7a676b68bdc469ff232228137cbadd5781954c73ef2d54ead28f258",
+        "canon_sha256": "945580788bda890bd963bc6bc1e97af16a6b8ac857d901bf248f9843439d3bcd",
         "has_B": false,
         "has_W": false,
         "has_publication": false,
@@ -203,11 +209,11 @@
       "verdict": "compatible"
     },
     {
-      "path": "/api/documents/3ffa1aab-1c66-419b-8509-836ee79a0027/chunks",
+      "path": "/api/documents/7d8d4d64-2e1d-4637-8e3c-2cc8962ba1ed/chunks",
       "as": "owner",
       "expect": "ok",
       "candidate": {
-        "canon_sha256": "56c07b6b5a67ed549bf8dc979075c7df976097473ff5a06e82b7fad39118d9ab",
+        "canon_sha256": "56de9c6db347d135ce599ddf2e401e525bba8880621cdf211b6c811df8bc6fd1",
         "has_B": false,
         "has_W": false,
         "has_publication": false,
@@ -217,7 +223,7 @@
         "status": 200
       },
       "known_good": {
-        "canon_sha256": "56c07b6b5a67ed549bf8dc979075c7df976097473ff5a06e82b7fad39118d9ab",
+        "canon_sha256": "56de9c6db347d135ce599ddf2e401e525bba8880621cdf211b6c811df8bc6fd1",
         "has_B": false,
         "has_W": false,
         "has_publication": false,
@@ -229,11 +235,11 @@
       "verdict": "compatible"
     },
     {
-      "path": "/api/documents/3ffa1aab-1c66-419b-8509-836ee79a0027/sections",
+      "path": "/api/documents/7d8d4d64-2e1d-4637-8e3c-2cc8962ba1ed/sections",
       "as": "owner",
       "expect": "ok",
       "candidate": {
-        "canon_sha256": "3cac092ca4a3b34559160d19bb90b80507294da51bd8899081b9da5f186b1ae9",
+        "canon_sha256": "c415c969df89df2f6c2a3fa1a65261300d6adf40d7f612e1e8c68c5dc5304efc",
         "has_B": false,
         "has_W": false,
         "has_publication": false,
@@ -243,7 +249,7 @@
         "status": 200
       },
       "known_good": {
-        "canon_sha256": "3cac092ca4a3b34559160d19bb90b80507294da51bd8899081b9da5f186b1ae9",
+        "canon_sha256": "c415c969df89df2f6c2a3fa1a65261300d6adf40d7f612e1e8c68c5dc5304efc",
         "has_B": false,
         "has_W": false,
         "has_publication": false,
@@ -285,7 +291,7 @@
       "as": "owner",
       "expect": "ok",
       "candidate": {
-        "canon_sha256": "b8552ea456a9dc77a30a125e3d770f81aa24bba0113e8bae4dbfe1bef2377541",
+        "canon_sha256": "d00043600a49c51f37927ae2f9ac3f332ed7b8891d9a661c9a6e2b3b9751339b",
         "has_B": false,
         "has_W": false,
         "has_publication": false,
@@ -295,7 +301,7 @@
         "status": 200
       },
       "known_good": {
-        "canon_sha256": "b8552ea456a9dc77a30a125e3d770f81aa24bba0113e8bae4dbfe1bef2377541",
+        "canon_sha256": "d00043600a49c51f37927ae2f9ac3f332ed7b8891d9a661c9a6e2b3b9751339b",
         "has_B": false,
         "has_W": false,
         "has_publication": false,
@@ -311,7 +317,7 @@
       "as": "owner",
       "expect": "ok",
       "candidate": {
-        "canon_sha256": "edb949db78cc9c0f26e626fcf179116074d3cdfa7adcac02dd98d187edd726d0",
+        "canon_sha256": "8afe59efcc10852f5c92871a8369c371c031ebdc74d1e1c04dfdd3ed7c391424",
         "has_B": false,
         "has_W": false,
         "has_publication": false,
@@ -321,7 +327,7 @@
         "status": 200
       },
       "known_good": {
-        "canon_sha256": "edb949db78cc9c0f26e626fcf179116074d3cdfa7adcac02dd98d187edd726d0",
+        "canon_sha256": "8afe59efcc10852f5c92871a8369c371c031ebdc74d1e1c04dfdd3ed7c391424",
         "has_B": false,
         "has_W": false,
         "has_publication": false,
@@ -337,7 +343,7 @@
       "as": "owner",
       "expect": "need_B",
       "candidate": {
-        "canon_sha256": "b77e3867e2df6007f34dde3e6b9bb7fe904a12e14241e7aefbec01a3de6f0884",
+        "canon_sha256": "f87a3128ef735e764e288acc85887bdf476267cbf65f721a2b47523a3efae5d2",
         "has_B": true,
         "has_W": false,
         "has_publication": false,
@@ -347,7 +353,7 @@
         "status": 200
       },
       "known_good": {
-        "canon_sha256": "b77e3867e2df6007f34dde3e6b9bb7fe904a12e14241e7aefbec01a3de6f0884",
+        "canon_sha256": "f87a3128ef735e764e288acc85887bdf476267cbf65f721a2b47523a3efae5d2",
         "has_B": true,
         "has_W": false,
         "has_publication": false,
@@ -411,7 +417,7 @@
       "verdict": "compatible"
     },
     {
-      "path": "/query-status/5d62207b-8858-4532-922c-783e138b17be",
+      "path": "/query-status/272801d9-ef31-4511-b11a-7676759f5caa",
       "as": "owner",
       "expect": "ok",
       "candidate": {
@@ -437,11 +443,11 @@
       "verdict": "compatible"
     },
     {
-      "path": "/jobs/5d62207b-8858-4532-922c-783e138b17be/timeline",
+      "path": "/jobs/272801d9-ef31-4511-b11a-7676759f5caa/timeline",
       "as": "owner",
       "expect": "ok",
       "candidate": {
-        "canon_sha256": "7d7fcb766536ad1f7d7e0d95417bf1f8e5f269818cd136f17169089253fed917",
+        "canon_sha256": "c2ccceea835a0105bca644bac66deee3e12b92db1e07926f7cde60a10b0270de",
         "has_B": false,
         "has_W": false,
         "has_publication": false,
@@ -451,7 +457,7 @@
         "status": 200
       },
       "known_good": {
-        "canon_sha256": "7d7fcb766536ad1f7d7e0d95417bf1f8e5f269818cd136f17169089253fed917",
+        "canon_sha256": "c2ccceea835a0105bca644bac66deee3e12b92db1e07926f7cde60a10b0270de",
         "has_B": false,
         "has_W": false,
         "has_publication": false,
@@ -463,11 +469,11 @@
       "verdict": "compatible"
     },
     {
-      "path": "/mindmaps/exports/5fc28b21-49fc-4f7a-8a46-ceafa8ef2146",
+      "path": "/mindmaps/exports/98216216-7acc-4749-9ed2-8cf9983d76d7",
       "as": "owner",
       "expect": "ok",
       "candidate": {
-        "canon_sha256": "c28eeb5321dac823f3664174a93a8f55e8c53403b49ddcdf92e7cad96aa41c46",
+        "canon_sha256": "3cc5f02ed0248f134584830c973d4875af0999ae3b186bba0f3d4a97feff7425",
         "has_B": false,
         "has_W": false,
         "has_publication": false,
@@ -477,7 +483,7 @@
         "status": 200
       },
       "known_good": {
-        "canon_sha256": "c28eeb5321dac823f3664174a93a8f55e8c53403b49ddcdf92e7cad96aa41c46",
+        "canon_sha256": "3cc5f02ed0248f134584830c973d4875af0999ae3b186bba0f3d4a97feff7425",
         "has_B": false,
         "has_W": false,
         "has_publication": false,
@@ -489,7 +495,7 @@
       "verdict": "compatible"
     },
     {
-      "path": "/mindmaps/exports/5fc28b21-49fc-4f7a-8a46-ceafa8ef2146/download",
+      "path": "/mindmaps/exports/98216216-7acc-4749-9ed2-8cf9983d76d7/download",
       "as": "owner",
       "expect": "pdf",
       "candidate": {
@@ -500,7 +506,7 @@
         "is_pdf": true,
         "pdf_bytes": 57500,
         "pdf_pages": 0,
-        "pdf_sha256": "55f702a454d61eddd03746b13cbdcb70dc44f7092f15e1d381dc9c0a97a309f8",
+        "pdf_sha256": "b8c5b2f1b93b71d409da68ef963ead440bd8c2fb8e22b1af6297813202193b2a",
         "status": 200
       },
       "known_good": {
@@ -511,13 +517,13 @@
         "is_pdf": true,
         "pdf_bytes": 57500,
         "pdf_pages": 0,
-        "pdf_sha256": "55f702a454d61eddd03746b13cbdcb70dc44f7092f15e1d381dc9c0a97a309f8",
+        "pdf_sha256": "b8c5b2f1b93b71d409da68ef963ead440bd8c2fb8e22b1af6297813202193b2a",
         "status": 200
       },
       "verdict": "compatible"
     },
     {
-      "path": "/mindmaps/exports/5fc28b21-49fc-4f7a-8a46-ceafa8ef2146",
+      "path": "/mindmaps/exports/98216216-7acc-4749-9ed2-8cf9983d76d7",
       "as": "other",
       "expect": "deny",
       "candidate": {
@@ -543,7 +549,7 @@
       "verdict": "denied_as_expected"
     },
     {
-      "path": "/mindmaps/exports/5fc28b21-49fc-4f7a-8a46-ceafa8ef2146/download",
+      "path": "/mindmaps/exports/98216216-7acc-4749-9ed2-8cf9983d76d7/download",
       "as": "other",
       "expect": "deny",
       "candidate": {
@@ -569,7 +575,7 @@
       "verdict": "denied_as_expected"
     },
     {
-      "path": "/mindmaps/exports/5fc28b21-49fc-4f7a-8a46-ceafa8ef2146/download",
+      "path": "/mindmaps/exports/98216216-7acc-4749-9ed2-8cf9983d76d7/download",
       "as": "anon",
       "expect": "deny",
       "candidate": {
@@ -595,7 +601,7 @@
       "verdict": "denied_as_expected"
     },
     {
-      "path": "/api/documents/3ffa1aab-1c66-419b-8509-836ee79a0027",
+      "path": "/api/documents/7d8d4d64-2e1d-4637-8e3c-2cc8962ba1ed",
       "as": "anon",
       "expect": "deny",
       "candidate": {
@@ -621,7 +627,7 @@
       "verdict": "denied_as_expected"
     },
     {
-      "path": "/api/documents/3ffa1aab-1c66-419b-8509-836ee79a0027",
+      "path": "/api/documents/7d8d4d64-2e1d-4637-8e3c-2cc8962ba1ed",
       "as": "other",
       "expect": "deny",
       "candidate": {
@@ -647,7 +653,7 @@
       "verdict": "denied_as_expected"
     },
     {
-      "path": "/query-status/m1-withheld-f1508e919476",
+      "path": "/query-status/m1-withheld-d07b5f6ff800",
       "as": "owner",
       "expect": "ok",
       "candidate": {
@@ -673,11 +679,11 @@
       "verdict": "compatible"
     },
     {
-      "path": "/jobs/m1-withheld-f1508e919476/timeline",
+      "path": "/jobs/m1-withheld-d07b5f6ff800/timeline",
       "as": "owner",
       "expect": "ok",
       "candidate": {
-        "canon_sha256": "8d56e34d6cbfdbd165ff662a408c30aa5488563337ffa7c665ed716472858d91",
+        "canon_sha256": "0760ed436df0d2fb15945dbf5d326c0933cc3c3b14684c34c6e6b530b1aa6c7c",
         "has_B": false,
         "has_W": false,
         "has_publication": false,
@@ -687,7 +693,7 @@
         "status": 200
       },
       "known_good": {
-        "canon_sha256": "8d56e34d6cbfdbd165ff662a408c30aa5488563337ffa7c665ed716472858d91",
+        "canon_sha256": "0760ed436df0d2fb15945dbf5d326c0933cc3c3b14684c34c6e6b530b1aa6c7c",
         "has_B": false,
         "has_W": false,
         "has_publication": false,
@@ -706,30 +712,30 @@
   "differences": [],
   "inconclusive": [],
   "denied_as_expected": [
-    "other /mindmaps/exports/5fc28b21-49fc-4f7a-8a46-ceafa8ef2146",
-    "other /mindmaps/exports/5fc28b21-49fc-4f7a-8a46-ceafa8ef2146/download",
-    "anon /mindmaps/exports/5fc28b21-49fc-4f7a-8a46-ceafa8ef2146/download",
-    "anon /api/documents/3ffa1aab-1c66-419b-8509-836ee79a0027",
-    "other /api/documents/3ffa1aab-1c66-419b-8509-836ee79a0027"
+    "other /mindmaps/exports/98216216-7acc-4749-9ed2-8cf9983d76d7",
+    "other /mindmaps/exports/98216216-7acc-4749-9ed2-8cf9983d76d7/download",
+    "anon /mindmaps/exports/98216216-7acc-4749-9ed2-8cf9983d76d7/download",
+    "anon /api/documents/7d8d4d64-2e1d-4637-8e3c-2cc8962ba1ed",
+    "other /api/documents/7d8d4d64-2e1d-4637-8e3c-2cc8962ba1ed"
   ],
   "compatible": [
     "owner login owner",
     "other login other",
     "owner /api/documents",
-    "owner /api/documents/3ffa1aab-1c66-419b-8509-836ee79a0027",
-    "owner /api/documents/3ffa1aab-1c66-419b-8509-836ee79a0027/chunks",
-    "owner /api/documents/3ffa1aab-1c66-419b-8509-836ee79a0027/sections",
+    "owner /api/documents/7d8d4d64-2e1d-4637-8e3c-2cc8962ba1ed",
+    "owner /api/documents/7d8d4d64-2e1d-4637-8e3c-2cc8962ba1ed/chunks",
+    "owner /api/documents/7d8d4d64-2e1d-4637-8e3c-2cc8962ba1ed/sections",
     "owner /list-indexed",
     "owner /api/library",
     "owner /summaries",
     "owner /mindmaps",
     "owner /memory-tree-status",
     "owner /stats",
-    "owner /query-status/5d62207b-8858-4532-922c-783e138b17be",
-    "owner /jobs/5d62207b-8858-4532-922c-783e138b17be/timeline",
-    "owner /mindmaps/exports/5fc28b21-49fc-4f7a-8a46-ceafa8ef2146",
-    "owner /mindmaps/exports/5fc28b21-49fc-4f7a-8a46-ceafa8ef2146/download",
-    "owner /query-status/m1-withheld-f1508e919476",
-    "owner /jobs/m1-withheld-f1508e919476/timeline"
+    "owner /query-status/272801d9-ef31-4511-b11a-7676759f5caa",
+    "owner /jobs/272801d9-ef31-4511-b11a-7676759f5caa/timeline",
+    "owner /mindmaps/exports/98216216-7acc-4749-9ed2-8cf9983d76d7",
+    "owner /mindmaps/exports/98216216-7acc-4749-9ed2-8cf9983d76d7/download",
+    "owner /query-status/m1-withheld-d07b5f6ff800",
+    "owner /jobs/m1-withheld-d07b5f6ff800/timeline"
   ]
 }

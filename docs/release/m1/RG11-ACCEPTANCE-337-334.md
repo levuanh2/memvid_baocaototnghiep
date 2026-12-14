@@ -5,26 +5,37 @@ evidence for review, **not release authority**: no merge, no deploy, no flag cha
 tests, no production data, and **no claim about cross-version rollback** (still BLOCKED until a
 trusted prior release record exists).
 
-## What was tested (exact tree)
+## What was tested (exact inputs, M1-PD-004)
 
-Disposable worktree, never pushed:
+Every input is resolvable on GitHub and bound in `evidence/rg11-acceptance-337-334-binding.json`.
 
-| Step | Ref |
+| Input | Ref |
 |---|---|
 | Base | `integ/modular-rag` `3d8e1b7ea7d2422350ac218ca1142865387badd6` |
-| + #334 writer (merged, clean) | `790139a` |
-| + #337 (merged, clean) | `0944fa4bda8586ee55163ce76d56d060bfe14d17` |
-| Composed commit | `603c9adc1465f3eb7f7409d0c50a4ede9c3378d9` |
-| **Composed tree** | **`a1feacaf192bb14a40a63edafc633a48548e6e66`** |
+| Writer (#334, pinned) | `790139a01939e8ca10a0e19c1baf7e0cfb2ef8cc` |
+| Guard (#337) | `0944fa4bda8586ee55163ce76d56d060bfe14d17` |
+| Composed app commit | `f82f3c6c71636f187a1533d897cad5572028ac75` |
+| **Composed app tree** | **`a1feacaf192bb14a40a63edafc633a48548e6e66`** |
+| Overlay commit (adds only the two test files below) | `544358c7b7bc5216c4701b8cd625e004b84783ae`, tree `a41d97262f0f07b7ff86333a4b53f761ab140aa1` |
+| Test-only branch (never merged, no CI trigger) | `claude/m1-rg11-composed-337-334` at the overlay commit |
+| Overlay source | #330 `72e187ae782059bd70355b7fbdcb0413a9f3872c` |
 
-Both deltas were confirmed in the shared `BE/app/main.py` before testing (diff against the
-base: +12/-4): the #337 line in `_query_delivery_result`
-(`if "_publication" not in result and not _evidence_gate_on(): return public`) and the three
-#334 lines in export ownership (`_export_job_owner_or_404` refuses a job with no owner;
-`token_ok` and `bearer_ok` need a known owner). Apart from `main.py` the composed tree only
-adds #337's and #334's own tests. For the in-process tests the workspace also held two
-untracked test-only files from this PR (`tests/_m1_release.py`,
-`tests/test_m1_stored_publication_acceptance.py`); they are not part of tree `a1feacaf`.
+Recipe: `BE/scripts/m1_compose_candidate.sh BASE WRITER GUARD OVERLAY_SOURCE NEW_DIR` (fixed
+author, committer, dates and messages). Running it twice gave the same commit ids; anyone with
+the four source commits gets the same ids. The overlay files are byte-equal to #330's
+(`_m1_release.py` blob `6408b813`, sha256 `8130ae83…2ab03`;
+`test_m1_stored_publication_acceptance.py` blob `11cc3ff4`, sha256 `662635b2…a217`).
+
+Both deltas are in the shared `BE/app/main.py` (+12/-4 against the base): the #337 line in
+`_query_delivery_result` (`if "_publication" not in result and not _evidence_gate_on(): return
+public`) and the three #334 lines in export ownership. Apart from `main.py` the composed tree only
+adds #337's and #334's own tests.
+
+The in-process tests ran from a clean checkout of the overlay commit (no untracked files before
+or after). The reader harness ran on the composed app commit and now records the candidate and
+known-good trees and its own sha256 and git blob in each report (`inputs`). The first run of
+this slice used an unpushed commit with the same tree (`603c9adc`) and files outside the tree;
+its reports are replaced by these.
 
 ## Results on the composed tree
 
@@ -47,8 +58,17 @@ the test and `USE_SQLITE_JOBS=1`.
 | Denial: other user on `/query-status` and timeline | 404 | 404 |
 | Denial: no identity on both | 401 | 401 |
 
-9 passed on the composed tree (`--runxfail`); on the base 6 passed and the 3 RG-11 checks are
-strict xfails. #337's and #334's own tests also pass on the composed tree (14 together).
+The withheld check requires the exact fixed block below; a negative test shows that a missing,
+empty or different result fails it. Legitimate reads compare the whole public result.
+
+```
+{"status": "done", "result": {"payload": {"error": "Không thể xác minh phạm vi tài liệu cho câu hỏi này.",
+  "evidence_status": "INVALID_SCOPE"}, "status": 403}, "error": null, "usage": null}
+```
+
+On the overlay tree: 15 passed (`--runxfail`), these 10 plus #337's and #334's own tests
+(JUnit in `evidence/rg11-acceptance-337-334-inprocess-junit.xml`). On #330's `integ` base: 7
+passed and the 3 RG-11 checks are strict xfails.
 
 A missing, unchanged or legacy tag is never treated as provenance here: the only "served"
 cases are a record with no publication metadata at all (the legacy contract) and one whose
@@ -86,9 +106,8 @@ bearer 200 PDF (57,500 bytes); other user status 404 and download 401; anonymous
 On the same harness, `790139a` alone gave `violation` with RG-11 open
 (`REHEARSAL-790139a.md`).
 
-Evidence: `evidence/rg11-acceptance-337-334-gate-off.json`
-(sha256 `bcf03568…f65f562`), `evidence/rg11-acceptance-337-334-gate-on.json`
-(sha256 `512c7744…8a202`).
+Evidence: `evidence/rg11-acceptance-337-334-gate-{off,on}.json`; their sha256 values are in the
+binding record.
 
 Same SHA on both sides means this shows the composed candidate reads its own data correctly. It
 says nothing about rolling back to an earlier release.
