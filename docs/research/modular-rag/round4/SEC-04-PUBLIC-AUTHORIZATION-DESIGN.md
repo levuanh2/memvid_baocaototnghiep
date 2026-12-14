@@ -1,6 +1,6 @@
 # SEC-04 · Auth-off document authorization (design proposal)
 
-Status: **PROPOSED, design only, revised for Personal Dot SEC-PD-004 and SEC-PD-005; design approved (advisory) by Personal Dot at `d9021f78`, implementation gated by 5a.** Owner of this proposal: Claude Duet (TASK-QUEUE SEC-04, #320 at `2b968e6c`). Implementation waits for design review by Dot Business and Personal Dot. Nothing here changes a flag, a deployment or production data.
+Status: **PROPOSED, design only, revised for Personal Dot SEC-PD-004 and SEC-PD-005, then redesigned in 2c for owner decision Q5 (no grace window); the 2c redesign waits for Dot Business review; implementation gated by 5a.** Owner of this proposal: Claude Duet (TASK-QUEUE SEC-04, #320 at `2b968e6c`). Implementation waits for design review by Dot Business and Personal Dot. Nothing here changes a flag, a deployment or production data.
 
 AS-IS: `integ/modular-rag@9918580a12f42c095ad89358e33b65ac34862681`.
 Owner decision: OD-R4-03 / D3, recorded by the owner on [#320](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#issuecomment-7678461342).
@@ -58,27 +58,36 @@ Today one store serves every principal. The chunk index is a single `INDEX_DIR/i
 1. **One revision per publication.** A visibility change produces a new monotonic `visibility_revision` in the catalog. The public index, keyword index and any public store record the revision they were built from. An epoch bump alone is not enough: it says something changed, not that the store matches the grants.
 2. **Bind every result to one verified revision.** Retrieval reads the catalog revision once per request, checks that each public store it touches reports the same revision, and stamps that revision on the evidence set, the cache entry, the checkpoint and the job result.
 3. **Fail closed on mismatch.** If a store reports another revision, or none, that store returns nothing for the anonymous principal (a safe miss, typed as `PUBLIC_REVISION_MISMATCH`), and the request continues only with stores that match, or abstains. A cache entry or job result whose revision is older than the current catalog revision is a miss, not a hit.
-4. **Revocation is an authorization check plus a publication boundary.** A revision check alone only proves what the revision was at the moment of the check; it does not order a withdrawal against the release of a response, later stream batches or buffered transport. So the guarantee is defined at a **publication admission boundary** (section 2c), not at the last check.
+4. **Revocation is an authorization check plus a publication boundary.** A revision check alone only proves what the revision was at the moment of the check; it does not order a withdrawal against the release of a response, later stream batches or buffered transport. So the guarantee is defined at a **publication boundary** (section 2c), not at the last check.
 5. **No cross-store atomicity is assumed.** Catalog, index, Memory Tree and caches are separate stores with no shared transaction. Safety comes from the revision check at each boundary, not from updating them together.
 
-## 2c. Publication admission boundary
+## 2c. Publication boundary with no grace window (redesign after owner decision Q5)
 
-**Egress points.** Every place application bytes about a public document leave the server: the ordinary JSON response of `/query` and the other producers in 2a, each batch of `/query-stream/<job_id>`, each chunk of `/api/documents/<id>/file`, the job results of `/query-status`, `/summary-status`, `/mindmap-status`, a `/query-resume` result, and a cache hit.
+**Owner decision (Q5, Anh, 2026-12-14).** There is no grace window. From the moment a change to private takes effect, the application must not hand any more data of that document to the transport layer, including units admitted earlier. Data handed off before that moment cannot be recalled. Any path that cannot guarantee this stays off for the anonymous principal, and a redesign goes to Dot Business for review. Production stays NO-GO. The earlier `T_admit` proposal is withdrawn.
 
-**Admission.** Before an egress point hands a unit of output to the transport (one response body, one stream batch, one download chunk), it takes an admission: it reads the committed catalog revision from the database (no cached copy) and the result's bound revision, and admits the unit only if every document in it is still public at that committed revision. An admission covers exactly one unit and lasts at most `T_admit` (a fixed bound, for example a few seconds): if the unit is not handed to the transport within `T_admit`, the writer aborts the response or stream instead of writing it. A stream or download takes a new admission for every later batch or chunk, so a revoked document stops at the next batch.
+**Handoff.** The handoff is the moment application code gives bytes to the WSGI server or socket: the return of a response body iterator item, each `yield` of a stream generator, each chunk of a download. Everything after that point (WSGI server buffers, kernel, reverse proxy, CDN, client) is transport and is not recalled.
 
-**Withdrawal ordering.** Withdrawal (public → private) is two steps:
-1. *Commit:* in one catalog transaction, set the document private and increment `visibility_revision`. Any admission whose database read happens after this commit is refused.
-2. *Complete:* wait `T_admit` after the commit, then report the withdrawal complete. Any admission whose read happened before the commit has either been handed to the transport or aborted by then.
+**Effective point.** A withdrawal takes effect at the commit of one catalog transaction that sets the document private and increments `visibility_revision`. Each handoff is ordered strictly before or strictly after that commit:
 
-**What is guaranteed.** After a withdrawal reports complete, the application admits and writes no new output that contains the withdrawn document, on any egress point above. Between commit and complete, at most the units already admitted before the commit (one unit per open response or stream) may still be written.
+- *Handoff gate.* Before handing a unit off, the writer takes a **shared** lock on every public document in the unit (proposed: a Postgres advisory lock keyed by document id, `pg_advisory_lock_shared`, on a connection pinned to the response), re-reads the committed visibility under that lock, and refuses the unit if any document is no longer public. It holds the shared lock until the unit has been handed off (for a generator, until the server asks for the next item; for a single body, until the body iterator closes), then releases it.
+- *Withdrawal.* The withdrawal transaction takes the **exclusive** lock on the document first, so it waits for handoffs already in progress, then commits. A handoff that starts after the commit sees the document private and is refused.
+- *Result.* Every handoff either finished before the commit or was refused after it. No unit admitted earlier can be handed off after the commit, because admission and handoff are the same locked step.
+- *Bounded wait.* A stalled writer delays the withdrawal; it never leaks after it. Each handoff has a write timeout; on timeout the writer releases the lock and aborts the response without handing off the unit. Withdrawal therefore waits at most that timeout before it commits.
 
-**What is not guaranteed.** Bytes already handed to the transport (socket and kernel buffers, reverse proxy, CDN, the client) are not retracted. No cross-store atomicity is assumed: catalog, index, Memory Tree and caches can disagree briefly, and the admission check is what stops that disagreement from reaching a caller. A cached answer or job result built before the commit can still be read from its store, but admission refuses to hand it out.
+**Paths that cannot meet this today, so stay off for the anonymous principal:**
 
-**If a weaker guarantee is wanted.** Checking only at the last pre-delivery check, without the admission window, would leave in-flight and buffered output unbounded. That would change the release gate, so it needs the owner's written acceptance of those limits first; this design does not assume it.
+| Path | Why | Until |
+|---|---|---|
+| `/api/documents/<id>/file` (L3947-L3965) | Returns a storage signed URL valid 60–3600 s; the URL keeps working after withdrawal, outside any application handoff | the app streams the file itself through the handoff gate, or the path stays off |
+| Memory Tree path | No public-only tree (2a) | a public-only tree exists |
+| Any response sent through `wsgi.file_wrapper` / `sendfile` | The server writes the file without returning to application code per chunk | replaced by a chunked iterator through the gate |
+| Any deployment whose database cannot provide shared/exclusive locks across workers (for example a local SQLite-only setup) | The ordering above needs a cross-process lock | Postgres (or an equivalent lock service) is in place |
 
-**Tests (synthetic, in-process, controlled boundaries).** A fake catalog and a fake transport with hooks let each test place the withdrawal commit before, between or after an admission: commit before admission → refused at each egress point; admission before commit → that one unit written, the next refused; complete reported → no further admission; writer stalls past `T_admit` → response or stream aborted, nothing written. No real network, model or data.
+**What is not guaranteed.** Bytes handed off before the commit are not recalled. No cross-store atomicity is assumed: the gate re-reads the catalog, so a stale index, cache entry or job result cannot be handed off after the commit even if its store still holds it.
 
+**Costs to review.** One lock round trip per unit, one pinned connection per open anonymous stream, and withdrawal latency up to the handoff timeout. Dot Business to review whether these fit the deployment.
+
+**Tests (synthetic, in-process, controlled boundaries).** A real local Postgres (or a fake lock service with the same shared/exclusive semantics) and a fake transport with hooks: withdrawal committed before a handoff → refused at each egress point (response, stream batch, chunked download, job/status result, cache hit, resume); withdrawal requested during a handoff → waits, the unit finishes, the next unit is refused; two workers writing while a third withdraws → no unit of the document handed off after the commit; writer stalls past its timeout → aborted, nothing handed off, lock released; each "stays off" path above → refused for the anonymous principal. No real network, model or data.
 
 ## 2d. Readiness criteria for any public release
 
@@ -86,7 +95,7 @@ Public release stays gated until each of these has an affirmative test at the ex
 
 - The public catalog, chunk index, keyword index and every public store have identities separate from the private ones, and a private row cannot be read through any of them.
 - Every producer in 2a either reads only public identities for the anonymous principal or is off for it (Memory Tree until a public tree exists).
-- Withdrawal: synthetic tests with controlled boundaries (section 2c) show that, for an ordinary response, an open stream, a download, a job status or result, a cache hit and a resume: admission after the withdrawal commit is refused; a batch admitted before the commit is the last one; nothing is admitted once the withdrawal reports complete; a writer that overruns its admission window is aborted.
+- Withdrawal: the controlled-boundary tests in section 2c pass for every egress point: no unit of a withdrawn document is handed off after the withdrawal commit, across workers and stalled writers, and every path listed as staying off is refused for the anonymous principal.
 - Mismatch: a store reporting an older or missing revision gives a safe miss, never a widened or stale answer.
 - The contract checks in `test_sec04_public_authz_contract.py` pass with no strict xfail left for SEC-04.
 
@@ -100,7 +109,7 @@ Public release stays gated until each of these has an affirmative test at the ex
 | S4 | `AuthorizedScope.allows` checks membership for every shape; `build_query_scope` never returns an unlisted public `all_sources` | scope built from an empty registry allows nothing |
 | S5 | `check_state_scope` / `evidence_scope_violations` enforce for the anonymous scope; missing scope fails closed when the route is the HTTP surface (unit-test callers that pass no scope keep an explicit test-only builder) | the contract checks in `test_sec04_public_authz_contract.py` turn from strict xfail to pass |
 | S6a | Public-only catalog, chunk index and keyword index identities; producer inventory test; Memory Tree off for anonymous | inventory test fails if a new anonymous producer is not mapped; private row unreadable through public identities |
-| S6b | `visibility_revision` in the catalog; stores report their build revision; results, checkpoints and job results carry it; publication admission at every egress point with `T_admit`; two-step withdrawal (commit, then complete after `T_admit`) | mismatch gives `PUBLIC_REVISION_MISMATCH` safe miss; the controlled-boundary tests in 2c |
+| S6b | `visibility_revision` in the catalog; stores report their build revision; results, checkpoints and job results carry it; handoff gate (shared lock + re-read) at every egress point; withdrawal takes the exclusive lock, then commits; listed paths off for anonymous | mismatch gives `PUBLIC_REVISION_MISMATCH` safe miss; the controlled-boundary tests in 2c |
 | S6c | Public cache namespace keyed on the revision (hand-off to SEC-03) | older-revision cache entry is a miss |
 | S7 | Evaluation runners take an isolated corpus and explicit scope | manifest records the scope digest |
 
@@ -115,20 +124,22 @@ Each step is its own PR into `integ/modular-rag`, with exact-head CI and indepen
 
 ## 5. Decisions needed before implementation
 
-| # | Question | Proposed answer | Who decides |
-|---|---|---|---|
-| Q1 | Who may mark a document public? | An operator-only path; no client field; audited | Owner |
-| Q2 | What happens to open-mode uploads (owned by the shared "Anonymous" user)? | Stay private; usable only after explicit publish, or open mode becomes dev-only with an isolated corpus | Owner and Dot Business |
-| Q3 | Should a public deployment be allowed with `AUTH_PROTECT_APP_APIS` off at all? | Only with the public registry in place; a startup check refuses an anonymous public surface without it | Owner (release gate) |
-| Q4 | Which of the other open-mode call sites (uploads, deletes, quizzes, progress) are in SEC-04 scope? | SEC-04 covers read and retrieval surfaces; write surfaces get their own row | Dot Business (TASK-QUEUE) |
-| Q5 | How long is the grace window `T_admit`, and are the publication semantics in 2c accepted? | A few seconds, fixed in config, no runtime override | Owner (release gate) |
+| # | Question | Proposed answer | Who decides | Owner answer |
+|---|---|---|---|---|
+| Q1 | Who may mark a document public? | An operator-only path; no client field; audited | Owner | Agreed as proposed (Anh, 2026-12-14) |
+| Q2 | What happens to open-mode uploads (owned by the shared "Anonymous" user)? | Stay private; usable only after explicit publish, or open mode becomes dev-only with an isolated corpus | Owner and Dot Business | Agreed as proposed (Anh, 2026-12-14) |
+| Q3 | Should a public deployment be allowed with `AUTH_PROTECT_APP_APIS` off at all? | Only with the public registry in place; a startup check refuses an anonymous public surface without it | Owner (release gate) | Agreed as proposed (Anh, 2026-12-14) |
+| Q4 | Which of the other open-mode call sites (uploads, deletes, quizzes, progress) are in SEC-04 scope? | SEC-04 covers read and retrieval surfaces; write surfaces get their own row | Dot Business (TASK-QUEUE) | Open |
+| Q5 | How long is the grace window `T_admit`, and are the publication semantics in 2c accepted? | (withdrawn) a few seconds | Owner (release gate) | **No grace window** (Anh, 2026-12-14); see 2c |
+
+Owner answers above were given to Claude Duet in the Claude Duet chat on 2026-12-14 and transcribed here; an owner-authored GitHub record is still to come.
 
 ## 5a. Implementation gates from design review
 
-From Personal Dot's design approval of `d9021f78` (advisory), before any implementation step goes active:
+From Personal Dot's design approval of `d9021f78` (advisory), updated for owner decision Q5, before any implementation step goes active:
 
-- `T_admit` is a finite value the owner has accepted (Q5), together with the publication semantics in 2c.
-- The admission's monotonic expiry starts no later than the authoritative catalog snapshot the decision used, and is enforced at the actual bounded handoff to the transport.
+- Dot Business has reviewed the no-grace redesign in 2c (owner Q5), including its costs and the paths kept off for the anonymous principal.
+- The visibility check and the handoff are one locked step; no unit is handed off on an earlier check.
 - Unavailable, older or mismatched revisions are denied.
 - Stalled writers and multi-worker writers, and every egress point (job, cache, resume, stream, download), are tested against the stated boundary before public activation.
 - Any path that cannot meet the boundary fails closed.
