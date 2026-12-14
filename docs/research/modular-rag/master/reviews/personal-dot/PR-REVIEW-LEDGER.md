@@ -63,3 +63,13 @@ Base for each row: `9918580a12f42c095ad89358e33b65ac34862681`. Advisory exact-he
 | [#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6323501428) | `49341ff15aaf9efef3048104ba432a61040b6ad0` | `9918580a12f42c095ad89358e33b65ac34862681` | APPROVE offline CL-R4-003 only; 115 independent tests; CL-R4-004 remains open |
 
 Integration remained `900b4a998ccdad4a7a496cd9d4ef29e70496162e`. No change to #320, #324 or #326.
+
+## 14 Dec 2026 ICT — context membership and R7 tooling
+
+| PR | Exact head | PR base | Technical verdict |
+|---|---|---|---|
+| [#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6324237229) | `0823c13eaf8122c3485a3f2b4f390691db93b03a` | `9918580a12f42c095ad89358e33b65ac34862681` | APPROVE CL-R4-004 offline fixture only; 118 independent passes |
+| [#325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6324236565) | `f9827eb2c66ae00707f76d87a47a227dc9ea13c2` | `9918580a12f42c095ad89358e33b65ac34862681` | APPROVE design only; updated implementation gates, Q5 pending |
+| [#320](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#pullrequestreview-6324236340) | `2b968e6c15c11d67b69ab4ac00f652eca2a645aa` | `9918580a12f42c095ad89358e33b65ac34862681` | RES-PD-003 research tooling finding; docs approval unchanged |
+
+Integration remained `900b4a998ccdad4a7a496cd9d4ef29e70496162e`. #324 and #326 unchanged.

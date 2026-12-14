@@ -44,3 +44,9 @@ This is a docs-only review PR; independent reviewer required before merge.
 - [#325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6323500663): proposed design approved. SEC-04 implementation and eventual enablement remain separate; require the reviewed finite expiry, owner release decision and exact egress evidence.
 - [#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6323501428): CL-R4-003 approved offline only. Continue CL-R4-004 binding verification to included context IDs, not the complete reranked set.
 - #322 remains merged docs only; unchanged open PRs not rereviewed. No main merge, deploy, flag changes, or benchmark.
+
+## Current handoff — context membership and R7
+
+- [#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6324237229): CL-R4-004 offline only, CL-R4-005/006 remain open.
+- [#325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6324236565): design gates explicitly recorded; Q5 still pending and no public activation.
+- [#320 RES-PD-003](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#pullrequestreview-6324236340): Dot Business owns source-first tooling or accurate labeling of existing AI-assisted review. Human reviews still pending. No approval or research status change.

@@ -39,3 +39,8 @@ Exact head `76a9fa1ddebc1b9bad5df804ae5ea79eea6b5843`, base `5eae795607ee0c4b841
 
 - [#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6323501428): 115 fixture unittests independently passed on a data-free archive with Python socket audit guard; four CLI-named omissions. Scope/reorder/fallback checks apply to canonical offline B/D only. CI 49188397361 seven successful/seven skipped. No real models or providers.
 - [#325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6323500663): static review of one design file and Git whitespace only. CI 49177574370 seven successful/seven skipped. No runtime or security reproduction.
+
+## Context membership / SEC-04 gates
+
+- [#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6324237229): 118 exact-head data-free fixture unittest passes, four CLI-named omissions, Python socket guard; no corpus/assets/models/network. Verifier membership follows trusted builder IDs, not proof of semantic support. CI 49201894537 seven successful/seven skipped.
+- [#325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#pullrequestreview-6324236565): single documentation delta and Git whitespace check; no runtime. CI 49190406948 seven successful/seven skipped.

@@ -19,3 +19,7 @@ The corrected comparison is 80/135 vs 69/135 on the same development subset, aga
 ## Current Master SPEC delta
 
 [#320 exact-head review](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#pullrequestreview-6321668943) confirms 78+78 priority labels pending, tentative second rater, adjudication separate, answer graders separate from corpus annotations, and committed candidate-test exploratory. Independent math sanity check with no data: idealized 78 independent pairs, McNemar exact two-sided conditional test gives 42.46% at d=.20 and +10 pp; passes 85% at 16 pp for d=.20 (15 pp is 84.42%) and 19 pp for d=.30 (18 pp is 80.97%). Not corpus power, runtime parity, or a result. Held-out rows not opened. Benchmark NOT RUN.
+
+## RES-PD-003: label exposure before first ratings
+
+[Finding](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#pullrequestreview-6324236340), static inspection of the review UI. The current screen shows AI proposals before Save. Separate reviewer IDs are not protection from shared anchoring. Acceptance: source-first view and payload start with question, independently declared scope and source text only; lock raw blind-to-peer first ratings before optional AI reveal; report source-first and AI-assisted agreement separately. Optional calibration on invented/development cases, excluded from agreement and benchmark. No rows or human ratings checked.
