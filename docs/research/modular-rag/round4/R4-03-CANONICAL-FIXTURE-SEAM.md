@@ -58,3 +58,25 @@ including B/D with both verifiers, canonical rerank order, scope binding,
 and D-to-B fallback. The default development-data aggregate CLI test was
 omitted; no development, held-out or corpus assets were needed. This delta
 needs fresh independent review.
+
+## CL-R4-004 follow-up: bind citation checks to included context
+
+In the offline B/D fixture, the builder now returns `FixtureContext` with
+text and its ordered evidence IDs. Both generator rows and verifier citation
+membership derive from that same selected subset; being ranked is not enough.
+Malformed, empty, duplicate or non-member metadata fails with contentless
+`INVALID_CONTEXT` before a provider call. This is neither authorization error
+nor G. Existing retrieval-side scope, provenance and sufficiency checks remain
+distinct. A fixture builder is trusted to label its text; matching IDs does not
+prove semantic support, validate arbitrary prompt syntax, or guarantee context
+sufficiency for a real generator. The parity trace records emitted IDs/text, not
+the full pre-context pool. Serving and legacy A are unchanged.
+
+121 data-free offline tests passed under network isolation, including shortened
+and reordered context with both verifiers, and no provider calls for invalid
+builder results. Default development aggregate CLI test omitted. No model,
+provider, corpus, held-out, feature-flag or deployment change. Fresh independent
+review required. The prior `49341ff` carrier slice passed
+[exact CI](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49188397361)
+and [scoped advisory review](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313#pullrequestreview-6323501428).
+CL-R4-005 and CL-R4-006 remain open.

@@ -33,7 +33,7 @@ def _observe(request, *, shared, evidence_state=EvidenceState.NOT_ASSESSED,
     def instrument(plan):
         def context_builder(evidence):
             context = plan.context_builder(evidence)
-            contexts.append((plan.pipeline_id, tuple(row.evidence_id for row in evidence), context))
+            contexts.append((plan.pipeline_id, context.included_ids, context.text))
             return context
 
         def generator(req, context, evidence):

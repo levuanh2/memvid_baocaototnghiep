@@ -51,8 +51,33 @@ class Reranker(Protocol):
     ) -> tuple[FixtureEvidence, ...]: ...
 
 
+@dataclass(frozen=True, slots=True)
+class FixtureContext:
+    """Text and ordered evidence IDs emitted together by a trusted fixture builder."""
+
+    text: str
+    included_ids: tuple[str, ...]
+
+
 class ContextBuilder(Protocol):
-    def __call__(self, evidence: tuple[FixtureEvidence, ...]) -> str: ...
+    def __call__(self, evidence: tuple[FixtureEvidence, ...]) -> FixtureContext: ...
+
+
+def _context_evidence(
+    context: FixtureContext, ranked: tuple[FixtureEvidence, ...],
+) -> tuple[FixtureEvidence, ...] | None:
+    if (
+        type(context) is not FixtureContext or type(context.text) is not str or not context.text.strip()
+        or type(context.included_ids) is not tuple or not context.included_ids
+        or any(type(key) is not str for key in context.included_ids)
+    ):
+        return None
+    by_id = {item.evidence_id: item for item in ranked}
+    keys = context.included_ids
+    if len(set(keys)) != len(keys) or any(key not in by_id for key in keys):
+        return None
+    return ranked if keys == tuple(by_id) else tuple(by_id[key] for key in keys)
+
 
 
 @dataclass(frozen=True)
@@ -105,6 +130,7 @@ class FixtureTerminalStatus(StrEnum):
     INVALID_SCOPE = "invalid_scope"
     INVALID_PROVENANCE = "invalid_fixture_provenance"
     INVALID_RERANK = "invalid_reranker_output"
+    INVALID_CONTEXT = "invalid_fixture_context"
     VERIFICATION_WITHHELD = "verification_withheld"
     RETRIEVAL_ERROR = "fixture_retrieval_error"
     TIMEOUT = "fixture_timeout"
@@ -249,6 +275,7 @@ class RetrievalPlan:
         insufficient_reason = "empty_fixture_retrieval" if not retrieved else "insufficient_fixture_evidence"
         if not enough and self.on_insufficient is not None:
             return self.on_insufficient.run(request)
+        evidence = None
         if self.shared_verifier is not None:
             evidence = verify_evidence(ranked, **evidence_options, structurally_sufficient=enough)
             if evidence.scope is not ScopeVerdict.VALID:
@@ -262,8 +289,16 @@ class RetrievalPlan:
                 return PipelineOutcome("G", insufficient_reason, enough_evidence=False, verification=proof)
             if not evidence.can_generate:
                 return FixtureTerminalError(FixtureTerminalStatus.INVALID_PROVENANCE)
-            draft = self.generator(request, self.context_builder(ranked), ranked)
-            proof = self.shared_verifier(draft.claims, evidence=evidence)
+        if not enough:
+            return PipelineOutcome("G", insufficient_reason, enough_evidence=False)
+        context = self.context_builder(ranked)
+        included = _context_evidence(context, ranked)
+        if included is None:
+            return FixtureTerminalError(FixtureTerminalStatus.INVALID_CONTEXT)
+        included_ids = frozenset(context.included_ids)
+        draft = self.generator(request, context.text, included)
+        if self.shared_verifier is not None and evidence is not None:
+            proof = self.shared_verifier(draft.claims, evidence=replace(evidence, evidence_ids=included_ids))
             if proof.scope is not ScopeVerdict.VALID:
                 return FixtureTerminalError(FixtureTerminalStatus.INVALID_SCOPE)
             if proof.contradiction is ContradictionVerdict.PRESENT:
@@ -282,14 +317,7 @@ class RetrievalPlan:
                 provenance=Provenance.VERIFIED_FIXTURE, enough_evidence=True,
                 complete_citations=complete, semantic_assessment=semantic, verification=proof,
             )
-        if not enough:
-            return PipelineOutcome("G", insufficient_reason, enough_evidence=False)
-        draft = self.generator(request, self.context_builder(ranked), ranked)
-        evidence_ids = (
-            frozenset(item.chunk_id for item in batch.carrier.items)
-            if batch is not None else frozenset(item.evidence_id for item in ranked)
-        )
-        verdict = self.verifier(draft, evidence_ids)
+        verdict = self.verifier(draft, included_ids)
         if not verdict.complete_citations or verdict.semantic_assessment is not ClaimAssessment.SUPPORTED:
             return FixtureVerificationWithheld(verdict.semantic_assessment, verdict.complete_citations)
         return PipelineOutcome(
@@ -436,5 +464,7 @@ def fixture_plans(legacy: Callable[[FixtureRequest], str]) -> dict[str, Pipeline
     return fixture_registry(legacy).as_dict()
 
 
-def _fixture_context(evidence: tuple[FixtureEvidence, ...]) -> str:
-    return "\n".join(item.text for item in evidence)
+def _fixture_context(evidence: tuple[FixtureEvidence, ...]) -> FixtureContext:
+    return FixtureContext(
+        "\n".join(item.text for item in evidence), tuple(item.evidence_id for item in evidence),
+    )
