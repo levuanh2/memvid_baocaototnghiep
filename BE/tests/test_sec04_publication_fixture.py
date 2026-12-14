@@ -12,6 +12,7 @@ import http.client
 import os
 import signal
 import socket
+import sqlite3
 import struct
 import sys
 import threading
@@ -269,3 +270,53 @@ def _get_quiet(port, trace):
         _get(port, trace, timeout=30)
     except Exception:
         pass
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGKILL"), reason="POSIX only")
+def test_fence_covers_only_the_exact_incarnation_across_restart(store):
+    """SEC-PD-007: a fence applies to one supervisor-issued incarnation and the leases it
+    held, never to a later worker; a repeated fence and a late receipt change nothing."""
+    sup = fx.Supervisor(store)
+    try:
+        first, port1 = sup.spawn(DOC, pause_after_grant=60)
+        t1 = uuid.uuid4().hex
+        threading.Thread(target=lambda: _get_quiet(port1, t1), daemon=True).start()
+        assert _wait(lambda: store.lease_states(t1) == ["outstanding"])
+        sup.children[first].send_signal(signal.SIGKILL)
+        sup.children[first].wait(20)
+
+        # restart: a new incarnation serves the same document before the old one is fenced
+        second, port2 = sup.spawn(DOC, pause_after_grant=60)
+        assert second != first
+        t2 = uuid.uuid4().hex
+        threading.Thread(target=lambda: _get_quiet(port2, t2), daemon=True).start()
+        assert _wait(lambda: store.lease_states(t2) == ["outstanding"])
+
+        assert sup.confirm_dead(first) == "fenced"
+        assert store.lease_states(t1) == ["fenced"]
+        assert store.lease_states(t2) == ["outstanding"]        # later incarnation untouched
+        assert sup.confirm_dead(first) == "stale"               # repeated fence: no effect
+        assert store.lease_states(t2) == ["outstanding"]
+
+        # a late receipt for the fenced lease, and a receipt from another incarnation, are ignored
+        conn = sqlite3.connect(store.path)
+        (l1,) = conn.execute("SELECT lease_id FROM leases WHERE trace=?", (t1,)).fetchone()
+        (l2,) = conn.execute("SELECT lease_id FROM leases WHERE trace=?", (t2,)).fetchone()
+        conn.close()
+        store.receipt(l1, "acked", first)
+        store.receipt(l2, "acked", first)
+        assert store.lease_states(t1) == ["fenced"] and store.lease_states(t2) == ["outstanding"]
+
+        store.begin_withdrawal(DOC)
+        assert store.try_finalize(DOC) == "pending"              # second incarnation still holds a grant
+        assert sup.confirm_dead(second) == "alive"
+        sup.children[second].send_signal(signal.SIGKILL)
+        sup.children[second].wait(20)
+        assert sup.confirm_dead(second) == "fenced"
+        assert store.try_finalize(DOC) == "finalized"
+        ev = store.events()
+        assert _seq(ev, "server_accept") == []
+        assert len(_seq(ev, "fence_rejected")) == 1
+        assert len(_seq(ev, "acked_ignored")) == 2
+    finally:
+        sup.shutdown()

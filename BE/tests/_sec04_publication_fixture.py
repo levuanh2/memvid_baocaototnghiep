@@ -97,12 +97,14 @@ class Store:
             return lease_id
         return self._tx(fn)
 
-    def receipt(self, lease_id, kind):
+    def receipt(self, lease_id, kind, holder):
+        """Only the incarnation that holds the lease can write its receipt, and only while
+        the lease is outstanding; a late or foreign receipt is recorded and ignored."""
         assert kind in ("acked", "ended")
 
         def fn(c):
-            n = c.execute("UPDATE leases SET state=? WHERE lease_id=? AND state='outstanding'",
-                          (kind, lease_id)).rowcount
+            n = c.execute("UPDATE leases SET state=? WHERE lease_id=? AND holder=? AND state='outstanding'",
+                          (kind, lease_id, holder)).rowcount
             row = c.execute("SELECT trace, doc_id, unit FROM leases WHERE lease_id=?", (lease_id,)).fetchone()
             self._event(c, kind if n else kind + "_ignored", row[0], row[1], row[2], lease_id)
         self._tx(fn)
@@ -138,12 +140,23 @@ class Store:
         self._tx(lambda c: c.execute("INSERT INTO workers VALUES (?,?, 'running')", (instance_id, pid)))
 
     def fence(self, instance_id):
+        """Lease-specific fence for one incarnation: it covers exactly the leases that this
+        instance id holds outstanding now, and is recorded once. A repeated (stale) fence
+        for the same incarnation changes nothing; leases of any other incarnation are never
+        touched, whatever its pid."""
         def fn(c):
+            row = c.execute("SELECT state FROM workers WHERE instance_id=?", (instance_id,)).fetchone()
+            if row is None or row[0] != "running":
+                self._event(c, "fence_rejected", None, None, None, instance_id)
+                return None
+            leases = [r[0] for r in c.execute(
+                "SELECT lease_id FROM leases WHERE holder=? AND state='outstanding'", (instance_id,))]
             c.execute("UPDATE workers SET state='confirmed_dead' WHERE instance_id=?", (instance_id,))
-            n = c.execute("UPDATE leases SET state='fenced' WHERE holder=? AND state='outstanding'",
-                          (instance_id,)).rowcount
-            self._event(c, "fenced", None, None, None, f"{instance_id}:{n}")
-        self._tx(fn)
+            for lid in leases:
+                c.execute("UPDATE leases SET state='fenced' WHERE lease_id=? AND state='outstanding'", (lid,))
+            self._event(c, "fenced", None, None, None, instance_id + ":" + ",".join(leases))
+            return leases
+        return self._tx(fn)
 
     # Reads
     def events(self, trace=None):
@@ -256,7 +269,7 @@ class _GatedBody:
                 outstanding = lease
                 yield item.payload()
                 # The server resumed us: it has taken (written) the unit above.
-                store.receipt(outstanding, "acked")
+                store.receipt(outstanding, "acked", g.instance_id)
                 outstanding = None
             if not started:
                 status = "403 Forbidden" if not clean else self.held.get("args", ("200 OK",))[0]
@@ -266,7 +279,7 @@ class _GatedBody:
             # or on an exception thrown in. Once this generator is finalized it cannot yield.
             if outstanding is not None:
                 if threading.get_ident() == iter_thread:
-                    store.receipt(outstanding, "ended")
+                    store.receipt(outstanding, "ended", self.gate.instance_id)
                 else:
                     store.note("ambiguous_close", detail=outstanding)   # leave it outstanding
             close = getattr(self.inner, "close", None)
@@ -352,6 +365,8 @@ class Supervisor:
         self.children: dict[str, subprocess.Popen] = {}
 
     def spawn(self, doc_id, pause_after_grant: float):
+        # Supervisor-issued incarnation id: random per spawn, never reused, independent of
+        # the pid (which the OS may reuse) and of the host's boot id.
         instance_id = uuid.uuid4().hex
         proc = subprocess.Popen(
             [sys.executable, "-I", os.path.abspath(__file__), "worker", self.store.path,
@@ -368,8 +383,8 @@ class Supervisor:
             return "ambiguous"            # not a worker this supervisor owns: no fence
         if proc.poll() is None:
             return "alive"                # still running: no fence
-        self.store.fence(instance_id)     # reaped by us, with this instance id
-        return "fenced"
+        covered = self.store.fence(instance_id)   # reaped by us, this exact incarnation
+        return "stale" if covered is None else "fenced"
 
     def shutdown(self):
         for p in self.children.values():
