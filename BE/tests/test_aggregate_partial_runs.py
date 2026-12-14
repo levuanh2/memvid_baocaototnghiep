@@ -13,12 +13,16 @@ import json
 from pathlib import Path
 
 from evaluation.aggregate import aggregate
+from evaluation.metrics import RETRIEVAL_METRIC_VERSION
 
 
 def _run_du(goc: Path, ten: str, exp: str, n: int = 2) -> Path:
     d = goc / "runs" / ten
     d.mkdir(parents=True)
-    (d / "manifest.json").write_text(json.dumps({"config": {"experiment_id": exp}}), encoding="utf-8")
+    version = {"retrieval_metric_version": RETRIEVAL_METRIC_VERSION}
+    (d / "manifest.json").write_text(json.dumps({"config": {"experiment_id": exp}, **version}), encoding="utf-8")
+    for name in ("aggregate.json", "aggregate_metrics.json"):
+        (d / name).write_text(json.dumps(version), encoding="utf-8")
     (d / "retrieval.jsonl").write_text(
         "".join(json.dumps({"query_id": f"Q{i}", "recall@6": 1.0}) + "\n" for i in range(n)), encoding="utf-8")
     (d / "qa.jsonl").write_text(

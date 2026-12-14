@@ -48,13 +48,14 @@ def test_f1_csv_reflects_corrected_per_query_precision_recall(tmp_path):
         writer = csv.DictWriter(handle, fieldnames=list(row))
         writer.writeheader(); writer.writerow(row)
     result, = summarize_csv(path, samples=10)
+    assert result["retrieval_metric_version"] is None
     assert result["macro_f1@6"] == pytest.approx(2 / 7)
 
 
 def test_export_marks_old_and_new_versions_without_rewriting_runs(tmp_path):
     from evaluation.aggregate import aggregate
     originals = {}
-    for name, version in [("legacy", None), ("v2", RETRIEVAL_METRIC_VERSION)]:
+    for name, version in [("legacy", None), ("v1", LEGACY_RETRIEVAL_METRIC_VERSION), ("v2", RETRIEVAL_METRIC_VERSION)]:
         root = tmp_path / "runs" / name
         root.mkdir(parents=True)
         manifest = {"config": {"experiment_id": "same_R1"}}
@@ -71,7 +72,7 @@ def test_export_marks_old_and_new_versions_without_rewriting_runs(tmp_path):
     result = aggregate(tmp_path)
     with (result / "retrieval_results.csv").open() as handle:
         rows = list(csv.DictReader(handle))
-    expected = {"v2": RETRIEVAL_METRIC_VERSION}
+    expected = {"v1": LEGACY_RETRIEVAL_METRIC_VERSION, "v2": RETRIEVAL_METRIC_VERSION}
     assert {r["run_id"]: r["retrieval_metric_version"] for r in rows} == expected
     with (result / "ablation_results.csv").open() as handle:
         assert {r["run_id"]: r["retrieval_metric_version"] for r in csv.DictReader(handle)} == expected
