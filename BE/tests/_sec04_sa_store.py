@@ -32,6 +32,7 @@ from sqlalchemy import exc as sa_exc
 from _sec04_pg_store import EVENT_LOCK, SCHEMA
 
 APP_NAME = "sec04_anon_lease"
+TERMINAL = frozenset({"acked", "ended", "fenced"})
 LOCK_TIMEOUT_MS = 250
 STATEMENT_TIMEOUT_MS = 2000
 
@@ -179,8 +180,9 @@ class SaLeaseStore:
         """Close unknown-outcome claims, each by its own lease id and its own holder (2g item 5).
 
         A claim leaves `unresolved` only when the database confirms it is closed: no row (the
-        grant never committed), the holder's own `ended` receipt applied, or the row already
-        not outstanding (fenced). A timeout, an unreachable pool or a replaced connection
+        grant never committed), the holder's own `ended` receipt applied, or the row held by
+        the same holder in a recognized terminal state (`acked`, `ended`, or `fenced` by that
+        holder's own fence). A timeout, an unreachable pool or a replaced connection
         leaves it unresolved. Returns the ids closed in this call."""
         done = []
         for lease_id, holder in sorted(self.unresolved.items()):
@@ -190,10 +192,12 @@ class SaLeaseStore:
                 if row is None:
                     self._event(c, "unresolved_absent", None, None, None, lease_id)
                     return True
-                if row[0] != "outstanding":
-                    return True
                 if row[1] != holder:
-                    return False
+                    return False                       # not this claim's own holder
+                if row[0] in TERMINAL:
+                    return True                        # closed by its own receipt or its own fence
+                if row[0] != "outstanding":
+                    return False                       # unrecognized state: keep it open
                 c.execute(text("UPDATE leases SET state = 'ended' WHERE lease_id = :l"), dict(l=lease_id))
                 self._event(c, "ended", row[2], row[3], row[4], lease_id)
                 return True

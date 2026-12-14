@@ -348,6 +348,17 @@ def test_unresolved_claim_is_closed_only_for_its_own_holder(store):
     store.unresolved[lease] = "inst-own"
     assert store.resolve_unresolved() == [lease]
     assert store.lease_by_id(lease) == "ended"
+    # Already non-outstanding: the holder check still runs before the state check, and only
+    # a recognized terminal state closes the claim.
+    store.unresolved[lease] = "inst-other"
+    assert store.resolve_unresolved() == []
+    store.unresolved.pop(lease)
+    odd = store.grant(doc, "inst-own", uuid.uuid4().hex, 1)
+    store._tx(lambda c: c.execute(text("UPDATE leases SET state = 'released?' WHERE lease_id = :l"),
+                                  dict(l=odd)))
+    store.unresolved[odd] = "inst-own"
+    assert store.resolve_unresolved() == []
+    store.unresolved.pop(odd)
 
 
 def test_authenticated_work_completes_while_anonymous_budget_is_at_capacity(appdb, store):
