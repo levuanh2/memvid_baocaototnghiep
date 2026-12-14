@@ -49,10 +49,15 @@ def _official_run(run_dir, sources):
         if any(not isinstance(row, dict) or not isinstance(row.get("query_id"), str)
                or not row["query_id"] for row in rows):
             raise ValueError(f"{name}: invalid row")
-        return rows
+        ids = {row["query_id"] for row in rows}
+        if len(ids) != count:
+            raise ValueError(f"{name}: duplicate query ID")
+        return rows, ids
 
-    retrieval = read_rows("retrieval.jsonl")
-    qa = read_rows("qa.jsonl")
+    retrieval, retrieval_ids = read_rows("retrieval.jsonl")
+    qa, qa_ids = read_rows("qa.jsonl")
+    if retrieval_ids != qa_ids:
+        raise ValueError("retrieval and QA query IDs differ")
     if any(row.get("retrieval_metric_version") != version for row in retrieval):
         raise ValueError("unverified retrieval row metric version")
     return config, version, metrics, retrieval, qa

@@ -186,3 +186,44 @@ def test_official_cli_reconciles_committed_evidence(archive):
             assert [row["run_id"] for row in csv.DictReader(handle)] == ["new"]
     assert set(json.loads((final / "aggregate_metrics.json").read_bytes())) == {"new"}
     assert hashes(archive / "runs") == before
+
+
+def test_cli_pairs_unique_query_ids_before_official_export(archive):
+    from evaluation.status import RunStatus, write_status
+
+    good = archive / "runs/new"
+    write_status(good, RunStatus.SUCCESS, n_questions=2, n_completed=2)
+    for name in ("aggregate.json", "aggregate_metrics.json"):
+        path = good / name
+        path.write_text(json.dumps({**json.loads(path.read_bytes()), "n_queries": 2}))
+
+    def write_ids(run, name, ids):
+        path = run / name
+        template = json.loads(path.read_bytes().splitlines()[0])
+        path.write_text("".join(json.dumps({**template, "query_id": q}) + "\n" for q in ids))
+
+    write_ids(good, "retrieval.jsonl", ["a", "b"])
+    write_ids(good, "qa.jsonl", ["b", "a"])
+    for name, artifact, ids in (("mismatch", "qa.jsonl", ["a", "c"]),
+                                ("duplicate-qa", "qa.jsonl", ["a", "a"]),
+                                ("duplicate-retrieval", "retrieval.jsonl", ["b", "b"])):
+        write_ids(shutil.copytree(good, archive / "runs" / name), artifact, ids)
+    both = shutil.copytree(good, archive / "runs/both-duplicate")
+    for artifact in ("qa.jsonl", "retrieval.jsonl"):
+        write_ids(both, artifact, ["a", "a"])
+
+    before = hashes(archive / "runs")
+    result = subprocess.run(command(archive, "aggregate", "paired"), cwd=BE,
+                            capture_output=True, text=True, check=True)
+    final = archive / "publications/aggregate/paired"
+    verify(final, result.stdout.split("sha256=")[1].split()[0])
+    manifest = json.loads((final / "publication.json").read_bytes())
+    assert manifest["scope"] == "official_export" and set(manifest["metric_identity"]) == {"new"}
+    for name, expected in (("retrieval_results.csv", ["a", "b"]), ("qa_results.csv", ["b", "a"])):
+        with (final / name).open() as handle:
+            assert [(r["run_id"], r["query_id"]) for r in csv.DictReader(handle)] == [
+                ("new", q) for q in expected]
+    with (final / "ablation_results.csv").open() as handle:
+        assert [r["run_id"] for r in csv.DictReader(handle)] == ["new"]
+    assert set(json.loads((final / "aggregate_metrics.json").read_bytes())) == {"new"}
+    assert hashes(archive / "runs") == before
