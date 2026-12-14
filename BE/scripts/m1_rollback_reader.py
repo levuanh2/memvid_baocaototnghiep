@@ -70,8 +70,9 @@ try:
     for p in paths:
         try:
             rr = c.get(p, headers=h)
-            body = rr.get_data(as_text=True)
+            body = rr.get_data().decode("utf-8", errors="replace")  # a PDF is binary
             out[p] = {"status": rr.status_code, "has_B": os.environ["M1_MARK"] in body,
+                      "is_pdf": body.startswith("%PDF"),
                       "has_W": os.environ["M1_MARK_W"] in body,
                       "has_publication": "_publication" in body,
                       "head": body[:300] if rr.status_code >= 400 else ""}
@@ -211,9 +212,15 @@ def poll(fn, ok, timeout=180, every=1.0):
     raise RuntimeError(f"timed out; last={str(last)[:400]}")
 
 
-def candidate_writes(be: Path, env: dict, parent: Path, work: Path) -> tuple[Path, dict]:
+def candidate_writes(be: Path, env: dict, parent: Path, work: Path,
+                     writer_graphs: str = "real") -> tuple[Path, dict]:
     port = free_port()
-    env = dict(env, E2E_REAL_GRAPHS="1", PORT=str(port), DATA_DIR=str(parent))
+    # real: real graphs and ingest, offline fake model. With SKIP_MODEL_LOAD and no
+    # embedding key the real ingest writes no retrieval index, so a mind map cannot be
+    # built from the upload. mock: run_e2e_server's deterministic ingest (writes the
+    # index) and mock graphs, which is enough to drive the export routes end to end.
+    env = dict(env, PORT=str(port), DATA_DIR=str(parent))
+    env["E2E_REAL_GRAPHS"] = "1" if writer_graphs == "real" else ""
     logf = open(work / "candidate-server.log", "w")
     proc = subprocess.Popen([sys.executable, "scripts/run_e2e_server.py"], cwd=be, env=env,
                             stdout=logf, stderr=subprocess.STDOUT, start_new_session=True)
@@ -245,7 +252,22 @@ def candidate_writes(be: Path, env: dict, parent: Path, work: Path) -> tuple[Pat
             facts["query_status_candidate_live"] = {"http": st, "status": (res or {}).get("status")}
         st, lst = http("GET", f"{base}/list-indexed", tok)
         facts["list_indexed"] = st
-        names = [x.get("video") or x.get("name") for x in (lst or [])] if isinstance(lst, list) else []
+        srcs = (lst or {}).get("sources") if isinstance(lst, dict) else lst
+        names = [x.get("video_stem") or x.get("video") or x.get("name")
+                 for x in (srcs or []) if isinstance(x, dict)]
+        names = [n for n in names if n]
+        facts["indexed_names"] = len(names)
+        # /list-indexed reads the legacy index metadata file; a document ingested by
+        # /api/documents/upload may be ready without appearing there. Fall back to the
+        # owned document's own stem, which the mind map route checks for ownership.
+        if not names and isinstance(d, dict) and d.get("source_stem"):
+            names = [d["source_stem"]]
+            facts["export_source"] = "document.source_stem"
+        if names:
+            try:
+                facts.update(export_flow(base, tok, names[0]))
+            except Exception as e:  # record, keep the rest of the run
+                facts["export_flow_error"] = f"{type(e).__name__}: {str(e)[:300]}"
         if names:
             st, s = http("POST", f"{base}/generate-summary", tok, data={"sources": names[:1]})
             facts["summary_submit"] = st
@@ -265,6 +287,74 @@ def candidate_writes(be: Path, env: dict, parent: Path, work: Path) -> tuple[Pat
     dirs = list(parent.glob("memvid_e2e_*"))
     assert len(dirs) == 1, dirs
     return dirs[0], facts
+
+
+def export_flow(base: str, tok: str, stem: str) -> dict:
+    """Owned source -> mind map -> PDF export -> download, through the app's own routes.
+
+    A second synthetic user then probes the same export; it must be refused."""
+    f: dict = {}
+    st, gen = http("POST", f"{base}/generate-mindmap", tok,
+                   data={"sources": [stem], "source_ids": [stem], "q": "M1 export rehearsal", "force": False})
+    f["mindmap_submit"] = st
+    if st not in (200, 202) or not isinstance(gen, dict):
+        f["mindmap_error"] = str(gen)[:300]
+        return f
+    map_id = (gen.get("result") or {}).get("id")
+    if not map_id and gen.get("job_id"):
+        st, res = poll(lambda: http("GET", f"{base}/mindmap-status/{gen['job_id']}", tok),
+                       lambda r: r[0] != 200 or (r[1] or {}).get("status") in ("done", "failed", "error", "cancelled"),
+                       timeout=300)
+        f["mindmap_status"] = (res or {}).get("status") if isinstance(res, dict) else st
+        map_id = ((res or {}).get("result") or {}).get("id") if isinstance(res, dict) else None
+    if not map_id:
+        return f
+    f["map_id"] = map_id
+    nodes = [{"id": "root", "parent": None, "kind": "root", "title": f"Root {MARK_B}", "order": 0},
+             {"id": "c1", "parent": "root", "kind": "section", "title": "M1 export rehearsal", "order": 0}]
+    st, _ = http("PUT", f"{base}/mindmaps/{map_id}", tok,
+                 data={"title": f"M1 export {MARK_B}", "nodes": nodes, "relations": []})
+    f["mindmap_put"] = st
+    st, ex = http("POST", f"{base}/mindmaps/{map_id}/exports", tok,
+                  data={"format": "pdf", "scope": {"scope_type": "full"}})
+    f["export_submit"] = st
+    if st not in (200, 202) or not isinstance(ex, dict) or not ex.get("job_id"):
+        f["export_error"] = str(ex)[:300]
+        return f
+    jid = ex["job_id"]
+    f["export_job"] = jid
+    st, res = poll(lambda: http("GET", f"{base}/mindmaps/exports/{jid}", tok),
+                   lambda r: r[0] != 200 or (r[1] or {}).get("status") in ("done", "failed", "cancelled"),
+                   timeout=300)
+    f["export_status"] = (res or {}).get("status") if isinstance(res, dict) else st
+    if f["export_status"] != "done":
+        f["export_error"] = str(res)[:300]
+        return f
+    token = res.get("download_token")
+    code, body = raw_get(f"{base}/mindmaps/exports/{jid}/download?token={token}")
+    f["owner_token_download"] = {"http": code, "is_pdf": body.startswith(b"%PDF"), "bytes": len(body)}
+    code, body = raw_get(f"{base}/mindmaps/exports/{jid}/download", tok)
+    f["owner_bearer_download"] = {"http": code, "is_pdf": body.startswith(b"%PDF")}
+    # Second synthetic user: signed in, not the owner.
+    st, reg2 = http("POST", f"{base}/auth/register",
+                    data={"email": "other-" + EMAIL, "password": PASSWORD})
+    tok2 = (reg2 or {}).get("token") if isinstance(reg2, dict) else None
+    if tok2:
+        st, _ = http("GET", f"{base}/mindmaps/exports/{jid}", tok2)
+        code, body = raw_get(f"{base}/mindmaps/exports/{jid}/download", tok2)
+        f["other_user"] = {"status_http": st, "download_http": code, "got_pdf": body.startswith(b"%PDF")}
+    code, body = raw_get(f"{base}/mindmaps/exports/{jid}/download")
+    f["anonymous_download"] = {"http": code, "got_pdf": body.startswith(b"%PDF")}
+    return f
+
+
+def raw_get(url: str, token=None) -> tuple[int, bytes]:
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"} if token else {})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
 
 
 def _health(base):
@@ -301,7 +391,7 @@ def verdict(c: dict, k: dict) -> str:
     sc, sk = c.get("status"), k.get("status")
     if not (isinstance(sc, int) and isinstance(sk, int)) or sc >= 500 or sk >= 500:
         return "inconclusive"
-    if (sc, c.get("has_B")) != (sk, k.get("has_B")):
+    if (sc, c.get("has_B"), c.get("is_pdf")) != (sk, k.get("has_B"), k.get("is_pdf")):
         return "difference"
     return "compatible"
 
@@ -324,6 +414,8 @@ def main() -> None:
     ap.add_argument("--keep", action="store_true", help="keep the work directory")
     ap.add_argument("--evidence-gate", choices=("off", "on"), default="off",
                     help="RAG_EVIDENCE_GATE for writer and readers (default off, the code default)")
+    ap.add_argument("--writer-graphs", choices=("real", "mock"), default="real",
+                    help="candidate writer mode: real graphs + fake model, or run_e2e_server mocks")
     a = ap.parse_args()
 
     repo = Path(run(["git", "rev-parse", "--show-toplevel"]).stdout.strip())
@@ -346,13 +438,16 @@ def main() -> None:
         parent = work / "data-parent"
         parent.mkdir()
         log("candidate writes B")
-        data, facts = candidate_writes(be_c, env, parent, work)
+        data, facts = candidate_writes(be_c, env, parent, work, a.writer_graphs)
         doc = facts.get("document_id", "none")
         paths = ["/api/documents", f"/api/documents/{doc}", f"/api/documents/{doc}/chunks",
                  f"/api/documents/{doc}/sections", "/list-indexed", "/api/library",
                  "/summaries", "/mindmaps", "/memory-tree-status", "/stats"]
         if facts.get("query_job"):
             paths += [f"/query-status/{facts['query_job']}", f"/jobs/{facts['query_job']}/timeline"]
+        if facts.get("export_job"):
+            paths += [f"/mindmaps/exports/{facts['export_job']}",
+                      f"/mindmaps/exports/{facts['export_job']}/download"]
         log("candidate code records the withheld-publication probe")
         probe = (seed_withheld(be_c, env, data, facts["user_id"]) if facts.get("user_id")
                  else {"seeded": False, "reason": "no user id from register"})
@@ -371,6 +466,7 @@ def main() -> None:
             c, k = r_c.get(p, {}), r_k.get(p, {})
             rows.append({"path": p, "candidate": c, "known_good": k, "verdict": verdict(c, k)})
         report = {"candidate": cand, "known_good": good, "evidence_gate": a.evidence_gate,
+                  "writer_graphs": a.writer_graphs,
                   "hitl_enabled_env": os.environ.get("HITL_ENABLED"), "write_facts": facts,
                   "rows": rows, "extra_candidate": {k: v for k, v in r_c.items() if k not in paths and k != "login"},
                   "extra_known_good": {k: v for k, v in r_k.items() if k not in paths and k != "login"},

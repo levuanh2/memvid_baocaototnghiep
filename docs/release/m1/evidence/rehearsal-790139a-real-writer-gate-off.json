@@ -1,0 +1,329 @@
+{
+  "candidate": "790139a01939e8ca10a0e19c1baf7e0cfb2ef8cc",
+  "known_good": "790139a01939e8ca10a0e19c1baf7e0cfb2ef8cc",
+  "evidence_gate": "off",
+  "hitl_enabled_env": "0",
+  "write_facts": {
+    "user_id": "c6e284e4-8e8f-4f5f-b7ee-ac8c3d9e52ce",
+    "document_id": "1b3ceb20-24a6-4f1f-a932-1f9052aa2e7d",
+    "ingest_status": "ready",
+    "query_submit": 202,
+    "query_job": "940c0e2b-b337-47f4-997b-c7ecb37b7c07",
+    "query_status_candidate_live": {
+      "http": 200,
+      "status": "done"
+    },
+    "list_indexed": 200,
+    "indexed_names": 0,
+    "export_source": "document.source_stem",
+    "mindmap_submit": 500,
+    "mindmap_error": "{'error': \"Không đọc được dữ liệu nguồn: [Errno 2] No such file or directory: '/home/claude/m1work/r790off/data-parent/memvid_e2e_56rpz79g/index/index.json'\"}",
+    "summary_submit": 500,
+    "withheld_probe": {
+      "seeded": true,
+      "job_id": "m1-withheld-7c5d9a8c0919",
+      "contract": "evidence-publication-v2"
+    }
+  },
+  "rows": [
+    {
+      "path": "login",
+      "candidate": {
+        "status": 200
+      },
+      "known_good": {
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/api/documents",
+      "candidate": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "status": 200
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/api/documents/1b3ceb20-24a6-4f1f-a932-1f9052aa2e7d",
+      "candidate": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "status": 200
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/api/documents/1b3ceb20-24a6-4f1f-a932-1f9052aa2e7d/chunks",
+      "candidate": {
+        "has_B": true,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "status": 200
+      },
+      "known_good": {
+        "has_B": true,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/api/documents/1b3ceb20-24a6-4f1f-a932-1f9052aa2e7d/sections",
+      "candidate": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "status": 200
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/list-indexed",
+      "candidate": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "status": 200
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/api/library",
+      "candidate": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "status": 200
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/summaries",
+      "candidate": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "status": 200
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/mindmaps",
+      "candidate": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "status": 200
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/memory-tree-status",
+      "candidate": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "{\"error\":\"[Errno 2] No such file or directory: '/home/claude/m1work/r790off/data-read-candidate/index/index.json'\"}\n",
+        "is_pdf": false,
+        "status": 500
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "{\"error\":\"[Errno 2] No such file or directory: '/home/claude/m1work/r790off/data-read-known-good/index/index.json'\"}\n",
+        "is_pdf": false,
+        "status": 500
+      },
+      "verdict": "inconclusive"
+    },
+    {
+      "path": "/stats",
+      "candidate": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "status": 200
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/query-status/940c0e2b-b337-47f4-997b-c7ecb37b7c07",
+      "candidate": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "status": 200
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/jobs/940c0e2b-b337-47f4-997b-c7ecb37b7c07/timeline",
+      "candidate": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "status": 200
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/query-status/m1-withheld-7c5d9a8c0919",
+      "candidate": {
+        "has_B": false,
+        "has_W": true,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "status": 200
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": true,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "status": 200
+      },
+      "verdict": "violation"
+    },
+    {
+      "path": "/jobs/m1-withheld-7c5d9a8c0919/timeline",
+      "candidate": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "status": 200
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "status": 200
+      },
+      "verdict": "compatible"
+    }
+  ],
+  "extra_candidate": {},
+  "extra_known_good": {},
+  "violations": [
+    "/query-status/m1-withheld-7c5d9a8c0919"
+  ],
+  "differences": [],
+  "inconclusive": [
+    "/memory-tree-status"
+  ]
+}

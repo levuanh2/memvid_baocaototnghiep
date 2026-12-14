@@ -30,7 +30,7 @@ Differences between the two readers: run 1 none, run 2 none. Runs 1 and 2 predat
 
 - The offline mode skips the vector store (`[vector_store] Skipped append_to_index (CI mode)`): no `index.faiss`, `index.json`, `chunks.sqlite` or Memory Tree was written, so those formats are covered by the static report only, and `/memory-tree-status` is 500 on both sides for the missing `index.json`.
 - Without retrieval the answer is the fixed not-found outcome, stored without `_publication`; RG-07 (published or withheld answers read raw by the older egress) is therefore from code reading, not from this run.
-- Summaries and mind maps were not generated (the summary step found no indexed name in offline mode).
+- Summaries and mind maps were not generated. Correction (2026-12-14): two causes, not one. The harness read `/list-indexed` as a list while it returns `{"sources": [...]}`, so it never tried; and in this offline mode `/list-indexed` is empty anyway, because the real ingest writes no index. Fixed in the harness; see `REHEARSAL-790139a.md`.
 - Closing those gaps needs a local embedding model in the harness; until then the candidate-specific run reports the same limits.
 
 ## Runs 3 and 4: verdicts and the withheld-publication probe
