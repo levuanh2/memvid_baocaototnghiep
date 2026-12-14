@@ -1,0 +1,123 @@
+# StudyMap · R7-02 PRE-FLIGHT
+
+**BENCHMARK NOT RUN · R7-02 BLOCKED · Production NO-GO.** Đây là hồ sơ mở gate, không phải phê duyệt chạy. Không mở hàng held-out/packet nhãn thật, đổi dataset/index/cache, tải/chạy model, gọi API trả phí hay tác động production.
+
+## Snapshot GitHub · 2026-12-14 ICT
+
+| Bằng chứng | SHA và trạng thái kiểm tra |
+| --- | --- |
+| [Integration](https://github.com/levuanh2/memvid_baocaototnghiep/commit/900b4a998ccdad4a7a496cd9d4ef29e70496162e) / [#322](https://github.com/levuanh2/memvid_baocaototnghiep/pull/322/files) | `900b4a998ccdad4a7a496cd9d4ef29e70496162e`. #322 đã merge; delta so với baseline chỉ 3 tài liệu closeout. Đây là SHA nền để đặt tài liệu, **không** phải SHA benchmark đã khóa. |
+| [Round 3 engineering CI](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49133309018) | `9918580a12f42c095ad89358e33b65ac34862681`: 14/14 jobs success trên chính SHA đó. Không phải benchmark. |
+| [#320](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320) | `2b968e6c15c11d67b69ab4ac00f652eca2a645aa`, mở, không draft, chưa merge. [Master SPEC](https://github.com/levuanh2/memvid_baocaototnghiep/blob/2b968e6c15c11d67b69ab4ac00f652eca2a645aa/docs/research/modular-rag/master/MASTER-SPEC.md) · [TASK-QUEUE](https://github.com/levuanh2/memvid_baocaototnghiep/blob/2b968e6c15c11d67b69ab4ac00f652eca2a645aa/docs/research/modular-rag/master/TASK-QUEUE.md) · [RESEARCH-PROTOCOL](https://github.com/levuanh2/memvid_baocaototnghiep/blob/2b968e6c15c11d67b69ab4ac00f652eca2a645aa/docs/research/modular-rag/master/RESEARCH-PROTOCOL.md) · [CI tài liệu](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49150034994). Review advisory chỉ áp dụng cho tài liệu ở exact head. |
+| [#321](https://github.com/levuanh2/memvid_baocaototnghiep/pull/321) | `95c1e99cd448fc9f588f38333d34d3e522a9c76a`, mở Draft, chưa merge. [Ledger nghiên cứu độc lập](https://github.com/levuanh2/memvid_baocaototnghiep/blob/95c1e99cd448fc9f588f38333d34d3e522a9c76a/docs/research/modular-rag/master/reviews/personal-dot/RESEARCH-VALIDATION.md) phân biệt nguồn/scope độc lập, nhãn, fixture và parity. |
+| [#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313) | `cb41e9e860a160ca58b21e9fae9c7846d1fce922`, mở Draft, chưa merge. [B6](https://github.com/levuanh2/memvid_baocaototnghiep/blob/cb41e9e860a160ca58b21e9fae9c7846d1fce922/docs/research/modular-rag/round4/BENCHMARK-PLAN.md) là plan/fixture; `PREPARED_NOT_RUN` không phải trạng thái thực thi hay bằng chứng chất lượng. |
+| [#325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325) | `0ff1289c3e5d9d8e4933188cfea83a3b3562a98c`, mở Draft, chưa merge; chỉ thiết kế SEC-04/contract checks, không phải quyền bật public. |
+| [#327](https://github.com/levuanh2/memvid_baocaototnghiep/pull/327) | `7414009f88271fa05d07f6fdf70673663d08d706`, mở Draft, chưa merge; COR-03 có bằng chứng fixture do tác giả báo cáo; chưa chứng minh scorer và đường publish trên SHA chạy sẽ dùng cùng metric version. |
+| [R7-01](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#issuecomment-7688085736) / [#315](https://github.com/levuanh2/memvid_baocaototnghiep/pull/315) | R7-01/source-first tooling là luồng riêng; 156 mục ưu tiên (78 dev, 78 candidate) chưa có chứng từ chấm tay/freeze được chấp nhận. #315 đã merge tại `0c5d6f6243a647a340beaaa2b158330f7dcba55c`; qrels/evidence không cấp quyền scope. |
+
+Đã kiểm PR mở, lịch sử PR vào integration và tên nhánh/PR liên quan: không thấy gói pre-flight riêng trùng. Hồ sơ này bổ sung bảng chủ gate + tiêu chí nghiệm thu + mẫu khóa; không thay B6, ledger hoặc tooling R7-01.
+
+## Checklist mở gate
+
+**PASS** = có bằng chứng cho đúng phạm vi ghi ở hàng. **PENDING** = chưa đủ chứng cứ, không được chạy. **FAIL** = tuyên bố/điều kiện hiện tại không hợp lệ; không được bỏ qua. Chỉ xét mở gate khi các hàng bắt buộc cho track đã PASS và được review trên cùng bộ lock.
+
+| Gate | Trạng thái | Người xác nhận và bằng chứng đủ |
+| --- | --- | --- |
+| E0. Baseline và thiết kế | PASS, tài liệu | Exact CI Round 3, SPEC/B6/ledger đã đối chiếu; không kế thừa thành runtime PASS. |
+| E1. SHA, harness và QA | PENDING | **Claude kỹ thuật + Personal Dot**: exact clean code SHA/tree, dependency lock/runtime digest, config/harness/adapter SHA; CI và review độc lập đúng ref; evidence isolated graph/worker, auth/safety/HITL/quota không suy yếu, exact-runtime paired observations trên ca không held-out. Test teardown [#326](https://github.com/levuanh2/memvid_baocaototnghiep/pull/326) riêng, không coi Draft là integrated. |
+| E2. Corpus, split, scope và freeze | PENDING | **Rater A/B, người giữ dữ liệu, Dot Business**: xác nhận hai rater; khóa first-pass chỉ có câu hỏi, scope, nguồn trước AI/peer reveal; log thời điểm, phiên bản, missingness và agreement theo coarse/fine/mode; adjudication riêng. Biên bản freeze + hash corpus/dataset/split và tập ordered IDs, scope sidecar độc lập được duyệt trước evidence, lý do loại trừ và audit không trùng tài liệu/split. Scope nhiều tài liệu chưa giải quyết: không chạy mục đó; khóa trước việc loại, không thay mẫu theo kết quả. |
+| E3. Qrels, rubric, index | PENDING | **Custodian + Claude + Personal Dot**: chỉ chứng từ tổng hợp/hash của qrels đã adjudicate, rubric/version và answerability; mapping ID tài liệu/chunk/span ổn định qrels→index, không dùng rank FAISS làm ID. Snapshot index hash và build metadata (corpus, embedding, chunking, BM25/FAISS/hierarchy), nguồn tách biệt, kiểm tra tương thích/coverage; qrels chỉ cho scorer, không vào router/retriever. Answer graders độc lập với annotation corpus, khóa rubric và che arm. |
+| E4. Model, loader và host không phí | PENDING | **Claude + Dot Business**: inventory local cho embedding/reranker/generator và verifier/judge nếu dùng; repo/source đáng tin, immutable revisions, tokenizer/config/file digests và checksum verification metadata; safetensors ưu tiên, không remote code/mirror không duyệt. Nếu buộc dùng .bin, áp đúng gate [#307](https://github.com/levuanh2/memvid_baocaototnghiep/pull/307) trong env eval cô lập (torch ≥2.10.0 theo policy, opt-in eval-only, kiểm provenance/checksum và loader); không hạ chuẩn hoặc đổi repo pin. Nộp host/runtime/topology, CPU/GPU/RAM/VRAM, OS/drivers, concurrency và xác nhận egress chặn mặc định, không production stores, tổng ngân sách **0 đồng**. |
+| E5. Prompt/router/verification, seed, timeout và cache | PENDING | **Claude + Dot Business + Personal Dot**: config/lock có byte hash cho prompt, decoder, router/arm, authorization + mandatory preflight, optional verification, fallback/admission/publication; seed, thứ tự/block, repetitions, per-stage/query/worker timeout và caps (retrieval, token, retry/call, cả fallback), cancellation/stop rule. Pin cold và warm riêng, namespaces/epochs theo arm, warmup cố định, không dùng chung dữ liệu cache giữa các arm; không coi thiếu host/cap là mặc định ngầm. |
+| E6. Metric/schema và publish (COR-03) | PENDING | **Dot Business research + Claude + Personal Dot**: review #327 đúng head và chứng minh fix hoặc cơ chế tương đương có trên exact run SHA. Pin `unique-credit-original-ranks-v2`, K/IDs/ties/empty-gold/denominator; fixture phân biệt với `occurrence-credit-v1` (chỉ replay). Manifest, scorer thực thi và cả hai aggregate phải đồng version; negative fixture chặn missing/unknown/mismatch trước promotion/SUCCESS; không sửa byte artifact lịch sử. |
+| E7. Lock và lưu kết quả | PENDING | **Dot Business + Personal Dot**: protocol/plan digests ghi ngoài plan trước unseal, xác nhận đúng SHA và khóa liên arm; ký/ghi thời điểm, storage chỉ nhóm nghiên cứu (không repo public), retention/ACL và quy tắc public summary. Worker phải fail closed với lỗi integrity; không có khóa/evidence thì NOT_RUN. |
+| E8. Blind confirmatory bằng Corpus v2 đã commit | FAIL | Corpus v2 từng công khai trong lịch sử; arm masking không làm split thành mù. **Nếu muốn confirmatory**, gate riêng **PENDING**: **custodian độc lập + Personal Dot** cần nguồn/câu hỏi mới, quyền truy cập hạn chế, exposure/access log, split digest, protocol và toàn bộ inputs/loại trừ khóa trước unseal có timestamp. Không phải điều kiện để gọi một candidate run đã được duyệt là *qualified evaluation*. |
+
+## Phép so sánh đã đối chiếu với SPEC
+
+- **RQ3 Fixed B ↔ Fixed D**: đối chứng retrieval-only theo cặp trên stratum tổng quan có scope độc lập đăng ký trước. Cùng ordered IDs, scope, index snapshot, qrels/mapping, K/evidence cap, timeout và metric; chỉ thay Hybrid B bằng hierarchy D. Không gọi generator. Hierarchy miss ở D giữ trong mẫu số; timeout/cancel/403/lỗi riêng, không biến thành miss. Không D→B trong phép chính; nếu có fallback, tách bảng/arm phụ, ghi cả route định chạy, route thực tế và lý do.
+- **Adaptive ↔ Adaptive+Verification**: so **chính sách verification**, không quy tác động riêng cho verifier. Giữ auth, mandatory safety/preflight, provenance/publication safety, HITL và quota dùng chung. Muốn verifier-only, phải khóa protocol mới và chứng minh theo từng cặp trên exact target runtime: route thực tế, admission/thứ tự stage/stop, context/evidence theo thứ tự, fallback, generator revision/config và attempts tương đương. Fixture parity hoặc config giống nhau không đủ. Giữ toàn bộ cặp đủ điều kiện gồm abstain/skip/fail; B/D là phân tích phụ đăng ký trước, A là đối chứng âm (legacy đúng một lần, không thêm verifier), G chỉ là thiếu evidence sau đánh giá hợp lệ. Legacy A và Fixed B whole-system là baselines riêng; Adaptive so Fixed B không đại diện mọi static route.
+- **Bốn lớp bằng chứng**: fixture kiểm cơ chế; dev proxy chỉ là agreement (80/135 so với 69/135 trên cùng subset, 95/150 là fallback diagnostic khác); candidate v2 chỉ đánh giá có điều kiện sau freeze, nêu khả năng tiếp xúc và không tune; xác nhận mù dùng mẫu mới và custody riêng. Review này không tạo nhãn/kết quả. Đăng ký outcome/missingness, effect và ngưỡng trước run; giữ cặp và cụm tài liệu (connected components khi đa nguồn), báo số cụm và CI 95% theo protocol (paired bootstrap ≥10.000, seed khóa). Cụm ít: diễn giải có điều kiện trong corpus; tách retrieval, correctness/support/citation, coverage/abstention, TTFC, p50/p95, failures và calls/tokens.
+
+## Ba blocker ưu tiên
+
+1. **Nhãn/scope chưa đủ để freeze (E2–E3).** Dot Business chốt B và người adjudicate; hai người chấm khóa first-pass source-first; custodian giao attestations/hash đã duyệt, không giao packet vào PR.
+2. **Chưa có bộ run local an toàn, khớp harness (E1/E4/E5).** Claude kỹ thuật giao exact SHA + inventory checksum/loader + index/host + budgets/cache/timeout + parity/isolated-fixture receipts; Dot Business xác nhận đủ điều kiện 0 đồng và Personal Dot review.
+3. **COR-03 và integrity khi publish (E6–E7).** Dot Business research/Claude khóa metric và nối #327 vào đúng run SHA hoặc đưa bằng chứng tương đương. Personal Dot đối chiếu manifest→scorer→aggregates, review promotion rule và plan lock. Không dùng CI tài liệu hoặc các pass fixture làm chứng cứ thực chạy.
+
+## Mẫu manifest trống (YAML · worksheet, không phải input trực tiếp của runner)
+
+`null` = chưa điền/chưa xác nhận. Paths bên dưới là **quy ước dự kiến**, không phải artifact đã tạo. Chuyển sang schema runner/plan theo exact SHA và ghi digest của bytes đã ký, không tự suy từ output cần xác minh.
+
+```yaml
+study: StudyMap-R7-02
+benchmark_status: "BENCHMARK NOT RUN"
+run_id: null
+study_id: null
+identity:
+  code_git_sha: null
+  git_tree_sha: null
+  clean_checkout_attestation: null
+  adapter_and_harness_sha256: null
+  dependencies_and_runtime_image_sha256: null
+  protocol_version: null
+  protocol_manifest_sha256: null
+  reviewed_plan_sha256_external: null
+  shared_identity_sha256: null
+  freeze_utc_approvers_and_evidence: null
+data:
+  track_and_split: null
+  corpus_manifest_sha256: null
+  dataset_and_split_manifest_sha256: null
+  evaluation_set_manifest_sha256: null
+  ordered_ids_and_overview_stratum_sha256: null
+  scope_sidecar_sha256_and_provenance: null
+  exclusions_overlap_exposure_and_custody: null
+  blind_pre_unseal_record_if_applicable: null
+  rater_attestations_and_adjudication: null
+  qrels_sha256_version_and_id_mapping: null
+  answerability_rubric_judge_revision_and_masking: null
+index:
+  index_snapshot_manifest_sha256: null
+  read_only_local_locator_and_build_config_sha256: null
+  shared_snapshot_component_hashes: null
+models:
+  embedding_id_revision_and_hash_manifest: null
+  reranker_id_revision_and_hash_manifest: null
+  generator_id_revision_and_hash_manifest: null
+  verifier_and_judge_id_revision_and_hash_manifest: null
+  tokenizer_config_decoding_sha256: null
+  trusted_source_checksum_and_safe_loader_attestation: null
+policy:
+  arm_configs_and_prompts_sha256: null
+  router_version_and_config_sha256: null
+  scope_auth_mandatory_safety_hitl_quota_sha256: null
+  optional_verification_and_publication_sha256: null
+  retrieval_only_fallback_disabled_proof: null
+  actual_route_fallback_and_target_parity_contract: null
+metrics:
+  retrieval_metric_version_and_cor03_exact_sha_evidence: null
+  cutoff_rank_ties_empty_gold_and_denominator: null
+  promotion_and_export_integrity_evidence: null
+  paired_cluster_ci_effect_guardrails_and_missing_policy: null
+runtime:
+  seeds_run_order_repetitions_and_concurrency: null
+  cpu_gpu_ram_vram_os_drivers_and_topology: null
+  authorized_cost_cap_vnd_and_egress_attestation: null
+  wallclock_stage_query_worker_timeouts_and_teardown: null
+  token_call_retry_retrieval_and_fallback_limits: null
+cache:
+  cold_policy_and_empty_namespace_attestation: null
+  warm_policy_warmup_order_reset_and_per_arm_namespace: null
+  cache_epoch_eligibility_and_hit_provenance: null
+artifacts:
+  protocol_plan_registry_dir: "reports/evaluation/round7/<study_id>/"
+  per_run_dir: "reports/evaluation/runs/<run_id>/"
+  paired_summary_path: "reports/evaluation/round7/<study_id>/paired_summary.json"
+  restricted_storage_acl_retention_and_public_summary_policy: null
+  expected_files_hashes_and_terminal_status: null
+```
+
+Mỗi run cần manifest, run status/reason/counts, retrieval/QA/timing và per-query/error evidence theo ACL; official aggregates chỉ khi **SUCCESS** hợp lệ, đủ records, đúng lock và version. Không promote PARTIAL/INVALID/FAILED/NOT_RUN, không dùng legacy replay làm kết quả mới. Gói này chỉ đề nghị Personal Dot review tài liệu trên exact head.
+
+**BENCHMARK NOT RUN. Production NO-GO.**
