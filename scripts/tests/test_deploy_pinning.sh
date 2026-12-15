@@ -204,8 +204,10 @@ fi
 if [ "${1:-}" = inspect ] && [[ "$args" == *.Image* ]]; then
   id="${TEST_IMAGE_ID:-sha256:$(printf 'a%.0s' $(seq 64))}"
   case "${*: -1}" in
-    memvid_backend) printf '%s %s\n' "${TEST_RUN_BACKEND:-$id}" "${TEST_RUN_BACKEND_STATE:-true}" ;;
-    memvid_mindmap_worker) printf '%s %s\n' "${TEST_RUN_WORKER:-$id}" "${TEST_RUN_WORKER_STATE:-true}" ;;
+    memvid_backend) [ "${TEST_RUN_BACKEND:-}" = missing ] && exit 1
+      printf '%s %s\n' "${TEST_RUN_BACKEND:-$id}" "${TEST_RUN_BACKEND_STATE:-true}" ;;
+    memvid_mindmap_worker) [ "${TEST_RUN_WORKER:-}" = missing ] && exit 1
+      printf '%s %s\n' "${TEST_RUN_WORKER:-$id}" "${TEST_RUN_WORKER_STATE:-true}" ;;
     *) exit 1 ;;
   esac
   exit 0
@@ -753,7 +755,8 @@ no_migration_or_activation
 pass "I a failed pull, a revision label from another SHA and a missing label stop before migration, with no host build"
 
 # PD-013: success is ledgered only after both roles are observed running the pulled image.
-for case in "TEST_RUN_WORKER=$OTHER_ID" "TEST_RUN_BACKEND=$OTHER_ID" "TEST_RUN_WORKER_STATE=false" "TEST_RUN_WORKER=none"; do
+for case in "TEST_RUN_WORKER=$OTHER_ID" "TEST_RUN_BACKEND=$OTHER_ID" "TEST_RUN_WORKER_STATE=false" \
+            "TEST_RUN_BACKEND_STATE=false" "TEST_RUN_WORKER=missing" "TEST_RUN_BACKEND=missing"; do
   reset_controls
   TEST_IMAGE_REVISION="$D_SHA"
   export "${case?}"
@@ -763,7 +766,7 @@ for case in "TEST_RUN_WORKER=$OTHER_ID" "TEST_RUN_BACKEND=$OTHER_ID" "TEST_RUN_W
   grep -q "not recording success" "$OUTPUT" || { cat "$OUTPUT" >&2; fail "no running-image refusal ($case)"; }
   no_image_success_for "$D_SHA"
 done
-pass "I a worker or backend on another image, or a stopped worker, with healthy web refuses the success ledger line"
+pass "I a worker or backend on another image id, stopped or absent, with healthy web refuses the success ledger line"
 
 reset_controls
 TEST_IMAGE_REVISION="$D_SHA"
@@ -847,12 +850,16 @@ refused_before_db
 assert_head "$F_SHA"
 pass "I release-image lane: no recorded target image, a failed pull or wrong label of either digest, a HEAD off the ledger and break glass refuse before the database; unknown archive facts stop it"
 
-reset_controls
-TEST_REVISION_FOR="$revisions" TEST_RUN_WORKER="$OTHER_ID"
-run_rollback 1 "$D_SHA"
-grep -q "not recording success" "$OUTPUT" || { cat "$OUTPUT" >&2; fail "rollback recorded success without observing the worker"; }
-tail -n 1 "$LEDGER_FILE" | grep -q " $D_SHA rollback " && { cat "$LEDGER_FILE" >&2; fail "rollback success recorded with the worker on another image"; }
-git -C "$SERVER" -c advice.detachedHead=false checkout --detach "$F_SHA" >/dev/null
+for case in "TEST_RUN_WORKER=$OTHER_ID" "TEST_RUN_BACKEND=$OTHER_ID" "TEST_RUN_WORKER=missing" "TEST_RUN_BACKEND=missing"; do
+  reset_controls
+  TEST_REVISION_FOR="$revisions"
+  export "${case?}"
+  run_rollback 1 "$D_SHA"
+  unset "${case%%=*}"
+  grep -q "not recording success" "$OUTPUT" || { cat "$OUTPUT" >&2; fail "rollback recorded success without observing both roles ($case)"; }
+  tail -n 1 "$LEDGER_FILE" | grep -q " $D_SHA rollback " && { cat "$LEDGER_FILE" >&2; fail "rollback success recorded ($case)"; }
+  git -C "$SERVER" -c advice.detachedHead=false checkout --detach "$F_SHA" >/dev/null
+done
 reset_controls
 TEST_REVISION_FOR="$revisions"
 run_rollback 0 "$D_SHA"
@@ -956,29 +963,44 @@ def steps(block):
 def need(cond, msg):
     if not cond:
         sys.exit("FAIL: " + msg)
-gate, image, deploy = jobs.get("release-gate", ""), jobs.get("release-image", ""), jobs.get("deploy", "")
+gate, build, pub, deploy = (jobs.get(k, "") for k in ("release-gate", "release-build", "release-publish", "deploy"))
 need("permissions: {}" in gate, "release-gate must have no permissions")
 need("vars.RELEASE_IMAGE_PUSH == 'true'" in gate, "release-gate must be off unless RELEASE_IMAGE_PUSH is true")
 need("actions/checkout" not in gate and "scripts/" not in gate.replace("scripts/tests/test_deploy_pinning.sh", ""),
      "release-gate must not check out or run repository code")
-need("needs: release-gate" in image and "if: needs.release-gate.outputs.decision == 'deploy'" in image,
-     "release-image must run only on the trusted gate's deploy decision")
-need("scripts/" not in image, "release-image must not run repository scripts")
-need("packages: write" in image and "packages: write" not in gate and "packages: write" not in deploy,
-     "packages:write only in release-image")
-img_steps = steps(image)
-names = [s.split("\n", 1)[0] for s in img_steps]
-need(names and names[0].startswith("Checkout"), "release-image must check out first")
-token_steps = [n for n, s in zip(names, img_steps) if "GITHUB_TOKEN" in s or "docker login" in s or "docker push" in s]
-need(token_steps == ["Publish and record the digest"], f"the registry credential and push must be only in the publish step, got {token_steps}")
-need("docker build" in img_steps[names.index("Build (registry token not passed to this step)")], "build step must build")
-need("needs: [release-gate, release-image]" in deploy, "deploy must need both release jobs")
-for j in ("release-gate", "release-image"):
+# release-build: read-only, no registry permission or token, the only place a checkout and build happen.
+need(re.search(r"^    permissions:\n      contents: read\n    if:", build, re.M) is not None,
+     "release-build must have exactly contents:read")
+need("needs: release-gate" in build and "if: needs.release-gate.outputs.decision == 'deploy'" in build,
+     "release-build must run only on the trusted gate's deploy decision")
+for word in ("packages:", "GITHUB_TOKEN", "docker login", "docker push", "secrets."):
+    need(word not in build, f"release-build must not hold {word}")
+need("scripts/" not in build, "release-build must not run repository scripts")
+need("actions/checkout" in build and "docker build" in build and "docker save" in build and "sha256sum" in build
+     and "actions/upload-artifact" in build, "release-build must check out, build, save, checksum and upload")
+# release-publish: write-enabled, but no checkout, no build, no repository code; verifies before pushing.
+need(re.search(r"^    permissions:\n      packages: write\n    if:", pub, re.M) is not None,
+     "release-publish must have exactly packages:write")
+need("needs: [release-gate, release-build]" in pub and "needs.release-build.result == 'success'" in pub
+     and "needs.release-gate.outputs.decision == 'deploy'" in pub, "release-publish must follow a successful build of a gated SHA")
+for word in ("actions/checkout", "docker build", "scripts/", "git "):
+    need(word not in pub, f"release-publish must not contain {word!r}")
+order = [pub.find(x) for x in ("sha256sum -c", 'r["run_id"]', "docker load", "WANT_IMAGE_ID\" ]", "org.opencontainers.image.revision", "docker login", "docker push")]
+need(all(i >= 0 for i in order) and order == sorted(order),
+     f"release-publish must verify checksum, record lineage, load, image id and label before login and push ({order})")
+pub_steps = steps(pub)
+names = [x.split("\n", 1)[0] for x in pub_steps]
+token = [n for n, x in zip(names, pub_steps) if "GITHUB_TOKEN" in x or "docker login" in x or "docker push" in x]
+need(token == ["Verify integrity and lineage, then publish"], f"token and push only in the verify-and-publish step, got {token}")
+need("packages: write" not in gate and "packages: write" not in deploy, "packages:write only in release-publish")
+need("needs: [release-gate, release-build, release-publish]" in deploy, "deploy must need all release jobs")
+for j in ("release-gate", "release-build", "release-publish"):
     need(f"needs.{j}.result != 'failure'" in deploy and f"needs.{j}.result != 'cancelled'" in deploy,
          f"deploy must stop when {j} failed or was cancelled")
+need("RELEASE_IMAGE: ${{ needs.release-publish.outputs.image }}" in deploy, "deploy must take the published digest")
 need("RELEASE_IMAGE_REQUIRED: ${{ vars.RELEASE_IMAGE_PUSH == 'true' }}" in deploy,
      "deploy must require a digest whenever the lane is on")
 PY
-pass "W release-gate has no permissions or checkout; release-image runs only on its deploy decision; the token and push live only in the publish step; deploy cannot fall back"
+pass "W gate has no permissions or checkout; build is read-only with no token; publish has no checkout or build and verifies checksum, lineage, id and label before pushing; deploy cannot fall back"
 
 printf 'All deploy pinning scenarios passed.\n'

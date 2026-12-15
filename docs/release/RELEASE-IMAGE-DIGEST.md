@@ -19,22 +19,32 @@ SHA rebuilds *different bytes* from the ones that ran. See
    permissions, no checkout and runs no repository script: the event, repository, head
    repository, workflow path and current-main checks are code in the workflow definition
    itself. It outputs `deploy`, `skip` (main advanced) or fails with `reject`.
-2. **Build once, publish separately.** `release-image` runs only on the gate's `deploy`
-   decision. It checks out the verified SHA and builds `BE/Dockerfile` with the OCI label
-   `org.opencontainers.image.revision=<SHA>`; the registry token is not passed to that
-   step. The job still holds `packages: write`, so the build is **not** an
-   unprivileged build (see the proposal below).
-   Only the final publish step receives `GITHUB_TOKEN`, re-checks the label, logs in to
-   GHCR, pushes `ghcr.io/levuanh2/memvid-backend:sha-<SHA>`, reads back the immutable
-   `ghcr.io/levuanh2/memvid-backend@sha256:<digest>` and keeps a `release-image.json`
-   record (sha, image, tag, run id) as a 90-day workflow artifact. `packages: write` is
-   granted to this job only (job scope is the narrowest GitHub offers).
+2. **Build once, in a read-only job; publish in a separate job (PD-014).**
+   - `release-build` (`contents: read` only, no registry permission, no token, runs no
+     repository script) runs only on the gate's `deploy` decision. It checks out the
+     verified SHA, builds `BE/Dockerfile` with the OCI label
+     `org.opencontainers.image.revision=<SHA>`, `docker save`s the image, records the
+     tarball's sha256 and the image id, and uploads the tarball with a
+     `build-record.json` (sha, image id, tarball sha256, run id, attempt) as a 1-day
+     workflow artifact.
+   - `release-publish` (`packages: write` only) runs on its own runner after a
+     successful build. It has no checkout, no `docker build` and runs no repository
+     code. It downloads that artifact and, **before logging in**, verifies the tarball
+     sha256, that the build record names the same SHA, image id, tarball sha256 and
+     workflow run, and after `docker load` that the image id and revision label match.
+     Only then it logs in to GHCR, pushes `ghcr.io/levuanh2/memvid-backend:sha-<SHA>`,
+     logs out, reads back the immutable `ghcr.io/levuanh2/memvid-backend@sha256:<digest>`
+     and keeps a `release-image.json` record as a 90-day workflow artifact.
+   - Remaining limit: the checksum and image id that publish checks come from the build
+     job's outputs within the same workflow run, so they prove the artifact was not
+     changed between jobs, not how it was built. A signed build attestation would be
+     stronger and is not part of this PR. A digest proves identity only.
 3. **Deploy uses the digest.** The deploy job passes the digest as the second argument of
    `scripts/deploy_remote.sh`, which sets `MEMVID_RELEASE_IMAGE` for `scripts/deploy.sh`.
    Step 4 `docker pull`s that digest and refuses it unless its revision label equals the
    deployed SHA; migration, verification and `compose up -d --no-build` run in that exact
    image. With the lane on, the deploy job refuses to run without a valid digest, and it
-   stops if either release job failed or was cancelled.
+   stops if any release job failed or was cancelled.
 4. **Success means observed (PD-013).** Before the success ledger line
    (` image=<repo@sha256:digest>`), deploy and rollback observe that both long-running
    roles, `memvid_backend` and `memvid_mindmap_worker`, are running and running the
@@ -56,27 +66,9 @@ SHA rebuilds *different bytes* from the ones that ran. See
    accepted (no tags, no other repository). Only `use_release_image` sets
    `MEMVID_BACKEND_IMAGE`; an inherited value is dropped and one in the env file is
    refused.
-7. **Off by default.** With `RELEASE_IMAGE_PUSH` unset both release jobs are skipped and
+7. **Off by default.** With `RELEASE_IMAGE_PUSH` unset all three release jobs are skipped and
    deploy behaves as today (host build; the compose services now tag
    `memvid-backend:server-build` / `memvid-mindmap-worker:server-build`).
-
-## Proposal only (not implemented): separate build and publish trust boundaries
-
-GitHub scopes `permissions` per job, so today the build runs in a job that holds
-`packages: write` even though the token is only passed to the publish step. A stricter
-split, for review and not part of this PR:
-
-1. `release-build` (`contents: read` only): checks out the verified SHA, builds with the
-   revision label, `docker save`s the image, records the tarball's sha256 and the image
-   id, and uploads both as a workflow artifact.
-2. `release-publish` (`packages: write`, no checkout, runs no repository code): downloads
-   that artifact, verifies the tarball sha256 and, after `docker load`, the image id and
-   revision label against the build job's outputs, then pushes and reads back the digest.
-
-Open questions before choosing it: artifact size and retention for a full backend image;
-whether artifact integrity needs an attestation (for example GitHub artifact
-attestations) beyond a checksum passed between jobs; and that a digest still proves
-identity only, not build provenance.
 
 ## What this does NOT do (Dot Business, #330 comment 7731745829)
 
@@ -120,18 +112,21 @@ production settings or to release, and the list is not a permission.
 - **I, deploy:** invalid references are refused before pull. A failed pull, a wrong or
   missing label stop before migration with no host build. A valid digest is pulled,
   migrated, started with `--no-build`, observed on both roles and ledgered. A worker or
-  backend on another image, or a stopped worker, refuses the success line.
+  backend on another image id, stopped, or absent refuses the success line.
 - **I, rollback:** the legacy lane rebuilds with a warning. On the release-image lane a
   missing target image, a failed pull or wrong label of either digest, a HEAD off the
   ledger and break glass all refuse before the database preflight. The preflight runs in
-  the deployed digest. A worker mismatch refuses the success line.
+  the deployed digest. Unknown or malformed facts stop a digest rollback. A worker or
+  backend on another image id, or either one absent, refuses the success line.
 - **I, wrapper and env:** the remote wrapper forwards a digest and refuses a tag. An
   inherited `MEMVID_BACKEND_IMAGE` is ignored and one in the env file is refused.
 - **W:** the trusted gate block, extracted from `deploy.yml`, deploys only the verified
   current-main SHA, skips when main advanced and rejects every provenance mismatch. A
-  structure check proves the gate job has no permissions or checkout, `release-image`
-  runs only on its `deploy` decision, the token and push are only in the publish step,
-  and deploy cannot fall back.
+  structure check proves the gate job has no permissions or checkout; `release-build` has
+  `contents: read` only and no token, login or push; `release-publish` has
+  `packages: write` only, no checkout, build or repository code, and verifies checksum,
+  lineage, image id and label before login and push; deploy needs all three jobs and
+  cannot fall back.
 
 `scripts/tests/test_deploy_guard_mutations.sh` (now also copies `.github/workflows`) adds
-25 mutations for these guards; each makes the harness fail.
+31 mutations for these guards; each makes the harness fail.

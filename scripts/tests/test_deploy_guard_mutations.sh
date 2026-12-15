@@ -98,14 +98,36 @@ run_mutation gate-head-repo '[ "${RUN_HEAD_REPO:-}" = "$EXPECTED_REPO" ] || reje
 run_mutation gate-current-main '  if [ "$remote_main_sha" != "$RUN_SHA" ]; then' '  if false; then' ../.github/workflows/deploy.yml
 run_mutation gate-no-permissions '    permissions: {}' '    permissions:
       contents: read' ../.github/workflows/deploy.yml
-run_mutation image-job-gated "    if: needs.release-gate.outputs.decision == 'deploy'" '    if: always()' ../.github/workflows/deploy.yml
+run_mutation build-job-gated "    needs: release-gate
+    permissions:
+      contents: read
+    if: needs.release-gate.outputs.decision == 'deploy'" '    needs: release-gate
+    permissions:
+      contents: read
+    if: always()' ../.github/workflows/deploy.yml
 run_mutation token-in-build '        env:
           RUN_SHA: ${{ needs.release-gate.outputs.sha }}
           REPO_URL:' '        env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RUN_SHA: ${{ needs.release-gate.outputs.sha }}
           REPO_URL:' ../.github/workflows/deploy.yml
+run_mutation build-job-write '    permissions:
+      contents: read
+    if: needs.release-gate.outputs.decision' '    permissions:
+      contents: read
+      packages: write
+    if: needs.release-gate.outputs.decision' ../.github/workflows/deploy.yml
+run_mutation publish-checksum '          echo "$WANT_TAR_SHA256  release-build/image.tar" | sha256sum -c - \
+            || { echo "::error::the saved image does not match the build job'"'"'s checksum"; exit 1; }' '          :' ../.github/workflows/deploy.yml
+run_mutation publish-image-id '          [ "$(docker image inspect --format '"'"'{{.Id}}'"'"' "$tag")" = "$WANT_IMAGE_ID" ] \
+            || { echo "::error::the loaded image id is not the built one"; exit 1; }' '          :' ../.github/workflows/deploy.yml
+run_mutation publish-checkout '      - name: Download the saved image' '      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download the saved image' ../.github/workflows/deploy.yml
+run_mutation publish-after-build "needs.release-build.result == 'success'" 'true' ../.github/workflows/deploy.yml
 run_mutation deploy-needs-gate "      needs.release-gate.result != 'failure' &&" '' ../.github/workflows/deploy.yml
+run_mutation deploy-needs-publish "      needs.release-publish.result != 'failure' &&" '' ../.github/workflows/deploy.yml
 run_mutation image-unknown-facts-stop '    || die "rollback refused: the archive preflight could not read the database (or its output was not exactly one facts line) on the release-image lane' '    || log "rollback refused: the archive preflight could not read the database (or its output was not exactly one facts line) on the release-image lane' rollback.sh
 
 
