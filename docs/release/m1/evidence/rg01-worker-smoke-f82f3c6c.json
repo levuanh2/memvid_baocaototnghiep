@@ -1,0 +1,136 @@
+{
+  "record": "M1 RG-01 guarded worker heartbeat smoke (test evidence only)",
+  "not_claimed": [
+    "activation readiness",
+    "rollback readiness",
+    "restore readiness",
+    "web role",
+    "production or hosted database",
+    "deployment wiring"
+  ],
+  "identity": {
+    "app_commit": "f82f3c6c71636f187a1533d897cad5572028ac75",
+    "app_tree": "a1feacaf192bb14a40a63edafc633a48548e6e66",
+    "app_worktree_clean": true,
+    "wrapper_commit": "747f81bb9938a4a43b67ae2e597221828e82ab29",
+    "wrapper_files": {
+      "guarded_entry.py": {
+        "git_blob": "795f566396030d51e95b4b6380b93ef3432676f3",
+        "sha256": "82dceada920e9df62fa2e8f88493702ec302edd51f3737f85ec0759cd9815122"
+      },
+      "posture.py": {
+        "git_blob": "e3959130d0b5f30d83428c3681a3204b90472ec5",
+        "sha256": "5f77f547262db49d31da60692819d706e8719beb05ecf38851a02110b9c5788c"
+      }
+    },
+    "smoke_script_sha256": "88841f860c260c88bc8cb09bb19f2c579f289022ebdca3898e588eb6aa1226ae",
+    "python": "3.11.18"
+  },
+  "isolation": {
+    "egress_probe": {
+      "1.1.1.1:443": "refused (OSError: Network is unreachable)",
+      "8.8.8.8:53": "refused (OSError: Network is unreachable)"
+    },
+    "postgres_version": "16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
+    "listen_addresses": "127.0.0.1",
+    "database": "m1_rg01_worker_test",
+    "cluster": "fresh initdb in the work directory, trust auth, stopped at the end",
+    "hosted_or_production_db": false,
+    "migrated_heads": "20261208_v7_preferences"
+  },
+  "child_env_keys": [
+    "AUTH_PROTECT_APP_APIS",
+    "DATA_DIR",
+    "GUIDED_WORKER_HEARTBEAT_TTL_SEC",
+    "GUIDED_WORKER_POLL_SECONDS",
+    "HITL_ENABLED",
+    "HOME",
+    "JOBS_DATABASE_URL",
+    "LANG",
+    "PATH",
+    "PROCESS_ROLE",
+    "PYTHONDONTWRITEBYTECODE",
+    "SKIP_DOTENV"
+  ],
+  "invalid_posture": [
+    {
+      "case": "auth unset",
+      "exit": 2,
+      "stderr": "AUTH_NOT_EXPLICITLY_ON",
+      "heartbeats_after": 0,
+      "jobs_after": 0
+    },
+    {
+      "case": "auth false",
+      "exit": 2,
+      "stderr": "AUTH_NOT_EXPLICITLY_ON",
+      "heartbeats_after": 0,
+      "jobs_after": 0
+    },
+    {
+      "case": "hitl unset",
+      "exit": 2,
+      "stderr": "HITL_NOT_EXPLICITLY_OFF",
+      "heartbeats_after": 0,
+      "jobs_after": 0
+    },
+    {
+      "case": "hitl on",
+      "exit": 2,
+      "stderr": "HITL_NOT_EXPLICITLY_OFF",
+      "heartbeats_after": 0,
+      "jobs_after": 0
+    },
+    {
+      "case": "role unset",
+      "exit": 2,
+      "stderr": "ROLE_UNVERIFIED",
+      "heartbeats_after": 0,
+      "jobs_after": 0
+    },
+    {
+      "case": "role web",
+      "exit": 2,
+      "stderr": "ROLE_UNVERIFIED",
+      "heartbeats_after": 0,
+      "jobs_after": 0
+    },
+    {
+      "case": "argv web for worker env",
+      "exit": 2,
+      "stderr": "ROLE_UNVERIFIED",
+      "heartbeats_after": 0,
+      "jobs_after": 0
+    }
+  ],
+  "positive": {
+    "same_pid_exec": true,
+    "process_cmdline_after_exec": [
+      "python",
+      "-m",
+      "app.jobs.guided_worker"
+    ],
+    "first_heartbeat_seconds": 7.7,
+    "worker_rows": 1,
+    "worker_id_prefix_ok": true,
+    "heartbeat_advanced": true,
+    "db_connections_while_running": 1,
+    "sigterm_exit": 0,
+    "heartbeat_unchanged_after_exit": true,
+    "db_connections_after_exit": 0,
+    "jobs_rows": 0,
+    "stderr_tail": "",
+    "stdout_tail": ""
+  },
+  "checks": {
+    "no_egress": true,
+    "loopback_only": true,
+    "invalid_posture_refused_without_heartbeat": true,
+    "exec_into_worker": true,
+    "heartbeat_written_and_advancing": true,
+    "clean_shutdown": true,
+    "no_jobs_touched": true,
+    "app_identity": true
+  },
+  "result": "pass"
+}
