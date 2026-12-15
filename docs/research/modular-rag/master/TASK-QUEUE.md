@@ -1,5 +1,20 @@
 # Master task queue
 
+## Final Delivery Sprint · queue ưu tiên hiện hành (15–19/12/2026 ICT)
+
+Owner deadline: **19/12/2026 23:59 ICT**. Các mục dưới đây thay ownership và ưu tiên V2 khi có khác nhau; các bảng cũ là lịch sử, không phải queue thứ hai. M2–M4 chạy song song M1. Production vẫn **NO-GO**; không main/deploy/paid API/GPU/production writes/destructive operations.
+
+| ID / mốc | Owner / mã chính | Dự phòng hoặc việc tiếp | Điều kiện chấp nhận / trạng thái |
+|---|---|---|---|
+| FS-M1 / P0 | DOT HOCSINH: [#330](https://github.com/levuanh2/memvid_baocaototnghiep/pull/330) code/test authenticated-only và phục hồi trên stack throwaway, không dùng backup/dữ liệu thật | FS-SEC: [#325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325)/[#335](https://github.com/levuanh2/memvid_baocaototnghiep/pull/335) thiết kế + fixture, mỗi lần một lane; [#338](https://github.com/levuanh2/memvid_baocaototnghiep/pull/338) chỉ proposal/review, không enable/merge | PD-011 đã qua trong fixture; code rollback và data restore tách riêng. Chưa có exact release artifact/eligible rollback; real-script isolated rehearsal, cutoff, độ phủ local/PG/object và gate trước mở traffic còn thiếu |
+| FS-M2 / P0 | DOT Business: [#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313) isolated adaptive adapter dùng fake providers, giữ branch prototype; Codex nếu có workspace/access thực | HOCSINH làm parity legacy authenticated SSE riêng **sau slice #330** trên [#333](https://github.com/levuanh2/memvid_baocaototnghiep/pull/333); không đổi router hoặc adaptive adapter | One executor, scoped evidence, budget/cancel và terminal semantics; control polling #333 đã có, không dùng nó để tuyên bố SSE/runtime DONE; không chạy public/production |
+| FS-COR / P0 | DOT Anh: [#329](https://github.com/levuanh2/memvid_baocaototnghiep/pull/329) COR-04 và scope review/điều kiện tích hợp | FS-M3: backend structured citation carrier dùng dữ liệu giả sau COR; không gán semantic truth từ provenance hoặc ghi đè bảy strict xfails | `e9af4d3c` 99 synthetic, exact CI/advisory, còn Draft; cần exact integrated SHA/CI theo policy trước khi dùng làm bằng chứng |
+| FS-M3 / P1 | DOT Business giữ [#336](https://github.com/levuanh2/memvid_baocaototnghiep/pull/336) frontend checked plain-text; DOT Anh giữ backend carrier khi COR cho phép | DOT Business/Codex: test Chromium/Firefox/WebKit cho boundary; trước hết giữ literal Markdown/math bất hoạt | 24 offline tests, chưa có renderer browser/runtime được duyệt; HOCSINH không đồng thời nhận lại R6 |
+| FS-M4 / P1 | DOT Le Le: [#331](https://github.com/levuanh2/memvid_baocaototnghiep/pull/331)/[#332](https://github.com/levuanh2/memvid_baocaototnghiep/pull/332), code validator/preflight trước; startup packet source-first | Manifest, zero-spend model/run environment và tooling phân tích, không mở held-out hoặc chạy benchmark trước gate | Tool synthetic không phải nhãn người; Annotator B chưa xác nhận; exact run/corpus/index/scope/model còn phải khóa |
+| FS-M5 / P0 cuối | DOT Business: chốt integration, exact candidate và release decision packet; Personal Dot review độc lập | Claude khi quota trở lại: senior review/blocker do lead giao; không tranh lane đang có owner | Review độc lập, exact-SHA CI, phạm vi, evidence và blockers riêng; owner duyệt exact candidate trước bất kỳ production action |
+
+Không sử dụng kết quả prototype, synthetic hoặc COMMENT làm chứng cứ production. Reviewer chính: Personal Dot; không tự duyệt hoặc tự merge. Nếu không đủ gate tới hạn, ghi **BLOCKED**, điều kiện còn thiếu, owner tiếp và đường dẫn bằng chứng.
+
 ## Active execution queue · V2 (ưu tiên hiện hành)
 
 Mục này thay trạng thái/ownership cũ khi khác nhau; giữ các hàng cũ làm mốc đã kiểm chứng, không phải queue song song. Reviewer dự phòng không thay role hay gate độc lập theo policy.
