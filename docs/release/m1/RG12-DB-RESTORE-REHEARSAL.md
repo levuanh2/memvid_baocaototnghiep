@@ -150,3 +150,12 @@ run. It checks that the verdict fails when:
 - Rollback compatibility. The same-code labelled target in the lifecycle lane stays
   ordering-only; an actual compatible immutable rollback is separate and still blocked.
 - RTO/RPO.
+
+### First-cutover STOP on candidate readiness failure
+
+If the restored cutoff and application read pass but the candidate worker heartbeat stops
+advancing, keep ingress closed and stop the cutover. Record the blocked outcome and withhold
+the success ledger entry. Restoring data cannot repair a candidate-code fault.
+The offline contract case `test_candidate_worker_stalls_after_valid_restore` drives the
+scenario runner with a synthetic stalled heartbeat and recorded healthy observations for the
+other checks. Container operations and probes are simulated in this case.

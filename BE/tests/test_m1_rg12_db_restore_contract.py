@@ -664,3 +664,47 @@ def test_app_network_id_is_required():
     r = fresh()
     r["networks"]["app"].pop("id")
     assert "networks_internal" in failed(r)[1]
+
+
+def test_candidate_worker_stalls_after_valid_restore(tmp_path):
+    """Drive the admission path offline with one synthetic candidate liveness fault."""
+    from unittest.mock import Mock
+
+    name = "restore_db_activation"
+    report = fresh()
+    restore = ev(report, name, "db_restore")
+    obs = ev(report, name, "observe")
+    run = Mock(spec=db.Run)
+    run.seq = 0
+    run.ev.side_effect = lambda kind, **data: db.Run.ev(run, kind, **data)
+    run.compose.return_value.returncode = 0
+    run.inventory.side_effect = [{"exit": 0, "running": []},
+                                 {"exit": 0, "running": obs["running_app_containers"]}]
+    run.restore_into.return_value = (restore["target"], 0, restore["public_tables"], "")
+    run.capture = {"snapshot": {"sha256": restore["dump_sha256"]}}
+    run.content.return_value = restore["content"]
+    run.env = {}
+    run.token = "synthetic"
+    run.first_healthy = obs["roles"]["web"]["first_healthy_at"]
+    run.observe_role.side_effect = lambda role, *_: obs["roles"][role]
+    run.read.side_effect = [obs["read"], obs["anon_read"]]
+    run.sessions.return_value = obs["sessions"]
+    run.app_network.return_value = obs["app_network"]
+    run.image = EXPECTED["wrapper_image_id"]
+    run.net_app = report["networks"]["app"]
+    run.ledger = tmp_path / "success.jsonl"
+
+    worker = obs["roles"]["mindmap-worker"]
+    worker["heartbeat_second"] = worker["heartbeat_first"]
+    checks = db.readiness(obs, restore["target"], run.image, run.net_app)
+    assert db._failed(checks) == {"mindmap-worker": {"live"}}
+
+    result, active = db.Run.scenario(run, name, previous=None)
+    assert active is None
+    assert [c.args for c in run.ingress_probe.call_args_list] == [("before_action",), ("final",)]
+    assert all(e["kind"] not in {"admit_request", "ingress_start"} for e in result["events"])
+    assert not any(c.args[0] == "up" and "ingress" in c.args for c in run.compose.call_args_list)
+    complete = result["events"][-1]
+    assert complete["kind"] == "complete" and complete["label"] == "blocked"
+    assert complete["success"] is False and complete["ledger_written"] is False
+    assert not run.ledger.exists()

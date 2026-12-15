@@ -41,3 +41,13 @@ routes, stops it, then opens the same directory and database with the known-good
 reads B through its own readers and routes (documents, jobs poll, conversations, chunk
 text, Memory Tree, summaries, mind maps). Nothing is deleted to make it pass. See
 `ROLLBACK-HARNESS.md`.
+
+### Offline first-cutover evidence contract
+
+`BE/tests/test_m1_first_cutover_store_evidence.py` checks invented local, PostgreSQL and
+object-store archives against separate source journals. Each receipt names its store, SHA-256
+and store-local cutoff. An explicit empty-store exclusion requires a separate inventory
+showing zero entries through that store's cutoff. These positions establish no shared
+recovery point. The fixture models evidence completeness only. The RG-12 admitted PostgreSQL
+case and the candidate worker-stall STOP case cover admission ordering separately.
+Operational qualification still requires verified owner-held backups or verified exclusions.
