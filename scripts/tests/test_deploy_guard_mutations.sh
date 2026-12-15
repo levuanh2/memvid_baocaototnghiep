@@ -68,6 +68,18 @@ run_mutation rollback-archive-guard-required 'if [ "$SCHEMA" = 1 ] && [ "$GUARD"
 run_mutation rollback-archive-exact-line "FACTS_RE='^archive_schema=" "FACTS_RE='archive_schema=" rollback.sh
 run_mutation rollback-archive-unreadable '    || die "rollback refused: the archive preflight' '    || true; : "rollback refused: the archive preflight' rollback.sh
 run_mutation rollback-archive-contract "| grep -x 'ARCHIVE_CONTRACT_VERSION = 1' >/dev/null" "| cat >/dev/null" rollback.sh
+# Release image by digest (draft, owner decision 2026-12-15).
+run_mutation image-digest-only 'RELEASE_IMAGE_RE='"'"'^ghcr\.io/levuanh2/memvid-backend@sha256:[0-9a-f]{64}$'"'" 'RELEASE_IMAGE_RE='"'"'^ghcr\.io/'"'" _lib.sh
+run_mutation image-revision-check '  [ "$rev" = "$want" ] || die' '  true || die' _lib.sh
+run_mutation image-pull-fallback '|| die "could not pull $ref' '|| true "could not pull $ref' _lib.sh
+run_mutation image-no-build-on-deploy '  use_release_image "$RELEASE_IMAGE" "$APP_BUILD_SHA"
+else' '  use_release_image "$RELEASE_IMAGE" "$APP_BUILD_SHA"; compose build
+else'
+run_mutation image-not-ledgered 'ledger_record "$LEDGER_FILE" "$APP_BUILD_SHA" deploy "$RELEASE_IMAGE"' 'ledger_record "$LEDGER_FILE" "$APP_BUILD_SHA" deploy'
+run_mutation image-rollback-ignored 'RELEASE_IMAGE="$(ledger_image "$LEDGER_FILE" "$SHA")"' 'RELEASE_IMAGE=""' rollback.sh
+run_mutation image-env-reset '  unset MEMVID_BACKEND_IMAGE' '  :' _lib.sh
+run_mutation image-env-file 'die "MEMVID_BACKEND_IMAGE must not be set in' 'echo "MEMVID_BACKEND_IMAGE must not be set in' _lib.sh
+run_mutation image-wrapper-check '  printf '"'"'invalid release image reference\n'"'"' >&2; exit 1' '  :' deploy_remote.sh
 
 
 # Frontend ordering (V9.6, D17): each guard in deploy_frontend.sh must be able to fail its harness.

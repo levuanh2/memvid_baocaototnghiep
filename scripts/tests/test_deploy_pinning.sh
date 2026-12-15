@@ -20,6 +20,7 @@ LOCK_FILE="$TMP/deploy.lock"
 LEDGER_FILE="$TMP/deployments.log"
 HOOK_MARKER="$TMP/hook.done"
 CURL_LOG="$TMP/curl.log"
+IMAGE_LOG="$TMP/image.log"
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 pass() { printf 'PASS: %s\n' "$*"; }
@@ -72,13 +73,16 @@ base_env() {
     TEST_HOOK_MARKER="$HOOK_MARKER" TEST_MOVE_SHA="${TEST_MOVE_SHA:-}" \
     TEST_FAIL_PHASE="${TEST_FAIL_PHASE:-}" TEST_FAIL_CODE="${TEST_FAIL_CODE:-75}" \
     TEST_PREFLIGHT_OUTPUT="${TEST_PREFLIGHT_OUTPUT-archive_schema=0 history_topics=0 guard=0}" \
-    TEST_PREFLIGHT_CODE="${TEST_PREFLIGHT_CODE:-0}" TEST_GATE_CODE="${TEST_GATE_CODE:-0}" "$@"
+    TEST_PREFLIGHT_CODE="${TEST_PREFLIGHT_CODE:-0}" TEST_GATE_CODE="${TEST_GATE_CODE:-0}" \
+    TEST_IMAGE_LOG="$IMAGE_LOG" TEST_PULL_CODE="${TEST_PULL_CODE:-0}" TEST_IMAGE_REVISION="${TEST_IMAGE_REVISION:-}" "$@"
 }
 
 reset_controls() {
   : >"$DOCKER_LOG"
   rm -f "$HOOK_MARKER"
   : >"$CURL_LOG"
+  : >"$IMAGE_LOG"
+  unset TEST_PULL_CODE TEST_IMAGE_REVISION
   unset CI_SUCCESS_SHAS CI_MODE TEST_HOOK_PHASE TEST_HOOK_ACTION TEST_MOVE_SHA TEST_FAIL_PHASE TEST_FAIL_CODE \
     TEST_PREFLIGHT_OUTPUT TEST_PREFLIGHT_CODE TEST_GATE_CODE
 }
@@ -167,12 +171,23 @@ chmod +x "$SHIM_DIR/curl"
 cat >"$SHIM_DIR/docker" <<'SHIM'
 #!/usr/bin/env bash
 printf 'sha=%s mig=%s args=%s\n' "${APP_BUILD_SHA:-unset}" "${MIGRATION_DATABASE_URL:+set}" "$*" >>"$DOCKER_LOG"
+# Which image compose would run (MEMVID_BACKEND_IMAGE, set only by use_release_image).
+printf 'img=%s args=%s\n' "${MEMVID_BACKEND_IMAGE:-}" "$*" >>"$TEST_IMAGE_LOG"
 args="$*"
 phase=""
 [[ "$args" =~ compose.*build$ ]] && phase=build
 [[ "$args" =~ compose.*run.*scripts.run_migrations ]] && phase=migration
 [[ "$args" =~ compose.*run.*scripts.verify_db_schema ]] && phase=verify
 [[ "$args" =~ compose.*up\ -d$ ]] && phase=up
+[[ "$args" =~ compose.*up\ -d\ --no-build$ ]] && phase=up
+# A registry pull of a release image, and the revision label it carries.
+if [ "${1:-}" = pull ]; then
+  exit "${TEST_PULL_CODE:-0}"
+fi
+if [ "${1:-}" = image ] && [ "${2:-}" = inspect ]; then
+  printf '%s\n' "${TEST_IMAGE_REVISION:-}"
+  exit 0
+fi
 
 if [ -n "$phase" ] && [ "$phase" = "${TEST_HOOK_PHASE:-}" ] && [ ! -e "$TEST_HOOK_MARKER" ]; then
   : >"$TEST_HOOK_MARKER"
@@ -641,5 +656,128 @@ TEST_PREFLIGHT_OUTPUT="archive_schema=0 history_topics=5 guard=0"
 run_rollback 0 "$A_SHA"
 assert_head "$A_SHA"
 pass "R an archive-aware target (also with the database unreadable) may be rolled back to; a pre-archive one only before the archive schema exists"
+
+# I: release image by digest (draft, owner decision 2026-12-15). deploy.sh pulls the
+# CI-built image, checks its revision label, starts it with --no-build and ledgers the
+# digest; rollback.sh restarts a ledgered digest without building. Every failure stops
+# before migration: there is no fallback to a host build.
+IMG_D="ghcr.io/levuanh2/memvid-backend@sha256:$(printf 'd%.0s' $(seq 64))"
+IMG_X="ghcr.io/levuanh2/memvid-backend@sha256:$(printf 'e%.0s' $(seq 64))"
+git -C "$SERVER" -c advice.detachedHead=false checkout --detach "$A_SHA" >/dev/null
+image_deploy() {
+  local expected="$1" image="$2"
+  expect_status "$expected" base_env env CI_SUCCESS_SHAS="$D_SHA" MEMVID_RELEASE_IMAGE="$image" \
+    bash "$SERVER/scripts/deploy.sh" "$D_SHA"
+}
+no_migration_or_activation() {
+  assert_not_called 'scripts.run_migrations'
+  assert_not_called 'compose .* up -d'
+  assert_not_called 'compose .* build$'
+}
+for bad in "ghcr.io/levuanh2/memvid-backend:sha-$D_SHA" \
+           "ghcr.io/someone-else/memvid-backend@sha256:$(printf 'd%.0s' $(seq 64))" \
+           "ghcr.io/levuanh2/memvid-backend@sha256:dddd" \
+           "ghcr.io/levuanh2/memvid-backend@sha256:$(printf 'D%.0s' $(seq 64))"; do
+  reset_controls
+  TEST_IMAGE_REVISION="$D_SHA"
+  image_deploy 1 "$bad"
+  assert_not_called '^sha=[^ ]* mig=[a-z]* args=pull'
+  no_migration_or_activation
+  assert_head "$A_SHA"
+done
+reset_controls
+expect_status 1 base_env env MEMVID_BREAK_GLASS=1 MEMVID_RELEASE_IMAGE="$IMG_D" bash "$SERVER/scripts/deploy.sh"
+assert_not_called 'args=pull'
+no_migration_or_activation
+pass "I a tag, another repository, a short or upper-case digest and an unpinned image deploy are refused before any pull"
+
+reset_controls
+TEST_IMAGE_REVISION="$D_SHA" TEST_PULL_CODE=1
+image_deploy 1 "$IMG_D"
+assert_called "args=pull $IMG_D$"
+no_migration_or_activation
+grep -q "not falling back to a server build" "$OUTPUT" || { cat "$OUTPUT" >&2; fail "no pull-failure message"; }
+reset_controls
+TEST_IMAGE_REVISION="$A_SHA"
+image_deploy 1 "$IMG_D"
+no_migration_or_activation
+grep -q "was built from '$A_SHA', not $D_SHA" "$OUTPUT" || { cat "$OUTPUT" >&2; fail "no revision-mismatch message"; }
+reset_controls
+TEST_IMAGE_REVISION=""
+image_deploy 1 "$IMG_D"
+no_migration_or_activation
+pass "I a failed pull, a revision label from another SHA and a missing label stop before migration, with no host build"
+
+reset_controls
+TEST_IMAGE_REVISION="$D_SHA"
+image_deploy 0 "$IMG_D"
+assert_head "$D_SHA"
+assert_called "args=pull $IMG_D$"
+assert_not_called 'compose .* build$'
+assert_called 'scripts.run_migrations'
+grep -Eq "^img=$IMG_D args=compose .* up -d --no-build$" "$IMAGE_LOG" || { cat "$IMAGE_LOG" >&2; fail "activation did not run the pulled digest with --no-build"; }
+grep -Eq "^img=$IMG_D args=compose .*scripts.run_migrations" "$IMAGE_LOG" || { cat "$IMAGE_LOG" >&2; fail "migration did not run in the pulled image"; }
+tail -n 1 "$LEDGER_FILE" | grep -Eq "^[^ ]+ $D_SHA deploy user=[^ ]+ reason=[^ ]+ image=$IMG_D$" \
+  || { cat "$LEDGER_FILE" >&2; fail "deploy ledger line lacks the release image"; }
+pass "I a release image deploy pulls and revision-checks the digest, never builds, migrates and starts that image, and ledgers it"
+
+# Rollback: a SHA ledgered without an image is rebuilt (and says so); one ledgered
+# with an image is restarted from that digest; a mismatch or pull failure refuses.
+reset_controls
+run_rollback 0 "$A_SHA"
+assert_called 'compose .* build$'
+grep -q "no release image is recorded for $A_SHA" "$OUTPUT" || { cat "$OUTPUT" >&2; fail "no legacy-rollback warning"; }
+grep -Eq '^img= args=compose .* build$' "$IMAGE_LOG" || { cat "$IMAGE_LOG" >&2; fail "legacy rollback built with an image override"; }
+reset_controls
+TEST_IMAGE_REVISION="$D_SHA" TEST_PULL_CODE=1
+run_rollback 1 "$D_SHA"
+assert_not_called 'compose .* build$'
+assert_not_called 'compose .* up -d'
+reset_controls
+TEST_IMAGE_REVISION="$A_SHA"
+run_rollback 1 "$D_SHA"
+assert_not_called 'compose .* build$'
+assert_not_called 'compose .* up -d'
+reset_controls
+TEST_IMAGE_REVISION="$D_SHA"
+run_rollback 0 "$D_SHA"
+assert_head "$D_SHA"
+assert_called "args=pull $IMG_D$"
+assert_not_called 'compose .* build$'
+grep -Eq "^img=$IMG_D args=compose .* up -d --no-build$" "$IMAGE_LOG" || { cat "$IMAGE_LOG" >&2; fail "rollback did not start the ledgered digest"; }
+tail -n 1 "$LEDGER_FILE" | grep -Eq "^[^ ]+ $D_SHA rollback user=[^ ]+ reason=[^ ]+ image=$IMG_D$" \
+  || { cat "$LEDGER_FILE" >&2; fail "rollback ledger line lacks the release image"; }
+pass "I rollback restarts a ledgered digest without building; no recorded image means a warned rebuild; mismatch or pull failure refuses"
+
+# The remote wrapper forwards a valid digest and refuses anything else before touching the repo.
+reset_controls
+TEST_IMAGE_REVISION="$D_SHA"
+expect_status 0 base_env env CI_SUCCESS_SHAS="$D_SHA" MEMVID_REMOTE_REPO_ROOT="$SERVER" \
+  bash -s -- "$D_SHA" "$IMG_D" <"$ROOT/scripts/deploy_remote.sh"
+assert_called "args=pull $IMG_D$"
+grep -Eq "^img=$IMG_D args=compose .* up -d --no-build$" "$IMAGE_LOG" || { cat "$IMAGE_LOG" >&2; fail "remote wrapper did not deploy the digest"; }
+reset_controls
+expect_status 1 base_env env CI_SUCCESS_SHAS="$D_SHA" MEMVID_REMOTE_REPO_ROOT="$SERVER" \
+  bash -s -- "$D_SHA" "ghcr.io/levuanh2/memvid-backend:latest" <"$ROOT/scripts/deploy_remote.sh"
+[ ! -s "$DOCKER_LOG" ] || { cat "$DOCKER_LOG" >&2; fail "remote wrapper ran docker for an invalid image"; }
+grep -q "invalid release image reference" "$OUTPUT" || { cat "$OUTPUT" >&2; fail "the remote wrapper did not refuse the tag itself"; }
+pass "I the remote wrapper forwards a digest and refuses a tag before any docker call"
+
+# Only use_release_image chooses the image: a caller's MEMVID_BACKEND_IMAGE is dropped,
+# and one set in the env file is refused.
+reset_controls
+expect_status 0 base_env env CI_SUCCESS_SHAS="$D_SHA" MEMVID_BACKEND_IMAGE="$IMG_X" bash "$SERVER/scripts/deploy.sh" "$D_SHA"
+grep -Eq '^img= args=compose .* build$' "$IMAGE_LOG" || { cat "$IMAGE_LOG" >&2; fail "an inherited MEMVID_BACKEND_IMAGE reached compose"; }
+grep -q "$IMG_X" "$IMAGE_LOG" && { cat "$IMAGE_LOG" >&2; fail "an inherited MEMVID_BACKEND_IMAGE reached compose"; }
+cp "$ENV_FILE" "$TMP/env.bak"
+printf 'MEMVID_BACKEND_IMAGE=%s\n' "$IMG_X" >>"$ENV_FILE"
+reset_controls
+expect_status 1 base_env env CI_SUCCESS_SHAS="$D_SHA" bash "$SERVER/scripts/deploy.sh" "$D_SHA"
+[ ! -s "$DOCKER_LOG" ] || { cat "$DOCKER_LOG" >&2; fail "deploy ran docker with MEMVID_BACKEND_IMAGE in the env file"; }
+reset_controls
+run_rollback 1 "$D_SHA"
+[ ! -s "$DOCKER_LOG" ] || { cat "$DOCKER_LOG" >&2; fail "rollback ran docker with MEMVID_BACKEND_IMAGE in the env file"; }
+cp "$TMP/env.bak" "$ENV_FILE"
+pass "I an inherited MEMVID_BACKEND_IMAGE is ignored and one in the env file is refused"
 
 printf 'All deploy pinning scenarios passed.\n'

@@ -34,6 +34,102 @@ permissions:
   contents: read
 
 jobs:
+  # Build-once release image (draft, owner decision pending). OFF until the
+  # repository owner sets the Actions variable RELEASE_IMAGE_PUSH to "true";
+  # until then this job is skipped, nothing is pushed anywhere and the deploy
+  # job below builds on the host exactly as before. When on, it builds the
+  # backend image once from the verified SHA, pushes it to the private GHCR
+  # package ghcr.io/levuanh2/memvid-backend, and hands deploy the immutable
+  # repo@sha256 digest, which deploy.sh pulls, revision-checks and ledgers so
+  # rollback.sh can start that exact image again. It holds no SSH or server
+  # secret; GITHUB_TOKEN gets packages:write only in this job.
+  # See docs/release/RELEASE-IMAGE-DIGEST.md for the owner steps.
+  release-image:
+    name: Build release image once
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    if: >
+      vars.RELEASE_IMAGE_PUSH == 'true' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.event == 'push'
+    outputs:
+      decision: ${{ steps.gate.outputs.decision }}
+      image: ${{ steps.push.outputs.image }}
+    steps:
+      - name: Checkout verified SHA
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      - name: Resolve verified SHA
+        id: gate
+        env:
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          RUN_REPO: ${{ github.event.workflow_run.repository.full_name }}
+          RUN_HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          RUN_WORKFLOW_PATH: ${{ github.event.workflow_run.path }}
+          EXPECTED_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [ "$(git rev-parse HEAD)" = "$RUN_SHA" ] || { echo "::error::checkout is not $RUN_SHA"; exit 1; }
+          remote_line="$(git ls-remote "https://github.com/${EXPECTED_REPO}.git" refs/heads/main || true)"
+          read -r remote_main_sha _ <<< "$remote_line"
+          set +e
+          gate_output="$(REMOTE_MAIN_SHA="${remote_main_sha:-}" bash scripts/deploy_gate.sh)"
+          gate_status=$?
+          set -e
+          printf '%s\n' "$gate_output"
+          case "$gate_status:$gate_output" in
+            0:decision=deploy\ *) echo "decision=deploy" >> "$GITHUB_OUTPUT" ;;
+            10:decision=skip\ *) echo "decision=skip" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::Deployment gate rejected the workflow_run ($gate_output)."; exit 1 ;;
+          esac
+
+      - name: Build, push and record the digest
+        id: push
+        if: steps.gate.outputs.decision == 'deploy'
+        env:
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          repo="ghcr.io/levuanh2/memvid-backend"
+          tag="$repo:sha-$RUN_SHA"
+          docker build --pull \
+            --label "org.opencontainers.image.revision=$RUN_SHA" \
+            --label "org.opencontainers.image.source=$REPO_URL" \
+            -t "$tag" -f BE/Dockerfile BE
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+          docker push "$tag"
+          docker logout ghcr.io
+          image="$(docker image inspect --format '{{ range .RepoDigests }}{{ println . }}{{ end }}' "$tag" | { grep -E '^ghcr\.io/levuanh2/memvid-backend@sha256:[0-9a-f]{64}$' || true; } | head -1)"
+          [[ "$image" =~ ^ghcr\.io/levuanh2/memvid-backend@sha256:[0-9a-f]{64}$ ]] \
+            || { echo "::error::could not read the pushed digest for $tag"; exit 1; }
+          rev="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$tag")"
+          [ "$rev" = "$RUN_SHA" ] || { echo "::error::revision label is '$rev', not $RUN_SHA"; exit 1; }
+          printf '{"sha":"%s","image":"%s","tag":"%s","run_id":"%s"}\n' \
+            "$RUN_SHA" "$image" "$tag" "$GITHUB_RUN_ID" > release-image.json
+          cat release-image.json
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the release image record
+        if: steps.push.outputs.image != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-image-${{ github.event.workflow_run.head_sha }}
+          path: release-image.json
+          retention-days: 90
+
   deploy:
     name: Deploy backend to EC2
     runs-on: ubuntu-latest
@@ -49,7 +145,14 @@ jobs:
     # in an edge case where head_branch alone wouldn't. conclusion ==
     # 'success' is the actual "all CI jobs passed" gate — workflow_run's
     # conclusion is only 'success' when every job in that run succeeded.
+    # always(): run when release-image was skipped (RELEASE_IMAGE_PUSH off);
+    # never when it failed or was cancelled, so a broken build never falls
+    # back to building on the host.
+    needs: release-image
     if: >
+      always() &&
+      needs.release-image.result != 'failure' &&
+      needs.release-image.result != 'cancelled' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.event == 'push'
@@ -125,16 +228,25 @@ jobs:
         if: steps.gate.outputs.decision == 'deploy'
         env:
           DEPLOY_SHA: ${{ steps.gate.outputs.sha }}
+          RELEASE_IMAGE: ${{ needs.release-image.outputs.image }}
+          RELEASE_IMAGE_ON: ${{ needs.release-image.result == 'success' }}
           EC2_USER: ${{ secrets.EC2_USER }}
           EC2_HOST: ${{ secrets.EC2_HOST }}
         run: |
           set -euo pipefail
+          if [ "$RELEASE_IMAGE_ON" = "true" ]; then
+            # The release-image job ran: deploy only its digest, never a host build.
+            [[ "$RELEASE_IMAGE" =~ ^ghcr\.io/levuanh2/memvid-backend@sha256:[0-9a-f]{64}$ ]] \
+              || { echo "::error::release-image job gave no valid digest for $DEPLOY_SHA"; exit 1; }
+          else
+            RELEASE_IMAGE=""
+          fi
           set +e
           ssh -i ~/.ssh/deploy_key \
               -o StrictHostKeyChecking=yes \
               -o BatchMode=yes \
               -o ConnectTimeout=15 \
-              "${EC2_USER}@${EC2_HOST}" "bash -s -- $DEPLOY_SHA" < scripts/deploy_remote.sh
+              "${EC2_USER}@${EC2_HOST}" "bash -s -- $DEPLOY_SHA $RELEASE_IMAGE" < scripts/deploy_remote.sh
           deploy_status=$?
           set -e
           if [ "$deploy_status" -eq 75 ]; then

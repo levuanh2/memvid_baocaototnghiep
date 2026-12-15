@@ -3,11 +3,16 @@
 # requires the same explicit, audited break-glass flag as deploy.sh, plus
 # MEMVID_BREAK_GLASS_REASON. The ledger starts empty: until the first pinned
 # deploy is recorded, every rollback is a break-glass rollback.
+# A SHA whose ledger line records a CI-built release image is rolled back to
+# that exact image (pulled by digest, revision-checked, no build). A SHA with no
+# recorded image was built on this host and is rebuilt from source, as before:
+# that is not the image that ran, and the log says so.
 # Usage: scripts/rollback.sh <full-sha>
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=_lib.sh
 source "$SCRIPT_DIR/_lib.sh"
+reset_release_image_env
 
 REF="${1:-}"
 LOCK_FILE="${MEMVID_LOCK_FILE:-/opt/memvid/deploy.lock}"
@@ -92,14 +97,22 @@ APP_BUILD_SHA="$(git -C "$REPO_ROOT" rev-parse HEAD)"
 export APP_BUILD_SHA
 log "repo is now intentionally detached at $APP_BUILD_SHA"
 
-compose build
-compose up -d
+RELEASE_IMAGE="$(ledger_image "$LEDGER_FILE" "$SHA")"
+if [ -n "$RELEASE_IMAGE" ]; then
+  log "rolling back to the recorded release image $RELEASE_IMAGE (no build)"
+  use_release_image "$RELEASE_IMAGE" "$APP_BUILD_SHA"
+  compose up -d --no-build
+else
+  log "WARNING: no release image is recorded for $SHA; rebuilding it from source (not the image that ran)"
+  compose build
+  compose up -d
+fi
 
 for _ in $(seq 1 30); do
   if compose exec -T backend curl -fsS http://localhost:8080/health >/dev/null 2>&1; then
     action=rollback
     [ "$BREAK_GLASS" = "1" ] && action=break-glass
-    ledger_record "$LEDGER_FILE" "$APP_BUILD_SHA" "$action"
+    ledger_record "$LEDGER_FILE" "$APP_BUILD_SHA" "$action" "$RELEASE_IMAGE"
     log "backend healthy; rollback complete and recorded in $LEDGER_FILE"
     exit 0
   fi
