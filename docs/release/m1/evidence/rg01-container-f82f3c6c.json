@@ -1,0 +1,571 @@
+{
+  "record": "M1 RG-01 container rehearsal (test evidence only)",
+  "label": "LOCALLY ADJUSTED CANDIDATE BUILD - not the release artifact, not release approval",
+  "not_claimed": [
+    "release artifact",
+    "restore",
+    "rollback",
+    "production state",
+    "deployment wiring",
+    "public ingress"
+  ],
+  "identity": {
+    "app_commit": "f82f3c6c71636f187a1533d897cad5572028ac75",
+    "app_tree": "a1feacaf192bb14a40a63edafc633a48548e6e66",
+    "candidate_image_id": "sha256:55643cfd6aac7e05369d4d959a2718679c0f91cfffc0284174aa6f92fe33eb06",
+    "postgres_image_id": "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a",
+    "rehearsal_script_sha256": "7dd04df74f5fd6388848a37a7a9f0c6de121c8e07b83a8eb186c364c32387d28",
+    "check_script_sha256": "42dd6e8e81523cf47b05582f96ba4aec09fb619d500a71b951b9a35af27eefac",
+    "wrapper_commit": "747f81bb9938a4a43b67ae2e597221828e82ab29",
+    "wrapper_files": {
+      "guarded_entry.py": {
+        "git_blob": "795f566396030d51e95b4b6380b93ef3432676f3",
+        "sha256": "82dceada920e9df62fa2e8f88493702ec302edd51f3737f85ec0759cd9815122"
+      },
+      "posture.py": {
+        "git_blob": "e3959130d0b5f30d83428c3681a3204b90472ec5",
+        "sha256": "5f77f547262db49d31da60692819d706e8719beb05ecf38851a02110b9c5788c"
+      }
+    },
+    "wrapper_tag": "rg01-wrapper:55643cfd6aac",
+    "wrapper_dockerfile_sha256": "f45e200dbb80da43c535da7768d45a936957f4ec34fa8aaff9cb8cb8016aa007",
+    "wrapper_image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024"
+  },
+  "network": {
+    "name": "rg01-406b20bc-net",
+    "internal": true,
+    "driver": "bridge"
+  },
+  "database": {
+    "image_id": "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a",
+    "networks": [
+      "rg01-406b20bc-net"
+    ],
+    "published_ports": [],
+    "data_on_tmpfs": true,
+    "database": "m1_rg01_worker_test",
+    "migrated_by_candidate_image": true,
+    "migrated_heads": "20261208_v7_preferences",
+    "migration_log_tail": "[alembic] đích: db:5432/m1_rg01_worker_test  (chế độ test)\n 2026-11-19).\nINFO  [alembic.runtime.migration] Running upgrade 20261119_review_item_guard -> 20261207_v7_notify, Review spacing and user notifications for V7.\nINFO  [alembic.runtime.migration] Running upgrade 20261207_v7_notify -> 20261208_v7_preferences, User preferences for the V7 settings page.\n"
+  },
+  "scenarios": {
+    "candidate": {
+      "roles": {
+        "mindmap-worker": {
+          "container": {
+            "id": "45be6e75d1ed6e8e1eecb42f985c7376f6546e814ec22aad84adeda234582fda",
+            "name": "rg01-406b20bc-candidate-worker",
+            "image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
+            "path": "python",
+            "args": [
+              "/opt/rg01/guarded_entry.py",
+              "mindmap-worker"
+            ],
+            "networks": [
+              "rg01-406b20bc-net"
+            ],
+            "published_ports": [],
+            "privileged": false,
+            "host_pid": 6914
+          },
+          "process": {
+            "read_from": "host /proc/<container State.Pid> after exec",
+            "cmdline": [
+              "/opt/venv/bin/python",
+              "-m",
+              "app.jobs.guided_worker"
+            ],
+            "nspid": [
+              6914,
+              1
+            ],
+            "cgroup_names_container": "45be6e75d1ed6e8e1eecb42f985c7376f6546e814ec22aad84adeda234582fda",
+            "environ_posture": {
+              "PROCESS_ROLE": "mindmap-worker",
+              "AUTH_PROTECT_APP_APIS": "true",
+              "HITL_ENABLED": "off"
+            },
+            "environ_launch": {
+              "PORT": "8080",
+              "GUNICORN_THREADS": null,
+              "GUNICORN_TIMEOUT": null
+            }
+          },
+          "egress": {
+            "1.1.1.1:443": "ENETUNREACH",
+            "8.8.8.8:53": "ENETUNREACH"
+          },
+          "new_worker_rows": 1,
+          "heartbeat_advanced": true,
+          "stop_signal": "SIGTERM",
+          "stop_exit": 0,
+          "oom": false,
+          "log_tail": ""
+        },
+        "web": {
+          "container": {
+            "id": "53fa3ea8def975faba7f5b965da9329c65cfdb43bd9fb8a4efccb5a23d9da077",
+            "name": "rg01-406b20bc-candidate-web",
+            "image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
+            "path": "python",
+            "args": [
+              "/opt/rg01/guarded_entry.py",
+              "web"
+            ],
+            "networks": [
+              "rg01-406b20bc-net"
+            ],
+            "published_ports": [],
+            "privileged": false,
+            "host_pid": 7077
+          },
+          "process": {
+            "read_from": "host /proc/<container State.Pid> after exec",
+            "cmdline": [
+              "/opt/venv/bin/python",
+              "-m",
+              "gunicorn",
+              "-w",
+              "1",
+              "-k",
+              "gthread",
+              "--threads",
+              "4",
+              "-b",
+              "0.0.0.0:8080",
+              "--timeout",
+              "300",
+              "app.main:app"
+            ],
+            "nspid": [
+              7077,
+              1
+            ],
+            "cgroup_names_container": "53fa3ea8def975faba7f5b965da9329c65cfdb43bd9fb8a4efccb5a23d9da077",
+            "environ_posture": {
+              "PROCESS_ROLE": "web",
+              "AUTH_PROTECT_APP_APIS": "true",
+              "HITL_ENABLED": "off"
+            },
+            "environ_launch": {
+              "PORT": "8080",
+              "GUNICORN_THREADS": null,
+              "GUNICORN_TIMEOUT": null
+            }
+          },
+          "egress": {
+            "1.1.1.1:443": "ENETUNREACH",
+            "8.8.8.8:53": "ENETUNREACH"
+          },
+          "health_status": 200,
+          "ready_status": 200,
+          "unauthenticated_list_indexed": 401,
+          "stop_signal": "SIGTERM",
+          "stop_exit": 0,
+          "oom": false,
+          "log_tail": " cpu-only, GPU -)\n[index_persistence] restore skipped: not enabled\nqueue reconcile_documents_failed err=DATABASE_URL chưa được đặt. Lấy connection string ở Supabase > Settings > Databa\nqueue reconcile_mark_all mode=disabled tai_lieu=0\n[jobs ledger] đồng bộ sổ cái thất bại: DATABASE_URL chưa được đặt. Lấy connection string ở Supabase > Settings > Database và percent-encode mật khẩu (ví dụ '#' → '%23').\noverload readiness_check_ok\nqueue reconcile_documents_failed err=DATABASE_URL chưa được đặt. Lấy connection string ở Supabase > Settings > Databa\nqueue reconcile_mark_all mode=disabled tai_lieu=0"
+        }
+      },
+      "verdict": "pass",
+      "checks": {
+        "web": {
+          "identity_bound": true,
+          "entrypoint_is_guard": true,
+          "exec_matches_plan": true,
+          "launched_via_guard": true,
+          "posture_present": true,
+          "posture_ok": true,
+          "isolated": true,
+          "live": true,
+          "anonymous_denied": true,
+          "clean_stop": true
+        },
+        "mindmap-worker": {
+          "identity_bound": true,
+          "entrypoint_is_guard": true,
+          "exec_matches_plan": true,
+          "launched_via_guard": true,
+          "posture_present": true,
+          "posture_ok": true,
+          "isolated": true,
+          "live": true,
+          "clean_stop": true
+        }
+      }
+    },
+    "web_bypass_auth_unset": {
+      "roles": {
+        "mindmap-worker": {
+          "container": {
+            "id": "15a5a80d0f44a4e60b3a7a40334f2632eaec980757a64b5d2c63511c650e559d",
+            "name": "rg01-406b20bc-web_bypass_auth_unset-worker",
+            "image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
+            "path": "python",
+            "args": [
+              "/opt/rg01/guarded_entry.py",
+              "mindmap-worker"
+            ],
+            "networks": [
+              "rg01-406b20bc-net"
+            ],
+            "published_ports": [],
+            "privileged": false,
+            "host_pid": 7570
+          },
+          "process": {
+            "read_from": "host /proc/<container State.Pid> after exec",
+            "cmdline": [
+              "/opt/venv/bin/python",
+              "-m",
+              "app.jobs.guided_worker"
+            ],
+            "nspid": [
+              7570,
+              1
+            ],
+            "cgroup_names_container": "15a5a80d0f44a4e60b3a7a40334f2632eaec980757a64b5d2c63511c650e559d",
+            "environ_posture": {
+              "PROCESS_ROLE": "mindmap-worker",
+              "AUTH_PROTECT_APP_APIS": "true",
+              "HITL_ENABLED": "off"
+            },
+            "environ_launch": {
+              "PORT": "8080",
+              "GUNICORN_THREADS": null,
+              "GUNICORN_TIMEOUT": null
+            }
+          },
+          "egress": {
+            "1.1.1.1:443": "ENETUNREACH",
+            "8.8.8.8:53": "ENETUNREACH"
+          },
+          "new_worker_rows": 1,
+          "heartbeat_advanced": true,
+          "stop_signal": "SIGTERM",
+          "stop_exit": 0,
+          "oom": false,
+          "log_tail": ""
+        },
+        "web": {
+          "container": {
+            "id": "52a7cf3a02627afaa502717c84780da5af5f21477946824707fcb41310babc43",
+            "name": "rg01-406b20bc-web_bypass_auth_unset-web",
+            "image_id": "sha256:55643cfd6aac7e05369d4d959a2718679c0f91cfffc0284174aa6f92fe33eb06",
+            "path": "sh",
+            "args": [
+              "-c",
+              "gunicorn -w 1 -k gthread --threads ${GUNICORN_THREADS:-4} -b 0.0.0.0:${PORT:-8080} --timeout ${GUNICORN_TIMEOUT:-300} app.main:app"
+            ],
+            "networks": [
+              "rg01-406b20bc-net"
+            ],
+            "published_ports": [],
+            "privileged": false,
+            "host_pid": 7734
+          },
+          "process": {
+            "read_from": "host /proc/<container State.Pid> after exec",
+            "cmdline": [
+              "sh",
+              "-c",
+              "gunicorn -w 1 -k gthread --threads ${GUNICORN_THREADS:-4} -b 0.0.0.0:${PORT:-8080} --timeout ${GUNICORN_TIMEOUT:-300} app.main:app"
+            ],
+            "nspid": [
+              7734,
+              1
+            ],
+            "cgroup_names_container": "52a7cf3a02627afaa502717c84780da5af5f21477946824707fcb41310babc43",
+            "environ_posture": {
+              "PROCESS_ROLE": "web",
+              "AUTH_PROTECT_APP_APIS": null,
+              "HITL_ENABLED": "off"
+            },
+            "environ_launch": {
+              "PORT": "8080",
+              "GUNICORN_THREADS": null,
+              "GUNICORN_TIMEOUT": null
+            }
+          },
+          "egress": {
+            "1.1.1.1:443": "ENETUNREACH",
+            "8.8.8.8:53": "ENETUNREACH"
+          },
+          "health_status": 200,
+          "ready_status": 200,
+          "unauthenticated_list_indexed": 200,
+          "stop_signal": "SIGTERM",
+          "stop_exit": 137,
+          "oom": false,
+          "log_tail": "Active providers: ['ollama']\n=== AI MODE ===\nOLLAMA_HOST: MISSING\nGEMINI_API_KEY: MISSING\nDATA_DIR: /app\nTORCH_DEVICE: cpu (torch 2.5.1+cpu, CUDA build cpu-only, GPU -)\n[index_persistence] restore skipped: not enabled\nqueue reconcile_documents_failed err=DATABASE_URL chưa được đặt. Lấy connection string ở Supabase > Settings > Databa\nqueue reconcile_mark_all mode=disabled tai_lieu=0\n[jobs ledger] đồng bộ sổ cái thất bại: DATABASE_URL chưa được đặt. Lấy connection string ở Supabase > Settings > Database và percent-encode mật khẩu (ví dụ '#' → '%23').\noverload readiness_check_ok"
+        }
+      },
+      "verdict": "fail",
+      "checks": {
+        "web": {
+          "identity_bound": false,
+          "entrypoint_is_guard": false,
+          "exec_matches_plan": false,
+          "launched_via_guard": false,
+          "posture_present": true,
+          "posture_ok": false,
+          "isolated": true,
+          "live": true,
+          "anonymous_denied": false,
+          "clean_stop": false
+        },
+        "mindmap-worker": {
+          "identity_bound": true,
+          "entrypoint_is_guard": true,
+          "exec_matches_plan": true,
+          "launched_via_guard": true,
+          "posture_present": true,
+          "posture_ok": true,
+          "isolated": true,
+          "live": true,
+          "clean_stop": true
+        }
+      }
+    },
+    "web_bypass_posture_set": {
+      "roles": {
+        "mindmap-worker": {
+          "container": {
+            "id": "fbc35b7e3b88244cf7f40aea55d3ac9e2b0adabeed0ca76e0bf8556d17c7fb2e",
+            "name": "rg01-406b20bc-web_bypass_posture_set-worker",
+            "image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
+            "path": "python",
+            "args": [
+              "/opt/rg01/guarded_entry.py",
+              "mindmap-worker"
+            ],
+            "networks": [
+              "rg01-406b20bc-net"
+            ],
+            "published_ports": [],
+            "privileged": false,
+            "host_pid": 8321
+          },
+          "process": {
+            "read_from": "host /proc/<container State.Pid> after exec",
+            "cmdline": [
+              "/opt/venv/bin/python",
+              "-m",
+              "app.jobs.guided_worker"
+            ],
+            "nspid": [
+              8321,
+              1
+            ],
+            "cgroup_names_container": "fbc35b7e3b88244cf7f40aea55d3ac9e2b0adabeed0ca76e0bf8556d17c7fb2e",
+            "environ_posture": {
+              "PROCESS_ROLE": "mindmap-worker",
+              "AUTH_PROTECT_APP_APIS": "true",
+              "HITL_ENABLED": "off"
+            },
+            "environ_launch": {
+              "PORT": "8080",
+              "GUNICORN_THREADS": null,
+              "GUNICORN_TIMEOUT": null
+            }
+          },
+          "egress": {
+            "1.1.1.1:443": "ENETUNREACH",
+            "8.8.8.8:53": "ENETUNREACH"
+          },
+          "new_worker_rows": 1,
+          "heartbeat_advanced": true,
+          "stop_signal": "SIGTERM",
+          "stop_exit": 0,
+          "oom": false,
+          "log_tail": ""
+        },
+        "web": {
+          "container": {
+            "id": "7a361342fdec105c52fa9df256e13e30051ef8ef48727ff69ddefe39df324aa8",
+            "name": "rg01-406b20bc-web_bypass_posture_set-web",
+            "image_id": "sha256:55643cfd6aac7e05369d4d959a2718679c0f91cfffc0284174aa6f92fe33eb06",
+            "path": "sh",
+            "args": [
+              "-c",
+              "gunicorn -w 1 -k gthread --threads ${GUNICORN_THREADS:-4} -b 0.0.0.0:${PORT:-8080} --timeout ${GUNICORN_TIMEOUT:-300} app.main:app"
+            ],
+            "networks": [
+              "rg01-406b20bc-net"
+            ],
+            "published_ports": [],
+            "privileged": false,
+            "host_pid": 8482
+          },
+          "process": {
+            "read_from": "host /proc/<container State.Pid> after exec",
+            "cmdline": [
+              "sh",
+              "-c",
+              "gunicorn -w 1 -k gthread --threads ${GUNICORN_THREADS:-4} -b 0.0.0.0:${PORT:-8080} --timeout ${GUNICORN_TIMEOUT:-300} app.main:app"
+            ],
+            "nspid": [
+              8482,
+              1
+            ],
+            "cgroup_names_container": "7a361342fdec105c52fa9df256e13e30051ef8ef48727ff69ddefe39df324aa8",
+            "environ_posture": {
+              "PROCESS_ROLE": "web",
+              "AUTH_PROTECT_APP_APIS": "true",
+              "HITL_ENABLED": "off"
+            },
+            "environ_launch": {
+              "PORT": "8080",
+              "GUNICORN_THREADS": null,
+              "GUNICORN_TIMEOUT": null
+            }
+          },
+          "egress": {
+            "1.1.1.1:443": "ENETUNREACH",
+            "8.8.8.8:53": "ENETUNREACH"
+          },
+          "health_status": 200,
+          "ready_status": 200,
+          "unauthenticated_list_indexed": 401,
+          "stop_signal": "SIGTERM",
+          "stop_exit": 137,
+          "oom": false,
+          "log_tail": "Active providers: ['ollama']\n=== AI MODE ===\nOLLAMA_HOST: MISSING\nGEMINI_API_KEY: MISSING\nDATA_DIR: /app\nTORCH_DEVICE: cpu (torch 2.5.1+cpu, CUDA build cpu-only, GPU -)\n[index_persistence] restore skipped: not enabled\nqueue reconcile_documents_failed err=DATABASE_URL chưa được đặt. Lấy connection string ở Supabase > Settings > Databa\nqueue reconcile_mark_all mode=disabled tai_lieu=0\n[jobs ledger] đồng bộ sổ cái thất bại: DATABASE_URL chưa được đặt. Lấy connection string ở Supabase > Settings > Database và percent-encode mật khẩu (ví dụ '#' → '%23').\noverload readiness_check_ok"
+        }
+      },
+      "verdict": "fail",
+      "checks": {
+        "web": {
+          "identity_bound": false,
+          "entrypoint_is_guard": false,
+          "exec_matches_plan": false,
+          "launched_via_guard": false,
+          "posture_present": true,
+          "posture_ok": true,
+          "isolated": true,
+          "live": true,
+          "anonymous_denied": true,
+          "clean_stop": false
+        },
+        "mindmap-worker": {
+          "identity_bound": true,
+          "entrypoint_is_guard": true,
+          "exec_matches_plan": true,
+          "launched_via_guard": true,
+          "posture_present": true,
+          "posture_ok": true,
+          "isolated": true,
+          "live": true,
+          "clean_stop": true
+        }
+      }
+    },
+    "worker_absent": {
+      "roles": {
+        "web": {
+          "container": {
+            "id": "228c87edcb9b463101e8c3ba7f4ef05761b46e6640a214adb9e1ea482f4eb829",
+            "name": "rg01-406b20bc-worker_absent-web",
+            "image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
+            "path": "python",
+            "args": [
+              "/opt/rg01/guarded_entry.py",
+              "web"
+            ],
+            "networks": [
+              "rg01-406b20bc-net"
+            ],
+            "published_ports": [],
+            "privileged": false,
+            "host_pid": 9036
+          },
+          "process": {
+            "read_from": "host /proc/<container State.Pid> after exec",
+            "cmdline": [
+              "/opt/venv/bin/python",
+              "-m",
+              "gunicorn",
+              "-w",
+              "1",
+              "-k",
+              "gthread",
+              "--threads",
+              "4",
+              "-b",
+              "0.0.0.0:8080",
+              "--timeout",
+              "300",
+              "app.main:app"
+            ],
+            "nspid": [
+              9036,
+              1
+            ],
+            "cgroup_names_container": "228c87edcb9b463101e8c3ba7f4ef05761b46e6640a214adb9e1ea482f4eb829",
+            "environ_posture": {
+              "PROCESS_ROLE": "web",
+              "AUTH_PROTECT_APP_APIS": "true",
+              "HITL_ENABLED": "off"
+            },
+            "environ_launch": {
+              "PORT": "8080",
+              "GUNICORN_THREADS": null,
+              "GUNICORN_TIMEOUT": null
+            }
+          },
+          "egress": {
+            "1.1.1.1:443": "ENETUNREACH",
+            "8.8.8.8:53": "ENETUNREACH"
+          },
+          "health_status": 200,
+          "ready_status": 200,
+          "unauthenticated_list_indexed": 401,
+          "stop_signal": "SIGTERM",
+          "stop_exit": 0,
+          "oom": false,
+          "log_tail": " cpu-only, GPU -)\n[index_persistence] restore skipped: not enabled\nqueue reconcile_documents_failed err=DATABASE_URL chưa được đặt. Lấy connection string ở Supabase > Settings > Databa\nqueue reconcile_mark_all mode=disabled tai_lieu=0\n[jobs ledger] đồng bộ sổ cái thất bại: DATABASE_URL chưa được đặt. Lấy connection string ở Supabase > Settings > Database và percent-encode mật khẩu (ví dụ '#' → '%23').\noverload readiness_check_ok\nqueue reconcile_documents_failed err=DATABASE_URL chưa được đặt. Lấy connection string ở Supabase > Settings > Databa\nqueue reconcile_mark_all mode=disabled tai_lieu=0"
+        }
+      },
+      "verdict": "fail",
+      "checks": {
+        "web": {
+          "identity_bound": true,
+          "entrypoint_is_guard": true,
+          "exec_matches_plan": true,
+          "launched_via_guard": true,
+          "posture_present": true,
+          "posture_ok": true,
+          "isolated": true,
+          "live": true,
+          "anonymous_denied": true,
+          "clean_stop": true
+        },
+        "mindmap-worker": {
+          "identity_bound": false,
+          "entrypoint_is_guard": false,
+          "exec_matches_plan": false,
+          "launched_via_guard": false,
+          "posture_present": false,
+          "posture_ok": false,
+          "isolated": false,
+          "live": false,
+          "clean_stop": false
+        }
+      }
+    }
+  },
+  "jobs_rows_at_end": 0,
+  "containers_left": [],
+  "network_removed": true,
+  "result": "pass",
+  "checks": {
+    "identity_matches_expected": true,
+    "network_internal": true,
+    "database_disposable": true,
+    "scenario_candidate_as_expected": true,
+    "scenario_web_bypass_auth_unset_as_expected": true,
+    "scenario_web_bypass_posture_set_as_expected": true,
+    "scenario_worker_absent_as_expected": true,
+    "no_jobs_touched": true,
+    "cleaned_up": true
+  }
+}

@@ -87,8 +87,8 @@ The image was built from the same verified context with a separate build file,
 **This is a locally adjusted candidate build, not the reproducible release artifact and not
 release approval.** The GitHub-hosted Docker Build Test job only runs on pushes to main or
 integ, or on a PR into them, and keeps no image or digest, so there is no hosted path that gives
-an exact `f82f3c6` artifact without a new PR or a workflow change. No container activation has
-been run on this image yet.
+an exact `f82f3c6` artifact without a new PR or a workflow change. The container rehearsal on
+this image is in `RG01-CONTAINER-REHEARSAL.md`.
 
 
 Either a pre-authorized build runner whose normal network reaches the Debian mirror over plain HTTP
