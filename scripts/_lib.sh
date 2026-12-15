@@ -227,6 +227,28 @@ reset_release_image_env() {
   [ -z "$(env_value MEMVID_BACKEND_IMAGE)" ] \
     || die "MEMVID_BACKEND_IMAGE must not be set in $ENV_FILE; deploy.sh and rollback.sh choose the image"
 }
+# PD-013: before a success ledger line on the release-image lane, observe what is
+# actually running: both long-running roles must be running the pulled image
+# (same image id), not merely have had it pulled and label-checked. Identity only;
+# this is not a readiness or pre-traffic check.
+RELEASE_ROLE_CONTAINERS="memvid_backend memvid_mindmap_worker"
+verify_running_image() { # verify_running_image <release-image-ref>
+  local ref="$1" want got c
+  want="$(docker image inspect --format '{{.Id}}' "$ref" 2>/dev/null)" || want=""
+  [[ "$want" =~ ^sha256:[0-9a-f]{64}$ ]] || die "could not read the image id of $ref; not recording success"
+  for c in $RELEASE_ROLE_CONTAINERS; do
+    got="$(docker inspect --format '{{.Image}} {{.State.Running}}' "$c" 2>/dev/null)" || got=""
+    [ "$got" = "$want true" ] \
+      || die "$c is not running $ref (expected '$want true', observed '${got:-no container}'); not recording success"
+  done
+  log "observed both roles running $ref ($want)"
+}
+# The newest successful ledger line as "<sha> <image-or-empty>" (empty output: none).
+ledger_latest() {
+  awk '$3 == "deploy" || $3 == "rollback" || $3 == "break-glass" {
+    img = ""; for (i = 4; i <= NF; i++) if ($i ~ /^image=/) img = substr($i, 7); line = $2 " " img
+  } END { print line }' "$1" 2>/dev/null
+}
 ledger_image() {
   awk -v sha="$2" '$2 == sha && ($3 == "deploy" || $3 == "rollback" || $3 == "break-glass") {
     img = ""; for (i = 4; i <= NF; i++) if ($i ~ /^image=/) img = substr($i, 7); last = img

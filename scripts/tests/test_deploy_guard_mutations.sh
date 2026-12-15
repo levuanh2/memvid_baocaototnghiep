@@ -12,6 +12,8 @@ run_mutation() { # run_mutation <name> <expression> <replacement> [file under sc
   mkdir -p "$copy"
   cp -R "$ROOT/scripts" "$copy/scripts"
   cp "$ROOT/docker-compose.prod.yml" "$copy/docker-compose.prod.yml"
+  mkdir -p "$copy/.github"
+  cp -R "$ROOT/.github/workflows" "$copy/.github/workflows"
   python3 -c 'from pathlib import Path
 import sys
 p=Path(sys.argv[1])
@@ -80,6 +82,30 @@ run_mutation image-rollback-ignored 'RELEASE_IMAGE="$(ledger_image "$LEDGER_FILE
 run_mutation image-env-reset '  unset MEMVID_BACKEND_IMAGE' '  :' _lib.sh
 run_mutation image-env-file 'die "MEMVID_BACKEND_IMAGE must not be set in' 'echo "MEMVID_BACKEND_IMAGE must not be set in' _lib.sh
 run_mutation image-wrapper-check '  printf '"'"'invalid release image reference\n'"'"' >&2; exit 1' '  :' deploy_remote.sh
+# PD-012/013/014 (Personal Dot review of #338).
+run_mutation image-running-check '[ -z "$RELEASE_IMAGE" ] || verify_running_image "$RELEASE_IMAGE"
+if [ "$BREAK_GLASS" = "1" ]; then' 'if [ "$BREAK_GLASS" = "1" ]; then'
+run_mutation image-worker-observed 'RELEASE_ROLE_CONTAINERS="memvid_backend memvid_mindmap_worker"' 'RELEASE_ROLE_CONTAINERS="memvid_backend"' _lib.sh
+run_mutation image-running-state '[ "$got" = "$want true" ]' '[ "${got%% *}" = "$want" ]' _lib.sh
+run_mutation image-rollback-running '    [ -z "$RELEASE_IMAGE" ] || verify_running_image "$RELEASE_IMAGE"' '    :' rollback.sh
+run_mutation image-preflight-digest '  use_release_image "$LATEST_IMAGE" "$LATEST_SHA"' '  :' rollback.sh
+run_mutation image-target-before-db '  use_release_image "$RELEASE_IMAGE" "$SHA"
+  use_release_image "$LATEST_IMAGE"' '  use_release_image "$LATEST_IMAGE"' rollback.sh
+run_mutation image-lane-no-fallback '    || die "rollback refused: this host runs release images and no release image' '    || log "rollback refused: this host runs release images and no release image' rollback.sh
+run_mutation image-lane-head-check '[ "$HEAD_SHA" = "$LATEST_SHA" ]' 'true' rollback.sh
+run_mutation gate-workflow-path '[ "${RUN_WORKFLOW_PATH:-}" = .github/workflows/ci.yml ] || reject workflow_path_mismatch' ':' ../.github/workflows/deploy.yml
+run_mutation gate-head-repo '[ "${RUN_HEAD_REPO:-}" = "$EXPECTED_REPO" ] || reject head_repository_mismatch' ':' ../.github/workflows/deploy.yml
+run_mutation gate-current-main '  if [ "$remote_main_sha" != "$RUN_SHA" ]; then' '  if false; then' ../.github/workflows/deploy.yml
+run_mutation gate-no-permissions '    permissions: {}' '    permissions:
+      contents: read' ../.github/workflows/deploy.yml
+run_mutation image-job-gated "    if: needs.release-gate.outputs.decision == 'deploy'" '    if: always()' ../.github/workflows/deploy.yml
+run_mutation token-in-build '        env:
+          RUN_SHA: ${{ needs.release-gate.outputs.sha }}
+          REPO_URL:' '        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_SHA: ${{ needs.release-gate.outputs.sha }}
+          REPO_URL:' ../.github/workflows/deploy.yml
+run_mutation deploy-needs-gate "      needs.release-gate.result != 'failure' &&" '' ../.github/workflows/deploy.yml
 
 
 # Frontend ordering (V9.6, D17): each guard in deploy_frontend.sh must be able to fail its harness.

@@ -207,6 +207,7 @@ if ! "$SCRIPT_DIR/health.sh"; then
   die "backend failed its health check — deploy did NOT complete successfully"
 fi
 
+[ -z "$RELEASE_IMAGE" ] || verify_running_image "$RELEASE_IMAGE"
 if [ "$BREAK_GLASS" = "1" ]; then
   ledger_record "$LEDGER_FILE" "$APP_BUILD_SHA" break-glass "$RELEASE_IMAGE"
   BREAK_GLASS=0 # recorded as a success; the EXIT trap must not add a failure line
