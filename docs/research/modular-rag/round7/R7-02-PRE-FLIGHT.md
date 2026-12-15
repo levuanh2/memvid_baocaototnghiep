@@ -65,6 +65,15 @@
 - **Task B/C:** R7-01 đã có [source-first fixture song song](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#issuecomment-7688085736) và [audit corpus hiện hữu](https://github.com/levuanh2/memvid_baocaototnghiep/blob/900b4a998ccdad4a7a496cd9d4ef29e70496162e/BE/evaluation/scripts/audit_corpus_v2.py). Chỉ nhận phần còn thiếu khi Dot Business bàn giao rõ. Đề xuất kiểm schema/validator import bằng synthetic IDs và sidecars: pre-lock không chứa AI/peer, raw khóa trước reveal/adjudication, split tách; reject provenance/scope/offset/overlap không hợp lệ. Không đổi tooling đang có hoặc dùng packet thật.
 - **Điểm tiếp tục:** Dot Business chốt ranh giới A và phần có thể bàn giao ở B/C; Dot Anh xác nhận manifest/metric contract; Personal Dot review đúng head #328. Sau đó bắt đầu PR code riêng `codex/dot-le-le/`, chỉ synthetic. Không chạy benchmark từ hồ sơ này.
 
+## Bàn giao B/D retrieval-only · 2026-12-15 ICT
+
+**PENDING E1/E5/E6/E7 cho riêng B/D.** Lần kiểm này: [integration `3d8e1b7ea7d2422350ac218ca1142865387badd6`](https://github.com/levuanh2/memvid_baocaototnghiep/commit/3d8e1b7ea7d2422350ac218ca1142865387badd6) chưa chứa [#327 `b8dde12ddf4495697b2fd51e4e1fad54081ed702`](https://github.com/levuanh2/memvid_baocaototnghiep/pull/327) (Ready, chưa merge); [#329 `66a1325a3e51efc8988a43bfbfe1ed5357e902af`](https://github.com/levuanh2/memvid_baocaototnghiep/pull/329) vẫn Draft. Đây là mốc đối chiếu, không phải run lock. [#332](https://github.com/levuanh2/memvid_baocaototnghiep/pull/332) và [#331](https://github.com/levuanh2/memvid_baocaototnghiep/pull/331) đã qua review trong phạm vi metadata và bộ ca giả; không chứng minh harness B/D hoặc nhãn thật.
+
+- **Vướng ở đường thực thi và xuất báo cáo.** [Runner trên Draft #329](https://github.com/levuanh2/memvid_baocaototnghiep/blob/66a1325a3e51efc8988a43bfbfe1ed5357e902af/BE/evaluation/runner.py#L212-L236) ghi cả retrieval lẫn QA; [exporter chính thức trên cùng Draft](https://github.com/levuanh2/memvid_baocaototnghiep/blob/66a1325a3e51efc8988a43bfbfe1ed5357e902af/BE/evaluation/aggregate.py#L20-L63) chỉ nhận SUCCESS đủ hàng và hai tập query ID duy nhất, trùng nhau. Hai đường này chưa chứng minh được một lượt B/D không sinh câu trả lời. Không đệm QA giả cho đủ schema, không gọi generator để làm vừa exporter, không hạ kiểm tra của whole-system. Đây là kết luận về đường đã đọc, không phải khẳng định repo không có harness khác.
+- **Claude:** chỉ ra entrypoint và cấu hình B/D trên exact SHA, kèm receipt synthetic/data-free được review: B và D dùng cùng cặp ID, scope/index/qrels mapping, K và budget; D hierarchy miss có mặt trong mẫu số, không rơi sang B; policy bắt buộc vẫn chạy; không gọi generator/verifier sinh văn bản, không dò provider sinh văn bản. Có ca dương và ca âm bắt chạy nhầm đường; timeout/lỗi tách khỏi miss.
+- **Dot Anh:** chỉ ra đường xuất retrieval-only và schema theo track trên cùng SHA, kèm bằng chứng synthetic từ manifest đến kết quả: nhận retrieval-only hợp lệ không QA; từ chối thiếu/lặp ID, sai cặp, metric version thiếu/sai hoặc trạng thái không hoàn tất. QA thiếu ở whole-system vẫn phải bị loại. Digest `sources` của #329 là các bytes exporter đã đọc (có thể gồm run bị loại), không phải danh sách run được nhận hay bằng chứng freeze.
+- **Dot Business + custodian + Personal Dot:** khóa phạm vi và ordered-pair digest độc lập; xác nhận các receipt cùng SHA, metric COR-03 đúng version, links export/permissions và nghiệm thu theo track trước khi xét mở gate. E2/E3 và E4 vẫn cần chứng từ riêng. Không chạy benchmark từ bàn giao này.
+
 ## Mẫu manifest trống (YAML · worksheet, không phải input trực tiếp của runner)
 
 `null` = chưa điền/chưa xác nhận. Paths bên dưới là **quy ước dự kiến**, không phải artifact đã tạo. Chuyển sang schema runner/plan theo exact SHA và ghi digest của bytes đã ký, không tự suy từ output cần xác minh.
@@ -114,11 +123,13 @@ policy:
   scope_auth_mandatory_safety_hitl_quota_sha256: null
   optional_verification_and_publication_sha256: null
   retrieval_only_fallback_disabled_proof: null
+  retrieval_only_entrypoint_and_no_generation_receipt: null
   actual_route_fallback_and_target_parity_contract: null
 metrics:
   retrieval_metric_version_and_cor03_exact_sha_evidence: null
   cutoff_rank_ties_empty_gold_and_denominator: null
   promotion_and_export_integrity_evidence: null
+  retrieval_only_export_schema_and_pair_validation_receipt: null
   paired_cluster_ci_effect_guardrails_and_missing_policy: null
 runtime:
   seeds_run_order_repetitions_and_concurrency: null
@@ -138,6 +149,6 @@ artifacts:
   expected_files_hashes_and_terminal_status: null
 ```
 
-Mỗi run cần manifest, run status/reason/counts, retrieval/QA/timing và per-query/error evidence theo ACL; official aggregates chỉ khi **SUCCESS** hợp lệ, đủ records, đúng lock và version. Không promote PARTIAL/INVALID/FAILED/NOT_RUN, không dùng legacy replay làm kết quả mới. Gói này chỉ đề nghị Personal Dot review tài liệu trên exact head.
+Mỗi run cần manifest, run status/reason/counts, retrieval/timing và per-query/error evidence theo ACL; QA bắt buộc cho whole-system, không áp dụng cho B/D retrieval-only; official aggregates chỉ khi **SUCCESS** hợp lệ, đủ records, đúng lock và version. Không promote PARTIAL/INVALID/FAILED/NOT_RUN, không dùng legacy replay làm kết quả mới. Gói này chỉ đề nghị Personal Dot review tài liệu trên exact head.
 
 **BENCHMARK NOT RUN. Production NO-GO.**
