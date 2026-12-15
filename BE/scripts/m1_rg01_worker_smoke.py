@@ -18,7 +18,8 @@ What it does, in a fresh work directory, as a non-root user:
 
 The child environment is built from scratch (no inherited secrets, no DATABASE_URL); only
 JOBS_DATABASE_URL points at the throwaway database. Run it inside a network namespace with
-only loopback up to show no egress; the report records an outbound connect attempt.
+only loopback up. Isolation is attested before any database or child starts (only `lo`,
+every outbound connect ENETUNREACH); without it the script stops. Any unmet check exits 1.
 
     python m1_rg01_worker_smoke.py --repo CLONE --app-ref REF --wrapper-ref REF \
         --expect-app-commit SHA --expect-app-tree SHA --workdir NEW_DIR --out REPORT.json
@@ -26,6 +27,7 @@ only loopback up to show no egress; the report records an outbound connect attem
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import json
 import os
@@ -41,15 +43,16 @@ DB = "m1_rg01_worker_test"
 WRAPPER_DIR = "docs/release/m1/fixtures/rg01"
 WRAPPER_FILES = ("guarded_entry.py", "posture.py")
 GOOD = {"PROCESS_ROLE": "mindmap-worker", "AUTH_PROTECT_APP_APIS": "true", "HITL_ENABLED": "off"}
-INVALID = [  # (label, role argument, posture changes) - each must refuse before the worker
-    ("auth unset", "mindmap-worker", {"AUTH_PROTECT_APP_APIS": None}),
-    ("auth false", "mindmap-worker", {"AUTH_PROTECT_APP_APIS": "false"}),
-    ("hitl unset", "mindmap-worker", {"HITL_ENABLED": None}),
-    ("hitl on", "mindmap-worker", {"HITL_ENABLED": "on"}),
-    ("role unset", "mindmap-worker", {"PROCESS_ROLE": None}),
-    ("role web", "mindmap-worker", {"PROCESS_ROLE": "web"}),
-    ("argv web for worker env", "web", {}),
+INVALID = [  # (label, role argument, posture changes, expected refusal) - refuse before the worker
+    ("auth unset", "mindmap-worker", {"AUTH_PROTECT_APP_APIS": None}, "AUTH_NOT_EXPLICITLY_ON"),
+    ("auth false", "mindmap-worker", {"AUTH_PROTECT_APP_APIS": "false"}, "AUTH_NOT_EXPLICITLY_ON"),
+    ("hitl unset", "mindmap-worker", {"HITL_ENABLED": None}, "HITL_NOT_EXPLICITLY_OFF"),
+    ("hitl on", "mindmap-worker", {"HITL_ENABLED": "on"}, "HITL_NOT_EXPLICITLY_OFF"),
+    ("role unset", "mindmap-worker", {"PROCESS_ROLE": None}, "ROLE_UNVERIFIED"),
+    ("role web", "mindmap-worker", {"PROCESS_ROLE": "web"}, "ROLE_UNVERIFIED"),
+    ("argv web for worker env", "web", {}, "ROLE_UNVERIFIED"),
 ]
+EGRESS_TARGETS = (("1.1.1.1", 443), ("8.8.8.8", 53))
 
 
 def run(cmd, **kw):
@@ -70,19 +73,56 @@ def pg_bin() -> Path:
     return sorted(Path("/usr/lib/postgresql").glob("*/bin/initdb"))[-1].parent
 
 
-def egress_probe() -> dict:
-    out = {}
-    for host, port in (("1.1.1.1", 443), ("8.8.8.8", 53)):
+def attest_isolation() -> dict:
+    """Taken before any database or child starts. Only `lo` may exist, and every outbound
+    connect must fail with ENETUNREACH; a timeout, refusal or success is not isolation."""
+    probes = {}
+    for host, port in EGRESS_TARGETS:
         s = socket.socket()
         s.settimeout(3)
         try:
             s.connect((host, port))
-            out[f"{host}:{port}"] = "connected"
+            probes[f"{host}:{port}"] = "connected"
         except OSError as exc:
-            out[f"{host}:{port}"] = f"refused ({type(exc).__name__}: {exc.strerror or exc})"
+            probes[f"{host}:{port}"] = errno.errorcode.get(exc.errno, type(exc).__name__)
         finally:
             s.close()
-    return out
+    # /proc/self/net follows this process's network namespace; /sys/class/net may not.
+    lines = Path("/proc/self/net/dev").read_text().splitlines()[2:]
+    interfaces = sorted(line.split(":", 1)[0].strip() for line in lines if ":" in line)
+    isolated = interfaces == ["lo"] and all(v == "ENETUNREACH" for v in probes.values())
+    return {"attested_before_start": True, "interfaces": interfaces, "egress_probe": probes,
+            "isolated": isolated}
+
+
+def evaluate(report: dict) -> tuple[str, dict]:
+    """Pure verdict over a report: every predicate must hold, or the result is fail."""
+    iso = report.get("isolation") or {}
+    pos = report.get("positive") or {}
+    inv = report.get("invalid_posture") or []
+    probes = iso.get("egress_probe") or {}
+    expected = {label: code for label, _role, _changes, code in INVALID}
+    seen = [c.get("case") for c in inv]
+    checks = {
+        "isolation_attested_before_start": iso.get("attested_before_start") is True
+        and iso.get("interfaces") == ["lo"]
+        and sorted(probes) == sorted(f"{h}:{p}" for h, p in EGRESS_TARGETS)
+        and all(v == "ENETUNREACH" for v in probes.values()),
+        "loopback_only_db": iso.get("listen_addresses") == "127.0.0.1"
+        and iso.get("hosted_or_production_db") is False,
+        "invalid_posture_refused_with_expected_reason": sorted(seen) == sorted(expected) and all(
+            c.get("exit") == 2 and c.get("stderr") == expected.get(c.get("case"))
+            and c.get("heartbeats_after") == 0 and c.get("jobs_after") == 0 for c in inv),
+        "exec_into_worker": pos.get("same_pid_exec") is True,
+        "heartbeat_written_and_advancing": pos.get("worker_rows") == 1
+        and pos.get("heartbeat_advanced") is True and pos.get("worker_id_prefix_ok") is True
+        and isinstance(pos.get("first_heartbeat_seconds"), (int, float)),
+        "clean_shutdown": pos.get("sigterm_exit") == 0
+        and pos.get("heartbeat_unchanged_after_exit") is True
+        and pos.get("db_connections_after_exit") == 0,
+        "no_jobs_touched": pos.get("jobs_rows") == 0,
+        "app_identity": (report.get("identity") or {}).get("app_worktree_clean") is True}
+    return ("pass" if all(checks.values()) else "fail"), checks
 
 
 class Pg:
@@ -138,6 +178,12 @@ def main() -> None:
                     "not_claimed": ["activation readiness", "rollback readiness", "restore readiness",
                                     "web role", "production or hosted database", "deployment wiring"]}
 
+    report["isolation"] = attest_isolation()
+    if not report["isolation"]["isolated"]:
+        report["result"], report["checks"] = evaluate(report)
+        Path(a.out).write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+        raise SystemExit("not isolated: nothing checked out or started")
+
     app_commit = git(a.repo, "rev-parse", f"{a.app_ref}^{{commit}}")
     app_tree = git(a.repo, "rev-parse", f"{app_commit}^{{tree}}")
     wrap_commit = git(a.repo, "rev-parse", f"{a.wrapper_ref}^{{commit}}")
@@ -163,7 +209,6 @@ def main() -> None:
                           "wrapper_commit": wrap_commit, "wrapper_files": files,
                           "smoke_script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                           "python": sys.version.split()[0]}
-    report["isolation"] = {"egress_probe": egress_probe()}
 
     pg = Pg(work)
     try:
@@ -188,7 +233,7 @@ def main() -> None:
         entry = [sys.executable, str(wrap / "guarded_entry.py")]
 
         invalid = []
-        for label, role, changes in INVALID:
+        for label, role, changes, _code in INVALID:
             p = subprocess.run(entry + [role], cwd=be, env=child_env(base, changes),
                                capture_output=True, text=True, timeout=30)
             invalid.append({"case": label, "exit": p.returncode, "stderr": p.stderr.strip()[-300:],
@@ -198,11 +243,13 @@ def main() -> None:
         t0 = time.time()
         proc = subprocess.Popen(entry + ["mindmap-worker"], cwd=be, env=base,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        first = None
+        first = first_at = None
         while time.time() - t0 < 60 and first is None and proc.poll() is None:
             b = pg.beats()
-            first = b[0] if b else None
-            time.sleep(0.5)
+            if b:
+                first, first_at = b[0], round(time.time() - t0, 1)  # taken when first seen
+            else:
+                time.sleep(0.5)
         cmdline = Path(f"/proc/{proc.pid}/cmdline").read_bytes().split(b"\0") if proc.poll() is None else []
         cmd = [c.decode() for c in cmdline if c]
         time.sleep(3.5)
@@ -220,7 +267,7 @@ def main() -> None:
         report["positive"] = {
             "same_pid_exec": cmd[1:3] == ["-m", "app.jobs.guided_worker"],
             "process_cmdline_after_exec": [Path(cmd[0]).name] + cmd[1:] if cmd else None,
-            "first_heartbeat_seconds": None if first is None else round(time.time() - t0, 1),
+            "first_heartbeat_seconds": first_at,  # upper bound, 0.5 s polling
             "worker_rows": len(second),
             "worker_id_prefix_ok": bool(second) and second[0][0].startswith("mindmap-worker:"),
             "heartbeat_advanced": bool(first and second and second[0][1] > first[1]),
@@ -234,23 +281,11 @@ def main() -> None:
         pg.stop()
         subprocess.run(["git", "-C", a.repo, "worktree", "remove", "--force", str(app)], capture_output=True)
 
-    pos, inv = report["positive"], report["invalid_posture"]
-    checks = {
-        "no_egress": all(v != "connected" for v in report["isolation"]["egress_probe"].values()),
-        "loopback_only": report["isolation"]["listen_addresses"] == "127.0.0.1",
-        "invalid_posture_refused_without_heartbeat": all(
-            c["exit"] == 2 and c["heartbeats_after"] == 0 and c["jobs_after"] == 0 for c in inv),
-        "exec_into_worker": pos["same_pid_exec"],
-        "heartbeat_written_and_advancing": pos["worker_rows"] == 1 and pos["heartbeat_advanced"]
-        and pos["worker_id_prefix_ok"],
-        "clean_shutdown": pos["sigterm_exit"] == 0 and pos["heartbeat_unchanged_after_exit"]
-        and pos["db_connections_after_exit"] == 0,
-        "no_jobs_touched": pos["jobs_rows"] == 0,
-        "app_identity": report["identity"]["app_worktree_clean"]}
-    report["checks"] = checks
-    report["result"] = "pass" if all(checks.values()) else "fail"
+    report["result"], report["checks"] = evaluate(report)
     Path(a.out).write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
-    print(json.dumps({"result": report["result"], "checks": checks}, indent=1))
+    print(json.dumps({"result": report["result"], "checks": report["checks"]}, indent=1))
+    if report["result"] != "pass":
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
