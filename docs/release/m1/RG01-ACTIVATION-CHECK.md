@@ -17,7 +17,7 @@ a fallback, and says nothing about production state, the production image or dep
 |---|---|
 | App | composed commit `f82f3c6c71636f187a1533d897cad5572028ac75`, tree `a1feacaf192bb14a40a63edafc633a48548e6e66` (see `RG11-ACCEPTANCE-337-334.md`); clean detached worktree |
 | Wrapper | commit `747f81bb9938a4a43b67ae2e597221828e82ab29`; `guarded_entry.py` blob `795f5663`, `posture.py` blob `e3959130`, copied byte for byte and checked by `git hash-object` |
-| Check script | `BE/scripts/m1_rg01_activation_check.py`, sha256 `c4942118…a804da` |
+| Check script | `BE/scripts/m1_rg01_activation_check.py`, sha256 `42dd6e8e…27eefac` |
 | Expected identities | `evidence/rg01-activation-f82f3c6c-expected.json`, computed separately from git (commit, tree, wrapper blobs and their sha256) and from the two script files |
 | Harness reused | `BE/scripts/m1_rg01_worker_smoke.py`, sha256 `7fabe48b…93dc6c` (isolation attestation, identity binding, throwaway Postgres) |
 
@@ -45,8 +45,8 @@ tree stopped with exit 1 and left its work directory empty. To check a committed
         --expected evidence/rg01-activation-f82f3c6c-expected.json
 
 That gives `pass`. The same report with every identity field removed gives `fail` with all six
-fields listed. The earlier report from `8efb602` gives `fail` against this expected file,
-because it came from the earlier script (`c874e63f…`).
+fields listed. Earlier reports (from `8efb602` and `2408bc5b`) give `fail` against this
+expected file, because earlier scripts produced them.
 
 ## How posture evidence is taken
 
@@ -59,6 +59,22 @@ environment. One pure function, `evaluate_activation`, decides each scenario. Fo
 needs: posture evidence present, posture clean by both the wrapper and the mirror, launch through
 the wrapper, liveness, and exit 0 on SIGTERM. Web also needs an unauthenticated
 `/list-indexed` 401.
+
+## Launch observation (M1-PD-006)
+
+The verdict no longer takes the recorded launch summary at its word. For each role it
+recomputes the launch from what was observed:
+- the launch argv must be `python <wrapper_entry> ROLE`, where `wrapper_entry` is the path of
+  the wrapper copied from the expected blobs;
+- the exec image read from `/proc/PID/cmdline` must equal the wrapper's plan, rebuilt from the
+  role, the observed posture and the observed `PORT`, `GUNICORN_THREADS` and
+  `GUNICORN_TIMEOUT` (no plan when posture is bad, as the wrapper refuses);
+- the launched PID must equal the observed PID, and its parent must be the supervising harness.
+
+A missing, null, empty or mismatched observation fails `launched_via_guard`. So does a
+recorded summary (`via_guarded_entry`, `exec_matches_wrapper_plan`, `same_pid`) that disagrees
+with the recomputed facts, even when the summary says true. In the committed report, setting
+`exec_cmdline` to null for either role makes the candidate fail.
 
 ## Results (`evidence/rg01-activation-f82f3c6c.json`, result `pass`, exit 0)
 
@@ -74,8 +90,8 @@ database connection was left at the end. The report-level verdict passes only if
 the candidate passes and each negative fails on exactly its expected checks while web `/health`
 is still 200.
 
-`BE/tests/test_m1_rg01_activation_contract.py` feeds the pure functions 23 invented role records,
-28 invented reports (16 of them with a missing or wrong identity field) and 7 missing or
+`BE/tests/test_m1_rg01_activation_contract.py` feeds the pure functions 61 invented role records (34 of them launch
+observations, 17 for each role), 31 invented reports (16 of them with a missing or wrong identity field) and 7 missing or
 malformed expected-identity inputs that must fail, a report that names only a clean worktree,
 and six posture-mirror cases. In every failing role
 record, web `/health` stays 200. Examples: posture evidence missing or dropped, a posture key

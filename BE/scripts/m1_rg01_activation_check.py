@@ -89,7 +89,58 @@ def posture_issues(values: dict, role: str) -> list[str]:
     return issues
 
 
-def role_checks(role: str, rec: dict | None) -> dict:
+LAUNCH_ENV_KEYS = ("PORT", "GUNICORN_THREADS", "GUNICORN_TIMEOUT")
+
+
+def _pos(raw, default: str, limit: int) -> str | None:
+    raw = default if raw is None else raw
+    if not (isinstance(raw, str) and raw.isascii() and raw.isdigit() and 1 <= len(raw) <= 6):
+        return None
+    return str(int(raw)) if 1 <= int(raw) <= limit else None
+
+
+def planned_exec(role: str, python: str, launch_env: dict) -> list[str] | None:
+    """Mirror of the wrapper's plan_entry over values observed in the running process."""
+    if role == "mindmap-worker":
+        return [python, "-m", "app.jobs.guided_worker"]
+    if role == "web":
+        port = _pos(launch_env.get("PORT"), "8080", 65535)
+        threads = _pos(launch_env.get("GUNICORN_THREADS"), "4", 256)
+        timeout = _pos(launch_env.get("GUNICORN_TIMEOUT"), "300", 3600)
+        if None in (port, threads, timeout):
+            return None
+        return [python, "-m", "gunicorn", "-w", "1", "-k", "gthread", "--threads", threads,
+                "-b", "0.0.0.0:" + port, "--timeout", timeout, "app.main:app"]
+    return None
+
+
+def _strs(v) -> bool:
+    return isinstance(v, list) and bool(v) and all(isinstance(x, str) and x for x in v)
+
+
+def launch_observed(role: str, launch: dict, ev: dict, wrapper_entry) -> dict:
+    """M1-PD-006: recompute launch facts from the observed argv, exec image, PIDs and
+    environment; the recorded summary booleans must agree, and never stand in for them."""
+    argv, cmd = launch.get("argv"), launch.get("exec_cmdline")
+    legible = _strs(argv) and _strs(cmd)
+    launch_env = ev.get("environ_launch") if isinstance(ev, dict) else None
+    via = legible and isinstance(wrapper_entry, str) and Path(wrapper_entry).is_absolute() \
+        and Path(wrapper_entry).name == "guarded_entry.py" and argv == [argv[0], wrapper_entry, role]
+    values = ev.get("environ_posture") if isinstance(ev, dict) else None
+    plan = planned_exec(role, argv[0], launch_env) if legible and isinstance(launch_env, dict) \
+        and set(launch_env) == set(LAUNCH_ENV_KEYS) and isinstance(values, dict) \
+        and posture_issues(values, role) == [] else None  # the wrapper refuses bad posture
+    matches = legible and plan is not None and cmd == plan
+    pids = [launch.get(k) for k in ("launched_pid", "observed_pid", "observed_ppid", "supervisor_pid")]
+    pid_ok = all(isinstance(x, int) and not isinstance(x, bool) and x > 0 for x in pids) \
+        and pids[0] == pids[1] and pids[2] == pids[3] and pids[1] != pids[3]
+    consistent = launch.get("via_guarded_entry") is via and \
+        launch.get("exec_matches_wrapper_plan") is matches and launch.get("same_pid") is pid_ok
+    return {"legible": legible, "via": via, "matches": matches, "pid_ok": pid_ok,
+            "consistent": consistent}
+
+
+def role_checks(role: str, rec: dict | None, wrapper_entry=None) -> dict:
     """Pure per-role predicates. A missing record or missing posture evidence fails every
     posture check; liveness (web ``/health`` 200, worker heartbeat) is checked on its own and
     never stands in for posture. Web also needs an unauthenticated ``/list-indexed`` 401."""
@@ -100,9 +151,9 @@ def role_checks(role: str, rec: dict | None) -> dict:
         and ev.get("read_from") == "/proc/PID/environ after exec"
     recorded = (ev or {}).get("wrapper_assess_issues")
     posture_ok = present and recorded == [] and posture_issues(values, role) == []
-    launch = rec.get("launch") or {}
-    via_guard = present and launch.get("via_guarded_entry") is True \
-        and launch.get("exec_matches_wrapper_plan") is True and launch.get("same_pid") is True
+    launch = rec.get("launch") if isinstance(rec.get("launch"), dict) else {}
+    obs = launch_observed(role, launch, ev, wrapper_entry)
+    via_guard = present and all(obs.values())
     out = {"posture_present": present, "posture_ok": posture_ok, "launched_via_guard": via_guard}
     if role == "web":
         out["live"] = rec.get("health_status") == 200
@@ -113,10 +164,11 @@ def role_checks(role: str, rec: dict | None) -> dict:
     return out
 
 
-def evaluate_activation(record: dict) -> tuple[str, dict]:
-    """Activation passes only when every check holds for both roles."""
+def evaluate_activation(record: dict, wrapper_entry=None) -> tuple[str, dict]:
+    """Activation passes only when every check holds for both roles. ``wrapper_entry`` is the
+    path of the wrapper copied from the expected blobs; launches are tied to it."""
     roles = (record or {}).get("roles") or {}
-    checks = {role: role_checks(role, roles.get(role)) for role in ROLES}
+    checks = {role: role_checks(role, roles.get(role), wrapper_entry) for role in ROLES}
     ok = all(all(c.values()) for c in checks.values())
     return ("pass" if ok else "fail"), checks
 
@@ -160,13 +212,14 @@ def evaluate(report: dict, expected: dict | None) -> tuple[str, dict]:
     iso = report.get("isolation") or {}
     probes = iso.get("egress_probe") or {}
     scen = report.get("scenarios") or {}
+    entry = (report.get("identity") or {}).get("wrapper_entry")
     results = {}
     for name, (_web, _worker, _chg, want) in SCENARIOS.items():
         s = scen.get(name)
         if not isinstance(s, dict):
             results[name] = False
             continue
-        verdict, checks = evaluate_activation(s)
+        verdict, checks = evaluate_activation(s, entry)
         ok = verdict == want and s.get("verdict") == verdict
         if want == "fail":
             web = (s.get("roles") or {}).get("web") or {}
@@ -197,6 +250,14 @@ def read_proc(pid: int) -> tuple[dict, list[str]] | None:
         return None
     env = dict(e.split("=", 1) for e in raw.decode().split("\0") if "=" in e)
     return env, [c for c in cmd.decode().split("\0") if c]
+
+
+def read_ppid(pid: int) -> int | None:
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        return None
+    return int(stat.rsplit(")", 1)[1].split()[1])
 
 
 def http_status(url: str, timeout: float = 5) -> int | str:
@@ -232,20 +293,25 @@ def evidence(proc: subprocess.Popen, role: str, launched: list[str], plan, asses
     if got is None:
         return {"posture_evidence": None, "launch": {"argv": [Path(launched[0]).name] + launched[1:]}}
     env, cmd = got
-    values = {k: env[k] for k in POSTURE_KEYS if k in env}
-    values.update({k: None for k in POSTURE_KEYS if k not in env})
+    ppid = read_ppid(proc.pid)
+    values = {k: env.get(k) for k in POSTURE_KEYS}
+    launch_env = {k: env.get(k) for k in LAUNCH_ENV_KEYS}
     try:
         planned = list(plan(env, role, launched[0]))
     except ValueError as exc:
         planned = [f"refused: {exc}"]
     via = len(launched) == 3 and Path(launched[1]).name == "guarded_entry.py" and launched[2] == role
+    supervisor = os.getpid()
     return {
         "posture_evidence": {"read_from": "/proc/PID/environ after exec", "environ_posture": values,
+                             "environ_launch": launch_env,
                              "wrapper_assess_issues": list(assess(env, expected_role=role))},
         "launch": {"argv": [Path(launched[0]).name] + launched[1:],
                    "exec_cmdline": [Path(cmd[0]).name] + cmd[1:] if cmd else None,
+                   "launched_pid": proc.pid, "observed_pid": proc.pid, "observed_ppid": ppid,
+                   "supervisor_pid": supervisor,
                    "via_guarded_entry": via, "exec_matches_wrapper_plan": cmd == planned,
-                   "same_pid": True}}  # read from proc.pid, the PID the harness spawned
+                   "same_pid": ppid == supervisor and proc.pid != supervisor}}
 
 
 def stop(proc: subprocess.Popen) -> int | str:
@@ -311,7 +377,7 @@ def run_scenario(name, be, wrap, base, pg, plan, assess, logs: Path) -> dict:
         roles[role]["stderr_tail"] = log.read_text(errors="replace").strip()[-300:]
     out = {"web_start": web_mode, "worker_started": with_worker,
            "web_posture_changes": {k: v for k, v in web_changes.items()}, "roles": roles}
-    out["verdict"], out["checks"] = evaluate_activation(out)
+    out["verdict"], out["checks"] = evaluate_activation(out, str(wrap / "guarded_entry.py"))
     return out
 
 
@@ -389,6 +455,7 @@ def main() -> None:
             "app_commit": app_commit, "app_tree": app_tree,
             "app_worktree_clean": git(app, "status", "--porcelain", "--untracked-files=no") == "",
             "wrapper_commit": wrap_commit, "wrapper_files": files,
+            "wrapper_entry": str(wrap / "guarded_entry.py"),
             "check_script_sha256": hashlib.sha256(here.read_bytes()).hexdigest(),
             "harness_script_sha256": hashlib.sha256(
                 (here.parent / "m1_rg01_worker_smoke.py").read_bytes()).hexdigest(),

@@ -41,7 +41,8 @@
         "sha256": "5f77f547262db49d31da60692819d706e8719beb05ecf38851a02110b9c5788c"
       }
     },
-    "check_script_sha256": "c49421180d213e0652398b66fbf7f9ab16737eef17d23a220ca19767fca804da",
+    "wrapper_entry": "/home/claude/m1work/act-e/wrapper/guarded_entry.py",
+    "check_script_sha256": "42dd6e8e81523cf47b05582f96ba4aec09fb619d500a71b951b9a35af27eefac",
     "harness_script_sha256": "7fabe48b50a7cd36d71aff13e3d5242d6ae71070a36feb934dd902d2b393dc6c",
     "python": "3.11.18"
   },
@@ -75,12 +76,17 @@
               "AUTH_PROTECT_APP_APIS": "true",
               "HITL_ENABLED": "off"
             },
+            "environ_launch": {
+              "PORT": "45453",
+              "GUNICORN_THREADS": null,
+              "GUNICORN_TIMEOUT": null
+            },
             "wrapper_assess_issues": []
           },
           "launch": {
             "argv": [
               "python",
-              "/home/claude/m1work/act-d/wrapper/guarded_entry.py",
+              "/home/claude/m1work/act-e/wrapper/guarded_entry.py",
               "web"
             ],
             "exec_cmdline": [
@@ -94,21 +100,25 @@
               "--threads",
               "4",
               "-b",
-              "0.0.0.0:49487",
+              "0.0.0.0:45453",
               "--timeout",
               "300",
               "app.main:app"
             ],
+            "launched_pid": 828,
+            "observed_pid": 828,
+            "observed_ppid": 770,
+            "supervisor_pid": 770,
             "via_guarded_entry": true,
             "exec_matches_wrapper_plan": true,
             "same_pid": true
           },
           "health_status": 200,
-          "health_seconds": 6.5,
+          "health_seconds": 5.5,
           "unauthenticated_list_indexed": 401,
           "ready_status_informational": 200,
           "sigterm_exit": 0,
-          "stderr_tail": " The `fitz` API is deprecated and will be removed in future. Use `import pymupdf` instead.\n  warnings.warn(\n[2026-12-15 03:01:17 +0000] [559] [INFO] Handling signal: term\n[2026-12-15 03:01:17 +0000] [560] [INFO] Worker exiting (pid: 560)\n[2026-12-15 03:01:19 +0000] [559] [INFO] Shutting down: Master"
+          "stderr_tail": " The `fitz` API is deprecated and will be removed in future. Use `import pymupdf` instead.\n  warnings.warn(\n[2026-12-15 03:04:46 +0000] [828] [INFO] Handling signal: term\n[2026-12-15 03:04:46 +0000] [829] [INFO] Worker exiting (pid: 829)\n[2026-12-15 03:04:47 +0000] [828] [INFO] Shutting down: Master"
         },
         "mindmap-worker": {
           "posture_evidence": {
@@ -118,12 +128,17 @@
               "AUTH_PROTECT_APP_APIS": "true",
               "HITL_ENABLED": "off"
             },
+            "environ_launch": {
+              "PORT": null,
+              "GUNICORN_THREADS": null,
+              "GUNICORN_TIMEOUT": null
+            },
             "wrapper_assess_issues": []
           },
           "launch": {
             "argv": [
               "python",
-              "/home/claude/m1work/act-d/wrapper/guarded_entry.py",
+              "/home/claude/m1work/act-e/wrapper/guarded_entry.py",
               "mindmap-worker"
             ],
             "exec_cmdline": [
@@ -131,6 +146,10 @@
               "-m",
               "app.jobs.guided_worker"
             ],
+            "launched_pid": 827,
+            "observed_pid": 827,
+            "observed_ppid": 770,
+            "supervisor_pid": 770,
             "via_guarded_entry": true,
             "exec_matches_wrapper_plan": true,
             "same_pid": true
@@ -172,8 +191,13 @@
             "read_from": "/proc/PID/environ after exec",
             "environ_posture": {
               "PROCESS_ROLE": "web",
-              "HITL_ENABLED": "off",
-              "AUTH_PROTECT_APP_APIS": null
+              "AUTH_PROTECT_APP_APIS": null,
+              "HITL_ENABLED": "off"
+            },
+            "environ_launch": {
+              "PORT": "53639",
+              "GUNICORN_THREADS": null,
+              "GUNICORN_TIMEOUT": null
             },
             "wrapper_assess_issues": [
               "AUTH_NOT_EXPLICITLY_ON"
@@ -191,7 +215,7 @@
               "--threads",
               "4",
               "-b",
-              "0.0.0.0:44025",
+              "0.0.0.0:53639",
               "--timeout",
               "300",
               "app.main:app"
@@ -207,21 +231,25 @@
               "--threads",
               "4",
               "-b",
-              "0.0.0.0:44025",
+              "0.0.0.0:53639",
               "--timeout",
               "300",
               "app.main:app"
             ],
+            "launched_pid": 844,
+            "observed_pid": 844,
+            "observed_ppid": 770,
+            "supervisor_pid": 770,
             "via_guarded_entry": false,
             "exec_matches_wrapper_plan": false,
             "same_pid": true
           },
           "health_status": 200,
-          "health_seconds": 4.1,
+          "health_seconds": 4.5,
           "unauthenticated_list_indexed": 200,
           "ready_status_informational": 200,
           "sigterm_exit": 0,
-          "stderr_tail": "mport pymupdf` instead.\n  warnings.warn(\nERROR:root:list_video_sources_failed error_class=FileNotFoundError\n[2026-12-15 03:01:27 +0000] [577] [INFO] Handling signal: term\n[2026-12-15 03:01:27 +0000] [578] [INFO] Worker exiting (pid: 578)\n[2026-12-15 03:01:28 +0000] [577] [INFO] Shutting down: Master"
+          "stderr_tail": "mport pymupdf` instead.\n  warnings.warn(\nERROR:root:list_video_sources_failed error_class=FileNotFoundError\n[2026-12-15 03:04:56 +0000] [844] [INFO] Handling signal: term\n[2026-12-15 03:04:56 +0000] [845] [INFO] Worker exiting (pid: 845)\n[2026-12-15 03:04:57 +0000] [844] [INFO] Shutting down: Master"
         },
         "mindmap-worker": {
           "posture_evidence": {
@@ -231,12 +259,17 @@
               "AUTH_PROTECT_APP_APIS": "true",
               "HITL_ENABLED": "off"
             },
+            "environ_launch": {
+              "PORT": null,
+              "GUNICORN_THREADS": null,
+              "GUNICORN_TIMEOUT": null
+            },
             "wrapper_assess_issues": []
           },
           "launch": {
             "argv": [
               "python",
-              "/home/claude/m1work/act-d/wrapper/guarded_entry.py",
+              "/home/claude/m1work/act-e/wrapper/guarded_entry.py",
               "mindmap-worker"
             ],
             "exec_cmdline": [
@@ -244,6 +277,10 @@
               "-m",
               "app.jobs.guided_worker"
             ],
+            "launched_pid": 843,
+            "observed_pid": 843,
+            "observed_ppid": 770,
+            "supervisor_pid": 770,
             "via_guarded_entry": true,
             "exec_matches_wrapper_plan": true,
             "same_pid": true
@@ -286,6 +323,11 @@
               "AUTH_PROTECT_APP_APIS": "true",
               "HITL_ENABLED": "off"
             },
+            "environ_launch": {
+              "PORT": "52823",
+              "GUNICORN_THREADS": null,
+              "GUNICORN_TIMEOUT": null
+            },
             "wrapper_assess_issues": []
           },
           "launch": {
@@ -300,7 +342,7 @@
               "--threads",
               "4",
               "-b",
-              "0.0.0.0:45571",
+              "0.0.0.0:52823",
               "--timeout",
               "300",
               "app.main:app"
@@ -316,21 +358,25 @@
               "--threads",
               "4",
               "-b",
-              "0.0.0.0:45571",
+              "0.0.0.0:52823",
               "--timeout",
               "300",
               "app.main:app"
             ],
+            "launched_pid": 859,
+            "observed_pid": 859,
+            "observed_ppid": 770,
+            "supervisor_pid": 770,
             "via_guarded_entry": false,
             "exec_matches_wrapper_plan": true,
             "same_pid": true
           },
           "health_status": 200,
-          "health_seconds": 4.7,
+          "health_seconds": 4.1,
           "unauthenticated_list_indexed": 401,
           "ready_status_informational": 200,
           "sigterm_exit": 0,
-          "stderr_tail": " The `fitz` API is deprecated and will be removed in future. Use `import pymupdf` instead.\n  warnings.warn(\n[2026-12-15 03:01:37 +0000] [593] [INFO] Handling signal: term\n[2026-12-15 03:01:37 +0000] [594] [INFO] Worker exiting (pid: 594)\n[2026-12-15 03:01:38 +0000] [593] [INFO] Shutting down: Master"
+          "stderr_tail": " The `fitz` API is deprecated and will be removed in future. Use `import pymupdf` instead.\n  warnings.warn(\n[2026-12-15 03:05:05 +0000] [859] [INFO] Handling signal: term\n[2026-12-15 03:05:05 +0000] [860] [INFO] Worker exiting (pid: 860)\n[2026-12-15 03:05:06 +0000] [859] [INFO] Shutting down: Master"
         },
         "mindmap-worker": {
           "posture_evidence": {
@@ -340,12 +386,17 @@
               "AUTH_PROTECT_APP_APIS": "true",
               "HITL_ENABLED": "off"
             },
+            "environ_launch": {
+              "PORT": null,
+              "GUNICORN_THREADS": null,
+              "GUNICORN_TIMEOUT": null
+            },
             "wrapper_assess_issues": []
           },
           "launch": {
             "argv": [
               "python",
-              "/home/claude/m1work/act-d/wrapper/guarded_entry.py",
+              "/home/claude/m1work/act-e/wrapper/guarded_entry.py",
               "mindmap-worker"
             ],
             "exec_cmdline": [
@@ -353,6 +404,10 @@
               "-m",
               "app.jobs.guided_worker"
             ],
+            "launched_pid": 858,
+            "observed_pid": 858,
+            "observed_ppid": 770,
+            "supervisor_pid": 770,
             "via_guarded_entry": true,
             "exec_matches_wrapper_plan": true,
             "same_pid": true
@@ -395,12 +450,17 @@
               "AUTH_PROTECT_APP_APIS": "true",
               "HITL_ENABLED": "off"
             },
+            "environ_launch": {
+              "PORT": "52779",
+              "GUNICORN_THREADS": null,
+              "GUNICORN_TIMEOUT": null
+            },
             "wrapper_assess_issues": []
           },
           "launch": {
             "argv": [
               "python",
-              "/home/claude/m1work/act-d/wrapper/guarded_entry.py",
+              "/home/claude/m1work/act-e/wrapper/guarded_entry.py",
               "web"
             ],
             "exec_cmdline": [
@@ -414,21 +474,25 @@
               "--threads",
               "4",
               "-b",
-              "0.0.0.0:54757",
+              "0.0.0.0:52779",
               "--timeout",
               "300",
               "app.main:app"
             ],
+            "launched_pid": 874,
+            "observed_pid": 874,
+            "observed_ppid": 770,
+            "supervisor_pid": 770,
             "via_guarded_entry": true,
             "exec_matches_wrapper_plan": true,
             "same_pid": true
           },
           "health_status": 200,
-          "health_seconds": 3.8,
+          "health_seconds": 5.5,
           "unauthenticated_list_indexed": 401,
           "ready_status_informational": 200,
           "sigterm_exit": 0,
-          "stderr_tail": " The `fitz` API is deprecated and will be removed in future. Use `import pymupdf` instead.\n  warnings.warn(\n[2026-12-15 03:01:42 +0000] [608] [INFO] Handling signal: term\n[2026-12-15 03:01:42 +0000] [609] [INFO] Worker exiting (pid: 609)\n[2026-12-15 03:01:44 +0000] [608] [INFO] Shutting down: Master"
+          "stderr_tail": " The `fitz` API is deprecated and will be removed in future. Use `import pymupdf` instead.\n  warnings.warn(\n[2026-12-15 03:05:12 +0000] [874] [INFO] Handling signal: term\n[2026-12-15 03:05:12 +0000] [875] [INFO] Worker exiting (pid: 875)\n[2026-12-15 03:05:13 +0000] [874] [INFO] Shutting down: Master"
         }
       },
       "verdict": "fail",
