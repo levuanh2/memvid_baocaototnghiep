@@ -16,6 +16,7 @@ from __future__ import annotations
 import copy
 import json
 import time
+from unittest.mock import Mock
 
 import pytest
 
@@ -52,8 +53,36 @@ def _known_data_version(monkeypatch):
     monkeypatch.setattr(llm_cache, "data_version", lambda scope="public": "idx#e1")
 
 
+def _wait_for_query_workers(workers):
+    deadline = time.monotonic() + 10.0
+    for worker in workers:
+        if worker.ident is not None:
+            worker.join(timeout=max(0.0, deadline - time.monotonic()))
+    pending = [worker.name for worker in workers if worker.is_alive()]
+    if pending:
+        pytest.fail(f"Query workers still running after 10 seconds: {', '.join(pending)}")
+
+
 @pytest.fixture
-def history(monkeypatch):
+def query_workers(monkeypatch):
+    import app.main as be
+
+    workers = []
+    thread_type = be.threading.Thread
+
+    def make_thread(*args, **kwargs):
+        worker = thread_type(*args, **kwargs)
+        workers.append(worker)
+        return worker
+
+    # Capture only threads constructed by app.main during this test.
+    monkeypatch.setattr(be, "threading", Mock(wraps=be.threading, Thread=make_thread))
+    yield workers
+    _wait_for_query_workers(workers)
+
+
+@pytest.fixture
+def history(monkeypatch, query_workers):
     import app.main as be
     from app.domains.jobs import sessions_store
     rec = []
@@ -219,13 +248,21 @@ def test_hitl_edit_with_a_fake_citation_is_rechecked(client, monkeypatch, histor
     assert cache == {} and history == []
 
 
-def test_hitl_edit_with_a_valid_citation_is_published(client, monkeypatch, history):
+def test_hitl_edit_with_a_valid_citation_is_published(client, monkeypatch, history, query_workers):
     jid, _, data = _hitl(client, monkeypatch)
     assert data["status"] == "interrupted", data
     done = _resume(client, jid, {"action": "edit", "answer": "Đã sửa (Nguồn: doc_a, đoạn 5)."})
     assert done["result"]["payload"]["answer"] == "Đã sửa."
     assert done["result"]["payload"]["answer_citations"] == OK_CITES
     assert done["result"]["payload"]["evidence_status"] == eg.VERIFIED_PROVENANCE
+    # The query and resume requests each start a worker. Both must finish
+    # before inspecting the history for this synthetic edit.
+    assert len(query_workers) == 2
+    assert all(worker.ident is not None for worker in query_workers)
+    _wait_for_query_workers(query_workers)
+    messages, turn = history
+    assert messages == [{"role": "user", "content": Q}, {"role": "assistant", "content": "Đã sửa."}]
+    assert turn[1:] == (Q, "Đã sửa.")
 
 
 def test_hitl_edit_with_an_in_scope_chip_link_is_withheld(client, monkeypatch, history):
