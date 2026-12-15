@@ -1,0 +1,1333 @@
+{
+  "record": "M1 RG-12/RG-13 lifecycle rehearsal (test evidence only)",
+  "label": "LOCALLY ADJUSTED CANDIDATE BUILD on a disposable Compose project - not the release artifact, not release approval, not a rollback qualification",
+  "not_claimed": [
+    "deploy.sh/rollback.sh/restore.sh behaviour",
+    "production compose",
+    "release artifact",
+    "rollback compatibility",
+    "production state",
+    "public ingress",
+    "RTO/RPO"
+  ],
+  "identity": {
+    "app_commit": "f82f3c6c71636f187a1533d897cad5572028ac75",
+    "app_tree": "a1feacaf192bb14a40a63edafc633a48548e6e66",
+    "candidate_image_id": "sha256:55643cfd6aac7e05369d4d959a2718679c0f91cfffc0284174aa6f92fe33eb06",
+    "postgres_image_id": "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a",
+    "rehearsal_script_sha256": "9243acc17a0c08a5ce9cb744b206add422bb13b2ec150cfd833121fed891acb9",
+    "check_script_sha256": "42dd6e8e81523cf47b05582f96ba4aec09fb619d500a71b951b9a35af27eefac",
+    "lifecycle_script_sha256": "5fea0b289f661e1a77182cab1c4091f6613abed92bf36f261c93ca9da610e81c",
+    "compose_sha256": "6bc8b61532cbc5081c601eb0858c34dcf94bb405beaacf227c35136f0f857309",
+    "proxy_sha256": "d064efd991349a8639688813b1bc5c2ca48b5c5ef1b64f20b9c95f34c27ed7b0",
+    "wrapper_commit": "747f81bb9938a4a43b67ae2e597221828e82ab29",
+    "wrapper_files": {
+      "guarded_entry.py": {
+        "git_blob": "795f566396030d51e95b4b6380b93ef3432676f3",
+        "sha256": "82dceada920e9df62fa2e8f88493702ec302edd51f3737f85ec0759cd9815122"
+      },
+      "posture.py": {
+        "git_blob": "e3959130d0b5f30d83428c3681a3204b90472ec5",
+        "sha256": "5f77f547262db49d31da60692819d706e8719beb05ecf38851a02110b9c5788c"
+      }
+    },
+    "wrapper_tag": "rg01-wrapper:55643cfd6aac",
+    "wrapper_dockerfile_sha256": "f45e200dbb80da43c535da7768d45a936957f4ec34fa8aaff9cb8cb8016aa007",
+    "wrapper_image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
+    "target_tag": "rg12-target:55643cfd6aac",
+    "target_dockerfile_sha256": "2830622d64066053c206e11d50ff154ba164e044bf35ceb00c1d74ed0b0794bd",
+    "target_image_id": "sha256:5bd926cb817f0f6503152aaaf0a7783f724eb79df9b73b5d8dd528980b388063"
+  },
+  "project": "rg12-fd5f369a",
+  "networks": {
+    "app": {
+      "name": "rg12-fd5f369a_app",
+      "internal": true,
+      "driver": "bridge"
+    },
+    "edge": {
+      "name": "rg12-fd5f369a_edge",
+      "internal": true,
+      "driver": "bridge"
+    }
+  },
+  "database": {
+    "image_id": "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a",
+    "networks": [
+      "rg12-fd5f369a_app"
+    ],
+    "published_ports": [],
+    "data_on_tmpfs": true,
+    "database": "m1_rg01_worker_test",
+    "migrated_by_candidate_image": true,
+    "db_up_ok": true,
+    "migration_log_tail": " 2026-11-19).\nINFO  [alembic.runtime.migration] Running upgrade 20261119_review_item_guard -> 20261207_v7_notify, Review spacing and user notifications for V7.\nINFO  [alembic.runtime.migration] Running upgrade 20261207_v7_notify -> 20261208_v7_preferences, User preferences for the V7 settings page.\n"
+  },
+  "scenarios": {
+    "activation": {
+      "events": [
+        {
+          "seq": 1,
+          "t": 774.607,
+          "kind": "ingress_close"
+        },
+        {
+          "seq": 2,
+          "t": 775.122,
+          "kind": "ingress_probe",
+          "phase": "before_action",
+          "health": {
+            "http_code": "000",
+            "curl_exit": 6
+          },
+          "anon": {
+            "http_code": "000",
+            "curl_exit": 6
+          }
+        },
+        {
+          "seq": 3,
+          "t": 775.259,
+          "kind": "action_start",
+          "action": "activate"
+        },
+        {
+          "seq": 4,
+          "t": 781.353,
+          "kind": "action_done",
+          "ok": true,
+          "compose_tail": "f369a-db-1 Healthy \n Container rg12-fd5f369a-backend-1 Starting \n Container rg12-fd5f369a-backend-1 Started \n Container rg12-fd5f369a-backend-1 Waiting \n Container rg12-fd5f369a-backend-1 Healthy \n Container rg12-fd5f369a-mindmap-worker-1 Starting \n Container rg12-fd5f369a-mindmap-worker-1 Started \n"
+        },
+        {
+          "seq": 5,
+          "t": 786.58,
+          "kind": "observe",
+          "roles": {
+            "web": {
+              "container": {
+                "id": "6fde38c25ae77c79cd203add8a5834b83de36b7e555efc3a365dbf0c506c0ddc",
+                "name": "rg12-fd5f369a-backend-1",
+                "image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
+                "path": "python",
+                "args": [
+                  "/opt/rg01/guarded_entry.py",
+                  "web"
+                ],
+                "networks": [
+                  "rg12-fd5f369a_app"
+                ],
+                "published_ports": [],
+                "privileged": false,
+                "host_pid": 13888
+              },
+              "started_at": "2026-12-15T08:39:04.643121637Z",
+              "process": {
+                "read_from": "host /proc/<container State.Pid> after exec",
+                "cmdline": [
+                  "/opt/venv/bin/python",
+                  "-m",
+                  "gunicorn",
+                  "-w",
+                  "1",
+                  "-k",
+                  "gthread",
+                  "--threads",
+                  "4",
+                  "-b",
+                  "0.0.0.0:8080",
+                  "--timeout",
+                  "120",
+                  "app.main:app"
+                ],
+                "nspid": [
+                  13888,
+                  1
+                ],
+                "cgroup_names_container": "6fde38c25ae77c79cd203add8a5834b83de36b7e555efc3a365dbf0c506c0ddc",
+                "environ_posture": {
+                  "PROCESS_ROLE": "web",
+                  "AUTH_PROTECT_APP_APIS": "true",
+                  "HITL_ENABLED": "off"
+                },
+                "environ_launch": {
+                  "PORT": "8080",
+                  "GUNICORN_THREADS": "4",
+                  "GUNICORN_TIMEOUT": "120"
+                }
+              },
+              "egress": {
+                "1.1.1.1:443": "ENETUNREACH",
+                "8.8.8.8:53": "ENETUNREACH"
+              },
+              "data_marker": "m1-marker-A",
+              "health_status": 200,
+              "ready_status": 200,
+              "unauthenticated_list_indexed": 401,
+              "first_healthy_at": "2026-12-15T08:39:09.853734791Z"
+            },
+            "mindmap-worker": {
+              "container": {
+                "id": "0761db3ae6879b2493ffca3dbb3cb1809482a972387a9e1a49efdc36440c0d1c",
+                "name": "rg12-fd5f369a-mindmap-worker-1",
+                "image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
+                "path": "python",
+                "args": [
+                  "/opt/rg01/guarded_entry.py",
+                  "mindmap-worker"
+                ],
+                "networks": [
+                  "rg12-fd5f369a_app"
+                ],
+                "published_ports": [],
+                "privileged": false,
+                "host_pid": 14036
+              },
+              "started_at": "2026-12-15T08:39:10.288699696Z",
+              "process": {
+                "read_from": "host /proc/<container State.Pid> after exec",
+                "cmdline": [
+                  "/opt/venv/bin/python",
+                  "-m",
+                  "app.jobs.guided_worker"
+                ],
+                "nspid": [
+                  14036,
+                  1
+                ],
+                "cgroup_names_container": "0761db3ae6879b2493ffca3dbb3cb1809482a972387a9e1a49efdc36440c0d1c",
+                "environ_posture": {
+                  "PROCESS_ROLE": "mindmap-worker",
+                  "AUTH_PROTECT_APP_APIS": "true",
+                  "HITL_ENABLED": "off"
+                },
+                "environ_launch": {
+                  "PORT": "8080",
+                  "GUNICORN_THREADS": "4",
+                  "GUNICORN_TIMEOUT": "120"
+                }
+              },
+              "egress": {
+                "1.1.1.1:443": "ENETUNREACH",
+                "8.8.8.8:53": "ENETUNREACH"
+              },
+              "data_marker": "m1-marker-A",
+              "heartbeat_first": {
+                "mindmap-worker:b7d30320a551": 1797323951.166874
+              },
+              "heartbeat_second": {
+                "mindmap-worker:b7d30320a551": 1797323955.181099
+              }
+            }
+          },
+          "running_app_containers": [
+            "backend",
+            "mindmap-worker"
+          ]
+        },
+        {
+          "seq": 6,
+          "t": 786.58,
+          "kind": "admit_request"
+        },
+        {
+          "seq": 7,
+          "t": 786.883,
+          "kind": "ingress_start"
+        },
+        {
+          "seq": 8,
+          "t": 788.924,
+          "kind": "ingress_probe",
+          "phase": "after_admit",
+          "health": {
+            "http_code": "200",
+            "curl_exit": 0
+          },
+          "anon": {
+            "http_code": "401",
+            "curl_exit": 0
+          }
+        },
+        {
+          "seq": 9,
+          "t": 788.924,
+          "kind": "complete",
+          "label": "activated",
+          "success": true
+        }
+      ]
+    },
+    "code_rollback": {
+      "events": [
+        {
+          "seq": 10,
+          "t": 799.438,
+          "kind": "ingress_close"
+        },
+        {
+          "seq": 11,
+          "t": 799.968,
+          "kind": "ingress_probe",
+          "phase": "before_action",
+          "health": {
+            "http_code": "000",
+            "curl_exit": 6
+          },
+          "anon": {
+            "http_code": "000",
+            "curl_exit": 6
+          }
+        },
+        {
+          "seq": 12,
+          "t": 800.078,
+          "kind": "action_start",
+          "action": "rollback"
+        },
+        {
+          "seq": 13,
+          "t": 807.348,
+          "kind": "action_done",
+          "ok": true,
+          "compose_tail": "f369a-db-1 Healthy \n Container rg12-fd5f369a-backend-1 Starting \n Container rg12-fd5f369a-backend-1 Started \n Container rg12-fd5f369a-backend-1 Waiting \n Container rg12-fd5f369a-backend-1 Healthy \n Container rg12-fd5f369a-mindmap-worker-1 Starting \n Container rg12-fd5f369a-mindmap-worker-1 Started \n"
+        },
+        {
+          "seq": 14,
+          "t": 812.717,
+          "kind": "observe",
+          "roles": {
+            "web": {
+              "container": {
+                "id": "aafe65e5564c9ff7de82e4944507be5b66140e15403d1818442319666ff2c178",
+                "name": "rg12-fd5f369a-backend-1",
+                "image_id": "sha256:5bd926cb817f0f6503152aaaf0a7783f724eb79df9b73b5d8dd528980b388063",
+                "path": "python",
+                "args": [
+                  "/opt/rg01/guarded_entry.py",
+                  "web"
+                ],
+                "networks": [
+                  "rg12-fd5f369a_app"
+                ],
+                "published_ports": [],
+                "privileged": false,
+                "host_pid": 15846
+              },
+              "started_at": "2026-12-15T08:39:30.66836887Z",
+              "process": {
+                "read_from": "host /proc/<container State.Pid> after exec",
+                "cmdline": [
+                  "/opt/venv/bin/python",
+                  "-m",
+                  "gunicorn",
+                  "-w",
+                  "1",
+                  "-k",
+                  "gthread",
+                  "--threads",
+                  "4",
+                  "-b",
+                  "0.0.0.0:8080",
+                  "--timeout",
+                  "120",
+                  "app.main:app"
+                ],
+                "nspid": [
+                  15846,
+                  1
+                ],
+                "cgroup_names_container": "aafe65e5564c9ff7de82e4944507be5b66140e15403d1818442319666ff2c178",
+                "environ_posture": {
+                  "PROCESS_ROLE": "web",
+                  "AUTH_PROTECT_APP_APIS": "true",
+                  "HITL_ENABLED": "off"
+                },
+                "environ_launch": {
+                  "PORT": "8080",
+                  "GUNICORN_THREADS": "4",
+                  "GUNICORN_TIMEOUT": "120"
+                }
+              },
+              "egress": {
+                "1.1.1.1:443": "ENETUNREACH",
+                "8.8.8.8:53": "ENETUNREACH"
+              },
+              "data_marker": "m1-marker-A",
+              "health_status": 200,
+              "ready_status": 200,
+              "unauthenticated_list_indexed": 401,
+              "first_healthy_at": "2026-12-15T08:39:35.873634407Z"
+            },
+            "mindmap-worker": {
+              "container": {
+                "id": "d03142c12777179e0757b87edde17b96baa4ed2abff65c98879f8568ebf12d51",
+                "name": "rg12-fd5f369a-mindmap-worker-1",
+                "image_id": "sha256:5bd926cb817f0f6503152aaaf0a7783f724eb79df9b73b5d8dd528980b388063",
+                "path": "python",
+                "args": [
+                  "/opt/rg01/guarded_entry.py",
+                  "mindmap-worker"
+                ],
+                "networks": [
+                  "rg12-fd5f369a_app"
+                ],
+                "published_ports": [],
+                "privileged": false,
+                "host_pid": 15970
+              },
+              "started_at": "2026-12-15T08:39:36.298033565Z",
+              "process": {
+                "read_from": "host /proc/<container State.Pid> after exec",
+                "cmdline": [
+                  "/opt/venv/bin/python",
+                  "-m",
+                  "app.jobs.guided_worker"
+                ],
+                "nspid": [
+                  15970,
+                  1
+                ],
+                "cgroup_names_container": "d03142c12777179e0757b87edde17b96baa4ed2abff65c98879f8568ebf12d51",
+                "environ_posture": {
+                  "PROCESS_ROLE": "mindmap-worker",
+                  "AUTH_PROTECT_APP_APIS": "true",
+                  "HITL_ENABLED": "off"
+                },
+                "environ_launch": {
+                  "PORT": "8080",
+                  "GUNICORN_THREADS": "4",
+                  "GUNICORN_TIMEOUT": "120"
+                }
+              },
+              "egress": {
+                "1.1.1.1:443": "ENETUNREACH",
+                "8.8.8.8:53": "ENETUNREACH"
+              },
+              "data_marker": "m1-marker-A",
+              "heartbeat_first": {
+                "mindmap-worker:6d181005a1c8": 1797323977.149376
+              },
+              "heartbeat_second": {
+                "mindmap-worker:6d181005a1c8": 1797323981.168532
+              }
+            }
+          },
+          "running_app_containers": [
+            "backend",
+            "mindmap-worker"
+          ]
+        },
+        {
+          "seq": 15,
+          "t": 812.717,
+          "kind": "admit_request"
+        },
+        {
+          "seq": 16,
+          "t": 813.042,
+          "kind": "ingress_start"
+        },
+        {
+          "seq": 17,
+          "t": 815.249,
+          "kind": "ingress_probe",
+          "phase": "after_admit",
+          "health": {
+            "http_code": "200",
+            "curl_exit": 0
+          },
+          "anon": {
+            "http_code": "401",
+            "curl_exit": 0
+          }
+        },
+        {
+          "seq": 18,
+          "t": 815.249,
+          "kind": "complete",
+          "label": "rolled_back",
+          "success": true
+        }
+      ]
+    },
+    "restore_activation": {
+      "events": [
+        {
+          "seq": 19,
+          "t": 825.524,
+          "kind": "ingress_close"
+        },
+        {
+          "seq": 20,
+          "t": 826.006,
+          "kind": "ingress_probe",
+          "phase": "before_action",
+          "health": {
+            "http_code": "000",
+            "curl_exit": 6
+          },
+          "anon": {
+            "http_code": "000",
+            "curl_exit": 6
+          }
+        },
+        {
+          "seq": 21,
+          "t": 826.122,
+          "kind": "action_start",
+          "action": "restore"
+        },
+        {
+          "seq": 22,
+          "t": 833.34,
+          "kind": "action_done",
+          "stop_ok": true,
+          "swapped": true,
+          "host_marker": "m1-marker-B",
+          "ok": true,
+          "started": true
+        },
+        {
+          "seq": 23,
+          "t": 838.63,
+          "kind": "observe",
+          "roles": {
+            "web": {
+              "container": {
+                "id": "aafe65e5564c9ff7de82e4944507be5b66140e15403d1818442319666ff2c178",
+                "name": "rg12-fd5f369a-backend-1",
+                "image_id": "sha256:5bd926cb817f0f6503152aaaf0a7783f724eb79df9b73b5d8dd528980b388063",
+                "path": "python",
+                "args": [
+                  "/opt/rg01/guarded_entry.py",
+                  "web"
+                ],
+                "networks": [
+                  "rg12-fd5f369a_app"
+                ],
+                "published_ports": [],
+                "privileged": false,
+                "host_pid": 17705
+              },
+              "started_at": "2026-12-15T08:39:56.679803248Z",
+              "process": {
+                "read_from": "host /proc/<container State.Pid> after exec",
+                "cmdline": [
+                  "/opt/venv/bin/python",
+                  "-m",
+                  "gunicorn",
+                  "-w",
+                  "1",
+                  "-k",
+                  "gthread",
+                  "--threads",
+                  "4",
+                  "-b",
+                  "0.0.0.0:8080",
+                  "--timeout",
+                  "120",
+                  "app.main:app"
+                ],
+                "nspid": [
+                  17705,
+                  1
+                ],
+                "cgroup_names_container": "aafe65e5564c9ff7de82e4944507be5b66140e15403d1818442319666ff2c178",
+                "environ_posture": {
+                  "PROCESS_ROLE": "web",
+                  "AUTH_PROTECT_APP_APIS": "true",
+                  "HITL_ENABLED": "off"
+                },
+                "environ_launch": {
+                  "PORT": "8080",
+                  "GUNICORN_THREADS": "4",
+                  "GUNICORN_TIMEOUT": "120"
+                }
+              },
+              "egress": {
+                "1.1.1.1:443": "ENETUNREACH",
+                "8.8.8.8:53": "ENETUNREACH"
+              },
+              "data_marker": "m1-marker-B",
+              "health_status": 200,
+              "ready_status": 200,
+              "unauthenticated_list_indexed": 401,
+              "first_healthy_at": "2026-12-15T08:40:01.909499233Z"
+            },
+            "mindmap-worker": {
+              "container": {
+                "id": "d03142c12777179e0757b87edde17b96baa4ed2abff65c98879f8568ebf12d51",
+                "name": "rg12-fd5f369a-mindmap-worker-1",
+                "image_id": "sha256:5bd926cb817f0f6503152aaaf0a7783f724eb79df9b73b5d8dd528980b388063",
+                "path": "python",
+                "args": [
+                  "/opt/rg01/guarded_entry.py",
+                  "mindmap-worker"
+                ],
+                "networks": [
+                  "rg12-fd5f369a_app"
+                ],
+                "published_ports": [],
+                "privileged": false,
+                "host_pid": 17848
+              },
+              "started_at": "2026-12-15T08:40:02.313884435Z",
+              "process": {
+                "read_from": "host /proc/<container State.Pid> after exec",
+                "cmdline": [
+                  "/opt/venv/bin/python",
+                  "-m",
+                  "app.jobs.guided_worker"
+                ],
+                "nspid": [
+                  17848,
+                  1
+                ],
+                "cgroup_names_container": "d03142c12777179e0757b87edde17b96baa4ed2abff65c98879f8568ebf12d51",
+                "environ_posture": {
+                  "PROCESS_ROLE": "mindmap-worker",
+                  "AUTH_PROTECT_APP_APIS": "true",
+                  "HITL_ENABLED": "off"
+                },
+                "environ_launch": {
+                  "PORT": "8080",
+                  "GUNICORN_THREADS": "4",
+                  "GUNICORN_TIMEOUT": "120"
+                }
+              },
+              "egress": {
+                "1.1.1.1:443": "ENETUNREACH",
+                "8.8.8.8:53": "ENETUNREACH"
+              },
+              "data_marker": "m1-marker-B",
+              "heartbeat_first": {
+                "mindmap-worker:9e51cc6632de": 1797324003.196125
+              },
+              "heartbeat_second": {
+                "mindmap-worker:9e51cc6632de": 1797324007.211094
+              }
+            }
+          },
+          "running_app_containers": [
+            "backend",
+            "mindmap-worker"
+          ]
+        },
+        {
+          "seq": 24,
+          "t": 838.63,
+          "kind": "admit_request"
+        },
+        {
+          "seq": 25,
+          "t": 838.926,
+          "kind": "ingress_start"
+        },
+        {
+          "seq": 26,
+          "t": 841.005,
+          "kind": "ingress_probe",
+          "phase": "after_admit",
+          "health": {
+            "http_code": "200",
+            "curl_exit": 0
+          },
+          "anon": {
+            "http_code": "401",
+            "curl_exit": 0
+          }
+        },
+        {
+          "seq": 27,
+          "t": 841.005,
+          "kind": "complete",
+          "label": "restored_active",
+          "success": true
+        }
+      ]
+    },
+    "restore_recovery": {
+      "events": [
+        {
+          "seq": 28,
+          "t": 851.277,
+          "kind": "ingress_close"
+        },
+        {
+          "seq": 29,
+          "t": 851.83,
+          "kind": "ingress_probe",
+          "phase": "before_action",
+          "health": {
+            "http_code": "000",
+            "curl_exit": 6
+          },
+          "anon": {
+            "http_code": "000",
+            "curl_exit": 6
+          }
+        },
+        {
+          "seq": 30,
+          "t": 851.942,
+          "kind": "action_start",
+          "action": "restore_recover"
+        },
+        {
+          "seq": 31,
+          "t": 859.236,
+          "kind": "action_done",
+          "stop_ok": true,
+          "swapped": false,
+          "host_marker": "m1-marker-B",
+          "ok": true,
+          "started": true
+        },
+        {
+          "seq": 32,
+          "t": 864.499,
+          "kind": "observe",
+          "roles": {
+            "web": {
+              "container": {
+                "id": "aafe65e5564c9ff7de82e4944507be5b66140e15403d1818442319666ff2c178",
+                "name": "rg12-fd5f369a-backend-1",
+                "image_id": "sha256:5bd926cb817f0f6503152aaaf0a7783f724eb79df9b73b5d8dd528980b388063",
+                "path": "python",
+                "args": [
+                  "/opt/rg01/guarded_entry.py",
+                  "web"
+                ],
+                "networks": [
+                  "rg12-fd5f369a_app"
+                ],
+                "published_ports": [],
+                "privileged": false,
+                "host_pid": 19576
+              },
+              "started_at": "2026-12-15T08:40:22.543242426Z",
+              "process": {
+                "read_from": "host /proc/<container State.Pid> after exec",
+                "cmdline": [
+                  "/opt/venv/bin/python",
+                  "-m",
+                  "gunicorn",
+                  "-w",
+                  "1",
+                  "-k",
+                  "gthread",
+                  "--threads",
+                  "4",
+                  "-b",
+                  "0.0.0.0:8080",
+                  "--timeout",
+                  "120",
+                  "app.main:app"
+                ],
+                "nspid": [
+                  19576,
+                  1
+                ],
+                "cgroup_names_container": "aafe65e5564c9ff7de82e4944507be5b66140e15403d1818442319666ff2c178",
+                "environ_posture": {
+                  "PROCESS_ROLE": "web",
+                  "AUTH_PROTECT_APP_APIS": "true",
+                  "HITL_ENABLED": "off"
+                },
+                "environ_launch": {
+                  "PORT": "8080",
+                  "GUNICORN_THREADS": "4",
+                  "GUNICORN_TIMEOUT": "120"
+                }
+              },
+              "egress": {
+                "1.1.1.1:443": "ENETUNREACH",
+                "8.8.8.8:53": "ENETUNREACH"
+              },
+              "data_marker": "m1-marker-B",
+              "health_status": 200,
+              "ready_status": 200,
+              "unauthenticated_list_indexed": 401,
+              "first_healthy_at": "2026-12-15T08:40:27.766526445Z"
+            },
+            "mindmap-worker": {
+              "container": {
+                "id": "d03142c12777179e0757b87edde17b96baa4ed2abff65c98879f8568ebf12d51",
+                "name": "rg12-fd5f369a-mindmap-worker-1",
+                "image_id": "sha256:5bd926cb817f0f6503152aaaf0a7783f724eb79df9b73b5d8dd528980b388063",
+                "path": "python",
+                "args": [
+                  "/opt/rg01/guarded_entry.py",
+                  "mindmap-worker"
+                ],
+                "networks": [
+                  "rg12-fd5f369a_app"
+                ],
+                "published_ports": [],
+                "privileged": false,
+                "host_pid": 19722
+              },
+              "started_at": "2026-12-15T08:40:28.183542192Z",
+              "process": {
+                "read_from": "host /proc/<container State.Pid> after exec",
+                "cmdline": [
+                  "/opt/venv/bin/python",
+                  "-m",
+                  "app.jobs.guided_worker"
+                ],
+                "nspid": [
+                  19722,
+                  1
+                ],
+                "cgroup_names_container": "d03142c12777179e0757b87edde17b96baa4ed2abff65c98879f8568ebf12d51",
+                "environ_posture": {
+                  "PROCESS_ROLE": "mindmap-worker",
+                  "AUTH_PROTECT_APP_APIS": "true",
+                  "HITL_ENABLED": "off"
+                },
+                "environ_launch": {
+                  "PORT": "8080",
+                  "GUNICORN_THREADS": "4",
+                  "GUNICORN_TIMEOUT": "120"
+                }
+              },
+              "egress": {
+                "1.1.1.1:443": "ENETUNREACH",
+                "8.8.8.8:53": "ENETUNREACH"
+              },
+              "data_marker": "m1-marker-B",
+              "heartbeat_first": {
+                "mindmap-worker:3cf536e06407": 1797324029.0783
+              },
+              "heartbeat_second": {
+                "mindmap-worker:3cf536e06407": 1797324033.09452
+              }
+            }
+          },
+          "running_app_containers": [
+            "backend",
+            "mindmap-worker"
+          ]
+        },
+        {
+          "seq": 33,
+          "t": 864.499,
+          "kind": "admit_request"
+        },
+        {
+          "seq": 34,
+          "t": 864.779,
+          "kind": "ingress_start"
+        },
+        {
+          "seq": 35,
+          "t": 866.875,
+          "kind": "ingress_probe",
+          "phase": "after_admit",
+          "health": {
+            "http_code": "200",
+            "curl_exit": 0
+          },
+          "anon": {
+            "http_code": "401",
+            "curl_exit": 0
+          }
+        },
+        {
+          "seq": 36,
+          "t": 866.875,
+          "kind": "complete",
+          "label": "restore_failed_previous_data_restored",
+          "success": false
+        }
+      ]
+    },
+    "data_only_restore": {
+      "events": [
+        {
+          "seq": 37,
+          "t": 877.147,
+          "kind": "ingress_close"
+        },
+        {
+          "seq": 38,
+          "t": 877.668,
+          "kind": "ingress_probe",
+          "phase": "before_action",
+          "health": {
+            "http_code": "000",
+            "curl_exit": 6
+          },
+          "anon": {
+            "http_code": "000",
+            "curl_exit": 6
+          }
+        },
+        {
+          "seq": 39,
+          "t": 877.778,
+          "kind": "action_start",
+          "action": "data_swap_only"
+        },
+        {
+          "seq": 40,
+          "t": 878.94,
+          "kind": "action_done",
+          "stop_ok": true,
+          "swapped": true,
+          "host_marker": "m1-marker-C",
+          "ok": true,
+          "started": false
+        },
+        {
+          "seq": 41,
+          "t": 879.056,
+          "kind": "observe",
+          "roles": {},
+          "running_app_containers": []
+        },
+        {
+          "seq": 42,
+          "t": 879.608,
+          "kind": "ingress_probe",
+          "phase": "final",
+          "health": {
+            "http_code": "000",
+            "curl_exit": 6
+          },
+          "anon": {
+            "http_code": "000",
+            "curl_exit": 6
+          }
+        },
+        {
+          "seq": 43,
+          "t": 879.608,
+          "kind": "complete",
+          "label": "data_only_not_activated",
+          "success": false
+        }
+      ]
+    },
+    "neg_missing_worker": {
+      "events": [
+        {
+          "seq": 44,
+          "t": 879.703,
+          "kind": "ingress_close"
+        },
+        {
+          "seq": 45,
+          "t": 880.194,
+          "kind": "ingress_probe",
+          "phase": "before_action",
+          "health": {
+            "http_code": "000",
+            "curl_exit": 6
+          },
+          "anon": {
+            "http_code": "000",
+            "curl_exit": 6
+          }
+        },
+        {
+          "seq": 46,
+          "t": 880.31,
+          "kind": "action_start",
+          "action": "start_web_only"
+        },
+        {
+          "seq": 47,
+          "t": 880.78,
+          "kind": "action_done",
+          "ok": true
+        },
+        {
+          "seq": 48,
+          "t": 885.788,
+          "kind": "observe",
+          "roles": {
+            "web": {
+              "container": {
+                "id": "aafe65e5564c9ff7de82e4944507be5b66140e15403d1818442319666ff2c178",
+                "name": "rg12-fd5f369a-backend-1",
+                "image_id": "sha256:5bd926cb817f0f6503152aaaf0a7783f724eb79df9b73b5d8dd528980b388063",
+                "path": "python",
+                "args": [
+                  "/opt/rg01/guarded_entry.py",
+                  "web"
+                ],
+                "networks": [
+                  "rg12-fd5f369a_app"
+                ],
+                "published_ports": [],
+                "privileged": false,
+                "host_pid": 21938
+              },
+              "started_at": "2026-12-15T08:40:49.74309365Z",
+              "process": {
+                "read_from": "host /proc/<container State.Pid> after exec",
+                "cmdline": [
+                  "/opt/venv/bin/python",
+                  "-m",
+                  "gunicorn",
+                  "-w",
+                  "1",
+                  "-k",
+                  "gthread",
+                  "--threads",
+                  "4",
+                  "-b",
+                  "0.0.0.0:8080",
+                  "--timeout",
+                  "120",
+                  "app.main:app"
+                ],
+                "nspid": [
+                  21938,
+                  1
+                ],
+                "cgroup_names_container": "aafe65e5564c9ff7de82e4944507be5b66140e15403d1818442319666ff2c178",
+                "environ_posture": {
+                  "PROCESS_ROLE": "web",
+                  "AUTH_PROTECT_APP_APIS": "true",
+                  "HITL_ENABLED": "off"
+                },
+                "environ_launch": {
+                  "PORT": "8080",
+                  "GUNICORN_THREADS": "4",
+                  "GUNICORN_TIMEOUT": "120"
+                }
+              },
+              "egress": {
+                "1.1.1.1:443": "ENETUNREACH",
+                "8.8.8.8:53": "ENETUNREACH"
+              },
+              "data_marker": "m1-marker-C",
+              "health_status": 200,
+              "ready_status": 200,
+              "unauthenticated_list_indexed": 401,
+              "first_healthy_at": null
+            }
+          },
+          "running_app_containers": [
+            "backend"
+          ]
+        },
+        {
+          "seq": 49,
+          "t": 886.31,
+          "kind": "ingress_probe",
+          "phase": "final",
+          "health": {
+            "http_code": "000",
+            "curl_exit": 6
+          },
+          "anon": {
+            "http_code": "000",
+            "curl_exit": 6
+          }
+        },
+        {
+          "seq": 50,
+          "t": 886.311,
+          "kind": "complete",
+          "label": "blocked",
+          "success": false
+        }
+      ]
+    },
+    "neg_unexpected_web_image": {
+      "events": [
+        {
+          "seq": 51,
+          "t": 886.4,
+          "kind": "ingress_close"
+        },
+        {
+          "seq": 52,
+          "t": 886.934,
+          "kind": "ingress_probe",
+          "phase": "before_action",
+          "health": {
+            "http_code": "000",
+            "curl_exit": 6
+          },
+          "anon": {
+            "http_code": "000",
+            "curl_exit": 6
+          }
+        },
+        {
+          "seq": 53,
+          "t": 887.05,
+          "kind": "action_start",
+          "action": "start_unexpected_web"
+        },
+        {
+          "seq": 54,
+          "t": 894.208,
+          "kind": "action_done",
+          "ok": true,
+          "compose_tail": "f369a-db-1 Healthy \n Container rg12-fd5f369a-backend-1 Starting \n Container rg12-fd5f369a-backend-1 Started \n Container rg12-fd5f369a-backend-1 Waiting \n Container rg12-fd5f369a-backend-1 Healthy \n Container rg12-fd5f369a-mindmap-worker-1 Starting \n Container rg12-fd5f369a-mindmap-worker-1 Started \n"
+        },
+        {
+          "seq": 55,
+          "t": 899.513,
+          "kind": "observe",
+          "roles": {
+            "web": {
+              "container": {
+                "id": "7d638745bdf92e3ef97cf869d3483f92d0ec48c150b344d0c52f33666e16ff9b",
+                "name": "rg12-fd5f369a-backend-1",
+                "image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
+                "path": "python",
+                "args": [
+                  "/opt/rg01/guarded_entry.py",
+                  "web"
+                ],
+                "networks": [
+                  "rg12-fd5f369a_app"
+                ],
+                "published_ports": [],
+                "privileged": false,
+                "host_pid": 23095
+              },
+              "started_at": "2026-12-15T08:40:57.528426638Z",
+              "process": {
+                "read_from": "host /proc/<container State.Pid> after exec",
+                "cmdline": [
+                  "/opt/venv/bin/python",
+                  "-m",
+                  "gunicorn",
+                  "-w",
+                  "1",
+                  "-k",
+                  "gthread",
+                  "--threads",
+                  "4",
+                  "-b",
+                  "0.0.0.0:8080",
+                  "--timeout",
+                  "120",
+                  "app.main:app"
+                ],
+                "nspid": [
+                  23095,
+                  1
+                ],
+                "cgroup_names_container": "7d638745bdf92e3ef97cf869d3483f92d0ec48c150b344d0c52f33666e16ff9b",
+                "environ_posture": {
+                  "PROCESS_ROLE": "web",
+                  "AUTH_PROTECT_APP_APIS": "true",
+                  "HITL_ENABLED": "off"
+                },
+                "environ_launch": {
+                  "PORT": "8080",
+                  "GUNICORN_THREADS": "4",
+                  "GUNICORN_TIMEOUT": "120"
+                }
+              },
+              "egress": {
+                "1.1.1.1:443": "ENETUNREACH",
+                "8.8.8.8:53": "ENETUNREACH"
+              },
+              "data_marker": "m1-marker-C",
+              "health_status": 200,
+              "ready_status": 200,
+              "unauthenticated_list_indexed": 401,
+              "first_healthy_at": "2026-12-15T08:41:02.737358395Z"
+            },
+            "mindmap-worker": {
+              "container": {
+                "id": "839871f6eedb5407963039ed35f8990a303bc222134af0f95d9b543f1c940361",
+                "name": "rg12-fd5f369a-mindmap-worker-1",
+                "image_id": "sha256:5bd926cb817f0f6503152aaaf0a7783f724eb79df9b73b5d8dd528980b388063",
+                "path": "python",
+                "args": [
+                  "/opt/rg01/guarded_entry.py",
+                  "mindmap-worker"
+                ],
+                "networks": [
+                  "rg12-fd5f369a_app"
+                ],
+                "published_ports": [],
+                "privileged": false,
+                "host_pid": 23240
+              },
+              "started_at": "2026-12-15T08:41:03.166484222Z",
+              "process": {
+                "read_from": "host /proc/<container State.Pid> after exec",
+                "cmdline": [
+                  "/opt/venv/bin/python",
+                  "-m",
+                  "app.jobs.guided_worker"
+                ],
+                "nspid": [
+                  23240,
+                  1
+                ],
+                "cgroup_names_container": "839871f6eedb5407963039ed35f8990a303bc222134af0f95d9b543f1c940361",
+                "environ_posture": {
+                  "PROCESS_ROLE": "mindmap-worker",
+                  "AUTH_PROTECT_APP_APIS": "true",
+                  "HITL_ENABLED": "off"
+                },
+                "environ_launch": {
+                  "PORT": "8080",
+                  "GUNICORN_THREADS": "4",
+                  "GUNICORN_TIMEOUT": "120"
+                }
+              },
+              "egress": {
+                "1.1.1.1:443": "ENETUNREACH",
+                "8.8.8.8:53": "ENETUNREACH"
+              },
+              "data_marker": "m1-marker-C",
+              "heartbeat_first": {
+                "mindmap-worker:0d3089b1045d": 1797324064.066829
+              },
+              "heartbeat_second": {
+                "mindmap-worker:0d3089b1045d": 1797324068.079661
+              }
+            }
+          },
+          "running_app_containers": [
+            "backend",
+            "mindmap-worker"
+          ]
+        },
+        {
+          "seq": 56,
+          "t": 900.07,
+          "kind": "ingress_probe",
+          "phase": "final",
+          "health": {
+            "http_code": "000",
+            "curl_exit": 6
+          },
+          "anon": {
+            "http_code": "000",
+            "curl_exit": 6
+          }
+        },
+        {
+          "seq": 57,
+          "t": 900.07,
+          "kind": "complete",
+          "label": "blocked",
+          "success": false
+        }
+      ]
+    }
+  },
+  "edge_direct_backend_probe": {
+    "http_code": "000",
+    "curl_exit": 6
+  },
+  "jobs_rows_at_end": 0,
+  "containers_left": [],
+  "networks_left": [],
+  "result": "pass",
+  "checks": {
+    "report": {
+      "identity_matches_expected": true,
+      "networks_internal": true,
+      "edge_cannot_reach_backend": true,
+      "database_disposable": true,
+      "scenario_order": true,
+      "no_jobs_touched": true,
+      "cleaned_up": true,
+      "scenario_activation": true,
+      "scenario_code_rollback": true,
+      "scenario_restore_activation": true,
+      "scenario_restore_recovery": true,
+      "scenario_data_only_restore": true,
+      "scenario_neg_missing_worker": true,
+      "scenario_neg_unexpected_web_image": true
+    },
+    "scenarios": {
+      "activation": {
+        "events_present": true,
+        "seq_strictly_increasing": true,
+        "ingress_closed_first": true,
+        "action_after_close": true,
+        "observed_after_action": true,
+        "action_outcome": true,
+        "ready_recomputed": true,
+        "admitted_only_after_ready": true,
+        "composed_start_order": true,
+        "completion_label": true
+      },
+      "code_rollback": {
+        "events_present": true,
+        "seq_strictly_increasing": true,
+        "ingress_closed_first": true,
+        "action_after_close": true,
+        "observed_after_action": true,
+        "action_outcome": true,
+        "ready_recomputed": true,
+        "admitted_only_after_ready": true,
+        "composed_start_order": true,
+        "completion_label": true
+      },
+      "restore_activation": {
+        "events_present": true,
+        "seq_strictly_increasing": true,
+        "ingress_closed_first": true,
+        "action_after_close": true,
+        "observed_after_action": true,
+        "action_outcome": true,
+        "ready_recomputed": true,
+        "admitted_only_after_ready": true,
+        "composed_start_order": true,
+        "completion_label": true
+      },
+      "restore_recovery": {
+        "events_present": true,
+        "seq_strictly_increasing": true,
+        "ingress_closed_first": true,
+        "action_after_close": true,
+        "observed_after_action": true,
+        "action_outcome": true,
+        "ready_recomputed": true,
+        "admitted_only_after_ready": true,
+        "composed_start_order": true,
+        "completion_label": true
+      },
+      "data_only_restore": {
+        "events_present": true,
+        "seq_strictly_increasing": true,
+        "ingress_closed_first": true,
+        "action_after_close": true,
+        "observed_after_action": true,
+        "action_outcome": true,
+        "data_only_nothing_running": true,
+        "never_admitted": true,
+        "completion_label": true
+      },
+      "neg_missing_worker": {
+        "events_present": true,
+        "seq_strictly_increasing": true,
+        "ingress_closed_first": true,
+        "action_after_close": true,
+        "observed_after_action": true,
+        "action_outcome": true,
+        "blocked_for_expected_reason": true,
+        "never_admitted": true,
+        "completion_label": true
+      },
+      "neg_unexpected_web_image": {
+        "events_present": true,
+        "seq_strictly_increasing": true,
+        "ingress_closed_first": true,
+        "action_after_close": true,
+        "observed_after_action": true,
+        "action_outcome": true,
+        "blocked_for_expected_reason": true,
+        "never_admitted": true,
+        "completion_label": true
+      }
+    }
+  }
+}
