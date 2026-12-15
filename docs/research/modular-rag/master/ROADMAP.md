@@ -1,5 +1,27 @@
 # Lộ trình kỹ thuật: cuối Round 3 → Round 8
 
+## Final Delivery Sprint · 15–19/12/2026 ICT
+
+Deadline **19/12/2026 23:59 ICT**. Đây là lịch thực thi và kiểm chứng, không cấp quyền release. [TASK-QUEUE](TASK-QUEUE.md) quy định owner hiện hành. M2, M3, M4 không chờ M1; tất cả nhánh thiếu gate được giữ riêng.
+
+| Mốc | Kết quả cần giao | Điều không được ghi DONE |
+|---|---|---|
+| M1 | Exact authenticated-only candidate, cả hai role & closed ingress trước admission, restore/rollback evidence, verified scope/exclusions | Fixture recovery, liveness, hoặc image digest đơn lẻ không phải production rollback |
+| M2 | Adaptive runtime trong môi trường cô lập dùng fake providers, adapter + tests, independent review; parity legacy riêng | Prototype offline hoặc polling-only test không phải serving/benchmark |
+| M3 | Typed citation contract + hiển thị math an toàn với browser evidence, kiểm tra locator/claim scope tách rõ | Không bật renderer chưa review; bảy strict xfails giữ đến khi có bằng chứng |
+| M4 | Annotation readiness do người thật, validated manifest và reproducible evaluation setup | Không ghi human-validated hoặc benchmark DONE nếu chưa thực hiện đúng protocol |
+| M5 | Final engineering acceptance đúng SHA và release decision packet cho owner | Không deploy/main; phiếu duyệt đúng candidate và gates vẫn bắt buộc |
+
+| Ngày (ICT) | Trọng tâm |
+|---|---|
+| 15/12 | Chốt ownership, đường găng, queue PR và phạm vi candidate thu hẹp |
+| 16/12 | Đóng PR đủ gate; COR-04, preflight và runtime adapter contracts; cố định blocker đang chờ |
+| 17/12 | Runtime cô lập, integration tests, security parity, structured citation contracts |
+| 18/12 | Rehearsal integration, regression, restore/rollback evidence và benchmark preparation |
+| 19/12 | Independent review, exact-SHA CI, manifest và bàn giao owner trước 23:59; ghi BLOCKED nếu chưa đạt |
+
+DONE = implementation thực tế + tests + independent review + integration evidence phù hợp. Tách **implemented / tested / integrated / enabled / production verified**.
+
 **Baseline đối chiếu:** `integ/modular-rag@9918580a12f42c095ad89358e33b65ac34862681`; Round 4 [Draft #313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313) ở `399124e4d720b545cffae11b6f7161bde1ae5382`. Đây là roadmap có cổng nghiệm thu, không phải trạng thái CI hoặc lịch triển khai. Khi bắt đầu mỗi việc, fetch lại GitHub và dùng exact base/head hiện hành. Xem [CURRENT-STATE](CURRENT-STATE.md), [TASK-QUEUE](TASK-QUEUE.md), [RELEASE-GATES](RELEASE-GATES.md) và [PROGRESS](PROGRESS.md).
 
 ## Trình tự và việc có thể chạy độc lập
