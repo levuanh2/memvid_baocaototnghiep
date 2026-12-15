@@ -79,6 +79,7 @@ DUMP_CONTENT = {"pre_a": {"a": 0, "b": 0}, "snapshot": {"a": 1, "b": 0},
 APP_DB_URL = "postgresql://postgres@db:5432/${APP_DB}"
 READINESS_CHECKS = lc.READINESS_CHECKS
 BIND_CHECKS = ("env_names_target", "sessions_on_target")
+ENDPOINT_CHECKS = ("endpoint_bound",)
 READ_CHECKS = ("authenticated_read_ok", "a_present", "b_absent", "anonymous_read_denied")
 
 SEED = """\
@@ -175,10 +176,56 @@ def env_names_target(rec, target) -> bool:
                for k in env)
 
 
+def _ipv4(v) -> bool:
+    parts = v.split(".") if isinstance(v, str) else []
+    return len(parts) == 4 and all(x.isdigit() and 0 <= int(x) <= 255 for x in parts)
+
+
+def endpoint_bound(rec, app_network, network) -> bool:
+    """M1-PD-011: the address that attributes database sessions to this role is the role's own
+    endpoint on the project's app network. The role's inspect record names its container, the
+    network (by name and id) and the endpoint; an independent inspect of that network, taken
+    with the sessions, lists exactly one endpoint with that address, and it is the same
+    container and endpoint. Missing or partial observations fail."""
+    rec = rec if isinstance(rec, dict) else {}
+    e = rec.get("endpoint") if isinstance(rec.get("endpoint"), dict) else {}
+    c = rec.get("container") if isinstance(rec.get("container"), dict) else {}
+    n = app_network if isinstance(app_network, dict) else {}
+    net = network if isinstance(network, dict) else {}
+    cid, ip = c.get("id"), e.get("ip")
+    if not (crs._hex(cid, 64) and _ipv4(ip) and crs._hex(e.get("endpoint_id"), 64)
+            and crs._hex(net.get("id"), 64) and isinstance(net.get("name"), str)
+            and e.get("container_id") == cid
+            and e.get("network") == net["name"] and e.get("network_id") == net["id"]
+            and n.get("name") == net["name"] and n.get("id") == net["id"]
+            and isinstance(n.get("containers"), list)
+            and all(isinstance(x, dict) for x in n["containers"])):
+        return False
+    holders = [x for x in n["containers"] if x.get("ip") == ip]
+    return len(holders) == 1 and holders[0].get("container_id") == cid \
+        and holders[0].get("endpoint_id") == e["endpoint_id"]
+
+
+def distinct_endpoints(roles) -> bool:
+    """M1-PD-011: the two roles have different containers, endpoints and addresses."""
+    es = [(r.get("endpoint") if isinstance(r, dict) else None) for r in
+          (roles.get(x) for x in ROLES)] if isinstance(roles, dict) else []
+    if len(es) != len(ROLES) or not all(isinstance(e, dict) for e in es):
+        return False
+    return all(len({e.get(k) for e in es}) == len(ROLES) and all(e.get(k) for e in es)
+               for k in ("ip", "endpoint_id", "container_id"))
+
+
+def _role_ip(rec):
+    e = rec.get("endpoint") if isinstance(rec, dict) and isinstance(rec.get("endpoint"), dict) \
+        else {}
+    return e.get("ip")
+
+
 def sessions_on_target(rec, sessions, target) -> bool:
     """Every PostgreSQL session from this role's address is on the target database (by oid),
-    and there is at least one."""
-    ip = rec.get("app_ip") if isinstance(rec, dict) else None
+    and there is at least one. The address is only trusted once endpoint_bound holds."""
+    ip = _role_ip(rec)
     if not (isinstance(ip, str) and ip and isinstance(sessions, list) and target_ok(target)):
         return False
     mine = [s for s in sessions if isinstance(s, dict) and s.get("client_addr") == ip]
@@ -208,9 +255,12 @@ def readiness(obs, target, image, network) -> dict:
         rc = crs.role_checks(role, rec, image, network)
         c = {k: rc[k] for k in READINESS_CHECKS + (lc.WEB_EXTRA if role == "web" else ())}
         c["env_names_target"] = env_names_target(rec, target)
-        c["sessions_on_target"] = sessions_on_target(rec, sessions, target)
+        c["endpoint_bound"] = endpoint_bound(rec, obs.get("app_network"), network)
+        c["sessions_on_target"] = c["endpoint_bound"] and sessions_on_target(rec, sessions,
+                                                                             target)
         out[role] = c
-    out["pair"] = {"distinct_roles": crs.distinct_roles(roles)}
+    out["pair"] = {"distinct_roles": crs.distinct_roles(roles),
+                   "distinct_endpoints": distinct_endpoints(roles)}
     out["read"] = read_checks(obs)
     return out
 
@@ -383,7 +433,8 @@ def evaluate(report, expected) -> tuple[str, dict]:
         "networks_internal": all(isinstance(n, dict) and n.get("internal") is True
                                  and n.get("driver") == "bridge" for n in (app, edge))
         and isinstance(proj, str) and proj.startswith("rg12db-")
-        and (app or {}).get("name") == f"{proj}_app" and (edge or {}).get("name") == f"{proj}_edge",
+        and (app or {}).get("name") == f"{proj}_app" and (edge or {}).get("name") == f"{proj}_edge"
+        and crs._hex((app or {}).get("id"), 64),
         "edge_cannot_reach_backend": lc.closed(report.get("edge_direct_backend_probe"),
                                                (edge or {}).get("name"), lc.EDGE_BACKEND_URL),
         "database_disposable": db.get("data_on_tmpfs") is True and db.get("published_ports") == []
@@ -549,7 +600,10 @@ class Run(lc.Run):
             env = {}
         rec["db_env"] = {k: env.get(k) for k in ("DATABASE_URL", "JOBS_DATABASE_URL")}
         nets = info.get("NetworkSettings", {}).get("Networks") or {}
-        rec["app_ip"] = (nets.get(f"{self.proj}_app") or {}).get("IPAddress")
+        mine = nets.get(f"{self.proj}_app") or {}
+        rec["endpoint"] = {"network": f"{self.proj}_app", "network_id": mine.get("NetworkID"),
+                           "endpoint_id": mine.get("EndpointID"), "ip": mine.get("IPAddress"),
+                           "container_id": info.get("Id")}
         if role == "web":
             net = f"{self.proj}_app"
             rec["health_status"] = crs.wait_http(net, self.a.candidate_ref, "http://backend:8080/health")
@@ -583,6 +637,19 @@ class Run(lc.Run):
             except (ValueError, AttributeError, TypeError):
                 out["document_ids"] = None
         return out
+
+    def app_network(self):
+        """An inspect of the app network, taken with the sessions (M1-PD-011)."""
+        p = crs.sh(["docker", "network", "inspect", f"{self.proj}_app"], check=False)
+        if p.returncode != 0:
+            return {"inspect_exit": p.returncode}
+        n = json.loads(p.stdout)[0]
+        return {"inspect_exit": 0, "name": n["Name"], "id": n["Id"],
+                "containers": sorted(({"container_id": cid, "name": v.get("Name"),
+                                       "endpoint_id": v.get("EndpointID"),
+                                       "ip": (v.get("IPv4Address") or "").split("/")[0]}
+                                      for cid, v in (n.get("Containers") or {}).items()),
+                                     key=lambda x: x["ip"])}
 
     def sessions(self):
         rows = self.q(MAINT_DB, "SELECT datid || '|' || coalesce(datname, '') || '|' || "
@@ -653,6 +720,7 @@ class Run(lc.Run):
                 roles["web"]["first_healthy_at"] = self.first_healthy
             obs = {"roles": roles, "read": self.read(self.token), "anon_read": self.read(None)}
             obs["sessions"] = self.sessions()
+            obs["app_network"] = self.app_network()
         else:
             self.ev("action_done", ok=code == 0, started=False, app_db=None)
             obs = {"roles": {}}
@@ -737,7 +805,8 @@ def live(a, expected) -> dict:
         nets = {}
         for k in ("app", "edge"):
             n = json.loads(crs.docker("network", "inspect", f"{run_id}_{k}"))[0]
-            nets[k] = {"name": n["Name"], "internal": n["Internal"], "driver": n["Driver"]}
+            nets[k] = {"name": n["Name"], "id": n["Id"], "internal": n["Internal"],
+                       "driver": n["Driver"]}
         report["networks"] = nets
         r.net_app = nets["app"]
         r.pg = r.cid("db")

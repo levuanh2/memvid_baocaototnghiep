@@ -45,6 +45,10 @@ the report.
    - all the RG-01 role checks (image id, guard, exec, posture from host `/proc`, no egress,
      web `/health` 200 and anonymous `/list-indexed` 401, distinct containers);
    - both roles' `DATABASE_URL` and `JOBS_DATABASE_URL` in host `/proc` environ name the target;
+   - each role's address is its own endpoint: the role's inspect names its container, the app
+     network (name and id) and an endpoint, and an inspect of that network taken with the
+     sessions lists exactly one endpoint with that address, for the same container and
+     endpoint; the two roles have different containers, endpoints and addresses;
    - every PostgreSQL session from each role's address is on the target's oid, and there is at
      least one;
    - the worker heartbeat advances in the target database;
@@ -71,10 +75,11 @@ The ledger holds one line: `restore_db_activation`, its target's name and oid, a
 so a control that fails for a different reason also fails the verdict. Each re-entry used a
 different target (8 databases, the decoy included), none of them the source.
 
-The committed receipt is r4, from the script with the review fixes below; a second live run
-(r5) also passed. The verdict is recomputed from raw events by `--verify` against the expected
+The committed receipt is r7, from the script with the review fixes below; a second live run
+(r8) also passed. The verdict is recomputed from raw events by `--verify` against the expected
 file (`evidence/rg12-db-restore-f82f3c6c-expected.json`). The earlier receipts (r1, r2) fail
-under the fixed verifier, because they have no quiescence or probe-runner evidence.
+under the fixed verifier, because they have no quiescence or probe-runner evidence, and r4 and
+r5 fail because they have no endpoint evidence.
 
 ## Review fixes M1-PD-009 and M1-PD-010 (Personal Dot 6347576710)
 
@@ -91,6 +96,17 @@ This lane uses the same helpers as the lifecycle lane (`RG12-LIFECYCLE-REHEARSAL
   backend, count as closed only for an executed client that got curl exit 6 or 7 with `000`
   on the expected network and URL. A runner failure, a missing result, a timeout or another
   network fails the verdict.
+- **M1-PD-011 (Personal Dot 6348038899).** A session was attributed to a role by the address the
+  harness reported for it, and nothing tied that address to the role's container, so a receipt
+  that gave the worker web's address still passed. Each role now records its endpoint on the
+  app network (network name and id, endpoint id, address, container id), and each
+  observation also records an inspect of the app network. `endpoint_bound` holds only when the
+  endpoint names the role's own container and the expected network, and the network inspect
+  lists exactly one holder of that address, the same container and endpoint.
+  `sessions_on_target` is only checked once that holds, and `distinct_endpoints` requires
+  different containers, endpoints and addresses for the two roles. A missing, partial or
+  reused endpoint observation, a failed network inspect, or an address held by another
+  container fails the verdict.
 
 ## Refusal
 
@@ -100,7 +116,7 @@ with the fixed script.
 
 ## Contract
 
-`BE/tests/test_m1_rg12_db_restore_contract.py` covers 311 offline cases against the recorded
+`BE/tests/test_m1_rg12_db_restore_contract.py` covers 528 offline cases against the recorded
 run. It checks that the verdict fails when:
 
 - a role's environment names another database, host, port or scheme;
@@ -120,7 +136,10 @@ run. It checks that the verdict fails when:
   is off;
 - the roles were not confirmed stopped before a restore (failed stop, failed or unreadable
   inventory, a container still running, or the record missing);
-- a closed probe did not really run (runner error, no result, timeout, wrong network or URL).
+- a closed probe did not really run (runner error, no result, timeout, wrong network or URL);
+- a role's address is not its own endpoint (the worker reports web's address, an endpoint
+  field is missing or names another container or network, the network inspect is missing or
+  failed, another container holds the address) or both roles share one endpoint.
 
 ## Not covered
 

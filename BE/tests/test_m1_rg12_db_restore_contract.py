@@ -202,7 +202,7 @@ def test_role_environment_host_and_scheme_are_checked(name, url):
 def test_every_session_of_a_role_is_on_the_target_oid(name, role):
     r = fresh()
     obs = ev(r, name, "observe")
-    ip = obs["roles"][role]["app_ip"]
+    ip = obs["roles"][role]["endpoint"]["ip"]
     s = next(x for x in obs["sessions"] if x["client_addr"] == ip)
     obs["sessions"].append({**s, "datid": s["datid"] + 1})
     assert f"scenario_{name}" in failed(r)[1]
@@ -213,7 +213,7 @@ def test_every_session_of_a_role_is_on_the_target_oid(name, role):
 def test_a_role_with_no_session_is_not_bound(name, role):
     r = fresh()
     obs = ev(r, name, "observe")
-    ip = obs["roles"][role]["app_ip"]
+    ip = obs["roles"][role]["endpoint"]["ip"]
     obs["sessions"] = [x for x in obs["sessions"] if x["client_addr"] != ip]
     assert f"scenario_{name}" in failed(r)[1]
 
@@ -553,3 +553,114 @@ def test_admitted_probe_must_be_executed_on_edge(name, change):
     after = [e for e in r["scenarios"][name]["events"] if e.get("phase") == "after_admit"][0]
     after["health"].update(change)
     assert f"scenario_{name}" in failed(r)[1]
+
+
+# ------------------------------------------------------------------ M1-PD-011: endpoints
+
+
+def _obs_endpoints(r, name):
+    obs = ev(r, name, "observe")
+    return obs, obs["roles"]["web"]["endpoint"], obs["roles"]["mindmap-worker"]["endpoint"]
+
+
+@pytest.mark.parametrize("name", STARTED)
+def test_recorded_endpoints_are_bound_and_distinct(name):
+    r = fresh()
+    obs, web, worker = _obs_endpoints(r, name)
+    want = db.bound_target(name, r["scenarios"]) if db.SCENARIOS[name]["bind"] != "decoy" \
+        else ev(r, name, "db_restore")["target"]
+    ready = db.readiness(obs, want, EXPECTED["wrapper_image_id"], r["networks"]["app"])
+    assert ready["pair"]["distinct_endpoints"] is True
+    assert ready["web"]["endpoint_bound"] and ready["mindmap-worker"]["endpoint_bound"]
+    assert web["ip"] != worker["ip"]
+
+
+@pytest.mark.parametrize("name", STARTED)
+def test_worker_cannot_borrow_web_address(name):
+    """Personal Dot's control: only the worker's reported address is replaced with web's."""
+    r = fresh()
+    _, web, worker = _obs_endpoints(r, name)
+    worker["ip"] = web["ip"]
+    assert f"scenario_{name}" in failed(r)[1]
+
+
+@pytest.mark.parametrize("name", STARTED)
+@pytest.mark.parametrize("role", ["web", "mindmap-worker"])
+@pytest.mark.parametrize("field", ["ip", "endpoint_id", "container_id", "network", "network_id"])
+def test_endpoint_fields_are_required(name, role, field):
+    r = fresh()
+    ev(r, name, "observe")["roles"][role]["endpoint"].pop(field)
+    assert f"scenario_{name}" in failed(r)[1]
+
+
+@pytest.mark.parametrize("name", STARTED)
+@pytest.mark.parametrize("role", ["web", "mindmap-worker"])
+@pytest.mark.parametrize("field,value", [
+    ("container_id", "f" * 64), ("network_id", "e" * 64), ("network", "rg12db-other_app"),
+    ("endpoint_id", "d" * 64), ("ip", "10.255.255.254"), ("ip", "not-an-ip")])
+def test_endpoint_must_match_its_own_container_and_network(name, role, field, value):
+    r = fresh()
+    ev(r, name, "observe")["roles"][role]["endpoint"][field] = value
+    assert f"scenario_{name}" in failed(r)[1]
+
+
+@pytest.mark.parametrize("name", STARTED)
+@pytest.mark.parametrize("role", ["web", "mindmap-worker"])
+def test_role_without_endpoint_is_rejected(name, role):
+    r = fresh()
+    ev(r, name, "observe")["roles"][role].pop("endpoint")
+    assert f"scenario_{name}" in failed(r)[1]
+
+
+@pytest.mark.parametrize("name", STARTED)
+@pytest.mark.parametrize("change", ["missing", "failed", "wrong_id", "wrong_name", "no_list"])
+def test_network_inspect_is_required(name, change):
+    r = fresh()
+    obs = ev(r, name, "observe")
+    if change == "missing":
+        obs.pop("app_network")
+    elif change == "failed":
+        obs["app_network"] = {"inspect_exit": 1}
+    elif change == "wrong_id":
+        obs["app_network"]["id"] = "c" * 64
+    elif change == "wrong_name":
+        obs["app_network"]["name"] = "rg12db-other_app"
+    else:
+        obs["app_network"].pop("containers")
+    assert f"scenario_{name}" in failed(r)[1]
+
+
+@pytest.mark.parametrize("name", STARTED)
+@pytest.mark.parametrize("role", ["web", "mindmap-worker"])
+def test_address_held_by_another_container_is_rejected(name, role):
+    r = fresh()
+    obs = ev(r, name, "observe")
+    ip = obs["roles"][role]["endpoint"]["ip"]
+    obs["app_network"]["containers"].append({"container_id": "a" * 64, "name": "intruder",
+                                             "endpoint_id": "b" * 64, "ip": ip})
+    assert f"scenario_{name}" in failed(r)[1]
+
+
+@pytest.mark.parametrize("name", STARTED)
+@pytest.mark.parametrize("role", ["web", "mindmap-worker"])
+def test_network_listing_must_name_the_same_container_and_endpoint(name, role):
+    r = fresh()
+    obs = ev(r, name, "observe")
+    ip = obs["roles"][role]["endpoint"]["ip"]
+    holder = next(x for x in obs["app_network"]["containers"] if x["ip"] == ip)
+    holder["container_id"] = "a" * 64
+    assert f"scenario_{name}" in failed(r)[1]
+
+
+@pytest.mark.parametrize("name", STARTED)
+def test_roles_reusing_one_endpoint_are_rejected(name):
+    r = fresh()
+    obs, web, worker = _obs_endpoints(r, name)
+    obs["roles"]["mindmap-worker"]["endpoint"] = dict(web)
+    assert f"scenario_{name}" in failed(r)[1]
+
+
+def test_app_network_id_is_required():
+    r = fresh()
+    r["networks"]["app"].pop("id")
+    assert "networks_internal" in failed(r)[1]
