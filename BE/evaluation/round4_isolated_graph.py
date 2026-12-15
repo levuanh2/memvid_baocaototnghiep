@@ -1,4 +1,5 @@
 """Opt-in, in-memory B/D evaluation graph with synchronous fixture callbacks."""
+import asyncio
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from math import isfinite
@@ -8,7 +9,7 @@ from langgraph.graph import END, START, StateGraph
 
 from evaluation.round4_canonical_fixture import CanonicalFixtureAdapter
 from evaluation.round4_pipeline_fixture import (
-    FixtureDraft, FixtureEvidence, FixtureRequest, FixtureResult, FixtureTerminalError,
+    FixtureControlSignal, FixtureDraft, FixtureEvidence, FixtureRequest, FixtureResult, FixtureTerminalError,
     FixtureTerminalStatus as Status, Generator, PipelineOutcome, Provenance, Retriever,
 )
 from evaluation.round4_shadow import choose_route, extract_features
@@ -69,13 +70,13 @@ def compile_fixture_graph(*, fast: FixturePort, hierarchical: FixturePort,
             return stop(Status.EXECUTION_STOPPED)
         return {"request": request, "route": route}
 
-    def check(state):
+    def check(state, *, port_cancelled=False):
         now = clock()
         if (type(now) not in (float, int) or not isfinite(now)
                 or now < state.get("tick", -float("inf"))
                 or type(state["deadline"]) not in (float, int) or not isfinite(state["deadline"])):
             return now, Status.EXECUTION_STOPPED
-        if cancelled():
+        if port_cancelled or cancelled():
             return now, Status.CANCELLED
         if now >= state["deadline"]:
             return now, Status.TIMEOUT
@@ -89,13 +90,17 @@ def compile_fixture_graph(*, fast: FixturePort, hierarchical: FixturePort,
             remaining = state["budget"]
             if type(remaining) is not int or remaining <= 0:
                 return stop(Status.EXECUTION_STOPPED)
+            port_cancelled = False
             try:
                 update = stage(state)
+            except FixtureControlSignal:
+                port_cancelled = True
+                update = stop(Status.CANCELLED)
             except TimeoutError:
                 update = stop(Status.TIMEOUT)
             except Exception:
                 update = stop(error)
-            after, status = check({**state, "tick": before})
+            after, status = check({**state, "tick": before}, port_cancelled=port_cancelled)
             if status:
                 return stop(status)
             return {**update, "budget": remaining - 1, "tick": after}
@@ -154,3 +159,38 @@ def compile_fixture_graph(*, fast: FixturePort, hierarchical: FixturePort,
         graph.add_conditional_edges(node, lambda state: "result" in state, {True: END, False: successor})
     graph.add_edge("generate", END)
     return graph.compile()
+
+
+async def await_cooperative_fixture(call, *, deadline: float, cancel_event):
+    """Await a cooperative fake on its event loop's absolute monotonic deadline.
+
+    Use the graph deadline on the same clock. The adapter event signals cancellation.
+    Cleanup waits for the fake to acknowledge cancellation. A callback that blocks
+    the loop or suppresses cancellation cannot be forcibly stopped here.
+    """
+    loop = asyncio.get_running_loop()
+
+    def check_stop():
+        if cancel_event.is_set():
+            raise FixtureControlSignal("fixture cancelled")
+        if loop.time() >= deadline:
+            raise TimeoutError("fixture deadline reached")
+
+    if not isfinite(deadline):
+        raise ValueError("fixture deadline must be finite")
+    check_stop()
+    worker = asyncio.create_task(call())
+    stopped = asyncio.create_task(cancel_event.wait())
+    try:
+        done, _ = await asyncio.wait(
+            (worker, stopped), timeout=max(0, deadline - loop.time()),
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        check_stop()
+        if worker not in done:
+            raise TimeoutError("fixture deadline reached")
+        return worker.result()
+    finally:
+        worker.cancel()
+        stopped.cancel()
+        await asyncio.gather(worker, stopped, return_exceptions=True)
