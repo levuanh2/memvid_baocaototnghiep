@@ -1,8 +1,9 @@
+import asyncio
 from dataclasses import replace
 
 import pytest
 
-from evaluation.round4_isolated_graph import FixturePort, compile_fixture_graph
+from evaluation.round4_isolated_graph import FixturePort, await_cooperative_fixture, compile_fixture_graph
 from evaluation.round4_pipeline_fixture import FixtureDraft, FixtureEvidence, FixtureTerminalStatus as Status
 from evaluation.round4_verification_fixture import ClaimAssessment, ClaimFixture, ContradictionVerdict
 from shared.interfaces.rag import AuthorizedScope
@@ -114,3 +115,66 @@ def test_malformed_and_withheld_have_no_answer():
     h.draft = "unfinished"
     result = h.run()
     assert result.status == Status.EXECUTION_STOPPED and result.answer is None
+
+
+@pytest.mark.parametrize("signal", ["complete", "deadline", "cancel", "cancel_at_deadline"])
+def test_cooperative_retrieval_through_graph(signal):
+    h = Harness()
+    seen = []
+
+    async def run_fake():
+        loop = asyncio.get_running_loop()
+        real_time = loop.time
+        origin = real_time()
+        loop.time = lambda: h.now + (real_time() - origin)
+        release = asyncio.Event()
+        cancellation = asyncio.Event()
+        worker = None
+
+        def signal_after_start():
+            if signal == "complete":
+                release.set()
+            elif signal in ("cancel", "cancel_at_deadline"):
+                if signal == "cancel_at_deadline":
+                    h.now = 5.0
+                cancellation.set()
+            else:
+                h.now = 5.0
+
+        async def retrieve():
+            nonlocal worker
+            worker = asyncio.current_task()
+            seen.append("started")
+            loop.call_soon(signal_after_start)
+            try:
+                await release.wait()
+                seen.append("completed")
+                return (ROW,)
+            except asyncio.CancelledError:
+                seen.append("acknowledged")
+                raise
+
+        # A broken wait terminates even if neither the adapter nor the signal wins.
+        guard = loop.call_later(6, release.set)
+        try:
+            return await await_cooperative_fixture(retrieve, deadline=5.0, cancel_event=cancellation)
+        finally:
+            guard.cancel()
+            loop.time = real_time
+            assert worker.done()
+            seen.append("terminated")
+
+    def retrieve(request):
+        h.calls.append(("B", "retrieve"))
+        return asyncio.run(run_fake())
+
+    result = h.run(fast=replace(h.port("B"), retrieve=retrieve))
+    if signal == "complete":
+        assert seen == ["started", "completed", "terminated"]
+        assert h.calls == [("B", "retrieve"), ("B", "generate")]
+        assert result.answer == "Two rings."
+    else:
+        assert seen == ["started", "acknowledged", "terminated"]
+        assert h.calls == [("B", "retrieve")]
+        assert result.status == (Status.TIMEOUT if signal == "deadline" else Status.CANCELLED)
+        assert result.pipeline_id is None and result.answer is None
