@@ -264,3 +264,64 @@ def test_cooperative_generation_through_graph(route, signal):
         assert seen == ["started", "acknowledged", "terminated"]
         assert result.status is (Status.TIMEOUT if signal == "deadline" else Status.CANCELLED)
         assert result.pipeline_id is None and result.answer is None
+
+
+def test_shared_compiled_graph_overlapping_authorized_invocations():
+    from concurrent.futures import ThreadPoolExecutor
+    from contextvars import ContextVar
+    from threading import Barrier
+
+    from evaluation.round4_isolated_graph import FixtureDiagnostics, StageTiming
+
+    rows = {"B": ROW, "D": FixtureEvidence("fern-1", "fern", "fronds", "passage", "Fern has four fronds.")}
+    budgets = {"B": 2, "D": 3}
+    ticks = {"B": (1, 2, 3, 5), "D": (10, 13, 14, 18)}
+    samples = ContextVar("fixture_clock_samples")
+    overlap = Barrier(2, timeout=5)
+    calls = {"B": [], "D": []}
+
+    def port(route):
+        row = rows[route]
+
+        def retrieve(request):
+            assert request.query == QUERIES[route]
+            assert request.source_ids == frozenset({row.source_id})
+            calls[route].append("retrieve")
+            overlap.wait()
+            return (row,)
+
+        def generate(request, context, evidence):
+            assert request.query == QUERIES[route]
+            assert request.source_ids == frozenset({row.source_id})
+            assert context == row.text and evidence == (row,)
+            calls[route].append("generate")
+            claim = replace(CLAIM, citation_ids=(row.evidence_id,))
+            return FixtureDraft(row.text, (claim,))
+
+        return FixturePort(retrieve, generate, frozenset({row.evidence_id}))
+
+    graph = compile_fixture_graph(fast=port("B"), hierarchical=port("D"),
+                                  catalog={row.evidence_id: row for row in rows.values()},
+                                  clock=lambda: next(samples.get()), cancelled=lambda: False)
+
+    def invoke(route):
+        token = samples.set(iter(ticks[route]))
+        try:
+            inputs = dict(query=QUERIES[route], scope=scope((rows[route].source_id,)),
+                          deadline=20, budget=budgets[route])
+            # Include the private remaining budget only in this fixture assertion.
+            return graph.invoke(inputs, output_keys=["result", "diagnostics", "budget"])
+        finally:
+            samples.reset(token)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = {route: pool.submit(invoke, route) for route in rows}
+        for route, future in futures.items():
+            output = future.result(timeout=10)
+            result = output["result"]
+            assert (result.pipeline_id, result.answer) == (route, rows[route].text)
+            assert output["budget"] == budgets[route] - 2
+            start_r, end_r, start_g, end_g = ticks[route]
+            assert output["diagnostics"] == FixtureDiagnostics(
+                StageTiming(1, end_r - start_r), StageTiming(1, end_g - start_g))
+            assert calls[route] == ["retrieve", "generate"]
