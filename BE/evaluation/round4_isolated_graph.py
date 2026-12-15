@@ -1,8 +1,9 @@
 """Opt-in, in-memory B/D evaluation graph with synchronous fixture callbacks."""
 import asyncio
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import isfinite
+from sys import float_info
 from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -34,7 +35,20 @@ class GraphInput(TypedDict):
     budget: int  # Maximum total retrieval and generation calls per invocation.
 
 
+@dataclass(frozen=True)
+class StageTiming:
+    calls: int = 0
+    elapsed_s: float | None = None
+
+
+@dataclass(frozen=True)
+class FixtureDiagnostics:
+    retrieval: StageTiming = StageTiming()
+    generation: StageTiming = StageTiming()
+
+
 class GraphOutput(TypedDict):
+    diagnostics: FixtureDiagnostics
     result: FixtureResult
 
 
@@ -82,7 +96,8 @@ def compile_fixture_graph(*, fast: FixturePort, hierarchical: FixturePort,
             return now, Status.TIMEOUT
         return now, None
 
-    def bounded(stage, state, error):
+    def bounded(stage, name, state, error):
+        metrics = state["diagnostics"]
         try:
             before, status = check(state)
             if status:
@@ -90,6 +105,8 @@ def compile_fixture_graph(*, fast: FixturePort, hierarchical: FixturePort,
             remaining = state["budget"]
             if type(remaining) is not int or remaining <= 0:
                 return stop(Status.EXECUTION_STOPPED)
+            # Each stage can enter at most once in this graph.
+            metrics = replace(metrics, **{name: StageTiming(calls=1)})
             port_cancelled = False
             try:
                 update = stage(state)
@@ -101,11 +118,15 @@ def compile_fixture_graph(*, fast: FixturePort, hierarchical: FixturePort,
             except Exception:
                 update = stop(error)
             after, status = check({**state, "tick": before}, port_cancelled=port_cancelled)
+            if status is not Status.EXECUTION_STOPPED:
+                elapsed = after - before
+                if elapsed <= float_info.max:
+                    metrics = replace(metrics, **{name: StageTiming(1, elapsed)})
             if status:
-                return stop(status)
-            return {**update, "budget": remaining - 1, "tick": after}
+                return {**stop(status), "diagnostics": metrics}
+            return {**update, "diagnostics": metrics, "budget": remaining - 1, "tick": after}
         except Exception:
-            return stop(Status.EXECUTION_STOPPED)
+            return {**stop(Status.EXECUTION_STOPPED), "diagnostics": metrics}
 
     def retrieve(state):
         request = state["request"]
@@ -151,9 +172,9 @@ def compile_fixture_graph(*, fast: FixturePort, hierarchical: FixturePort,
                                           ClaimAssessment.SUPPORTED, proof)}
 
     graph = StateGraph(_State, input_schema=GraphInput, output_schema=GraphOutput)
-    graph.add_node("dispatch", dispatch)
-    graph.add_node("retrieve", lambda state: bounded(retrieve, state, Status.RETRIEVAL_ERROR))
-    graph.add_node("generate", lambda state: bounded(generate, state, Status.EXECUTION_STOPPED))
+    graph.add_node("dispatch", lambda state: {**dispatch(state), "diagnostics": FixtureDiagnostics()})
+    graph.add_node("retrieve", lambda state: bounded(retrieve, "retrieval", state, Status.RETRIEVAL_ERROR))
+    graph.add_node("generate", lambda state: bounded(generate, "generation", state, Status.EXECUTION_STOPPED))
     graph.add_edge(START, "dispatch")
     for node, successor in (("dispatch", "retrieve"), ("retrieve", "generate")):
         graph.add_conditional_edges(node, lambda state: "result" in state, {True: END, False: successor})

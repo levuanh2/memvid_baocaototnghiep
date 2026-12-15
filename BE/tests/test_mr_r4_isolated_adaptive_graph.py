@@ -178,3 +178,57 @@ def test_cooperative_retrieval_through_graph(signal):
         assert h.calls == [("B", "retrieve")]
         assert result.status == (Status.TIMEOUT if signal == "deadline" else Status.CANCELLED)
         assert result.pipeline_id is None and result.answer is None
+
+
+@pytest.mark.parametrize("route", ["B", "D"])
+def test_stage_measurements_are_per_invocation(route):
+    from evaluation.round4_isolated_graph import FixtureDiagnostics, StageTiming
+
+    h = Harness()
+    samples = []
+
+    def clock():
+        samples.append(h.now)
+        return h.now
+
+    def advance(stage):
+        h.now += 0.25 if stage == "retrieve" else 0.5
+
+    h.after = advance
+    graph = compile_fixture_graph(fast=h.port("B"), hierarchical=h.port("D"),
+                                  catalog={ROW.evidence_id: ROW}, clock=clock,
+                                  cancelled=lambda: h.cancelled)
+    inputs = dict(query=QUERIES[route], scope=scope(), deadline=5, budget=2)
+    output = graph.invoke(inputs)
+    assert output["result"].pipeline_id == route
+    assert output["diagnostics"] == FixtureDiagnostics(StageTiming(1, 0.25), StageTiming(1, 0.5))
+    assert samples == [1, 1.25, 1.25, 1.75]
+    for changes, status in [({"scope": None}, Status.INVALID_SCOPE), ({"budget": 0}, Status.EXECUTION_STOPPED)]:
+        output = graph.invoke(inputs | changes)
+        assert output["result"].status == status
+        assert output["diagnostics"] == FixtureDiagnostics()
+    assert h.calls == [(route, "retrieve"), (route, "generate")]
+    assert samples == [1, 1.25, 1.25, 1.75, 1.75]
+
+
+@pytest.mark.parametrize("end,cancel,status,elapsed", [
+    (5, True, Status.CANCELLED, 4), (5, False, Status.TIMEOUT, 4),
+    (0, False, Status.EXECUTION_STOPPED, None), (float("nan"), False, Status.EXECUTION_STOPPED, None),
+])
+def test_terminal_retrieval_measurement(end, cancel, status, elapsed):
+    from evaluation.round4_isolated_graph import FixtureDiagnostics, StageTiming
+
+    h = Harness()
+
+    def finish(stage):
+        h.now = end
+        h.cancelled = cancel
+
+    h.after = finish
+    graph = compile_fixture_graph(fast=h.port("B"), hierarchical=h.port("D"),
+                                  catalog={ROW.evidence_id: ROW}, clock=lambda: h.now,
+                                  cancelled=lambda: h.cancelled)
+    output = graph.invoke(dict(query=QUERIES["D"], scope=scope(), deadline=5, budget=2))
+    assert output["result"].status == status and output["result"].answer is None
+    assert output["diagnostics"] == FixtureDiagnostics(retrieval=StageTiming(1, elapsed))
+    assert h.calls == [("D", "retrieve")]
