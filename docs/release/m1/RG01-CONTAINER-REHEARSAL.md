@@ -86,3 +86,8 @@ No job rows were touched, and no container or network was left behind.
 The release artifact itself (this is a changed recipe), any registry push, restore-to-cutoff,
 code-only rollback, cross-version rollback (still BLOCKED until a trusted prior release
 exists), production state, deployment wiring, public ingress, and independent review.
+
+Start order is not Compose order. Here the worker starts first and its heartbeat is seen
+before web starts; `docker-compose.prod.yml` starts the worker only after `backend` is healthy.
+The rehearsal is not evidence for the composed startup or for any re-entry after deploy,
+rollback or restore (RG-12, RG-13 in `RELEASE-GATE-REVIEW.md`).
