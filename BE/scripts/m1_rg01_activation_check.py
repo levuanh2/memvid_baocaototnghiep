@@ -26,8 +26,14 @@ Each of the last three must fail activation while web ``/health`` still answers 
 Posture evidence for a role is read from the running process itself (``/proc/PID/environ``
 and ``/proc/PID/cmdline`` after exec), not from what the harness meant to pass in.
 
+Identity (M1 RG01-BIZ-001): the verdict compares the report's app commit and tree, wrapper
+commit, wrapper file blobs and sha256s, and both script sha256s with an expected-identity file
+supplied separately (``--expected``). A missing, extra or different value fails the verdict; a
+live run whose inputs differ from that file stops before any database or child starts.
+
     python m1_rg01_activation_check.py --repo CLONE --app-ref REF --wrapper-ref REF \
-        --expect-app-commit SHA --expect-app-tree SHA --workdir NEW_DIR --out REPORT.json
+        --expected EXPECTED.json --workdir NEW_DIR --out REPORT.json
+    python m1_rg01_activation_check.py --verify REPORT.json --expected EXPECTED.json
 """
 from __future__ import annotations
 
@@ -120,20 +126,49 @@ def failed_set(checks: dict) -> dict:
             if not all(c.values())}
 
 
-def evaluate(report: dict) -> tuple[str, dict]:
-    """Pure verdict over the whole report."""
+IDENTITY_KEYS = ("app_commit", "app_tree", "wrapper_commit", "wrapper_files",
+                 "check_script_sha256", "harness_script_sha256")
+_HEX40 = frozenset("0123456789abcdef")
+
+
+def _hex(v, n: int) -> bool:
+    return isinstance(v, str) and len(v) == n and set(v) <= _HEX40
+
+
+def expected_ok(expected) -> bool:
+    """The expected-identity input itself must be complete and well formed."""
+    if not isinstance(expected, dict) or set(expected) != set(IDENTITY_KEYS):
+        return False
+    files = expected.get("wrapper_files")
+    return (all(_hex(expected[k], 40) for k in ("app_commit", "app_tree", "wrapper_commit"))
+            and all(_hex(expected[k], 64) for k in ("check_script_sha256", "harness_script_sha256"))
+            and isinstance(files, dict) and set(files) == set(smoke.WRAPPER_FILES)
+            and all(isinstance(f, dict) and set(f) == {"git_blob", "sha256"}
+                    and _hex(f["git_blob"], 40) and _hex(f["sha256"], 64) for f in files.values()))
+
+
+def identity_mismatches(identity, expected) -> list[str]:
+    """Names of identity fields that are missing or differ from the expected input."""
+    if not expected_ok(expected):
+        return ["expected identity input missing or malformed"]
+    identity = identity if isinstance(identity, dict) else {}
+    return [k for k in IDENTITY_KEYS if identity.get(k) != expected[k]]
+
+
+def evaluate(report: dict, expected: dict | None) -> tuple[str, dict]:
+    """Pure verdict over the whole report, against separately supplied expected identities."""
     iso = report.get("isolation") or {}
     probes = iso.get("egress_probe") or {}
     scen = report.get("scenarios") or {}
     results = {}
-    for name, (_web, _worker, _chg, expected) in SCENARIOS.items():
+    for name, (_web, _worker, _chg, want) in SCENARIOS.items():
         s = scen.get(name)
         if not isinstance(s, dict):
             results[name] = False
             continue
         verdict, checks = evaluate_activation(s)
-        ok = verdict == expected and s.get("verdict") == verdict
-        if expected == "fail":
+        ok = verdict == want and s.get("verdict") == verdict
+        if want == "fail":
             web = (s.get("roles") or {}).get("web") or {}
             ok = ok and web.get("health_status") == 200 \
                 and failed_set(checks) == EXPECTED_FAILS[name]
@@ -145,7 +180,8 @@ def evaluate(report: dict) -> tuple[str, dict]:
         and all(v == "ENETUNREACH" for v in probes.values()),
         "loopback_only_db": iso.get("listen_addresses") == "127.0.0.1"
         and iso.get("hosted_or_production_db") is False,
-        "app_identity": (report.get("identity") or {}).get("app_worktree_clean") is True,
+        "app_worktree_clean": (report.get("identity") or {}).get("app_worktree_clean") is True,
+        "identity_matches_expected": identity_mismatches(report.get("identity"), expected) == [],
         **{f"scenario_{k}_as_expected": v for k, v in results.items()},
         "no_jobs_touched": report.get("jobs_rows_at_end") == 0,
         "no_connections_left": report.get("db_connections_at_end") == 0,
@@ -286,12 +322,31 @@ def load_wrapper(wrap: Path):
     return guarded_entry.plan_entry, posture.assess
 
 
+def verify(report_path: str, expected: dict) -> None:
+    report = json.loads(Path(report_path).read_text())
+    verdict, checks = evaluate(report, expected)
+    print(json.dumps({"result": verdict, "checks": checks,
+                      "identity_mismatches": identity_mismatches(report.get("identity"), expected)},
+                     indent=1))
+    if verdict != "pass":
+        raise SystemExit(1)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    for a in ("--repo", "--app-ref", "--wrapper-ref", "--expect-app-commit", "--expect-app-tree",
-              "--workdir", "--out"):
-        ap.add_argument(a, required=True)
+    ap.add_argument("--expected", required=True)
+    ap.add_argument("--verify")
+    for opt in ("--repo", "--app-ref", "--wrapper-ref", "--workdir", "--out"):
+        ap.add_argument(opt)
     a = ap.parse_args()
+    expected = json.loads(Path(a.expected).read_text())
+    if a.verify:
+        verify(a.verify, expected)
+        return
+    if not all((a.repo, a.app_ref, a.wrapper_ref, a.workdir, a.out)):
+        ap.error("a live run needs --repo --app-ref --wrapper-ref --workdir --out")
+    if not expected_ok(expected):
+        raise SystemExit("expected identity input missing or malformed: nothing started")
     if os.geteuid() == 0:
         raise SystemExit("run as a non-root user")
     work = Path(a.workdir)
@@ -303,7 +358,7 @@ def main() -> None:
                         "deployment or Compose wiring", "hosted or production database"]}
     report["isolation"] = smoke.attest_isolation()
     if not report["isolation"]["isolated"]:
-        report["result"], report["checks"] = evaluate(report)
+        report["result"], report["checks"] = evaluate(report, expected)
         Path(a.out).write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
         raise SystemExit("not isolated: nothing checked out or started")
 
@@ -311,8 +366,8 @@ def main() -> None:
     app_commit = git(a.repo, "rev-parse", f"{a.app_ref}^{{commit}}")
     app_tree = git(a.repo, "rev-parse", f"{app_commit}^{{tree}}")
     wrap_commit = git(a.repo, "rev-parse", f"{a.wrapper_ref}^{{commit}}")
-    if (app_commit, app_tree) != (a.expect_app_commit, a.expect_app_tree):
-        raise SystemExit(f"app identity mismatch: {app_commit} {app_tree}")
+    if (app_commit, app_tree) != (expected["app_commit"], expected["app_tree"]):
+        raise SystemExit(f"app identity mismatch: {app_commit} {app_tree}: nothing started")
     app = work / "app"
     git(a.repo, "worktree", "add", "--detach", str(app), app_commit)
     be = app / "BE"
@@ -338,6 +393,11 @@ def main() -> None:
             "harness_script_sha256": hashlib.sha256(
                 (here.parent / "m1_rg01_worker_smoke.py").read_bytes()).hexdigest(),
             "python": sys.version.split()[0]}
+        wrong = identity_mismatches(report["identity"], expected)
+        if wrong:
+            report["result"], report["checks"] = evaluate(report, expected)
+            Path(a.out).write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+            raise SystemExit(f"identity differs from --expected ({', '.join(wrong)}): nothing started")
         plan, assess = load_wrapper(wrap)
 
         pg = smoke.Pg(work)
@@ -372,7 +432,7 @@ def main() -> None:
         subprocess.run(["git", "-C", a.repo, "worktree", "remove", "--force", str(app)],
                        capture_output=True)
 
-    report["result"], report["checks"] = evaluate(report)
+    report["result"], report["checks"] = evaluate(report, expected)
     Path(a.out).write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
     print(json.dumps({"result": report["result"], "checks": report["checks"],
                       "scenarios": {k: v["verdict"] for k, v in report["scenarios"].items()}},

@@ -17,7 +17,8 @@ a fallback, and says nothing about production state, the production image or dep
 |---|---|
 | App | composed commit `f82f3c6c71636f187a1533d897cad5572028ac75`, tree `a1feacaf192bb14a40a63edafc633a48548e6e66` (see `RG11-ACCEPTANCE-337-334.md`); clean detached worktree |
 | Wrapper | commit `747f81bb9938a4a43b67ae2e597221828e82ab29`; `guarded_entry.py` blob `795f5663`, `posture.py` blob `e3959130`, copied byte for byte and checked by `git hash-object` |
-| Check script | `BE/scripts/m1_rg01_activation_check.py`, sha256 `c874e63f…b1ca83` |
+| Check script | `BE/scripts/m1_rg01_activation_check.py`, sha256 `c4942118…a804da` |
+| Expected identities | `evidence/rg01-activation-f82f3c6c-expected.json`, computed separately from git (commit, tree, wrapper blobs and their sha256) and from the two script files |
 | Harness reused | `BE/scripts/m1_rg01_worker_smoke.py`, sha256 `7fabe48b…93dc6c` (isolation attestation, identity binding, throwaway Postgres) |
 
 ## Isolation
@@ -29,6 +30,23 @@ by the candidate's own Alembic to `20261208_v7_preferences`, stopped at the end.
 environments are built from scratch (14 keys, no inherited secrets, no `DATABASE_URL`, a
 throwaway `AUTH_SECRET`). Control: outside the namespace the check refused to start and
 checked out nothing (`evidence/rg01-activation-refused-not-isolated.json`).
+
+## Identity binding (RG01-BIZ-001)
+
+The verdict does not trust the report's own identity record. `evaluate(report, expected)` takes
+a separately supplied expected-identity file and compares app commit, app tree, wrapper commit,
+each wrapper file's blob and sha256, and both script sha256s. A missing, extra or different value
+fails `identity_matches_expected`; a malformed or incomplete expected file fails too. A clean
+worktree is now its own check and no longer stands for identity. A live run whose inputs differ
+from the expected file stops before any database or child starts. A run with a wrong expected
+tree stopped with exit 1 and left its work directory empty. To check a committed report alone:
+
+    python BE/scripts/m1_rg01_activation_check.py --verify evidence/rg01-activation-f82f3c6c.json \
+        --expected evidence/rg01-activation-f82f3c6c-expected.json
+
+That gives `pass`. The same report with every identity field removed gives `fail` with all six
+fields listed. The earlier report from `8efb602` gives `fail` against this expected file,
+because it came from the earlier script (`c874e63f…`).
 
 ## How posture evidence is taken
 
@@ -56,8 +74,10 @@ database connection was left at the end. The report-level verdict passes only if
 the candidate passes and each negative fails on exactly its expected checks while web `/health`
 is still 200.
 
-`BE/tests/test_m1_rg01_activation_contract.py` feeds the pure functions 23 invented role records
-and 12 invented reports that must fail, plus six posture-mirror cases. In every failing role
+`BE/tests/test_m1_rg01_activation_contract.py` feeds the pure functions 23 invented role records,
+28 invented reports (16 of them with a missing or wrong identity field) and 7 missing or
+malformed expected-identity inputs that must fail, a report that names only a clean worktree,
+and six posture-mirror cases. In every failing role
 record, web `/health` stays 200. Examples: posture evidence missing or dropped, a posture key
 missing, posture taken from the harness instead of the process, the wrapper verdict missing or
 non-empty, auth false or unset, HITL on, a wrong role label, a launch without the wrapper, an

@@ -27,7 +27,8 @@
   "checks": {
     "isolation_attested_before_start": false,
     "loopback_only_db": false,
-    "app_identity": false,
+    "app_worktree_clean": false,
+    "identity_matches_expected": false,
     "scenario_candidate_as_expected": false,
     "scenario_web_bypass_auth_unset_as_expected": false,
     "scenario_web_bypass_posture_set_as_expected": false,

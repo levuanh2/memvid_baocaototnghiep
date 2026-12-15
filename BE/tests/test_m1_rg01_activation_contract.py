@@ -125,6 +125,13 @@ def test_posture_mirror_matches_the_wrapper_codes(values, role, codes):
     assert act.posture_issues(values, role) == codes
 
 
+H40 = {k: c * 40 for k, c in (("app_commit", "a"), ("app_tree", "b"), ("wrapper_commit", "c"))}
+EXPECTED = {**H40,
+            "wrapper_files": {"guarded_entry.py": {"git_blob": "d" * 40, "sha256": "e" * 64},
+                              "posture.py": {"git_blob": "f" * 40, "sha256": "0" * 64}},
+            "check_script_sha256": "1" * 64, "harness_script_sha256": "2" * 64}
+
+
 def report() -> dict:
     def scenario(name):
         web_mode, with_worker, changes, _exp = act.SCENARIOS[name]
@@ -140,7 +147,7 @@ def report() -> dict:
             r["roles"].pop("mindmap-worker")
         r["verdict"] = act.evaluate_activation(r)[0]
         return r
-    return {"identity": {"app_worktree_clean": True},
+    return {"identity": {**copy.deepcopy(EXPECTED), "app_worktree_clean": True, "python": "3.11"},
             "isolation": {"attested_before_start": True, "interfaces": ["lo"],
                           "egress_probe": {f"{h}:{p}": "ENETUNREACH" for h, p in act.smoke.EGRESS_TARGETS},
                           "listen_addresses": "127.0.0.1", "hosted_or_production_db": False},
@@ -149,7 +156,7 @@ def report() -> dict:
 
 
 def test_complete_report_passes():
-    verdict, checks = act.evaluate(report())
+    verdict, checks = act.evaluate(report(), EXPECTED)
     assert verdict == "pass", checks
 
 
@@ -166,6 +173,22 @@ REPORT_BAD = {
     "egress reachable": (("isolation", "egress_probe", "1.1.1.1:443"), "connected"),
     "db not loopback": (("isolation", "listen_addresses"), "*"),
     "dirty worktree": (("identity", "app_worktree_clean"), False),
+    "identity record dropped": (("identity",), DROP),
+    "app commit dropped": (("identity", "app_commit"), DROP),
+    "app commit wrong": (("identity", "app_commit"), "9" * 40),
+    "app tree dropped": (("identity", "app_tree"), DROP),
+    "app tree wrong": (("identity", "app_tree"), "9" * 40),
+    "wrapper commit dropped": (("identity", "wrapper_commit"), DROP),
+    "wrapper commit wrong": (("identity", "wrapper_commit"), "9" * 40),
+    "wrapper files dropped": (("identity", "wrapper_files"), DROP),
+    "wrapper blob dropped": (("identity", "wrapper_files", "posture.py", "git_blob"), DROP),
+    "wrapper blob wrong": (("identity", "wrapper_files", "guarded_entry.py", "git_blob"), "9" * 40),
+    "wrapper sha256 wrong": (("identity", "wrapper_files", "posture.py", "sha256"), "9" * 64),
+    "wrapper file missing": (("identity", "wrapper_files", "posture.py"), DROP),
+    "check script hash dropped": (("identity", "check_script_sha256"), DROP),
+    "check script hash wrong": (("identity", "check_script_sha256"), "9" * 64),
+    "harness script hash dropped": (("identity", "harness_script_sha256"), DROP),
+    "harness script hash wrong": (("identity", "harness_script_sha256"), "9" * 64),
     "jobs touched": (("jobs_rows_at_end",), 1),
     "connections left": (("db_connections_at_end",), 1),
 }
@@ -174,4 +197,30 @@ REPORT_BAD = {
 @pytest.mark.parametrize("label", sorted(REPORT_BAD))
 def test_made_up_report_fails(label):
     path, value = REPORT_BAD[label]
-    assert act.evaluate(edit(path, value, report()))[0] == "fail", label
+    assert act.evaluate(edit(path, value, report()), EXPECTED)[0] == "fail", label
+
+
+EXPECTED_BAD = {
+    "no expected input": None,
+    "empty expected input": {},
+    "expected key missing": {k: v for k, v in EXPECTED.items() if k != "app_tree"},
+    "expected extra key": {**EXPECTED, "note": "x"},
+    "expected short commit": {**EXPECTED, "app_commit": "a" * 7},
+    "expected upper-case hash": {**EXPECTED, "check_script_sha256": "A" * 64},
+    "expected wrapper file missing": {**EXPECTED, "wrapper_files": {
+        "guarded_entry.py": EXPECTED["wrapper_files"]["guarded_entry.py"]}},
+}
+
+
+@pytest.mark.parametrize("label", sorted(EXPECTED_BAD))
+def test_missing_or_malformed_expected_identity_fails(label):
+    # The report is complete; only the separately supplied expectation is bad.
+    assert act.evaluate(report(), EXPECTED_BAD[label])[0] == "fail", label
+
+
+def test_report_cannot_vouch_for_itself():
+    # A report stripped of every identity field still names a clean worktree; it must fail.
+    r = report()
+    r["identity"] = {"app_worktree_clean": True}
+    verdict, checks = act.evaluate(r, EXPECTED)
+    assert verdict == "fail" and checks["identity_matches_expected"] is False
