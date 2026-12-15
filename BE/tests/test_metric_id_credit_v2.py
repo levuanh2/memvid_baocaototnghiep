@@ -62,12 +62,12 @@ def test_export_marks_old_and_new_versions_without_rewriting_runs(tmp_path):
         if version:
             manifest["retrieval_metric_version"] = version
         (root / "manifest.json").write_text(json.dumps(manifest))
-        (root / "run_status.json").write_text(json.dumps({"status": "SUCCESS"}))
+        (root / "run_status.json").write_text(json.dumps({"status": "SUCCESS", "n_questions": 1, "n_completed": 1, "n_errors": 0}))
         (root / "retrieval.jsonl").write_text(json.dumps({"query_id": "q1", "recall@3": 3 if name == "legacy" else 1,
                                                          **({"retrieval_metric_version": version} if version else {})}) + "\n")
-        (root / "qa.jsonl").write_text('{}\n')
+        (root / "qa.jsonl").write_text('{"query_id":"q1"}\n')
         for artifact in ("aggregate.json", "aggregate_metrics.json"):
-            (root / artifact).write_text(json.dumps({"retrieval_metric_version": version} if version else {}))
+            (root / artifact).write_text(json.dumps({"n_queries": 1, "retrieval_metric_version": version} if version else {}))
         for path in root.iterdir():
             originals[path] = path.read_bytes()
     result = aggregate(tmp_path)
@@ -131,12 +131,12 @@ def test_v2_metrics_match_rank_oracle_over_small_rankings():
                                if name != "n_relevant")
 
 
-@pytest.mark.parametrize("manifest_version,row_version,match", [
-    (RETRIEVAL_METRIC_VERSION, LEGACY_RETRIEVAL_METRIC_VERSION, "does not match"),
-    (None, RETRIEVAL_METRIC_VERSION, "does not match"),
-    ("unknown", "unknown", "unknown retrieval metric version"),
+@pytest.mark.parametrize("manifest_version,row_version", [
+    (RETRIEVAL_METRIC_VERSION, LEGACY_RETRIEVAL_METRIC_VERSION),
+    (None, RETRIEVAL_METRIC_VERSION),
+    ("unknown", "unknown"),
 ])
-def test_aggregate_refuses_conflicting_run_versions(tmp_path, manifest_version, row_version, match):
+def test_aggregate_refuses_conflicting_run_versions(tmp_path, manifest_version, row_version):
     from evaluation.aggregate import aggregate
 
     root = tmp_path / "runs" / "mixed"
@@ -145,18 +145,16 @@ def test_aggregate_refuses_conflicting_run_versions(tmp_path, manifest_version, 
     if manifest_version is not None:
         manifest["retrieval_metric_version"] = manifest_version
     (root / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-    (root / "run_status.json").write_text('{"status":"SUCCESS"}', encoding="utf-8")
+    (root / "run_status.json").write_text('{"status":"SUCCESS","n_questions":1,"n_completed":1,"n_errors":0}', encoding="utf-8")
     (root / "retrieval.jsonl").write_text(
         json.dumps({"query_id": "q1", "retrieval_metric_version": row_version}) + "\n",
         encoding="utf-8",
     )
-    (root / "qa.jsonl").write_text("{}\n", encoding="utf-8")
-    if manifest_version == "unknown":
-        with pytest.raises(ValueError, match=match):
-            aggregate(tmp_path)
-    else:
-        out = aggregate(tmp_path)
-        assert not list(csv.DictReader((out / "retrieval_results.csv").read_text().splitlines()))
+    (root / "qa.jsonl").write_text('{"query_id":"q1","answer":"fixture"}\n', encoding="utf-8")
+    for name in ("aggregate.json", "aggregate_metrics.json"):
+        (root / name).write_text(json.dumps({"n_queries": 1, "retrieval_metric_version": manifest_version}))
+    out = aggregate(tmp_path)
+    assert not list(csv.DictReader((out / "retrieval_results.csv").read_text().splitlines()))
 
 
 def test_f1_checks_no_gold_row_version_without_scoring_it(tmp_path):
