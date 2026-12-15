@@ -1,0 +1,5 @@
+# RG-01 guarded entrypoint prototype
+
+The wrapper is not wired to Docker, Compose, release activation, restore or rollback. Its two role commands mirror the intended entrypoints. Run the stdlib fixture tests from this directory with `python3 -m unittest -v` in an isolated environment. The positive exec hooks intercept argv; invalid CLI sub-processes stop before exec. Do not run these prototypes against production or exposed network interfaces.
+
+Local isolated smoke on integration `3d8e1b7`: 173 Python app/shared files and 42 service Python files were matched to Git blobs. Existing cloud dependencies, no credentials, fresh data directory, loopback-only network. Actual Gunicorn gthread and Flask returned `/health` 200. This is liveness only: optional ingest dependency and PostgreSQL absent. Actual worker reached durable-store bootstrap and exited with `durable_store_unavailable`; positive worker requires a disposable PostgreSQL database and migration/heartbeat evidence. Neither run used the composed release-test tree or verified actual activation/rollback/restore gating.
