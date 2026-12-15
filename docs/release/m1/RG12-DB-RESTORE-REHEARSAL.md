@@ -31,8 +31,11 @@ the report.
 
 ## Each re-entry
 
-1. Ingress removed, and a probe through `edge` shows it closed.
-2. Both roles stopped.
+1. Ingress removed, and a probe through `edge` shows it closed. The probe must have run: see
+   the review fixes below.
+2. Both roles stopped, and the harness confirms it before any database work: the stop command
+   exited 0, the container inventory exited 0, and no app container is running. Otherwise the
+   re-entry is recorded as blocked and nothing is restored.
 3. A fresh target database is created, and one archive is restored with
    `pg_restore --single-transaction --exit-on-error`. The target's identity is its name and its
    `pg_database` oid.
@@ -68,18 +71,36 @@ The ledger holds one line: `restore_db_activation`, its target's name and oid, a
 so a control that fails for a different reason also fails the verdict. Each re-entry used a
 different target (8 databases, the decoy included), none of them the source.
 
-A second live run of the same script also passed (see the #330 comment). The verdict is
-recomputed from raw events by `--verify` against the expected file
-(`evidence/rg12-db-restore-f82f3c6c-expected.json`).
+The committed receipt is r4, from the script with the review fixes below; a second live run
+(r5) also passed. The verdict is recomputed from raw events by `--verify` against the expected
+file (`evidence/rg12-db-restore-f82f3c6c-expected.json`). The earlier receipts (r1, r2) fail
+under the fixed verifier, because they have no quiescence or probe-runner evidence.
+
+## Review fixes M1-PD-009 and M1-PD-010 (Personal Dot 6347576710)
+
+This lane uses the same helpers as the lifecycle lane (`RG12-LIFECYCLE-REHEARSAL.md`).
+
+- **M1-PD-009.** Before restoring, the harness records the stop command's exit code, the
+  inventory's exit code and the running app containers. Only exit 0, exit 0 and an empty list
+  count as stopped; a failed command or an unreadable inventory is not an empty set, and the
+  re-entry is blocked without restoring. The verifier checks this for every re-entry
+  (`roles_stopped_before_restore`), and data-only also needs a readable inventory. The
+  recovery label stays separate from success.
+- **M1-PD-010.** Every probe is bound to its network and URL and records the runner's exit and
+  curl's own exit. The first and final closed probes, and the direct probe from `edge` to the
+  backend, count as closed only for an executed client that got curl exit 6 or 7 with `000`
+  on the expected network and URL. A runner failure, a missing result, a timeout or another
+  network fails the verdict.
 
 ## Refusal
 
 `evidence/rg12-db-restore-refused-wrong-wrapper.json`: with a different expected wrapper image
-id, the run stops at identity before any container, network or database exists.
+id, the run stops at identity before any container, network or database exists. It was rerun
+with the fixed script.
 
 ## Contract
 
-`BE/tests/test_m1_rg12_db_restore_contract.py` covers 184 offline cases against the recorded
+`BE/tests/test_m1_rg12_db_restore_contract.py` covers 311 offline cases against the recorded
 run. It checks that the verdict fails when:
 
 - a role's environment names another database, host, port or scheme;
@@ -96,7 +117,10 @@ run. It checks that the verdict fails when:
   code, or keeps a token;
 - a ledger line is written for anything but the admitted restore, or the ledger is changed;
 - data-only starts anything, or any report-level identity, network, database or cleanup field
-  is off.
+  is off;
+- the roles were not confirmed stopped before a restore (failed stop, failed or unreadable
+  inventory, a container still running, or the record missing);
+- a closed probe did not really run (runner error, no result, timeout, wrong network or URL).
 
 ## Not covered
 

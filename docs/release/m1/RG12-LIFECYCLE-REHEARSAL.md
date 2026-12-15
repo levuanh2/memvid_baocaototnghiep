@@ -87,18 +87,41 @@ the five-entry log rotates.
 image, so the gate in state 2 has to sit outside the app's own readiness, as the RG-01 finding
 already said.
 
+## Review fixes M1-PD-009 and M1-PD-010 (Personal Dot 6347576710)
+
+- **M1-PD-009, failed stop.** Before any data swap the harness now records `pre_swap`: the
+  stop command's exit code and a separate inventory of the project's containers (`docker
+  inspect` of each). It swaps only when the stop exited 0, the inventory itself succeeded and
+  no app container is running, restarting or paused. A failed command or an indeterminate
+  inventory gives `running_app_containers: null`, never an empty list, and the re-entry is
+  aborted unswapped. The verifier checks `quiescent_before_swap` for restore, recovery and
+  data-only; missing or failed evidence fails. The data-only observation also needs a
+  successful inventory. The recovery label stays separate from a successful restore.
+- **M1-PD-010, probe failure as isolation.** Each probe now runs `curl` through `sh` in the
+  throwaway client and prints a sentinel with curl's own exit code. A probe is recorded with
+  its network, URL, the runner's exit code and whether the sentinel was seen. It counts as
+  closed only when the runner exited 0, the sentinel was seen, it ran on the expected `edge`
+  network against the expected URL, the HTTP code is `000` and curl's exit is 6 or 7 (name not
+  resolved, or no connection). A runner error (such as 125), a missing sentinel, a timeout,
+  another network or another URL is not a network result. Admitted probes are bound the same
+  way.
+
+The earlier receipts (r1, r2) fail under the fixed verifier, as they should: they have no
+`pre_swap` and no runner evidence. The committed receipt is now r4, and r5 also passed.
+
 ## Refusal
 
 `evidence/rg12-lifecycle-refused-wrong-target.json`: with a different expected target id, the
 run stops at identity (`mismatched: target_image_id`) before any container, network or data dir
-exists. The verdict is recomputed from raw events by `--verify` against the expected file. The
-first live run (r1, before the `action_outcome` check was added) now fails under the current
-verifier because its script hash differs. The committed receipt is r2.
+exists. It was rerun with the fixed script. The verdict is recomputed from raw events by
+`--verify` against the expected file. Earlier receipts r1 and r2 fail under the current
+verifier; the committed receipt is r4.
 
 ## Contract
 
-`BE/tests/test_m1_rg12_lifecycle_contract.py` covers 315 offline cases (14 skips are the
-correct value of a parametrised label or flag). It checks that:
+`BE/tests/test_m1_rg12_lifecycle_contract.py` covers 462 offline cases (14 skips are the
+correct value of a parametrised label or flag), including the failed-stop and runner-error
+controls. It checks that:
 
 - every re-entry fails when ingress was not seen closed first, or when it is admitted before
   readiness or without a request;

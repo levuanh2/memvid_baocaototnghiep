@@ -40,7 +40,18 @@ EXPECTED = {
     "compose_sha256": "d" * 64, "proxy_sha256": "e" * 64, "lifecycle_script_sha256": "f" * 64,
 }
 IMAGES = {"candidate": WRAP, "target": TARGET}
-CLOSED = {"http_code": "000", "curl_exit": 6}
+
+
+def P(url, code, rc, net=EDGE["name"], runner=0, ran=True):
+    """A probe as the harness records it: the runner, the in-container sentinel, the network
+    and URL it was bound to, then curl's own result."""
+    return {"network": net, "url": url, "runner_exit": runner, "client_ran": ran,
+            "http_code": code, "curl_exit": rc}
+
+
+H_URL, A_URL = lc.INGRESS_URLS["health"], lc.INGRESS_URLS["anon"]
+CLOSED = P(H_URL, "000", 6)
+QUIET = {"stop_exit": 0, "inventory_exit": 0, "running_app_containers": []}
 LAUNCH = {"PORT": "8080", "GUNICORN_THREADS": "4", "GUNICORN_TIMEOUT": "120"}
 _n = [0]
 
@@ -74,8 +85,8 @@ def role(name, image, marker, beat="mindmap-worker:abc123def456"):
 
 def probe(phase, open_=False):
     return {"kind": "ingress_probe", "phase": phase,
-            "health": {"http_code": "200", "curl_exit": 0} if open_ else dict(CLOSED),
-            "anon": {"http_code": "401", "curl_exit": 0} if open_ else dict(CLOSED)}
+            "health": P(H_URL, "200", 0) if open_ else P(H_URL, "000", 6),
+            "anon": P(A_URL, "401", 0) if open_ else P(A_URL, "000", 6)}
 
 
 def scenario(name):
@@ -84,8 +95,9 @@ def scenario(name):
     ev = [{"kind": "ingress_close"}, probe("before_action"),
           {"kind": "action_start", "action": spec["action"]},
           {"kind": "action_done", "ok": True, "swapped": spec["action"] != "restore_recover",
-           "started": spec["action"] != "data_swap_only", "host_marker": spec["marker"]},
-          {"kind": "observe", "roles": roles,
+           "started": spec["action"] != "data_swap_only", "host_marker": spec["marker"],
+           **({"pre_swap": dict(QUIET)} if spec["action"] in lc.SWAPPING else {})},
+          {"kind": "observe", "roles": roles, "inventory_exit": 0,
            "running_app_containers": sorted(lc.SERVICE[r] for r in roles)}]
     if spec["admit"]:
         ev += [{"kind": "admit_request"}, {"kind": "ingress_start"}, probe("after_admit", True)]
@@ -101,7 +113,7 @@ def good_report():
     return {
         "identity": copy.deepcopy(EXPECTED), "project": PROJ,
         "networks": {"app": dict(APP), "edge": dict(EDGE)},
-        "edge_direct_backend_probe": dict(CLOSED),
+        "edge_direct_backend_probe": P(lc.EDGE_BACKEND_URL, "000", 6),
         "database": {"image_id": PG, "networks": [APP["name"]], "published_ports": [],
                      "data_on_tmpfs": True, "database": lc.DB, "migrated_by_candidate_image": True},
         "scenarios": {n: scenario(n) for n in lc.SCENARIOS},
@@ -139,6 +151,7 @@ def test_every_scenario_has_its_checks():
     for name, c in checks["scenarios"].items():
         assert all(c.values()), (name, c)
         assert ("composed_start_order" in c) == (lc.SCENARIOS[name]["action"] in lc.ACTIVATING)
+        assert ("quiescent_before_swap" in c) == (lc.SCENARIOS[name]["action"] in lc.SWAPPING)
 
 
 def test_restore_recovery_and_data_only_are_never_success():
@@ -526,3 +539,96 @@ def test_compose_text_is_stable_and_keeps_production_order():
     assert s["backend"]["environment"]["AUTH_PROTECT_APP_APIS"] == "true"
     assert s["backend"]["environment"]["PROCESS_ROLE"] == "web"
     assert s["mindmap-worker"]["environment"]["PROCESS_ROLE"] == "mindmap-worker"
+
+
+# ------------------------------------------------------------------ M1-PD-009 / M1-PD-010
+
+
+SWAPPERS = [n for n, s in lc.SCENARIOS.items() if s["action"] in lc.SWAPPING]
+
+
+@pytest.mark.parametrize("name", SWAPPERS)
+@pytest.mark.parametrize("mutate", [
+    lambda pre: pre.update(stop_exit=1),            # Personal Dot's control: failed stop
+    lambda pre: pre.update(inventory_exit=1, running_app_containers=None),
+    lambda pre: pre.update(running_app_containers=None),
+    lambda pre: pre.update(running_app_containers=["mindmap-worker"]),
+    lambda pre: pre.pop("stop_exit"),
+    lambda pre: pre.clear(),
+])
+def test_swap_needs_confirmed_quiescent_roles(name, mutate):
+    r = good_report()
+    d = ev_of(r, name)[kind_index(ev_of(r, name), "action_done")]
+    mutate(d["pre_swap"])
+    result, checks = run(r)
+    assert result == "fail" and checks["scenarios"][name]["quiescent_before_swap"] is False
+
+
+@pytest.mark.parametrize("name", SWAPPERS)
+def test_swap_without_pre_swap_evidence_fails(name):
+    r = good_report()
+    ev_of(r, name)[kind_index(ev_of(r, name), "action_done")].pop("pre_swap")
+    assert run(r)[0] == "fail"
+
+
+def test_data_only_with_failed_inventory_fails():
+    r = good_report()
+    obs(r, "data_only_restore")["inventory_exit"] = 1
+    assert run(r)[0] == "fail"
+
+
+BAD_NO_PATH = [
+    dict(runner=125, ran=False, rc=None, code="000"),   # Personal Dot's control: runner error
+    dict(runner=125, ran=True, rc=6, code="000"),
+    dict(runner=0, ran=False, rc=6, code="000"),
+    dict(runner=0, ran=True, rc=28, code="000"),        # a timeout is not a proven no-path
+    dict(runner=0, ran=True, rc=6, code=None),
+    dict(runner=0, ran=True, rc=6, code="000", net="rg12-0000aaaa_app"),
+]
+
+
+def _bad(url, b):
+    return P(url, b["code"], b["rc"], net=b.get("net", EDGE["name"]), runner=b["runner"],
+             ran=b["ran"])
+
+
+@pytest.mark.parametrize("b", BAD_NO_PATH)
+def test_direct_edge_probe_must_be_an_executed_no_path(b):
+    r = good_report()
+    r["edge_direct_backend_probe"] = _bad(lc.EDGE_BACKEND_URL, b)
+    result, checks = run(r)
+    assert result == "fail" and checks["report"]["edge_cannot_reach_backend"] is False
+
+
+def test_direct_edge_probe_bound_to_its_url():
+    r = good_report()
+    r["edge_direct_backend_probe"] = P(H_URL, "000", 6)
+    assert run(r)[0] == "fail"
+
+
+@pytest.mark.parametrize("name", ALL)
+@pytest.mark.parametrize("b", BAD_NO_PATH)
+@pytest.mark.parametrize("field,url", [("health", H_URL), ("anon", A_URL)])
+def test_first_closed_probe_must_be_an_executed_no_path(name, b, field, url):
+    r = good_report()
+    ev_of(r, name)[1][field] = _bad(url, b)
+    assert run(r)[0] == "fail"
+
+
+@pytest.mark.parametrize("name", CLOSED_ONES)
+@pytest.mark.parametrize("b", BAD_NO_PATH)
+def test_final_closed_probe_must_be_an_executed_no_path(name, b):
+    r = good_report()
+    ev_of(r, name)[-2]["health"] = _bad(H_URL, b)
+    assert run(r)[0] == "fail"
+
+
+@pytest.mark.parametrize("name", ADMITTED)
+@pytest.mark.parametrize("mutate", [
+    lambda p: p.update(runner_exit=125), lambda p: p.update(client_ran=False),
+    lambda p: p.update(network="rg12-0000aaaa_app"), lambda p: p.update(url=A_URL)])
+def test_admitted_probe_must_be_executed_on_edge(name, mutate):
+    r = good_report()
+    evs = ev_of(r, name)
+    mutate([e for e in evs if e.get("phase") == "after_admit"][0]["health"])
+    assert run(r)[0] == "fail"

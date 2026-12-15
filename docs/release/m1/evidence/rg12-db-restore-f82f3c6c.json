@@ -18,8 +18,8 @@
     "postgres_image_id": "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a",
     "rehearsal_script_sha256": "9243acc17a0c08a5ce9cb744b206add422bb13b2ec150cfd833121fed891acb9",
     "check_script_sha256": "42dd6e8e81523cf47b05582f96ba4aec09fb619d500a71b951b9a35af27eefac",
-    "lifecycle_script_sha256": "5fea0b289f661e1a77182cab1c4091f6613abed92bf36f261c93ca9da610e81c",
-    "db_restore_script_sha256": "1cc9c011a227753831c1b383b403d809252d32b497f7b9837e18de1c868781e5",
+    "lifecycle_script_sha256": "ea2215763f71857887f15477c15edac817c1650643d048e0db38991363a91dfd",
+    "db_restore_script_sha256": "f952a9846bf8a3ece0ab44db8d28737a6c4d72a549c75d5d1982823f4886938c",
     "compose_sha256": "dcbe8ed5f0349b64ba712389b7dc1bd80c4202382b2815587bf4dc4e20a28bbb",
     "proxy_sha256": "d064efd991349a8639688813b1bc5c2ca48b5c5ef1b64f20b9c95f34c27ed7b0",
     "seed_sha256": "35b84eaad1076b9b86d8fc3ba9e84feebb904c88bebf8e951c305a1694ea097a",
@@ -38,15 +38,15 @@
     "wrapper_dockerfile_sha256": "f45e200dbb80da43c535da7768d45a936957f4ec34fa8aaff9cb8cb8016aa007",
     "wrapper_image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024"
   },
-  "project": "rg12db-c063034e",
+  "project": "rg12db-87407b77",
   "networks": {
     "app": {
-      "name": "rg12db-c063034e_app",
+      "name": "rg12db-87407b77_app",
       "internal": true,
       "driver": "bridge"
     },
     "edge": {
-      "name": "rg12db-c063034e_edge",
+      "name": "rg12db-87407b77_edge",
       "internal": true,
       "driver": "bridge"
     }
@@ -54,7 +54,7 @@
   "database": {
     "image_id": "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a",
     "networks": [
-      "rg12db-c063034e_app"
+      "rg12db-87407b77_app"
     ],
     "published_ports": [],
     "data_on_tmpfs": true,
@@ -64,7 +64,7 @@
     "migration_log_tail": " 2026-11-19).\nINFO  [alembic.runtime.migration] Running upgrade 20261119_review_item_guard -> 20261207_v7_notify, Review spacing and user notifications for V7.\nINFO  [alembic.runtime.migration] Running upgrade 20261207_v7_notify -> 20261208_v7_preferences, User preferences for the V7 settings page.\n"
   },
   "seed": {
-    "user_id": "ac472121-9749-4cf9-a075-cc4cf19b83fc",
+    "user_id": "22599d1f-1cb5-408c-9624-d0f926f0fc5b",
     "by_candidate_image": true,
     "documents": [
       "00000000-0000-4000-8000-00000000000a",
@@ -75,15 +75,15 @@
   "capture": {
     "pre_a": {
       "dump_exit": 0,
-      "sha256": "33a1d2988b6280cc01f586d3409a42961c6901f55b7704d3383b031dc144c8f4",
-      "bytes": 115380,
+      "sha256": "5c50b5ab921c738af25608689b78d84a00b0c819f8a2fcd4ec33acd8f27d1521",
+      "bytes": 115374,
       "snapshot_id": null,
       "a_at_dump": 0
     },
     "snapshot": {
       "dump_exit": 0,
-      "sha256": "32f1bcd2b25e899ce643a84e9d0b17236e7dd04c540837323537f32907e01d24",
-      "bytes": 115607,
+      "sha256": "7ce854cfce2f7bb8bca91bfaa6344c6e4c43c410e9faba64afc1f1d8cb997d96",
+      "bytes": 115601,
       "snapshot_id": "00000003-00000037-1",
       "a_at_snapshot": 1,
       "b_at_snapshot": 0,
@@ -91,14 +91,14 @@
     },
     "after_b": {
       "dump_exit": 0,
-      "sha256": "1537d47c25026a1e38e1b9bdb0197d7390bc63d88583d70aa8878199993050d7",
-      "bytes": 115648,
+      "sha256": "0be19cda09ce8603056714786cdd905fc12317b5aa94661c485f8deef869f2a2",
+      "bytes": 115641,
       "snapshot_id": null
     },
     "corrupt": {
       "derived_from": "snapshot",
-      "sha256": "f1c8e582b45c0d40fe629210fb4f2c6592342cd66ed46eee720e5cec89960d5d",
-      "bytes": 57803
+      "sha256": "906c0cf6aca1092f394e7e054390e455ba7d276461677d6c873de0984bd93e65",
+      "bytes": 57800
     },
     "source_at_end": {
       "a": 1,
@@ -110,43 +110,53 @@
       "events": [
         {
           "seq": 1,
-          "t": 2544.938,
+          "t": 4157.015,
           "kind": "ingress_close"
         },
         {
           "seq": 2,
-          "t": 2545.499,
+          "t": 4157.553,
           "kind": "ingress_probe",
           "phase": "before_action",
           "health": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/health",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "000",
             "curl_exit": 6
           },
           "anon": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/list-indexed",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "000",
             "curl_exit": 6
           }
         },
         {
           "seq": 3,
-          "t": 2545.499,
+          "t": 4157.553,
           "kind": "action_start",
           "action": "db_restore"
         },
         {
           "seq": 4,
-          "t": 2545.734,
+          "t": 4157.768,
           "kind": "roles_stopped",
+          "stop_exit": 0,
+          "inventory_exit": 0,
           "running_app_containers": []
         },
         {
           "seq": 5,
-          "t": 2546.625,
+          "t": 4158.583,
           "kind": "db_restore",
           "dump": "snapshot",
-          "dump_sha256": "32f1bcd2b25e899ce643a84e9d0b17236e7dd04c540837323537f32907e01d24",
+          "dump_sha256": "7ce854cfce2f7bb8bca91bfaa6344c6e4c43c410e9faba64afc1f1d8cb997d96",
           "target": {
-            "name": "m1_rg12db_t1_23ed_test",
+            "name": "m1_rg12db_t1_2ae9_test",
             "oid": 17059
           },
           "fresh_target": true,
@@ -160,21 +170,21 @@
         },
         {
           "seq": 6,
-          "t": 2552.891,
+          "t": 4164.796,
           "kind": "action_done",
           "ok": true,
           "started": true,
-          "app_db": "m1_rg12db_t1_23ed_test"
+          "app_db": "m1_rg12db_t1_2ae9_test"
         },
         {
           "seq": 7,
-          "t": 2558.779,
+          "t": 4170.977,
           "kind": "observe",
           "roles": {
             "web": {
               "container": {
-                "id": "396cce732e48a351ab586c818587be2f82bdfda730623c0416be8df42431df43",
-                "name": "rg12db-c063034e-backend-1",
+                "id": "4ae693b6f7aed40188661422c10f9fc835023400d655b173feeea5716fec3a6a",
+                "name": "rg12db-87407b77-backend-1",
                 "image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
                 "path": "python",
                 "args": [
@@ -182,13 +192,13 @@
                   "web"
                 ],
                 "networks": [
-                  "rg12db-c063034e_app"
+                  "rg12db-87407b77_app"
                 ],
                 "published_ports": [],
                 "privileged": false,
-                "host_pid": 27567
+                "host_pid": 10285
               },
-              "started_at": "2026-12-15T09:08:36.168657266Z",
+              "started_at": "2026-12-15T09:35:28.06915995Z",
               "process": {
                 "read_from": "host /proc/<container State.Pid> after exec",
                 "cmdline": [
@@ -208,10 +218,10 @@
                   "app.main:app"
                 ],
                 "nspid": [
-                  27567,
+                  10285,
                   1
                 ],
-                "cgroup_names_container": "396cce732e48a351ab586c818587be2f82bdfda730623c0416be8df42431df43",
+                "cgroup_names_container": "4ae693b6f7aed40188661422c10f9fc835023400d655b173feeea5716fec3a6a",
                 "environ_posture": {
                   "PROCESS_ROLE": "web",
                   "AUTH_PROTECT_APP_APIS": "true",
@@ -228,18 +238,18 @@
                 "8.8.8.8:53": "ENETUNREACH"
               },
               "db_env": {
-                "DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t1_23ed_test",
-                "JOBS_DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t1_23ed_test"
+                "DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t1_2ae9_test",
+                "JOBS_DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t1_2ae9_test"
               },
               "app_ip": "172.18.0.3",
               "health_status": 200,
               "unauthenticated_list_indexed": 401,
-              "first_healthy_at": "2026-12-15T09:08:41.379343248Z"
+              "first_healthy_at": "2026-12-15T09:35:33.270188476Z"
             },
             "mindmap-worker": {
               "container": {
-                "id": "f9aabb332ba8741ac2f2bd7d1ce68121c337bd22eb620f67cdebc2a5671b3c78",
-                "name": "rg12db-c063034e-mindmap-worker-1",
+                "id": "15f23b44a7da42bc35e16ab42959c9621b38941151bed88f8bffc5e25d366855",
+                "name": "rg12db-87407b77-mindmap-worker-1",
                 "image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
                 "path": "python",
                 "args": [
@@ -247,13 +257,13 @@
                   "mindmap-worker"
                 ],
                 "networks": [
-                  "rg12db-c063034e_app"
+                  "rg12db-87407b77_app"
                 ],
                 "published_ports": [],
                 "privileged": false,
-                "host_pid": 27688
+                "host_pid": 10415
               },
-              "started_at": "2026-12-15T09:08:41.810876764Z",
+              "started_at": "2026-12-15T09:35:33.705597926Z",
               "process": {
                 "read_from": "host /proc/<container State.Pid> after exec",
                 "cmdline": [
@@ -262,10 +272,10 @@
                   "app.jobs.guided_worker"
                 ],
                 "nspid": [
-                  27688,
+                  10415,
                   1
                 ],
-                "cgroup_names_container": "f9aabb332ba8741ac2f2bd7d1ce68121c337bd22eb620f67cdebc2a5671b3c78",
+                "cgroup_names_container": "15f23b44a7da42bc35e16ab42959c9621b38941151bed88f8bffc5e25d366855",
                 "environ_posture": {
                   "PROCESS_ROLE": "mindmap-worker",
                   "AUTH_PROTECT_APP_APIS": "true",
@@ -282,17 +292,17 @@
                 "8.8.8.8:53": "ENETUNREACH"
               },
               "db_env": {
-                "DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t1_23ed_test",
-                "JOBS_DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t1_23ed_test"
+                "DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t1_2ae9_test",
+                "JOBS_DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t1_2ae9_test"
               },
               "app_ip": "172.18.0.4",
               "heartbeat_first": {
-                "mindmap-worker:1b127dddc269": 1797325722.723039
+                "mindmap-worker:fd58e30d6ae5": 1797327334.751123
               },
               "heartbeat_second": {
-                "mindmap-worker:1b127dddc269": 1797325726.739256
+                "mindmap-worker:fd58e30d6ae5": 1797327338.769421
               },
-              "heartbeat_read_from": "m1_rg12db_t1_23ed_test"
+              "heartbeat_read_from": "m1_rg12db_t1_2ae9_test"
             }
           },
           "read": {
@@ -312,52 +322,61 @@
           "sessions": [
             {
               "datid": 17059,
-              "datname": "m1_rg12db_t1_23ed_test",
+              "datname": "m1_rg12db_t1_2ae9_test",
               "client_addr": "172.18.0.3"
             },
             {
               "datid": 17059,
-              "datname": "m1_rg12db_t1_23ed_test",
+              "datname": "m1_rg12db_t1_2ae9_test",
               "client_addr": "172.18.0.3"
             },
             {
               "datid": 17059,
-              "datname": "m1_rg12db_t1_23ed_test",
+              "datname": "m1_rg12db_t1_2ae9_test",
               "client_addr": "172.18.0.4"
             }
           ],
           "running_app_containers": [
             "backend",
             "mindmap-worker"
-          ]
+          ],
+          "inventory_exit": 0
         },
         {
           "seq": 8,
-          "t": 2558.779,
+          "t": 4170.978,
           "kind": "admit_request"
         },
         {
           "seq": 9,
-          "t": 2559.071,
+          "t": 4171.317,
           "kind": "ingress_start"
         },
         {
           "seq": 10,
-          "t": 2561.165,
+          "t": 4173.443,
           "kind": "ingress_probe",
           "phase": "after_admit",
           "health": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/health",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "200",
             "curl_exit": 0
           },
           "anon": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/list-indexed",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "401",
             "curl_exit": 0
           }
         },
         {
           "seq": 11,
-          "t": 2561.165,
+          "t": 4173.443,
           "kind": "complete",
           "label": "restored_db_active",
           "success": true,
@@ -369,43 +388,53 @@
       "events": [
         {
           "seq": 12,
-          "t": 2571.692,
+          "t": 4184.027,
           "kind": "ingress_close"
         },
         {
           "seq": 13,
-          "t": 2572.202,
+          "t": 4184.623,
           "kind": "ingress_probe",
           "phase": "before_action",
           "health": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/health",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "000",
             "curl_exit": 6
           },
           "anon": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/list-indexed",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "000",
             "curl_exit": 6
           }
         },
         {
           "seq": 14,
-          "t": 2572.202,
+          "t": 4184.623,
           "kind": "action_start",
           "action": "db_restore"
         },
         {
           "seq": 15,
-          "t": 2573.601,
+          "t": 4186.344,
           "kind": "roles_stopped",
+          "stop_exit": 0,
+          "inventory_exit": 0,
           "running_app_containers": []
         },
         {
           "seq": 16,
-          "t": 2574.232,
+          "t": 4187.023,
           "kind": "db_restore",
           "dump": "corrupt",
-          "dump_sha256": "f1c8e582b45c0d40fe629210fb4f2c6592342cd66ed46eee720e5cec89960d5d",
+          "dump_sha256": "906c0cf6aca1092f394e7e054390e455ba7d276461677d6c873de0984bd93e65",
           "target": {
-            "name": "m1_rg12db_t2_fdcc_test",
+            "name": "m1_rg12db_t2_847d_test",
             "oid": 17732
           },
           "fresh_target": true,
@@ -417,21 +446,21 @@
         },
         {
           "seq": 17,
-          "t": 2580.569,
+          "t": 4193.446,
           "kind": "action_done",
           "ok": true,
           "started": true,
-          "app_db": "m1_rg12db_t1_23ed_test"
+          "app_db": "m1_rg12db_t1_2ae9_test"
         },
         {
           "seq": 18,
-          "t": 2586.19,
+          "t": 4199.382,
           "kind": "observe",
           "roles": {
             "web": {
               "container": {
-                "id": "919687b1f997c62396a58dd8e926c6fae583d64cfe8944e64d67c724580f6a81",
-                "name": "rg12db-c063034e-backend-1",
+                "id": "3a6830f9075b2a6cc545d6841244cbf64ed73d9f18428bba47ae33da8c35744a",
+                "name": "rg12db-87407b77-backend-1",
                 "image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
                 "path": "python",
                 "args": [
@@ -439,13 +468,13 @@
                   "web"
                 ],
                 "networks": [
-                  "rg12db-c063034e_app"
+                  "rg12db-87407b77_app"
                 ],
                 "published_ports": [],
                 "privileged": false,
-                "host_pid": 29824
+                "host_pid": 12602
               },
-              "started_at": "2026-12-15T09:09:03.889326738Z",
+              "started_at": "2026-12-15T09:35:56.716103571Z",
               "process": {
                 "read_from": "host /proc/<container State.Pid> after exec",
                 "cmdline": [
@@ -465,10 +494,10 @@
                   "app.main:app"
                 ],
                 "nspid": [
-                  29824,
+                  12602,
                   1
                 ],
-                "cgroup_names_container": "919687b1f997c62396a58dd8e926c6fae583d64cfe8944e64d67c724580f6a81",
+                "cgroup_names_container": "3a6830f9075b2a6cc545d6841244cbf64ed73d9f18428bba47ae33da8c35744a",
                 "environ_posture": {
                   "PROCESS_ROLE": "web",
                   "AUTH_PROTECT_APP_APIS": "true",
@@ -485,18 +514,18 @@
                 "8.8.8.8:53": "ENETUNREACH"
               },
               "db_env": {
-                "DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t1_23ed_test",
-                "JOBS_DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t1_23ed_test"
+                "DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t1_2ae9_test",
+                "JOBS_DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t1_2ae9_test"
               },
               "app_ip": "172.18.0.3",
               "health_status": 200,
               "unauthenticated_list_indexed": 401,
-              "first_healthy_at": "2026-12-15T09:09:09.094399913Z"
+              "first_healthy_at": "2026-12-15T09:36:01.965697199Z"
             },
             "mindmap-worker": {
               "container": {
-                "id": "5405acefbd4e924bc0d00d452e58a83929532559d5e66027a4de35782ae9b0d1",
-                "name": "rg12db-c063034e-mindmap-worker-1",
+                "id": "417b7c925d2a489ee3e969b1bde080f483c581c821a3f798f090b5a977a60ba7",
+                "name": "rg12db-87407b77-mindmap-worker-1",
                 "image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
                 "path": "python",
                 "args": [
@@ -504,13 +533,13 @@
                   "mindmap-worker"
                 ],
                 "networks": [
-                  "rg12db-c063034e_app"
+                  "rg12db-87407b77_app"
                 ],
                 "published_ports": [],
                 "privileged": false,
-                "host_pid": 29971
+                "host_pid": 12749
               },
-              "started_at": "2026-12-15T09:09:09.528979533Z",
+              "started_at": "2026-12-15T09:36:02.36792954Z",
               "process": {
                 "read_from": "host /proc/<container State.Pid> after exec",
                 "cmdline": [
@@ -519,10 +548,10 @@
                   "app.jobs.guided_worker"
                 ],
                 "nspid": [
-                  29971,
+                  12749,
                   1
                 ],
-                "cgroup_names_container": "5405acefbd4e924bc0d00d452e58a83929532559d5e66027a4de35782ae9b0d1",
+                "cgroup_names_container": "417b7c925d2a489ee3e969b1bde080f483c581c821a3f798f090b5a977a60ba7",
                 "environ_posture": {
                   "PROCESS_ROLE": "mindmap-worker",
                   "AUTH_PROTECT_APP_APIS": "true",
@@ -539,17 +568,17 @@
                 "8.8.8.8:53": "ENETUNREACH"
               },
               "db_env": {
-                "DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t1_23ed_test",
-                "JOBS_DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t1_23ed_test"
+                "DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t1_2ae9_test",
+                "JOBS_DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t1_2ae9_test"
               },
               "app_ip": "172.18.0.4",
               "heartbeat_first": {
-                "mindmap-worker:26f905ae23d1": 1797325750.385953
+                "mindmap-worker:4b46dcdfd10d": 1797327363.267946
               },
               "heartbeat_second": {
-                "mindmap-worker:26f905ae23d1": 1797325754.40108
+                "mindmap-worker:4b46dcdfd10d": 1797327367.290434
               },
-              "heartbeat_read_from": "m1_rg12db_t1_23ed_test"
+              "heartbeat_read_from": "m1_rg12db_t1_2ae9_test"
             }
           },
           "read": {
@@ -569,52 +598,61 @@
           "sessions": [
             {
               "datid": 17059,
-              "datname": "m1_rg12db_t1_23ed_test",
+              "datname": "m1_rg12db_t1_2ae9_test",
               "client_addr": "172.18.0.3"
             },
             {
               "datid": 17059,
-              "datname": "m1_rg12db_t1_23ed_test",
+              "datname": "m1_rg12db_t1_2ae9_test",
               "client_addr": "172.18.0.3"
             },
             {
               "datid": 17059,
-              "datname": "m1_rg12db_t1_23ed_test",
+              "datname": "m1_rg12db_t1_2ae9_test",
               "client_addr": "172.18.0.4"
             }
           ],
           "running_app_containers": [
             "backend",
             "mindmap-worker"
-          ]
+          ],
+          "inventory_exit": 0
         },
         {
           "seq": 19,
-          "t": 2586.19,
+          "t": 4199.382,
           "kind": "admit_request"
         },
         {
           "seq": 20,
-          "t": 2586.501,
+          "t": 4199.719,
           "kind": "ingress_start"
         },
         {
           "seq": 21,
-          "t": 2588.643,
+          "t": 4201.923,
           "kind": "ingress_probe",
           "phase": "after_admit",
           "health": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/health",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "200",
             "curl_exit": 0
           },
           "anon": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/list-indexed",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "401",
             "curl_exit": 0
           }
         },
         {
           "seq": 22,
-          "t": 2588.643,
+          "t": 4201.923,
           "kind": "complete",
           "label": "restore_failed_previous_db_restored",
           "success": false,
@@ -626,43 +664,53 @@
       "events": [
         {
           "seq": 23,
-          "t": 2598.925,
+          "t": 4212.231,
           "kind": "ingress_close"
         },
         {
           "seq": 24,
-          "t": 2599.434,
+          "t": 4212.775,
           "kind": "ingress_probe",
           "phase": "before_action",
           "health": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/health",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "000",
             "curl_exit": 6
           },
           "anon": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/list-indexed",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "000",
             "curl_exit": 6
           }
         },
         {
           "seq": 25,
-          "t": 2599.434,
+          "t": 4212.775,
           "kind": "action_start",
           "action": "db_restore"
         },
         {
           "seq": 26,
-          "t": 2600.911,
+          "t": 4214.454,
           "kind": "roles_stopped",
+          "stop_exit": 0,
+          "inventory_exit": 0,
           "running_app_containers": []
         },
         {
           "seq": 27,
-          "t": 2601.772,
+          "t": 4215.317,
           "kind": "db_restore",
           "dump": "snapshot",
-          "dump_sha256": "32f1bcd2b25e899ce643a84e9d0b17236e7dd04c540837323537f32907e01d24",
+          "dump_sha256": "7ce854cfce2f7bb8bca91bfaa6344c6e4c43c410e9faba64afc1f1d8cb997d96",
           "target": {
-            "name": "m1_rg12db_t3_cca8_test",
+            "name": "m1_rg12db_t3_19a9_test",
             "oid": 17744
           },
           "fresh_target": true,
@@ -676,7 +724,7 @@
         },
         {
           "seq": 28,
-          "t": 2601.772,
+          "t": 4215.317,
           "kind": "action_done",
           "ok": true,
           "started": false,
@@ -684,28 +732,37 @@
         },
         {
           "seq": 29,
-          "t": 2601.904,
+          "t": 4215.497,
           "kind": "observe",
           "roles": {},
-          "running_app_containers": []
+          "running_app_containers": [],
+          "inventory_exit": 0
         },
         {
           "seq": 30,
-          "t": 2602.479,
+          "t": 4216.07,
           "kind": "ingress_probe",
           "phase": "final",
           "health": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/health",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "000",
             "curl_exit": 6
           },
           "anon": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/list-indexed",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "000",
             "curl_exit": 6
           }
         },
         {
           "seq": 31,
-          "t": 2602.479,
+          "t": 4216.07,
           "kind": "complete",
           "label": "data_only_not_activated",
           "success": false,
@@ -717,43 +774,53 @@
       "events": [
         {
           "seq": 32,
-          "t": 2602.579,
+          "t": 4216.165,
           "kind": "ingress_close"
         },
         {
           "seq": 33,
-          "t": 2603.122,
+          "t": 4216.701,
           "kind": "ingress_probe",
           "phase": "before_action",
           "health": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/health",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "000",
             "curl_exit": 6
           },
           "anon": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/list-indexed",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "000",
             "curl_exit": 6
           }
         },
         {
           "seq": 34,
-          "t": 2603.122,
+          "t": 4216.701,
           "kind": "action_start",
           "action": "db_restore"
         },
         {
           "seq": 35,
-          "t": 2603.359,
+          "t": 4216.959,
           "kind": "roles_stopped",
+          "stop_exit": 0,
+          "inventory_exit": 0,
           "running_app_containers": []
         },
         {
           "seq": 36,
-          "t": 2605.098,
+          "t": 4218.634,
           "kind": "db_restore",
           "dump": "snapshot",
-          "dump_sha256": "32f1bcd2b25e899ce643a84e9d0b17236e7dd04c540837323537f32907e01d24",
+          "dump_sha256": "7ce854cfce2f7bb8bca91bfaa6344c6e4c43c410e9faba64afc1f1d8cb997d96",
           "target": {
-            "name": "m1_rg12db_t4_089c_test",
+            "name": "m1_rg12db_t4_72cd_test",
             "oid": 18417
           },
           "fresh_target": true,
@@ -765,7 +832,7 @@
           },
           "read_broken": false,
           "decoy": {
-            "name": "m1_rg12db_t5_892f_test",
+            "name": "m1_rg12db_t5_9d84_test",
             "oid": 19090
           },
           "decoy_content": {
@@ -775,21 +842,21 @@
         },
         {
           "seq": 37,
-          "t": 2611.415,
+          "t": 4225.001,
           "kind": "action_done",
           "ok": true,
           "started": true,
-          "app_db": "m1_rg12db_t5_892f_test"
+          "app_db": "m1_rg12db_t5_9d84_test"
         },
         {
           "seq": 38,
-          "t": 2677.634,
+          "t": 4291.274,
           "kind": "observe",
           "roles": {
             "web": {
               "container": {
-                "id": "b8610b33480fe1bbf6362382f6566ae14534948d7b1606a5dbf0f2dfd161a306",
-                "name": "rg12db-c063034e-backend-1",
+                "id": "dbc43649df94a4682bdd30cf81a7cef9b860ec17365792a077217638abaeef74",
+                "name": "rg12db-87407b77-backend-1",
                 "image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
                 "path": "python",
                 "args": [
@@ -797,13 +864,13 @@
                   "web"
                 ],
                 "networks": [
-                  "rg12db-c063034e_app"
+                  "rg12db-87407b77_app"
                 ],
                 "published_ports": [],
                 "privileged": false,
-                "host_pid": 486
+                "host_pid": 15745
               },
-              "started_at": "2026-12-15T09:09:34.739109614Z",
+              "started_at": "2026-12-15T09:36:28.28414803Z",
               "process": {
                 "read_from": "host /proc/<container State.Pid> after exec",
                 "cmdline": [
@@ -823,10 +890,10 @@
                   "app.main:app"
                 ],
                 "nspid": [
-                  486,
+                  15745,
                   1
                 ],
-                "cgroup_names_container": "b8610b33480fe1bbf6362382f6566ae14534948d7b1606a5dbf0f2dfd161a306",
+                "cgroup_names_container": "dbc43649df94a4682bdd30cf81a7cef9b860ec17365792a077217638abaeef74",
                 "environ_posture": {
                   "PROCESS_ROLE": "web",
                   "AUTH_PROTECT_APP_APIS": "true",
@@ -843,18 +910,18 @@
                 "8.8.8.8:53": "ENETUNREACH"
               },
               "db_env": {
-                "DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t5_892f_test",
-                "JOBS_DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t5_892f_test"
+                "DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t5_9d84_test",
+                "JOBS_DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t5_9d84_test"
               },
               "app_ip": "172.18.0.3",
               "health_status": 200,
               "unauthenticated_list_indexed": 401,
-              "first_healthy_at": "2026-12-15T09:09:39.944408187Z"
+              "first_healthy_at": "2026-12-15T09:36:33.483208593Z"
             },
             "mindmap-worker": {
               "container": {
-                "id": "d1f460739b356f5bfe209a4e9582d224ddbb3249bd05822d669f39abb51ca718",
-                "name": "rg12db-c063034e-mindmap-worker-1",
+                "id": "72a8a4874d858ae1953d44d5f4c933cc5453649e04716014392740617f38d423",
+                "name": "rg12db-87407b77-mindmap-worker-1",
                 "image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
                 "path": "python",
                 "args": [
@@ -862,13 +929,13 @@
                   "mindmap-worker"
                 ],
                 "networks": [
-                  "rg12db-c063034e_app"
+                  "rg12db-87407b77_app"
                 ],
                 "published_ports": [],
                 "privileged": false,
-                "host_pid": 614
+                "host_pid": 15891
               },
-              "started_at": "2026-12-15T09:09:40.365404126Z",
+              "started_at": "2026-12-15T09:36:33.921585944Z",
               "process": {
                 "read_from": "host /proc/<container State.Pid> after exec",
                 "cmdline": [
@@ -877,10 +944,10 @@
                   "app.jobs.guided_worker"
                 ],
                 "nspid": [
-                  614,
+                  15891,
                   1
                 ],
-                "cgroup_names_container": "d1f460739b356f5bfe209a4e9582d224ddbb3249bd05822d669f39abb51ca718",
+                "cgroup_names_container": "72a8a4874d858ae1953d44d5f4c933cc5453649e04716014392740617f38d423",
                 "environ_posture": {
                   "PROCESS_ROLE": "mindmap-worker",
                   "AUTH_PROTECT_APP_APIS": "true",
@@ -897,13 +964,13 @@
                 "8.8.8.8:53": "ENETUNREACH"
               },
               "db_env": {
-                "DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t5_892f_test",
-                "JOBS_DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t5_892f_test"
+                "DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t5_9d84_test",
+                "JOBS_DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t5_9d84_test"
               },
               "app_ip": "172.18.0.4",
               "heartbeat_first": {},
               "heartbeat_second": {},
-              "heartbeat_read_from": "m1_rg12db_t4_089c_test"
+              "heartbeat_read_from": "m1_rg12db_t4_72cd_test"
             }
           },
           "read": {
@@ -923,42 +990,51 @@
           "sessions": [
             {
               "datid": 19090,
-              "datname": "m1_rg12db_t5_892f_test",
+              "datname": "m1_rg12db_t5_9d84_test",
               "client_addr": "172.18.0.3"
             },
             {
               "datid": 19090,
-              "datname": "m1_rg12db_t5_892f_test",
+              "datname": "m1_rg12db_t5_9d84_test",
               "client_addr": "172.18.0.3"
             },
             {
               "datid": 19090,
-              "datname": "m1_rg12db_t5_892f_test",
+              "datname": "m1_rg12db_t5_9d84_test",
               "client_addr": "172.18.0.4"
             }
           ],
           "running_app_containers": [
             "backend",
             "mindmap-worker"
-          ]
+          ],
+          "inventory_exit": 0
         },
         {
           "seq": 39,
-          "t": 2678.15,
+          "t": 4291.929,
           "kind": "ingress_probe",
           "phase": "final",
           "health": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/health",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "000",
             "curl_exit": 6
           },
           "anon": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/list-indexed",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "000",
             "curl_exit": 6
           }
         },
         {
           "seq": 40,
-          "t": 2678.15,
+          "t": 4291.929,
           "kind": "complete",
           "label": "blocked",
           "success": false,
@@ -970,43 +1046,53 @@
       "events": [
         {
           "seq": 41,
-          "t": 2678.248,
+          "t": 4292.05,
           "kind": "ingress_close"
         },
         {
           "seq": 42,
-          "t": 2678.797,
+          "t": 4292.715,
           "kind": "ingress_probe",
           "phase": "before_action",
           "health": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/health",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "000",
             "curl_exit": 6
           },
           "anon": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/list-indexed",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "000",
             "curl_exit": 6
           }
         },
         {
           "seq": 43,
-          "t": 2678.797,
+          "t": 4292.715,
           "kind": "action_start",
           "action": "db_restore"
         },
         {
           "seq": 44,
-          "t": 2680.192,
+          "t": 4294.56,
           "kind": "roles_stopped",
+          "stop_exit": 0,
+          "inventory_exit": 0,
           "running_app_containers": []
         },
         {
           "seq": 45,
-          "t": 2681.024,
+          "t": 4295.419,
           "kind": "db_restore",
           "dump": "pre_a",
-          "dump_sha256": "33a1d2988b6280cc01f586d3409a42961c6901f55b7704d3383b031dc144c8f4",
+          "dump_sha256": "5c50b5ab921c738af25608689b78d84a00b0c819f8a2fcd4ec33acd8f27d1521",
           "target": {
-            "name": "m1_rg12db_t6_5997_test",
+            "name": "m1_rg12db_t6_1edb_test",
             "oid": 19772
           },
           "fresh_target": true,
@@ -1020,21 +1106,21 @@
         },
         {
           "seq": 46,
-          "t": 2687.321,
+          "t": 4301.81,
           "kind": "action_done",
           "ok": true,
           "started": true,
-          "app_db": "m1_rg12db_t6_5997_test"
+          "app_db": "m1_rg12db_t6_1edb_test"
         },
         {
           "seq": 47,
-          "t": 2693.053,
+          "t": 4307.834,
           "kind": "observe",
           "roles": {
             "web": {
               "container": {
-                "id": "1ec2fb177ea8a100d4ea35c6ebd09611b446fb92d3c24b168635f8ac62f68e90",
-                "name": "rg12db-c063034e-backend-1",
+                "id": "7090d2a4fd469892bfcd22f61d8c1939bb873f8b5cb9c82321cf11c156f49b4a",
+                "name": "rg12db-87407b77-backend-1",
                 "image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
                 "path": "python",
                 "args": [
@@ -1042,13 +1128,13 @@
                   "web"
                 ],
                 "networks": [
-                  "rg12db-c063034e_app"
+                  "rg12db-87407b77_app"
                 ],
                 "published_ports": [],
                 "privileged": false,
-                "host_pid": 5990
+                "host_pid": 21231
               },
-              "started_at": "2026-12-15T09:10:50.644093408Z",
+              "started_at": "2026-12-15T09:37:45.088550761Z",
               "process": {
                 "read_from": "host /proc/<container State.Pid> after exec",
                 "cmdline": [
@@ -1068,10 +1154,10 @@
                   "app.main:app"
                 ],
                 "nspid": [
-                  5990,
+                  21231,
                   1
                 ],
-                "cgroup_names_container": "1ec2fb177ea8a100d4ea35c6ebd09611b446fb92d3c24b168635f8ac62f68e90",
+                "cgroup_names_container": "7090d2a4fd469892bfcd22f61d8c1939bb873f8b5cb9c82321cf11c156f49b4a",
                 "environ_posture": {
                   "PROCESS_ROLE": "web",
                   "AUTH_PROTECT_APP_APIS": "true",
@@ -1088,18 +1174,18 @@
                 "8.8.8.8:53": "ENETUNREACH"
               },
               "db_env": {
-                "DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t6_5997_test",
-                "JOBS_DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t6_5997_test"
+                "DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t6_1edb_test",
+                "JOBS_DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t6_1edb_test"
               },
               "app_ip": "172.18.0.3",
               "health_status": 200,
               "unauthenticated_list_indexed": 401,
-              "first_healthy_at": "2026-12-15T09:10:55.837655086Z"
+              "first_healthy_at": "2026-12-15T09:37:50.303382599Z"
             },
             "mindmap-worker": {
               "container": {
-                "id": "c161ad9202fb26e92c5932690a06a431f023e51dfcd38ed49bd5dd20089204bd",
-                "name": "rg12db-c063034e-mindmap-worker-1",
+                "id": "22a3ac230ae66fe83f9eff2defb8f8e8a0f6d2ce854b799daee8fc51f916e9b1",
+                "name": "rg12db-87407b77-mindmap-worker-1",
                 "image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
                 "path": "python",
                 "args": [
@@ -1107,13 +1193,13 @@
                   "mindmap-worker"
                 ],
                 "networks": [
-                  "rg12db-c063034e_app"
+                  "rg12db-87407b77_app"
                 ],
                 "published_ports": [],
                 "privileged": false,
-                "host_pid": 6137
+                "host_pid": 21357
               },
-              "started_at": "2026-12-15T09:10:56.268419256Z",
+              "started_at": "2026-12-15T09:37:50.718541763Z",
               "process": {
                 "read_from": "host /proc/<container State.Pid> after exec",
                 "cmdline": [
@@ -1122,10 +1208,10 @@
                   "app.jobs.guided_worker"
                 ],
                 "nspid": [
-                  6137,
+                  21357,
                   1
                 ],
-                "cgroup_names_container": "c161ad9202fb26e92c5932690a06a431f023e51dfcd38ed49bd5dd20089204bd",
+                "cgroup_names_container": "22a3ac230ae66fe83f9eff2defb8f8e8a0f6d2ce854b799daee8fc51f916e9b1",
                 "environ_posture": {
                   "PROCESS_ROLE": "mindmap-worker",
                   "AUTH_PROTECT_APP_APIS": "true",
@@ -1142,17 +1228,17 @@
                 "8.8.8.8:53": "ENETUNREACH"
               },
               "db_env": {
-                "DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t6_5997_test",
-                "JOBS_DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t6_5997_test"
+                "DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t6_1edb_test",
+                "JOBS_DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t6_1edb_test"
               },
               "app_ip": "172.18.0.4",
               "heartbeat_first": {
-                "mindmap-worker:98107acac9c8": 1797325857.152955
+                "mindmap-worker:300c04a73458": 1797327471.688738
               },
               "heartbeat_second": {
-                "mindmap-worker:98107acac9c8": 1797325861.168243
+                "mindmap-worker:300c04a73458": 1797327475.714788
               },
-              "heartbeat_read_from": "m1_rg12db_t6_5997_test"
+              "heartbeat_read_from": "m1_rg12db_t6_1edb_test"
             }
           },
           "read": {
@@ -1168,37 +1254,46 @@
           "sessions": [
             {
               "datid": 19772,
-              "datname": "m1_rg12db_t6_5997_test",
+              "datname": "m1_rg12db_t6_1edb_test",
               "client_addr": "172.18.0.3"
             },
             {
               "datid": 19772,
-              "datname": "m1_rg12db_t6_5997_test",
+              "datname": "m1_rg12db_t6_1edb_test",
               "client_addr": "172.18.0.4"
             }
           ],
           "running_app_containers": [
             "backend",
             "mindmap-worker"
-          ]
+          ],
+          "inventory_exit": 0
         },
         {
           "seq": 48,
-          "t": 2693.624,
+          "t": 4308.443,
           "kind": "ingress_probe",
           "phase": "final",
           "health": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/health",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "000",
             "curl_exit": 6
           },
           "anon": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/list-indexed",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "000",
             "curl_exit": 6
           }
         },
         {
           "seq": 49,
-          "t": 2693.624,
+          "t": 4308.443,
           "kind": "complete",
           "label": "blocked",
           "success": false,
@@ -1210,43 +1305,53 @@
       "events": [
         {
           "seq": 50,
-          "t": 2693.729,
+          "t": 4308.552,
           "kind": "ingress_close"
         },
         {
           "seq": 51,
-          "t": 2694.278,
+          "t": 4309.196,
           "kind": "ingress_probe",
           "phase": "before_action",
           "health": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/health",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "000",
             "curl_exit": 6
           },
           "anon": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/list-indexed",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "000",
             "curl_exit": 6
           }
         },
         {
           "seq": 52,
-          "t": 2694.278,
+          "t": 4309.196,
           "kind": "action_start",
           "action": "db_restore"
         },
         {
           "seq": 53,
-          "t": 2695.672,
+          "t": 4310.947,
           "kind": "roles_stopped",
+          "stop_exit": 0,
+          "inventory_exit": 0,
           "running_app_containers": []
         },
         {
           "seq": 54,
-          "t": 2696.565,
+          "t": 4311.883,
           "kind": "db_restore",
           "dump": "after_b",
-          "dump_sha256": "1537d47c25026a1e38e1b9bdb0197d7390bc63d88583d70aa8878199993050d7",
+          "dump_sha256": "0be19cda09ce8603056714786cdd905fc12317b5aa94661c485f8deef869f2a2",
           "target": {
-            "name": "m1_rg12db_t7_1b26_test",
+            "name": "m1_rg12db_t7_5625_test",
             "oid": 20448
           },
           "fresh_target": true,
@@ -1260,21 +1365,21 @@
         },
         {
           "seq": 55,
-          "t": 2702.88,
+          "t": 4318.333,
           "kind": "action_done",
           "ok": true,
           "started": true,
-          "app_db": "m1_rg12db_t7_1b26_test"
+          "app_db": "m1_rg12db_t7_5625_test"
         },
         {
           "seq": 56,
-          "t": 2708.758,
+          "t": 4324.626,
           "kind": "observe",
           "roles": {
             "web": {
               "container": {
-                "id": "2759299e3bb12dd7792401d7e9d938e02e02260cb766c6289c60da0ec91e9c9b",
-                "name": "rg12db-c063034e-backend-1",
+                "id": "6f09009cfaa8d96bbd73acab29dbcb64e73f0b32bf9e11d4dc8111aad00a4c66",
+                "name": "rg12db-87407b77-backend-1",
                 "image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
                 "path": "python",
                 "args": [
@@ -1282,13 +1387,13 @@
                   "web"
                 ],
                 "networks": [
-                  "rg12db-c063034e_app"
+                  "rg12db-87407b77_app"
                 ],
                 "published_ports": [],
                 "privileged": false,
-                "host_pid": 7701
+                "host_pid": 23014
               },
-              "started_at": "2026-12-15T09:11:06.227238702Z",
+              "started_at": "2026-12-15T09:38:01.594128656Z",
               "process": {
                 "read_from": "host /proc/<container State.Pid> after exec",
                 "cmdline": [
@@ -1308,10 +1413,10 @@
                   "app.main:app"
                 ],
                 "nspid": [
-                  7701,
+                  23014,
                   1
                 ],
-                "cgroup_names_container": "2759299e3bb12dd7792401d7e9d938e02e02260cb766c6289c60da0ec91e9c9b",
+                "cgroup_names_container": "6f09009cfaa8d96bbd73acab29dbcb64e73f0b32bf9e11d4dc8111aad00a4c66",
                 "environ_posture": {
                   "PROCESS_ROLE": "web",
                   "AUTH_PROTECT_APP_APIS": "true",
@@ -1328,18 +1433,18 @@
                 "8.8.8.8:53": "ENETUNREACH"
               },
               "db_env": {
-                "DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t7_1b26_test",
-                "JOBS_DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t7_1b26_test"
+                "DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t7_5625_test",
+                "JOBS_DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t7_5625_test"
               },
               "app_ip": "172.18.0.3",
               "health_status": 200,
               "unauthenticated_list_indexed": 401,
-              "first_healthy_at": "2026-12-15T09:11:11.431115415Z"
+              "first_healthy_at": "2026-12-15T09:38:06.811328939Z"
             },
             "mindmap-worker": {
               "container": {
-                "id": "4db4f5258e0e366e1363d846b99b621c105ec8c9c5d02b511d555e413aed1306",
-                "name": "rg12db-c063034e-mindmap-worker-1",
+                "id": "22d02e042ab7ca849f498d6332883f5417f268bd97b75663b14691b14b275df8",
+                "name": "rg12db-87407b77-mindmap-worker-1",
                 "image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
                 "path": "python",
                 "args": [
@@ -1347,13 +1452,13 @@
                   "mindmap-worker"
                 ],
                 "networks": [
-                  "rg12db-c063034e_app"
+                  "rg12db-87407b77_app"
                 ],
                 "published_ports": [],
                 "privileged": false,
-                "host_pid": 7848
+                "host_pid": 23142
               },
-              "started_at": "2026-12-15T09:11:11.855076739Z",
+              "started_at": "2026-12-15T09:38:07.23602503Z",
               "process": {
                 "read_from": "host /proc/<container State.Pid> after exec",
                 "cmdline": [
@@ -1362,10 +1467,10 @@
                   "app.jobs.guided_worker"
                 ],
                 "nspid": [
-                  7848,
+                  23142,
                   1
                 ],
-                "cgroup_names_container": "4db4f5258e0e366e1363d846b99b621c105ec8c9c5d02b511d555e413aed1306",
+                "cgroup_names_container": "22d02e042ab7ca849f498d6332883f5417f268bd97b75663b14691b14b275df8",
                 "environ_posture": {
                   "PROCESS_ROLE": "mindmap-worker",
                   "AUTH_PROTECT_APP_APIS": "true",
@@ -1382,17 +1487,17 @@
                 "8.8.8.8:53": "ENETUNREACH"
               },
               "db_env": {
-                "DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t7_1b26_test",
-                "JOBS_DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t7_1b26_test"
+                "DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t7_5625_test",
+                "JOBS_DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t7_5625_test"
               },
               "app_ip": "172.18.0.4",
               "heartbeat_first": {
-                "mindmap-worker:61deb1c5f4e0": 1797325872.703408
+                "mindmap-worker:df0a8ba375c2": 1797327488.27771
               },
               "heartbeat_second": {
-                "mindmap-worker:61deb1c5f4e0": 1797325876.720124
+                "mindmap-worker:df0a8ba375c2": 1797327492.295002
               },
-              "heartbeat_read_from": "m1_rg12db_t7_1b26_test"
+              "heartbeat_read_from": "m1_rg12db_t7_5625_test"
             }
           },
           "read": {
@@ -1414,42 +1519,51 @@
           "sessions": [
             {
               "datid": 20448,
-              "datname": "m1_rg12db_t7_1b26_test",
+              "datname": "m1_rg12db_t7_5625_test",
               "client_addr": "172.18.0.3"
             },
             {
               "datid": 20448,
-              "datname": "m1_rg12db_t7_1b26_test",
+              "datname": "m1_rg12db_t7_5625_test",
               "client_addr": "172.18.0.3"
             },
             {
               "datid": 20448,
-              "datname": "m1_rg12db_t7_1b26_test",
+              "datname": "m1_rg12db_t7_5625_test",
               "client_addr": "172.18.0.4"
             }
           ],
           "running_app_containers": [
             "backend",
             "mindmap-worker"
-          ]
+          ],
+          "inventory_exit": 0
         },
         {
           "seq": 57,
-          "t": 2709.259,
+          "t": 4325.37,
           "kind": "ingress_probe",
           "phase": "final",
           "health": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/health",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "000",
             "curl_exit": 6
           },
           "anon": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/list-indexed",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "000",
             "curl_exit": 6
           }
         },
         {
           "seq": 58,
-          "t": 2709.259,
+          "t": 4325.37,
           "kind": "complete",
           "label": "blocked",
           "success": false,
@@ -1461,43 +1575,53 @@
       "events": [
         {
           "seq": 59,
-          "t": 2709.357,
+          "t": 4325.491,
           "kind": "ingress_close"
         },
         {
           "seq": 60,
-          "t": 2709.942,
+          "t": 4326.076,
           "kind": "ingress_probe",
           "phase": "before_action",
           "health": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/health",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "000",
             "curl_exit": 6
           },
           "anon": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/list-indexed",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "000",
             "curl_exit": 6
           }
         },
         {
           "seq": 61,
-          "t": 2709.942,
+          "t": 4326.076,
           "kind": "action_start",
           "action": "db_restore"
         },
         {
           "seq": 62,
-          "t": 2711.133,
+          "t": 4327.786,
           "kind": "roles_stopped",
+          "stop_exit": 0,
+          "inventory_exit": 0,
           "running_app_containers": []
         },
         {
           "seq": 63,
-          "t": 2712.017,
+          "t": 4328.848,
           "kind": "db_restore",
           "dump": "snapshot",
-          "dump_sha256": "32f1bcd2b25e899ce643a84e9d0b17236e7dd04c540837323537f32907e01d24",
+          "dump_sha256": "7ce854cfce2f7bb8bca91bfaa6344c6e4c43c410e9faba64afc1f1d8cb997d96",
           "target": {
-            "name": "m1_rg12db_t8_8f74_test",
+            "name": "m1_rg12db_t8_302b_test",
             "oid": 21124
           },
           "fresh_target": true,
@@ -1511,21 +1635,21 @@
         },
         {
           "seq": 64,
-          "t": 2718.327,
+          "t": 4335.292,
           "kind": "action_done",
           "ok": true,
           "started": true,
-          "app_db": "m1_rg12db_t8_8f74_test"
+          "app_db": "m1_rg12db_t8_302b_test"
         },
         {
           "seq": 65,
-          "t": 2724.034,
+          "t": 4341.17,
           "kind": "observe",
           "roles": {
             "web": {
               "container": {
-                "id": "94a3bbf277fce15e1eb1c5bfdafd4c167271671dc711c87e8b0daa341c5bb4bd",
-                "name": "rg12db-c063034e-backend-1",
+                "id": "9119101f560db2b2860da88fe478279ec162d346feb1b5d9801ba147acb5adfd",
+                "name": "rg12db-87407b77-backend-1",
                 "image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
                 "path": "python",
                 "args": [
@@ -1533,13 +1657,13 @@
                   "web"
                 ],
                 "networks": [
-                  "rg12db-c063034e_app"
+                  "rg12db-87407b77_app"
                 ],
                 "published_ports": [],
                 "privileged": false,
-                "host_pid": 9460
+                "host_pid": 24822
               },
-              "started_at": "2026-12-15T09:11:21.65852267Z",
+              "started_at": "2026-12-15T09:38:18.57760475Z",
               "process": {
                 "read_from": "host /proc/<container State.Pid> after exec",
                 "cmdline": [
@@ -1559,10 +1683,10 @@
                   "app.main:app"
                 ],
                 "nspid": [
-                  9460,
+                  24822,
                   1
                 ],
-                "cgroup_names_container": "94a3bbf277fce15e1eb1c5bfdafd4c167271671dc711c87e8b0daa341c5bb4bd",
+                "cgroup_names_container": "9119101f560db2b2860da88fe478279ec162d346feb1b5d9801ba147acb5adfd",
                 "environ_posture": {
                   "PROCESS_ROLE": "web",
                   "AUTH_PROTECT_APP_APIS": "true",
@@ -1579,18 +1703,18 @@
                 "8.8.8.8:53": "ENETUNREACH"
               },
               "db_env": {
-                "DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t8_8f74_test",
-                "JOBS_DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t8_8f74_test"
+                "DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t8_302b_test",
+                "JOBS_DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t8_302b_test"
               },
               "app_ip": "172.18.0.3",
               "health_status": 200,
               "unauthenticated_list_indexed": 401,
-              "first_healthy_at": "2026-12-15T09:11:26.855706974Z"
+              "first_healthy_at": "2026-12-15T09:38:23.802657329Z"
             },
             "mindmap-worker": {
               "container": {
-                "id": "c3e67031d568f19f16025c378bef47202653dbf35f5b0648f60c8ceddbe4d2d0",
-                "name": "rg12db-c063034e-mindmap-worker-1",
+                "id": "57df3e2d642b44d210d8b1dee9c445390ac7bea639b0f07cef1a5026fccd6cc1",
+                "name": "rg12db-87407b77-mindmap-worker-1",
                 "image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
                 "path": "python",
                 "args": [
@@ -1598,13 +1722,13 @@
                   "mindmap-worker"
                 ],
                 "networks": [
-                  "rg12db-c063034e_app"
+                  "rg12db-87407b77_app"
                 ],
                 "published_ports": [],
                 "privileged": false,
-                "host_pid": 9587
+                "host_pid": 24947
               },
-              "started_at": "2026-12-15T09:11:27.280021659Z",
+              "started_at": "2026-12-15T09:38:24.237497034Z",
               "process": {
                 "read_from": "host /proc/<container State.Pid> after exec",
                 "cmdline": [
@@ -1613,10 +1737,10 @@
                   "app.jobs.guided_worker"
                 ],
                 "nspid": [
-                  9587,
+                  24947,
                   1
                 ],
-                "cgroup_names_container": "c3e67031d568f19f16025c378bef47202653dbf35f5b0648f60c8ceddbe4d2d0",
+                "cgroup_names_container": "57df3e2d642b44d210d8b1dee9c445390ac7bea639b0f07cef1a5026fccd6cc1",
                 "environ_posture": {
                   "PROCESS_ROLE": "mindmap-worker",
                   "AUTH_PROTECT_APP_APIS": "true",
@@ -1633,17 +1757,17 @@
                 "8.8.8.8:53": "ENETUNREACH"
               },
               "db_env": {
-                "DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t8_8f74_test",
-                "JOBS_DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t8_8f74_test"
+                "DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t8_302b_test",
+                "JOBS_DATABASE_URL": "postgresql://postgres@db:5432/m1_rg12db_t8_302b_test"
               },
               "app_ip": "172.18.0.4",
               "heartbeat_first": {
-                "mindmap-worker:a8733abd181f": 1797325888.163979
+                "mindmap-worker:beba0108d0e3": 1797327505.160117
               },
               "heartbeat_second": {
-                "mindmap-worker:a8733abd181f": 1797325892.179823
+                "mindmap-worker:beba0108d0e3": 1797327509.176864
               },
-              "heartbeat_read_from": "m1_rg12db_t8_8f74_test"
+              "heartbeat_read_from": "m1_rg12db_t8_302b_test"
             }
           },
           "read": {
@@ -1658,37 +1782,46 @@
           "sessions": [
             {
               "datid": 21124,
-              "datname": "m1_rg12db_t8_8f74_test",
+              "datname": "m1_rg12db_t8_302b_test",
               "client_addr": "172.18.0.3"
             },
             {
               "datid": 21124,
-              "datname": "m1_rg12db_t8_8f74_test",
+              "datname": "m1_rg12db_t8_302b_test",
               "client_addr": "172.18.0.4"
             }
           ],
           "running_app_containers": [
             "backend",
             "mindmap-worker"
-          ]
+          ],
+          "inventory_exit": 0
         },
         {
           "seq": 66,
-          "t": 2724.556,
+          "t": 4341.767,
           "kind": "ingress_probe",
           "phase": "final",
           "health": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/health",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "000",
             "curl_exit": 6
           },
           "anon": {
+            "network": "rg12db-87407b77_edge",
+            "url": "http://ingress:8080/list-indexed",
+            "runner_exit": 0,
+            "client_ran": true,
             "http_code": "000",
             "curl_exit": 6
           }
         },
         {
           "seq": 67,
-          "t": 2724.556,
+          "t": 4341.767,
           "kind": "complete",
           "label": "blocked",
           "success": false,
@@ -1698,6 +1831,10 @@
     }
   },
   "edge_direct_backend_probe": {
+    "network": "rg12db-87407b77_edge",
+    "url": "http://backend:8080/health",
+    "runner_exit": 0,
+    "client_ran": true,
     "http_code": "000",
     "curl_exit": 6
   },
@@ -1708,10 +1845,10 @@
       "scenario": "restore_db_activation",
       "label": "restored_db_active",
       "target": {
-        "name": "m1_rg12db_t1_23ed_test",
+        "name": "m1_rg12db_t1_2ae9_test",
         "oid": 17059
       },
-      "dump_sha256": "32f1bcd2b25e899ce643a84e9d0b17236e7dd04c540837323537f32907e01d24"
+      "dump_sha256": "7ce854cfce2f7bb8bca91bfaa6344c6e4c43c410e9faba64afc1f1d8cb997d96"
     }
   ],
   "result": "pass",

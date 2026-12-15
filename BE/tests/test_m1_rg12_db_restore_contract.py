@@ -485,3 +485,71 @@ def test_compose_binds_both_roles_to_one_interpolated_target_and_keeps_order():
     assert all(n["internal"] is True for n in doc["networks"].values())
     assert db.compose_text() == db.compose_text()
     assert db._sha(db.compose_text()) == EXPECTED["compose_sha256"]
+
+
+# ------------------------------------------------------------------ M1-PD-009 / M1-PD-010
+
+
+@pytest.mark.parametrize("name", list(db.SCENARIOS))
+@pytest.mark.parametrize("mutate", [
+    lambda e: e.update(stop_exit=1),
+    lambda e: e.update(inventory_exit=1, running_app_containers=None),
+    lambda e: e.update(running_app_containers=None),
+    lambda e: e.update(running_app_containers=["backend"]),
+    lambda e: e.pop("stop_exit"),
+])
+def test_restore_needs_confirmed_quiescent_roles(name, mutate):
+    r = fresh()
+    mutate(ev(r, name, "roles_stopped"))
+    result, checks = verdict(r)
+    assert checks["scenarios"][name]["roles_stopped_before_restore"] is False
+
+
+def test_data_only_with_failed_inventory_fails():
+    r = fresh()
+    ev(r, "data_only_db_restore", "observe")["inventory_exit"] = 1
+    assert "scenario_data_only_db_restore" in failed(r)[1]
+
+
+BAD_NO_PATH = [
+    {"runner_exit": 125, "client_ran": False, "curl_exit": None, "http_code": None},
+    {"runner_exit": 125},
+    {"client_ran": False},
+    {"curl_exit": 28},
+    {"http_code": None},
+    {"network": "rg12db-00000000_app"},
+]
+
+
+@pytest.mark.parametrize("change", BAD_NO_PATH)
+def test_direct_edge_probe_must_be_an_executed_no_path(change):
+    r = fresh()
+    r["edge_direct_backend_probe"].update(change)
+    assert "edge_cannot_reach_backend" in failed(r)[1]
+
+
+@pytest.mark.parametrize("name", list(db.SCENARIOS))
+@pytest.mark.parametrize("change", BAD_NO_PATH + [{"url": "http://ingress:8080/other"}])
+def test_first_closed_probe_must_be_an_executed_no_path(name, change):
+    r = fresh()
+    r["scenarios"][name]["events"][1]["anon"].update(change)
+    assert f"scenario_{name}" in failed(r)[1]
+
+
+@pytest.mark.parametrize("name", CLOSED_ONES)
+@pytest.mark.parametrize("change", BAD_NO_PATH)
+def test_final_closed_probe_must_be_an_executed_no_path(name, change):
+    r = fresh()
+    final = [e for e in r["scenarios"][name]["events"] if e.get("phase") == "final"][0]
+    final["health"].update(change)
+    assert f"scenario_{name}" in failed(r)[1]
+
+
+@pytest.mark.parametrize("name", ADMITTED)
+@pytest.mark.parametrize("change", [{"runner_exit": 125}, {"client_ran": False},
+                                    {"network": "rg12db-00000000_app"}])
+def test_admitted_probe_must_be_executed_on_edge(name, change):
+    r = fresh()
+    after = [e for e in r["scenarios"][name]["events"] if e.get("phase") == "after_admit"][0]
+    after["health"].update(change)
+    assert f"scenario_{name}" in failed(r)[1]

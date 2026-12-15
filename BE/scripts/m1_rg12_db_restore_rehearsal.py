@@ -239,7 +239,7 @@ def _events(s):
     return ev if isinstance(ev, list) and all(isinstance(e, dict) for e in ev) else []
 
 
-def scenario_checks(name, scen, capture, image, network) -> dict:
+def scenario_checks(name, scen, capture, image, network, edge=None) -> dict:
     spec = SCENARIOS[name]
     ev = _events(scen.get(name) if isinstance(scen, dict) else None)
     scen = scen if isinstance(scen, dict) else {}
@@ -252,9 +252,9 @@ def scenario_checks(name, scen, capture, image, network) -> dict:
     first = ev[1] if len(ev) > 1 else {}
     c["ingress_closed_first"] = kinds[:2] == ["ingress_close", "ingress_probe"] \
         and first.get("phase") == "before_action" \
-        and lc.closed(first.get("health")) and lc.closed(first.get("anon"))
+        and lc._probe_closed(first, edge)
     c["roles_stopped_before_restore"] = kinds[2:4] == ["action_start", "roles_stopped"] \
-        and ev[2].get("action") == "db_restore" and ev[3].get("running_app_containers") == []
+        and ev[2].get("action") == "db_restore" and lc.quiescent(ev[3])
     r = _restore_event(ev)
     ri = kinds.index("db_restore") if "db_restore" in kinds else -1
     dump = capture.get(r.get("dump")) if isinstance(capture.get(r.get("dump")), dict) else {}
@@ -283,7 +283,7 @@ def scenario_checks(name, scen, capture, image, network) -> dict:
     if spec["bind"] is None:
         c["action_outcome"] = d.get("started") is False and d.get("app_db") is None
         c["data_only_nothing_running"] = obs.get("running_app_containers") == [] \
-            and obs.get("roles") == {}
+            and obs.get("inventory_exit") == 0 and obs.get("roles") == {}
     else:
         started_on = r.get("decoy") if spec["bind"] == "decoy" else want
         c["action_outcome"] = d.get("started") is True and d.get("ok") is True \
@@ -303,12 +303,13 @@ def scenario_checks(name, scen, capture, image, network) -> dict:
         c["admitted_only_after_ready"] = len(obs_i) == 1 and len(adm) == 1 and len(st) == 1 \
             and obs_i[0] < adm[0] < st[0] and len(after) == 1 \
             and p.get("phase") == "after_admit" \
-            and lc._code(p.get("health"), "200") and lc._code(p.get("anon"), "401")
+            and lc._code(p.get("health"), "200", edge, lc.INGRESS_URLS["health"]) \
+            and lc._code(p.get("anon"), "401", edge, lc.INGRESS_URLS["anon"])
     else:
         last = ev[pr[-1]] if len(pr) >= 2 else {}
         c["never_admitted"] = adm == [] and st == [] and len(pr) == 2 and obs_i != [] \
             and pr[-1] > obs_i[0] and last.get("phase") == "final" \
-            and lc.closed(last.get("health")) and lc.closed(last.get("anon"))
+            and lc._probe_closed(last, edge)
     end = ev[-1] if ev else {}
     c["completion_label"] = end.get("kind") == "complete" and end.get("label") == spec["label"] \
         and end.get("success") is spec["success"] \
@@ -383,7 +384,8 @@ def evaluate(report, expected) -> tuple[str, dict]:
                                  and n.get("driver") == "bridge" for n in (app, edge))
         and isinstance(proj, str) and proj.startswith("rg12db-")
         and (app or {}).get("name") == f"{proj}_app" and (edge or {}).get("name") == f"{proj}_edge",
-        "edge_cannot_reach_backend": lc.closed(report.get("edge_direct_backend_probe")),
+        "edge_cannot_reach_backend": lc.closed(report.get("edge_direct_backend_probe"),
+                                               (edge or {}).get("name"), lc.EDGE_BACKEND_URL),
         "database_disposable": db.get("data_on_tmpfs") is True and db.get("published_ports") == []
         and db.get("networks") == [f"{proj}_app"] and db.get("image_id") == expected.get("postgres_image_id")
         and db.get("source_database") == SOURCE_DB and db.get("source_migrated_by_candidate") is True,
@@ -400,7 +402,8 @@ def evaluate(report, expected) -> tuple[str, dict]:
     checks.update({f"capture_{k}": v for k, v in cap.items()})
     per = {}
     for name in SCENARIOS:
-        per[name] = scenario_checks(name, scen, capture, image, app)
+        per[name] = scenario_checks(name, scen, capture, image, app,
+                                    edge.get("name") if isinstance(edge, dict) else None)
         checks[f"scenario_{name}"] = all(per[name].values())
     return ("pass" if all(checks.values()) else "fail"), {"report": checks, "scenarios": per}
 
@@ -599,8 +602,16 @@ class Run(lc.Run):
         self.ev("ingress_close")
         self.ingress_probe("before_action")
         self.ev("action_start", action="db_restore")
-        self.compose("stop", "-t", "20", "backend", "mindmap-worker", check=False)
-        self.ev("roles_stopped", running_app_containers=self.running_app())
+        stop = self.compose("stop", "-t", "20", "backend", "mindmap-worker", check=False)
+        inv = self.inventory()
+        pre = self.ev("roles_stopped", stop_exit=stop.returncode, inventory_exit=inv["exit"],
+                      running_app_containers=inv["running"])
+        if not lc.quiescent(pre):  # M1-PD-009: no restore while a role may still be running
+            self.ev("action_done", ok=False, started=False, app_db=None,
+                    aborted="roles_not_quiescent")
+            self.ingress_probe("final")
+            self.ev("complete", label="blocked", success=False, ledger_written=False)
+            return {"events": self.events}, None
         target, code, tables, err = self.restore_into(spec["dump"])
         rest = {"dump": spec["dump"], "dump_sha256": self.capture[spec["dump"]]["sha256"],
                 "target": target, "fresh_target": True, "restore_exit": code,
@@ -646,7 +657,8 @@ class Run(lc.Run):
             self.ev("action_done", ok=code == 0, started=False, app_db=None)
             obs = {"roles": {}}
             want = None
-        self.ev("observe", **obs, running_app_containers=self.running_app())
+        inv = self.inventory()
+        self.ev("observe", **obs, running_app_containers=inv["running"], inventory_exit=inv["exit"])
         ready = readiness(obs, want, self.image, self.net_app) if want else None
         is_ready = ready is not None and all(all(v.values()) for v in ready.values())
         ledger = False
@@ -755,7 +767,7 @@ def live(a, expected) -> dict:
                 previous = admitted
             if name == "restore_db_activation":
                 report["edge_direct_backend_probe"] = r.curl(f"{run_id}_edge",
-                                                             "http://backend:8080/health")
+                                                             lc.EDGE_BACKEND_URL)
     finally:
         r.token = None
         r.compose("down", "-v", "--remove-orphans", "-t", "20", check=False)

@@ -177,6 +177,7 @@ SCENARIOS = {
                                      admit=False, label="blocked", success=False, marker=None),
 }
 ACTIVATING = ("activate", "rollback", "restore", "restore_recover")
+SWAPPING = ("restore", "restore_recover", "data_swap_only")
 EXPECTED_BLOCKED = {
     "neg_missing_worker": {"mindmap-worker": set(READINESS_CHECKS)},
     "neg_unexpected_web_image": {"web": {"identity_bound", "launched_via_guard"}},
@@ -192,15 +193,36 @@ def _hex(v, n):
     return crs._hex(v, n)
 
 
-def closed(p) -> bool:
-    """A probe through ingress that found nothing to talk to."""
-    return isinstance(p, dict) and p.get("http_code") == "000" \
-        and isinstance(p.get("curl_exit"), int) and not isinstance(p.get("curl_exit"), bool) \
-        and p.get("curl_exit") != 0
+NO_PATH = (6, 7)  # curl: name did not resolve / no connection (M1-PD-010)
+INGRESS_URLS = {"health": "http://ingress:8080/health", "anon": "http://ingress:8080/list-indexed"}
+EDGE_BACKEND_URL = "http://backend:8080/health"
 
 
-def _code(p, want: str) -> bool:
-    return isinstance(p, dict) and p.get("http_code") == want and p.get("curl_exit") == 0
+def _ran(p, net, url) -> bool:
+    """The probe client itself ran on the expected network against the expected URL: the
+    runner exited 0 and the in-container sentinel reported curl's own exit code. A runner or
+    client failure is not a network result (M1-PD-010)."""
+    return isinstance(p, dict) and p.get("runner_exit") == 0 and p.get("client_ran") is True \
+        and isinstance(net, str) and p.get("network") == net and p.get("url") == url \
+        and isinstance(p.get("curl_exit"), int) and not isinstance(p.get("curl_exit"), bool)
+
+
+def closed(p, net=None, url=None) -> bool:
+    """An executed probe that found no path at all: curl ran and could not resolve or reach
+    the name. Missing, indeterminate or runner-failed observations are not closed."""
+    return _ran(p, net, url) and p.get("http_code") == "000" and p.get("curl_exit") in NO_PATH
+
+
+def _code(p, want: str, net=None, url=None) -> bool:
+    return _ran(p, net, url) and p.get("http_code") == want and p.get("curl_exit") == 0
+
+
+def quiescent(pre) -> bool:
+    """M1-PD-009: before a data swap the retained roles were stopped by a successful stop and
+    a successful inventory showed none running. A failed command or indeterminate inventory
+    is not an empty set."""
+    return isinstance(pre, dict) and pre.get("stop_exit") == 0 \
+        and pre.get("inventory_exit") == 0 and pre.get("running_app_containers") == []
 
 
 def _ts(v):
@@ -253,7 +275,11 @@ def _failed(checks) -> dict:
     return {r: {k for k, v in c.items() if not v} for r, c in checks.items() if not all(c.values())}
 
 
-def scenario_checks(name, events, images, network) -> dict:
+def _probe_closed(e, edge) -> bool:
+    return all(closed(e.get(k), edge, INGRESS_URLS[k]) for k in INGRESS_URLS)
+
+
+def scenario_checks(name, events, images, network, edge=None) -> dict:
     spec = {**SCENARIOS[name], "name": name}
     ev = events if isinstance(events, list) and all(isinstance(e, dict) for e in events) else []
     kinds = [e.get("kind") for e in ev]
@@ -264,13 +290,15 @@ def scenario_checks(name, events, images, network) -> dict:
     first_probe = ev[1] if len(ev) > 1 else {}
     c["ingress_closed_first"] = kinds[:2] == ["ingress_close", "ingress_probe"] \
         and first_probe.get("phase") == "before_action" \
-        and closed(first_probe.get("health")) and closed(first_probe.get("anon"))
+        and _probe_closed(first_probe, edge)
     c["action_after_close"] = kinds[2:3] == ["action_start"] \
         and ev[2].get("action") == spec["action"] and kinds.count("action_start") == 1
     done = [i for i, k in enumerate(kinds) if k == "action_done"]
     obs_i = [i for i, k in enumerate(kinds) if k == "observe"]
     c["observed_after_action"] = len(done) == 1 and len(obs_i) == 1 and 2 < done[0] < obs_i[0]
     d = ev[done[0]] if len(done) == 1 else {}
+    if spec["action"] in SWAPPING:
+        c["quiescent_before_swap"] = quiescent(d.get("pre_swap"))
     if spec["action"] == "restore":
         c["action_outcome"] = d.get("swapped") is True and d.get("started") is True \
             and d.get("ok") is True and d.get("host_marker") == spec["marker"]
@@ -292,7 +320,7 @@ def scenario_checks(name, events, images, network) -> dict:
     else:
         roles = obs.get("roles")
         c["data_only_nothing_running"] = obs.get("running_app_containers") == [] \
-            and roles == {} and done != [] and ev[done[0]].get("host_marker") == spec["marker"]
+            and obs.get("inventory_exit") == 0 and roles == {} and done != [] and ev[done[0]].get("host_marker") == spec["marker"]
     adm = [i for i, k in enumerate(kinds) if k == "admit_request"]
     st = [i for i, k in enumerate(kinds) if k == "ingress_start"]
     pr = [i for i, k in enumerate(kinds) if k == "ingress_probe"]
@@ -301,12 +329,12 @@ def scenario_checks(name, events, images, network) -> dict:
         p = ev[after[0]] if len(after) == 1 else {}
         c["admitted_only_after_ready"] = len(obs_i) == 1 and len(adm) == 1 and len(st) == 1 \
             and obs_i[0] < adm[0] < st[0] and len(after) == 1 and p.get("phase") == "after_admit" \
-            and _code(p.get("health"), "200") and _code(p.get("anon"), "401")
+            and _code(p.get("health"), "200", edge, INGRESS_URLS["health"]) \
+            and _code(p.get("anon"), "401", edge, INGRESS_URLS["anon"])
     else:
         last = ev[pr[-1]] if len(pr) >= 2 else {}
         c["never_admitted"] = adm == [] and st == [] and len(pr) == 2 and obs_i != [] \
-            and pr[-1] > obs_i[0] and last.get("phase") == "final" \
-            and closed(last.get("health")) and closed(last.get("anon"))
+            and pr[-1] > obs_i[0] and last.get("phase") == "final" and _probe_closed(last, edge)
     if spec["action"] in ACTIVATING:
         c["composed_start_order"] = composed_order(obs)
     end = ev[-1] if ev else {}
@@ -347,7 +375,8 @@ def evaluate(report, expected) -> tuple[str, dict]:
                                  and n.get("driver") == "bridge" for n in (app, edge))
         and isinstance(proj, str) and proj.startswith("rg12-")
         and (app or {}).get("name") == f"{proj}_app" and (edge or {}).get("name") == f"{proj}_edge",
-        "edge_cannot_reach_backend": closed(report.get("edge_direct_backend_probe")),
+        "edge_cannot_reach_backend": closed(report.get("edge_direct_backend_probe"),
+                                            (edge or {}).get("name"), EDGE_BACKEND_URL),
         "database_disposable": db.get("data_on_tmpfs") is True and db.get("published_ports") == []
         and db.get("networks") == [f"{proj}_app"] and db.get("database") == DB
         and db.get("image_id") == (expected or {}).get("postgres_image_id")
@@ -359,7 +388,8 @@ def evaluate(report, expected) -> tuple[str, dict]:
     per = {}
     for name in SCENARIOS:
         s = scen.get(name) if isinstance(scen.get(name), dict) else {}
-        per[name] = scenario_checks(name, s.get("events"), images, app)
+        per[name] = scenario_checks(name, s.get("events"), images, app,
+                                    edge.get("name") if isinstance(edge, dict) else None)
         checks[f"scenario_{name}"] = all(per[name].values())
     return ("pass" if all(checks.values()) else "fail"), {"report": checks, "scenarios": per}
 
@@ -402,26 +432,44 @@ class Run:
         out = self.compose("ps", "-q", service, check=False).stdout.split()
         return out[0] if out else None
 
-    def running_app(self):
-        out = self.compose("ps", "-q", "--status", "running", check=False).stdout.split()
+    def inventory(self) -> dict:
+        """Running app services. ``exit`` is non-zero when the inventory itself failed or was
+        indeterminate; then ``running`` is None, never an empty list."""
+        p = self.compose("ps", "-aq", check=False)
+        if p.returncode != 0:
+            return {"exit": p.returncode, "running": None}
         names = []
-        for c in out:
-            svc = crs.inspect(c).get("Config", {}).get("Labels", {}).get("com.docker.compose.service")
-            if svc in SERVICE.values():
+        for c in p.stdout.split():
+            q = crs.sh(["docker", "inspect", c], check=False)
+            try:
+                info = json.loads(q.stdout)[0]
+            except (ValueError, IndexError):
+                return {"exit": q.returncode or 1, "running": None}
+            svc = info.get("Config", {}).get("Labels", {}).get("com.docker.compose.service")
+            st = info.get("State", {})
+            if svc in SERVICE.values() and (st.get("Running") or st.get("Restarting")
+                                            or st.get("Paused")):
                 names.append(svc)
-        return sorted(names)
+        return {"exit": 0, "running": sorted(names)}
+
+    def running_app(self):
+        return self.inventory()["running"]
+
+    PROBE = 'curl -s -o /dev/null -m 5 -w "%{http_code}" "$1"; echo " rc=$?"'
 
     def curl(self, net, url):
-        p = crs.sh(["docker", "run", "--rm", "--network", net, "--entrypoint", "curl",
-                    self.a.candidate_ref, "-s", "-o", "/dev/null", "-m", "5", "-w", "%{http_code}",
-                    url], check=False)
-        return {"http_code": p.stdout.strip() or "000", "curl_exit": p.returncode}
+        p = crs.sh(["docker", "run", "--rm", "--network", net, "--entrypoint", "sh",
+                    self.a.candidate_ref, "-c", self.PROBE, "probe", url], check=False)
+        out = p.stdout.strip()
+        code, _, rc = out.rpartition(" rc=")
+        ran = p.returncode == 0 and rc.isdigit() and len(code) == 3 and code.isdigit()
+        return {"network": net, "url": url, "runner_exit": p.returncode, "client_ran": ran,
+                "http_code": code if ran else None, "curl_exit": int(rc) if ran else None}
 
     def ingress_probe(self, phase):
         net = f"{self.proj}_edge"
         return self.ev("ingress_probe", phase=phase,
-                       health=self.curl(net, "http://ingress:8080/health"),
-                       anon=self.curl(net, "http://ingress:8080/list-indexed"))
+                       **{k: self.curl(net, u) for k, u in INGRESS_URLS.items()})
 
     def wait_web(self, seconds=180):
         deadline = time.time() + seconds
@@ -498,7 +546,9 @@ class Run:
                     roles[role] = rec
             if "web" in roles:
                 roles["web"]["first_healthy_at"] = self.first_healthy
-        self.ev("observe", roles=roles, running_app_containers=self.running_app())
+        inv = self.inventory()
+        self.ev("observe", roles=roles, running_app_containers=inv["running"],
+                inventory_exit=inv["exit"])
         ready = readiness({"roles": roles}, spec, self.ids, self.net_app)
         is_ready = bool(spec["intended"]) and all(all(v.values()) for v in ready.values())
         if is_ready:
@@ -569,6 +619,12 @@ class Run:
         else:
             stage.mkdir()  # the archive extracted nothing: the swap below fails
         stop = self.compose("stop", "backend", "mindmap-worker", check=False)
+        inv = self.inventory()
+        pre = {"stop_exit": stop.returncode, "inventory_exit": inv["exit"],
+               "running_app_containers": inv["running"]}
+        if not quiescent(pre):  # M1-PD-009: never swap data under a role that may be running
+            return {"pre_swap": pre, "swapped": False, "started": False, "ok": False,
+                    "aborted": "roles_not_quiescent", "host_marker": self.host_marker()}
         cur.rename(aside)
         try:
             (stage / "data").rename(cur)
@@ -576,8 +632,7 @@ class Run:
         except OSError:
             swapped = False
             aside.rename(cur)  # put the previous data back (restore.sh activation_failed)
-        detail = {"stop_ok": stop.returncode == 0, "swapped": swapped,
-                  "host_marker": self.host_marker()}
+        detail = {"pre_swap": pre, "swapped": swapped, "host_marker": self.host_marker()}
         if a == "data_swap_only":
             return {**detail, "ok": swapped, "started": False}
         p = self.compose("up", "-d", "backend", "mindmap-worker", check=False)
@@ -666,8 +721,7 @@ def live(a, expected) -> dict:
         for name in SCENARIOS:
             report["scenarios"][name] = r.scenario(name, pg)
             if name == "activation":
-                report["edge_direct_backend_probe"] = r.curl(f"{run_id}_edge",
-                                                             "http://backend:8080/health")
+                report["edge_direct_backend_probe"] = r.curl(f"{run_id}_edge", EDGE_BACKEND_URL)
         report["jobs_rows_at_end"] = int(crs.psql(pg, "SELECT count(*) FROM guided_mindmap_jobs"))
     finally:
         r.compose("down", "-v", "--remove-orphans", "-t", "20", check=False)
