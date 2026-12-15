@@ -25,8 +25,11 @@ arguments, and the process seen from the host at that container's own ``State.Pi
 cmdline and environment after exec, its PID inside its own namespace (``NSpid`` ends in 1)
 and its cgroup naming that container id. Both roles are PID 1 in separate containers, so the
 process-harness parent-PID predicate is not reused; the binding is container id ->
-``State.Pid`` -> namespace and cgroup. A missing or mismatched observation fails that role
-even when ``/health`` or the heartbeat is green. Only raw observations are recorded, so no
+``State.Pid`` -> namespace and cgroup, and the two rows must name different containers and
+processes (M1-PD-007). Worker liveness is recomputed from the two raw heartbeat observations:
+exactly one new worker identity, the same in both, with a strictly later time (M1-PD-008).
+A missing or mismatched observation fails that role even when ``/health`` or the heartbeat is
+green. Only raw observations are recorded, so no
 recorded boolean can stand in for a check.
 
 Scenarios: ``candidate`` (both roles through the wrapper image, must pass);
@@ -92,6 +95,8 @@ EXPECTED_FAILS = {
                                        "exec_matches_plan", "launched_via_guard", "clean_stop"}},
     "worker_absent": {"mindmap-worker": {*ALL_ROLE_CHECKS, "clean_stop"}},
 }
+# Cross-row check (M1-PD-007), reported under "pair": the two role rows must describe two
+# different containers and processes whenever both are present.
 IDENTITY_KEYS = ("app_commit", "app_tree", "candidate_image_id", "wrapper_commit",
                  "wrapper_files", "wrapper_dockerfile_sha256", "wrapper_image_id",
                  "postgres_image_id", "rehearsal_script_sha256", "check_script_sha256")
@@ -147,15 +152,47 @@ def role_checks(role: str, rec, expected_image, network) -> dict:
         out["live"] = rec.get("health_status") == 200
         out["anonymous_denied"] = rec.get("unauthenticated_list_indexed") == 401
     else:
-        out["live"] = rec.get("new_worker_rows") == 1 and rec.get("heartbeat_advanced") is True
+        out["live"] = heartbeat_advanced(rec.get("heartbeat_first"), rec.get("heartbeat_second"))
     out["clean_stop"] = rec.get("stop_exit") == 0 and rec.get("stop_signal") == "SIGTERM"
     return out
+
+
+def _beatmap(v) -> bool:
+    return isinstance(v, dict) and all(isinstance(k, str) and k.startswith("mindmap-worker:")
+                                       and isinstance(t, (int, float)) and not isinstance(t, bool)
+                                       for k, t in v.items())
+
+
+def heartbeat_advanced(first, second) -> bool:
+    """M1-PD-008: both raw observations hold only worker rows that appeared after the container
+    started. Exactly one worker identity, the same one in both, with a strictly later time."""
+    if not (_beatmap(first) and _beatmap(second)) or len(first) != 1 or len(second) != 1:
+        return False
+    (wid, t1), = first.items()
+    return wid in second and second[wid] > t1
+
+
+def distinct_roles(roles: dict) -> bool:
+    """M1-PD-007: when both role rows are present they must describe different containers and
+    different processes (full container id, host PID, and the namespace chain's host PID)."""
+    recs = [roles.get(r) for r in ROLES]
+    if not all(isinstance(r, dict) for r in recs):
+        return True  # a missing row already fails its own role checks
+    def ident(r):
+        c = r.get("container") if isinstance(r.get("container"), dict) else {}
+        p = r.get("process") if isinstance(r.get("process"), dict) else {}
+        ns = p.get("nspid")
+        return c.get("id"), c.get("host_pid"), ns[0] if isinstance(ns, list) and ns else None, \
+            p.get("cgroup_names_container")
+    a, b = ident(recs[0]), ident(recs[1])
+    return all(x is not None and y is not None and x != y for x, y in zip(a, b))
 
 
 def evaluate_scenario(s, expected_image, network) -> tuple[str, dict]:
     roles = (s or {}).get("roles") if isinstance(s, dict) else None
     roles = roles if isinstance(roles, dict) else {}
     checks = {r: role_checks(r, roles.get(r), expected_image, network) for r in ROLES}
+    checks["pair"] = {"distinct_roles": distinct_roles(roles)}
     return ("pass" if all(all(c.values()) for c in checks.values()) else "fail"), checks
 
 
@@ -319,8 +356,9 @@ def psql(pg: str, q: str) -> str:
 
 
 def beats(pg: str) -> dict:
-    rows = psql(pg, "SELECT worker_id || '|' || heartbeat_at FROM guided_mindmap_worker_heartbeats")
-    return dict(r.split("|", 1) for r in rows.splitlines() if r)
+    rows = psql(pg, "SELECT worker_id || '|' || extract(epoch FROM heartbeat_at) "
+                    "FROM guided_mindmap_worker_heartbeats")
+    return {k: float(v) for k, v in (r.split("|", 1) for r in rows.splitlines() if r)}
 
 
 def stop_container(cid: str) -> dict:
@@ -385,17 +423,15 @@ def run_scenario(run_id, name, net, pg, ids) -> dict:
             rec = {"container": container_view(info)}
             rec["process"] = proc_view(info["State"]["Pid"], cid, CONTAINER_PYTHON)
             rec["egress"] = egress_probe(info["State"]["Pid"])
-            deadline, first = time.time() + 60, None
-            while time.time() < deadline and first is None:
-                new = {k: v for k, v in beats(pg).items() if k not in before}
-                first = new or None
-                if first is None:
+            deadline, first = time.time() + 60, {}
+            while time.time() < deadline and not first:
+                first = {k: v for k, v in beats(pg).items() if k not in before}
+                if not first:
                     time.sleep(0.5)
             time.sleep(3.5)
-            second = {k: v for k, v in beats(pg).items() if k not in before}
-            rec["new_worker_rows"] = len(second)
-            rec["heartbeat_advanced"] = bool(first and second and len(second) == 1
-                                             and all(second[k] > first[k] for k in first if k in second))
+            # raw observations only; the verdict recomputes liveness from them (M1-PD-008)
+            rec["heartbeat_first"] = first
+            rec["heartbeat_second"] = {k: v for k, v in beats(pg).items() if k not in before}
             roles["mindmap-worker"] = rec
         wenv = act.smoke.child_env(base_env(), {"PROCESS_ROLE": "web", **web_changes})
         image = ids["wrapper"] if web_how == "wrapper" else ids["candidate"]

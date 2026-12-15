@@ -7,7 +7,7 @@ build is not the reproducible release artifact, and this rehearsal is not releas
 M1 stays BLOCKED, and production stays NO-GO.
 
 Script: `BE/scripts/m1_rg01_container_rehearsal.py`. Contract tests:
-`BE/tests/test_m1_rg01_container_contract.py` (121 offline cases, no Docker).
+`BE/tests/test_m1_rg01_container_contract.py` (139 offline cases, no Docker).
 
 ## Inputs, pinned in `evidence/rg01-container-f82f3c6c-expected.json`
 
@@ -48,6 +48,17 @@ The verdict records only raw observations and recomputes every check from them:
 Both roles are PID 1 in separate containers, so the process harness's parent-PID rule is not
 reused. The binding is container id → `State.Pid` → namespace PID and cgroup. A missing or
 mismatched observation fails that role even when `/health` or the heartbeat is green.
+
+Two cross-checks were added after Personal Dot's review (6345782678):
+
+- **M1-PD-007:** when both role rows are present, they must name different containers and
+  processes: full container id, host PID, the first `NSpid` entry and the cgroup binding.
+  This is reported under `pair.distinct_roles`. A receipt where both rows describe the same
+  container or process fails with exactly that check, even though each row alone is consistent.
+- **M1-PD-008:** the receipt records the two raw heartbeat observations (worker identity to
+  epoch seconds, new rows only). Worker liveness is recomputed from them: exactly one worker
+  identity, the same in both observations, with a strictly later time. Disjoint identities,
+  an extra worker, an unchanged time or a summary boolean do not pass.
 
 ## Results (`evidence/rg01-container-f82f3c6c.json`)
 

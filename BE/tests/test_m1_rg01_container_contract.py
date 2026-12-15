@@ -55,7 +55,8 @@ def role(name: str, cid: str, pid: int, image=WRAP) -> dict:
     if name == "web":
         rec.update(health_status=200, unauthenticated_list_indexed=401, ready_status=200)
     else:
-        rec.update(new_worker_rows=1, heartbeat_advanced=True)
+        rec.update(heartbeat_first={"mindmap-worker:abc123def456": 1765778400.25},
+                   heartbeat_second={"mindmap-worker:abc123def456": 1765778403.5})
     return rec
 
 
@@ -244,3 +245,76 @@ def test_wrapper_dockerfile_is_test_only_and_pinned_by_id():
     assert "FROM ${CANDIDATE}" in text and "Not a release artifact" in text
     assert 'ENTRYPOINT ["python", "/opt/rg01/guarded_entry.py"]' in text
     assert "EXPOSE" not in text and "curl" not in text
+
+
+# ---- M1-PD-007: the two rows must be two containers and two processes
+
+
+def _dup_row(field: str) -> dict:
+    """Both rows stay internally consistent; only the cross-row identity is shared."""
+    s = good_candidate()
+    web, wk = s["roles"]["web"], s["roles"]["mindmap-worker"]
+    if field in ("id", "both"):
+        wk["container"]["id"] = web["container"]["id"]
+        wk["process"]["cgroup_names_container"] = web["container"]["id"]
+    if field in ("pid", "both"):
+        wk["container"]["host_pid"] = web["container"]["host_pid"]
+        wk["process"]["nspid"] = [web["container"]["host_pid"], 1]
+    return s
+
+
+@pytest.mark.parametrize("field", ["id", "pid", "both"])
+def test_duplicate_identity_across_rows_fails_with_fixed_outcome(field):
+    s = _dup_row(field)
+    verdict, checks = cr.evaluate_scenario(s, WRAP, NET)
+    assert verdict == "fail"
+    assert cr.failed_set(checks) == {"pair": {"distinct_roles"}}  # each row alone still passes
+
+
+def test_duplicate_identity_fails_the_whole_report():
+    r = good_report()
+    r["scenarios"]["candidate"] = _dup_row("both")
+    assert cr.evaluate(r, EXPECTED)[0] == "fail"
+
+
+def test_pair_check_does_not_change_single_role_scenarios():
+    _v, checks = cr.evaluate_scenario(good_report()["scenarios"]["worker_absent"], WRAP, NET)
+    assert checks["pair"] == {"distinct_roles": True}
+
+
+# ---- M1-PD-008: worker liveness is recomputed from the two raw heartbeat observations
+
+W1, W2 = "mindmap-worker:abc123def456", "mindmap-worker:0123456789ab"
+HEARTBEATS = [
+    ("same identity advancing", {W1: 10.0}, {W1: 13.5}, True),
+    ("same identity unchanged", {W1: 10.0}, {W1: 10.0}, False),
+    ("same identity going back", {W1: 10.0}, {W1: 9.0}, False),
+    ("disjoint identities", {W1: 10.0}, {W2: 13.5}, False),
+    ("second adds a worker", {W1: 10.0}, {W1: 13.5, W2: 13.0}, False),
+    ("first had two workers", {W1: 10.0, W2: 10.0}, {W1: 13.5}, False),
+    ("no worker seen", {}, {}, False),
+    ("first missing", None, {W1: 13.5}, False),
+    ("second missing", {W1: 10.0}, None, False),
+    ("timestamp as text", {W1: "10"}, {W1: "13"}, False),
+    ("timestamp as bool", {W1: False}, {W1: True}, False),
+    ("not a worker identity", {"web:1": 10.0}, {"web:1": 13.5}, False),
+]
+
+
+@pytest.mark.parametrize("label,first,second,want", HEARTBEATS, ids=[h[0] for h in HEARTBEATS])
+def test_heartbeat_liveness_fixed_outcomes(label, first, second, want):
+    assert cr.heartbeat_advanced(first, second) is want
+    s = good_candidate()
+    wk = s["roles"]["mindmap-worker"]
+    wk["heartbeat_first"], wk["heartbeat_second"] = first, second
+    verdict, checks = cr.evaluate_scenario(s, WRAP, NET)
+    assert checks["mindmap-worker"]["live"] is want
+    assert verdict == ("pass" if want else "fail")
+
+
+def test_recorded_summary_booleans_are_ignored():
+    s = good_candidate()
+    wk = s["roles"]["mindmap-worker"]
+    wk["heartbeat_second"] = {W2: 99.0}
+    wk["new_worker_rows"], wk["heartbeat_advanced"] = 1, True  # old-style summary cannot vouch
+    assert cr.evaluate_scenario(s, WRAP, NET)[0] == "fail"

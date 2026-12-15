@@ -16,6 +16,6 @@
   "wrapper_dockerfile_sha256": "f45e200dbb80da43c535da7768d45a936957f4ec34fa8aaff9cb8cb8016aa007",
   "wrapper_image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
   "postgres_image_id": "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a",
-  "rehearsal_script_sha256": "7dd04df74f5fd6388848a37a7a9f0c6de121c8e07b83a8eb186c364c32387d28",
+  "rehearsal_script_sha256": "9243acc17a0c08a5ce9cb744b206add422bb13b2ec150cfd833121fed891acb9",
   "check_script_sha256": "42dd6e8e81523cf47b05582f96ba4aec09fb619d500a71b951b9a35af27eefac"
 }

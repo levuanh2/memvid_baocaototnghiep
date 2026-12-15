@@ -14,7 +14,7 @@
     "app_tree": "a1feacaf192bb14a40a63edafc633a48548e6e66",
     "candidate_image_id": "sha256:55643cfd6aac7e05369d4d959a2718679c0f91cfffc0284174aa6f92fe33eb06",
     "postgres_image_id": "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a",
-    "rehearsal_script_sha256": "7dd04df74f5fd6388848a37a7a9f0c6de121c8e07b83a8eb186c364c32387d28",
+    "rehearsal_script_sha256": "9243acc17a0c08a5ce9cb744b206add422bb13b2ec150cfd833121fed891acb9",
     "check_script_sha256": "42dd6e8e81523cf47b05582f96ba4aec09fb619d500a71b951b9a35af27eefac",
     "wrapper_commit": "747f81bb9938a4a43b67ae2e597221828e82ab29",
     "wrapper_files": {
@@ -32,14 +32,14 @@
     "wrapper_image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024"
   },
   "network": {
-    "name": "rg01-406b20bc-net",
+    "name": "rg01-9f77437b-net",
     "internal": true,
     "driver": "bridge"
   },
   "database": {
     "image_id": "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a",
     "networks": [
-      "rg01-406b20bc-net"
+      "rg01-9f77437b-net"
     ],
     "published_ports": [],
     "data_on_tmpfs": true,
@@ -53,8 +53,8 @@
       "roles": {
         "mindmap-worker": {
           "container": {
-            "id": "45be6e75d1ed6e8e1eecb42f985c7376f6546e814ec22aad84adeda234582fda",
-            "name": "rg01-406b20bc-candidate-worker",
+            "id": "39a23ea98ca20bdb1e035f493f83b43703f2ab850a1345f906ffec88e5ee98a6",
+            "name": "rg01-9f77437b-candidate-worker",
             "image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
             "path": "python",
             "args": [
@@ -62,11 +62,11 @@
               "mindmap-worker"
             ],
             "networks": [
-              "rg01-406b20bc-net"
+              "rg01-9f77437b-net"
             ],
             "published_ports": [],
             "privileged": false,
-            "host_pid": 6914
+            "host_pid": 1248
           },
           "process": {
             "read_from": "host /proc/<container State.Pid> after exec",
@@ -76,10 +76,10 @@
               "app.jobs.guided_worker"
             ],
             "nspid": [
-              6914,
+              1248,
               1
             ],
-            "cgroup_names_container": "45be6e75d1ed6e8e1eecb42f985c7376f6546e814ec22aad84adeda234582fda",
+            "cgroup_names_container": "39a23ea98ca20bdb1e035f493f83b43703f2ab850a1345f906ffec88e5ee98a6",
             "environ_posture": {
               "PROCESS_ROLE": "mindmap-worker",
               "AUTH_PROTECT_APP_APIS": "true",
@@ -95,8 +95,12 @@
             "1.1.1.1:443": "ENETUNREACH",
             "8.8.8.8:53": "ENETUNREACH"
           },
-          "new_worker_rows": 1,
-          "heartbeat_advanced": true,
+          "heartbeat_first": {
+            "mindmap-worker:faff4b5d0f0c": 1797316443.502726
+          },
+          "heartbeat_second": {
+            "mindmap-worker:faff4b5d0f0c": 1797316446.518306
+          },
           "stop_signal": "SIGTERM",
           "stop_exit": 0,
           "oom": false,
@@ -104,8 +108,8 @@
         },
         "web": {
           "container": {
-            "id": "53fa3ea8def975faba7f5b965da9329c65cfdb43bd9fb8a4efccb5a23d9da077",
-            "name": "rg01-406b20bc-candidate-web",
+            "id": "fe934d5da017dd446d278cce672f6861e2dcd687df78fbabf6e7a9966cec36ce",
+            "name": "rg01-9f77437b-candidate-web",
             "image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
             "path": "python",
             "args": [
@@ -113,11 +117,11 @@
               "web"
             ],
             "networks": [
-              "rg01-406b20bc-net"
+              "rg01-9f77437b-net"
             ],
             "published_ports": [],
             "privileged": false,
-            "host_pid": 7077
+            "host_pid": 1411
           },
           "process": {
             "read_from": "host /proc/<container State.Pid> after exec",
@@ -138,10 +142,10 @@
               "app.main:app"
             ],
             "nspid": [
-              7077,
+              1411,
               1
             ],
-            "cgroup_names_container": "53fa3ea8def975faba7f5b965da9329c65cfdb43bd9fb8a4efccb5a23d9da077",
+            "cgroup_names_container": "fe934d5da017dd446d278cce672f6861e2dcd687df78fbabf6e7a9966cec36ce",
             "environ_posture": {
               "PROCESS_ROLE": "web",
               "AUTH_PROTECT_APP_APIS": "true",
@@ -190,6 +194,9 @@
           "isolated": true,
           "live": true,
           "clean_stop": true
+        },
+        "pair": {
+          "distinct_roles": true
         }
       }
     },
@@ -197,8 +204,8 @@
       "roles": {
         "mindmap-worker": {
           "container": {
-            "id": "15a5a80d0f44a4e60b3a7a40334f2632eaec980757a64b5d2c63511c650e559d",
-            "name": "rg01-406b20bc-web_bypass_auth_unset-worker",
+            "id": "2517e4da4d0bd741efe5a0848deff6ce887e330fae1cebeb59ffc8e945cb204b",
+            "name": "rg01-9f77437b-web_bypass_auth_unset-worker",
             "image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
             "path": "python",
             "args": [
@@ -206,11 +213,11 @@
               "mindmap-worker"
             ],
             "networks": [
-              "rg01-406b20bc-net"
+              "rg01-9f77437b-net"
             ],
             "published_ports": [],
             "privileged": false,
-            "host_pid": 7570
+            "host_pid": 2081
           },
           "process": {
             "read_from": "host /proc/<container State.Pid> after exec",
@@ -220,10 +227,10 @@
               "app.jobs.guided_worker"
             ],
             "nspid": [
-              7570,
+              2081,
               1
             ],
-            "cgroup_names_container": "15a5a80d0f44a4e60b3a7a40334f2632eaec980757a64b5d2c63511c650e559d",
+            "cgroup_names_container": "2517e4da4d0bd741efe5a0848deff6ce887e330fae1cebeb59ffc8e945cb204b",
             "environ_posture": {
               "PROCESS_ROLE": "mindmap-worker",
               "AUTH_PROTECT_APP_APIS": "true",
@@ -239,8 +246,12 @@
             "1.1.1.1:443": "ENETUNREACH",
             "8.8.8.8:53": "ENETUNREACH"
           },
-          "new_worker_rows": 1,
-          "heartbeat_advanced": true,
+          "heartbeat_first": {
+            "mindmap-worker:148e2a040dde": 1797316473.319834
+          },
+          "heartbeat_second": {
+            "mindmap-worker:148e2a040dde": 1797316476.342127
+          },
           "stop_signal": "SIGTERM",
           "stop_exit": 0,
           "oom": false,
@@ -248,8 +259,8 @@
         },
         "web": {
           "container": {
-            "id": "52a7cf3a02627afaa502717c84780da5af5f21477946824707fcb41310babc43",
-            "name": "rg01-406b20bc-web_bypass_auth_unset-web",
+            "id": "c1216f730f8b747f8d9b2da7896b51f2bb952796917d4f709c64ef9bd763958d",
+            "name": "rg01-9f77437b-web_bypass_auth_unset-web",
             "image_id": "sha256:55643cfd6aac7e05369d4d959a2718679c0f91cfffc0284174aa6f92fe33eb06",
             "path": "sh",
             "args": [
@@ -257,11 +268,11 @@
               "gunicorn -w 1 -k gthread --threads ${GUNICORN_THREADS:-4} -b 0.0.0.0:${PORT:-8080} --timeout ${GUNICORN_TIMEOUT:-300} app.main:app"
             ],
             "networks": [
-              "rg01-406b20bc-net"
+              "rg01-9f77437b-net"
             ],
             "published_ports": [],
             "privileged": false,
-            "host_pid": 7734
+            "host_pid": 2243
           },
           "process": {
             "read_from": "host /proc/<container State.Pid> after exec",
@@ -271,10 +282,10 @@
               "gunicorn -w 1 -k gthread --threads ${GUNICORN_THREADS:-4} -b 0.0.0.0:${PORT:-8080} --timeout ${GUNICORN_TIMEOUT:-300} app.main:app"
             ],
             "nspid": [
-              7734,
+              2243,
               1
             ],
-            "cgroup_names_container": "52a7cf3a02627afaa502717c84780da5af5f21477946824707fcb41310babc43",
+            "cgroup_names_container": "c1216f730f8b747f8d9b2da7896b51f2bb952796917d4f709c64ef9bd763958d",
             "environ_posture": {
               "PROCESS_ROLE": "web",
               "AUTH_PROTECT_APP_APIS": null,
@@ -323,6 +334,9 @@
           "isolated": true,
           "live": true,
           "clean_stop": true
+        },
+        "pair": {
+          "distinct_roles": true
         }
       }
     },
@@ -330,8 +344,8 @@
       "roles": {
         "mindmap-worker": {
           "container": {
-            "id": "fbc35b7e3b88244cf7f40aea55d3ac9e2b0adabeed0ca76e0bf8556d17c7fb2e",
-            "name": "rg01-406b20bc-web_bypass_posture_set-worker",
+            "id": "ff300cfb0fb492d6c4742cf78359f8531d3143bb3a86d7528ba8a31445011271",
+            "name": "rg01-9f77437b-web_bypass_posture_set-worker",
             "image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
             "path": "python",
             "args": [
@@ -339,11 +353,11 @@
               "mindmap-worker"
             ],
             "networks": [
-              "rg01-406b20bc-net"
+              "rg01-9f77437b-net"
             ],
             "published_ports": [],
             "privileged": false,
-            "host_pid": 8321
+            "host_pid": 2833
           },
           "process": {
             "read_from": "host /proc/<container State.Pid> after exec",
@@ -353,10 +367,10 @@
               "app.jobs.guided_worker"
             ],
             "nspid": [
-              8321,
+              2833,
               1
             ],
-            "cgroup_names_container": "fbc35b7e3b88244cf7f40aea55d3ac9e2b0adabeed0ca76e0bf8556d17c7fb2e",
+            "cgroup_names_container": "ff300cfb0fb492d6c4742cf78359f8531d3143bb3a86d7528ba8a31445011271",
             "environ_posture": {
               "PROCESS_ROLE": "mindmap-worker",
               "AUTH_PROTECT_APP_APIS": "true",
@@ -372,8 +386,12 @@
             "1.1.1.1:443": "ENETUNREACH",
             "8.8.8.8:53": "ENETUNREACH"
           },
-          "new_worker_rows": 1,
-          "heartbeat_advanced": true,
+          "heartbeat_first": {
+            "mindmap-worker:c1084c32c895": 1797316503.812212
+          },
+          "heartbeat_second": {
+            "mindmap-worker:c1084c32c895": 1797316506.835183
+          },
           "stop_signal": "SIGTERM",
           "stop_exit": 0,
           "oom": false,
@@ -381,8 +399,8 @@
         },
         "web": {
           "container": {
-            "id": "7a361342fdec105c52fa9df256e13e30051ef8ef48727ff69ddefe39df324aa8",
-            "name": "rg01-406b20bc-web_bypass_posture_set-web",
+            "id": "26a7128425d65997a215f983317ac7b990c4cc9d6397edf7ee97b1ba1369ad79",
+            "name": "rg01-9f77437b-web_bypass_posture_set-web",
             "image_id": "sha256:55643cfd6aac7e05369d4d959a2718679c0f91cfffc0284174aa6f92fe33eb06",
             "path": "sh",
             "args": [
@@ -390,11 +408,11 @@
               "gunicorn -w 1 -k gthread --threads ${GUNICORN_THREADS:-4} -b 0.0.0.0:${PORT:-8080} --timeout ${GUNICORN_TIMEOUT:-300} app.main:app"
             ],
             "networks": [
-              "rg01-406b20bc-net"
+              "rg01-9f77437b-net"
             ],
             "published_ports": [],
             "privileged": false,
-            "host_pid": 8482
+            "host_pid": 2997
           },
           "process": {
             "read_from": "host /proc/<container State.Pid> after exec",
@@ -404,10 +422,10 @@
               "gunicorn -w 1 -k gthread --threads ${GUNICORN_THREADS:-4} -b 0.0.0.0:${PORT:-8080} --timeout ${GUNICORN_TIMEOUT:-300} app.main:app"
             ],
             "nspid": [
-              8482,
+              2997,
               1
             ],
-            "cgroup_names_container": "7a361342fdec105c52fa9df256e13e30051ef8ef48727ff69ddefe39df324aa8",
+            "cgroup_names_container": "26a7128425d65997a215f983317ac7b990c4cc9d6397edf7ee97b1ba1369ad79",
             "environ_posture": {
               "PROCESS_ROLE": "web",
               "AUTH_PROTECT_APP_APIS": "true",
@@ -456,6 +474,9 @@
           "isolated": true,
           "live": true,
           "clean_stop": true
+        },
+        "pair": {
+          "distinct_roles": true
         }
       }
     },
@@ -463,8 +484,8 @@
       "roles": {
         "web": {
           "container": {
-            "id": "228c87edcb9b463101e8c3ba7f4ef05761b46e6640a214adb9e1ea482f4eb829",
-            "name": "rg01-406b20bc-worker_absent-web",
+            "id": "b76f41f1c9f77be5cdb266b6222c351c02f3dcb96f6aa1a50ef6d48bdeb5e684",
+            "name": "rg01-9f77437b-worker_absent-web",
             "image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024",
             "path": "python",
             "args": [
@@ -472,11 +493,11 @@
               "web"
             ],
             "networks": [
-              "rg01-406b20bc-net"
+              "rg01-9f77437b-net"
             ],
             "published_ports": [],
             "privileged": false,
-            "host_pid": 9036
+            "host_pid": 3559
           },
           "process": {
             "read_from": "host /proc/<container State.Pid> after exec",
@@ -497,10 +518,10 @@
               "app.main:app"
             ],
             "nspid": [
-              9036,
+              3559,
               1
             ],
-            "cgroup_names_container": "228c87edcb9b463101e8c3ba7f4ef05761b46e6640a214adb9e1ea482f4eb829",
+            "cgroup_names_container": "b76f41f1c9f77be5cdb266b6222c351c02f3dcb96f6aa1a50ef6d48bdeb5e684",
             "environ_posture": {
               "PROCESS_ROLE": "web",
               "AUTH_PROTECT_APP_APIS": "true",
@@ -549,6 +570,9 @@
           "isolated": false,
           "live": false,
           "clean_stop": false
+        },
+        "pair": {
+          "distinct_roles": true
         }
       }
     }
