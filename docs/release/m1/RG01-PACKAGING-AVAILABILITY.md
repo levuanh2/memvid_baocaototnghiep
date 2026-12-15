@@ -66,7 +66,30 @@ the proxy's CA to the build. Both change what the image is built from or how, wh
 Business ruled out (#330 comment 7724669566), so neither was tried and no substitute image was
 made. The local daemon was stopped afterwards.
 
-## What would unblock it
+## Locally adjusted candidate build (2026-12-15 ~06:02Z)
+
+Anh, the owner, gave full authority to adjust the build and report back (main chat,
+2026-12-15T05:54:59Z), and allowed `download-r2.pytorch.org`, where the torch wheel is served.
+The image was built from the same verified context with a separate build file,
+[`packaging/Dockerfile.local-adjusted`](packaging/Dockerfile.local-adjusted) (diff in
+`packaging/Dockerfile.local-adjusted.diff`). The committed `BE/Dockerfile` is unchanged.
+
+- The two changes: pip and apt trust the runner's own proxy CA bundle through a BuildKit secret
+  mount, so TLS verification stays on and the CA is not written into the image; and apt reads the
+  Debian indexes over https for the install step only, with the original sources restored.
+- Image `m1-candidate-f82f3c6c:local-adjusted-a`, id (OCI index digest)
+  `sha256:55643cfd6aac7e05369d4d959a2718679c0f91cfffc0284174aa6f92fe33eb06`, not pushed.
+- torch `2.5.1+cpu`, tesseract 5.5.0, 150 packages in the
+  [pip freeze](packaging/rg01-local-adjusted-f82f3c6c-pip-freeze.txt). Most requirements are
+  unpinned, so the versions drift slightly from the venv the activation check used.
+- Full identity record: [`packaging/rg01-local-adjusted-build-f82f3c6c.json`](packaging/rg01-local-adjusted-build-f82f3c6c.json).
+
+**This is a locally adjusted candidate build, not the reproducible release artifact and not
+release approval.** The GitHub-hosted Docker Build Test job only runs on pushes to main or
+integ, or on a PR into them, and keeps no image or digest, so there is no hosted path that gives
+an exact `f82f3c6` artifact without a new PR or a workflow change. No container activation has
+been run on this image yet.
+
 
 Either a pre-authorized build runner whose normal network reaches the Debian mirror over plain HTTP
 and the PyTorch CPU index with a trusted certificate chain, for the build only (the runtime network
