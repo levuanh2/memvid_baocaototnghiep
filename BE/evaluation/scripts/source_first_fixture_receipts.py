@@ -203,3 +203,25 @@ def verify_packet_coverage(
     if seen != reviewers or len(complete) == 1:
         issues.add("FIXTURE_PACKET_PEER_INCOMPLETE")
     return sorted(issues)
+
+
+def verify_packet_receipts(
+    manifest: Any, rater_exports: Any, rows: Any, *, confirmed_fixture_reviewers: Any,
+) -> list[str]:
+    """Check coverage, lock timing and key agreement for supplied synthetic inputs.
+
+    Matching keys do not establish packet provenance or grant event authority.
+    """
+    coverage = verify_packet_coverage(
+        manifest, rater_exports, confirmed_fixture_reviewers=confirmed_fixture_reviewers,
+    )
+    receipts = verify_fixture(rows, confirmed_fixture_reviewers=confirmed_fixture_reviewers)
+    if coverage or receipts:
+        return sorted(set(coverage) | set(receipts))
+
+    expected = {(manifest["split"], case, reviewer)
+                for case in manifest["case_ids"] for reviewer in confirmed_fixture_reviewers}
+    observed = {(row["split"], row["case"], row["reviewer"]) for row in rows}
+    if observed != expected:
+        return ["FIXTURE_PACKET_RECEIPT_KEYS_MISMATCH"]
+    return []

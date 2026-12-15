@@ -1,7 +1,9 @@
 """Unit tests with invented receipt metadata only."""
 import unittest
 
-from evaluation.scripts.source_first_fixture_receipts import verify_fixture, verify_packet_coverage
+from evaluation.scripts.source_first_fixture_receipts import (
+    verify_fixture, verify_packet_coverage, verify_packet_receipts,
+)
 
 ROSTER = ("fixture:reviewer-a", "fixture:reviewer-b")
 
@@ -170,6 +172,63 @@ class PacketCoverageTests(unittest.TestCase):
         self.assertEqual(self.check(exports), [])
         self.assertIn("FIXTURE_REQUIRED_LOCK_INCOMPLETE",
                       verify_fixture([row()], confirmed_fixture_reviewers=ROSTER))
+
+
+class PacketReceiptTests(unittest.TestCase):
+    def setUp(self):
+        self.cases = ["fixture:case1", "fixture:case2"]
+        self.manifest = {"split": "development", "case_ids": self.cases[:]}
+        self.exports = [dict(reviewer=r, split="development", case_ids=self.cases[::-1])
+                        for r in reversed(ROSTER)]
+        self.rows = [row(case=case, reviewer=r, raw_rating_ref=f"fixture:rating-{i}-{j}")
+                     for i, case in enumerate(self.cases) for j, r in enumerate(ROSTER)]
+
+    def check(self):
+        return verify_packet_receipts(self.manifest, self.exports, self.rows,
+                                      confirmed_fixture_reviewers=ROSTER)
+
+    def test_permutations_and_shared_lists_are_preserved(self):
+        self.exports[0]["case_ids"] = self.manifest["case_ids"]
+        self.rows.reverse()
+        self.assertEqual(self.check(), [])
+        self.assertEqual(self.manifest["case_ids"], self.cases)
+        self.assertEqual(self.exports[1]["case_ids"], self.cases[::-1])
+        self.assertEqual(self.rows[0]["reviewer"], ROSTER[1])
+
+    def test_valid_receipts_for_stale_case_or_wrong_split(self):
+        for field, value in (("case", "fixture:stale"), ("split", "candidate-test")):
+            with self.subTest(field=field):
+                rows = [dict(r, **{field: value}) if field == "split" or r["case"] == self.cases[0]
+                        else r for r in self.rows]
+                self.assertEqual(verify_fixture(rows, confirmed_fixture_reviewers=ROSTER), [])
+                self.assertEqual(verify_packet_receipts(self.manifest, self.exports, rows,
+                                 confirmed_fixture_reviewers=ROSTER),
+                                 ["FIXTURE_PACKET_RECEIPT_KEYS_MISMATCH"])
+
+    def test_shared_missing_case(self):
+        del self.rows[2:]
+        self.assertEqual(self.check(), ["FIXTURE_PACKET_RECEIPT_KEYS_MISMATCH"])
+        for export in self.exports:
+            export["case_ids"].remove(self.cases[1])
+        self.assertEqual(self.check(), ["FIXTURE_PACKET_CASE_MISSING"])
+
+    def test_unusable_and_late_peer_locks(self):
+        self.rows[1]["lock_order"] = None
+        self.assertEqual(self.check(), ["FIXTURE_REQUIRED_LOCK_INCOMPLETE"])
+        self.rows[1]["lock_order"] = 6
+        self.assertEqual(self.check(), ["FIXTURE_ADJUDICATION_BEFORE_LOCK",
+                                        "FIXTURE_REVEAL_BEFORE_LOCK"])
+
+    def test_partial_duplicate_unconfirmed_and_malformed_receipts(self):
+        peer = self.rows.pop()
+        self.assertEqual(self.check(), ["FIXTURE_REQUIRED_LOCK_INCOMPLETE"])
+        self.rows.extend([peer, peer])
+        self.assertIn("FIXTURE_REVIEWER_ID_DUPLICATE_FOR_CASE", self.check())
+        self.rows.pop()
+        peer["reviewer"] = "fixture:other"
+        self.assertIn("FIXTURE_REVIEWER_UNCONFIRMED", self.check())
+        peer["case"] = []
+        self.assertIn("FIXTURE_METADATA_INVALID", self.check())
 
 
 if __name__ == "__main__":
