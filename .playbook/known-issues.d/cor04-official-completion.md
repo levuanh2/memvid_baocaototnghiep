@@ -1,0 +1,1 @@
+COR-PD-006: a status-less or truncated run could receive an official export receipt. Admission now reads the committed SUCCESS counts, both aggregate counts, and all retrieval and QA rows before appending a run. Invalid evidence excludes the run. The four exported tables do not consume timing diagnostics. Historical recalculation has its own replay receipt.

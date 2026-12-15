@@ -1,0 +1,1 @@
+Equal counts allowed mismatched or repeated query IDs into official reports. Before admission, compare unique IDs in retrieval and QA. The CLI regression includes a valid reverse ordering and invalid pairs with equal counts.
