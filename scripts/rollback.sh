@@ -97,6 +97,11 @@ if [ "$PREFLIGHT_OK" = 1 ] && [[ "$PREFLIGHT" =~ $FACTS_RE ]]; then
 else
   tail -n 5 "$PREFLIGHT_ERR" >&2 2>/dev/null || true
   rm -f "$PREFLIGHT_ERR"
+  # Release-image lane: unknown facts are a STOP. The legacy continuation below exists
+  # for an emergency rebuild on the legacy lane and is not carried into digest
+  # acceptance (Dot Business 7743794226).
+  [ -z "$RELEASE_IMAGE" ] \
+    || die "rollback refused: the archive preflight could not read the database (or its output was not exactly one facts line) on the release-image lane; unknown facts stop a digest rollback; nothing was checked out"
   # Unknown facts: only a target that is safe whatever they are (archive-aware) may go,
   # so a database outage does not block an emergency rollback to a safe SHA.
   target_supports_archive "$SHA" \

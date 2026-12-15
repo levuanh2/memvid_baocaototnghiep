@@ -106,6 +106,7 @@ run_mutation token-in-build '        env:
           RUN_SHA: ${{ needs.release-gate.outputs.sha }}
           REPO_URL:' ../.github/workflows/deploy.yml
 run_mutation deploy-needs-gate "      needs.release-gate.result != 'failure' &&" '' ../.github/workflows/deploy.yml
+run_mutation image-unknown-facts-stop '    || die "rollback refused: the archive preflight could not read the database (or its output was not exactly one facts line) on the release-image lane' '    || log "rollback refused: the archive preflight could not read the database (or its output was not exactly one facts line) on the release-image lane' rollback.sh
 
 
 # Frontend ordering (V9.6, D17): each guard in deploy_frontend.sh must be able to fail its harness.

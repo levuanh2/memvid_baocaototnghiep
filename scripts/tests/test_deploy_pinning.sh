@@ -822,6 +822,16 @@ TEST_REVISION_FOR="$revisions" TEST_PULL_FAIL_REF="$IMG_F"
 run_rollback 1 "$D_SHA"
 refused_before_db
 assert_head "$F_SHA"
+# Unknown archive facts stop a digest rollback, even to an archive-aware target (D),
+# which the legacy lane would let through.
+for facts in "3|STOP: cannot reach the database" "0|archive_schema=1 history_topics=2 guard=1 extra"; do
+  reset_controls
+  TEST_REVISION_FOR="$revisions" TEST_PREFLIGHT_CODE="${facts%%|*}" TEST_PREFLIGHT_OUTPUT="${facts#*|}"
+  run_rollback 1 "$D_SHA"
+  grep -q "unknown facts stop a digest rollback" "$OUTPUT" || { cat "$OUTPUT" >&2; fail "unknown archive facts did not stop the digest rollback"; }
+  assert_not_called 'compose .* up -d'
+  assert_head "$F_SHA"
+done
 git -C "$SERVER" -c advice.detachedHead=false checkout --detach "$D_SHA" >/dev/null
 reset_controls
 TEST_REVISION_FOR="$revisions"
@@ -835,7 +845,7 @@ TEST_REVISION_FOR="$revisions"
 expect_status 1 base_env env MEMVID_BREAK_GLASS=1 bash "$SERVER/scripts/rollback.sh" "$OLD_SHA"
 refused_before_db
 assert_head "$F_SHA"
-pass "I release-image lane: no recorded target image, a failed pull or wrong label of either digest, a HEAD off the ledger, and break glass all refuse before the database"
+pass "I release-image lane: no recorded target image, a failed pull or wrong label of either digest, a HEAD off the ledger and break glass refuse before the database; unknown archive facts stop it"
 
 reset_controls
 TEST_REVISION_FOR="$revisions" TEST_RUN_WORKER="$OTHER_ID"
@@ -961,7 +971,7 @@ names = [s.split("\n", 1)[0] for s in img_steps]
 need(names and names[0].startswith("Checkout"), "release-image must check out first")
 token_steps = [n for n, s in zip(names, img_steps) if "GITHUB_TOKEN" in s or "docker login" in s or "docker push" in s]
 need(token_steps == ["Publish and record the digest"], f"the registry credential and push must be only in the publish step, got {token_steps}")
-need("docker build" in img_steps[names.index("Build (no registry credential in this step)")], "build step must build")
+need("docker build" in img_steps[names.index("Build (registry token not passed to this step)")], "build step must build")
 need("needs: [release-gate, release-image]" in deploy, "deploy must need both release jobs")
 for j in ("release-gate", "release-image"):
     need(f"needs.{j}.result != 'failure'" in deploy and f"needs.{j}.result != 'cancelled'" in deploy,

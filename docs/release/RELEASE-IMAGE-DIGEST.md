@@ -21,7 +21,9 @@ SHA rebuilds *different bytes* from the ones that ran. See
    itself. It outputs `deploy`, `skip` (main advanced) or fails with `reject`.
 2. **Build once, publish separately.** `release-image` runs only on the gate's `deploy`
    decision. It checks out the verified SHA and builds `BE/Dockerfile` with the OCI label
-   `org.opencontainers.image.revision=<SHA>`; no registry credential is in that step.
+   `org.opencontainers.image.revision=<SHA>`; the registry token is not passed to that
+   step. The job still holds `packages: write`, so the build is **not** an
+   unprivileged build (see the proposal below).
    Only the final publish step receives `GITHUB_TOKEN`, re-checks the label, logs in to
    GHCR, pushes `ghcr.io/levuanh2/memvid-backend:sha-<SHA>`, reads back the immutable
    `ghcr.io/levuanh2/memvid-backend@sha256:<digest>` and keeps a `release-image.json`
@@ -45,7 +47,9 @@ SHA rebuilds *different bytes* from the ones that ran. See
      digest are pulled and revision-checked **before any database access**; the archive
      preflight runs in the deployed digest, never in a local tag; the target starts with
      `--no-build`. No recorded target image, any pull or label failure, or break glass
-     refuses before the database is read. There is no rebuild fallback.
+     refuses before the database is read. Unreadable or malformed archive facts stop a
+     digest rollback (the legacy lane's continue-if-archive-aware rule is not carried
+     over). There is no rebuild fallback.
    - **Legacy lane** (no image recorded): unchanged; the target is rebuilt from source,
      which is not the image that ran, and the log says so.
 6. **No fallback.** Only `ghcr.io/levuanh2/memvid-backend@sha256:<64 lowercase hex>` is
@@ -55,6 +59,24 @@ SHA rebuilds *different bytes* from the ones that ran. See
 7. **Off by default.** With `RELEASE_IMAGE_PUSH` unset both release jobs are skipped and
    deploy behaves as today (host build; the compose services now tag
    `memvid-backend:server-build` / `memvid-mindmap-worker:server-build`).
+
+## Proposal only (not implemented): separate build and publish trust boundaries
+
+GitHub scopes `permissions` per job, so today the build runs in a job that holds
+`packages: write` even though the token is only passed to the publish step. A stricter
+split, for review and not part of this PR:
+
+1. `release-build` (`contents: read` only): checks out the verified SHA, builds with the
+   revision label, `docker save`s the image, records the tarball's sha256 and the image
+   id, and uploads both as a workflow artifact.
+2. `release-publish` (`packages: write`, no checkout, runs no repository code): downloads
+   that artifact, verifies the tarball sha256 and, after `docker load`, the image id and
+   revision label against the build job's outputs, then pushes and reads back the digest.
+
+Open questions before choosing it: artifact size and retention for a full backend image;
+whether artifact integrity needs an attestation (for example GitHub artifact
+attestations) beyond a checksum passed between jobs; and that a digest still proves
+identity only, not build provenance.
 
 ## What this does NOT do (Dot Business, #330 comment 7731745829)
 
@@ -112,4 +134,4 @@ production settings or to release, and the list is not a permission.
   and deploy cannot fall back.
 
 `scripts/tests/test_deploy_guard_mutations.sh` (now also copies `.github/workflows`) adds
-24 mutations for these guards; each makes the harness fail.
+25 mutations for these guards; each makes the harness fail.

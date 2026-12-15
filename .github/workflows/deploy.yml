@@ -40,8 +40,9 @@ jobs:
   # deploy job builds on the host exactly as before. When on: release-gate
   # validates the workflow_run event with code in THIS workflow definition only
   # (no checkout, no repository script, no permissions; PD-014); then
-  # release-image checks out the verified SHA, builds BE once with no credential
-  # in reach, and only its final publish step logs in to GHCR and pushes
+  # release-image checks out the verified SHA and builds BE once; the job holds
+  # packages:write (job scope), so the build is NOT unprivileged, but the token
+  # is passed only to the final publish step, which logs in to GHCR and pushes
   # ghcr.io/levuanh2/memvid-backend. deploy.sh pulls the resulting repo@sha256
   # digest, revision-checks it and ledgers it so rollback.sh can restart it.
   # See docs/release/RELEASE-IMAGE-DIGEST.md for the owner steps.
@@ -108,7 +109,7 @@ jobs:
           ref: ${{ needs.release-gate.outputs.sha }}
           persist-credentials: false
 
-      - name: Build (no registry credential in this step)
+      - name: Build (registry token not passed to this step)
         env:
           RUN_SHA: ${{ needs.release-gate.outputs.sha }}
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}
