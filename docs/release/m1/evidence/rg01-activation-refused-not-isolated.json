@@ -1,0 +1,38 @@
+{
+  "record": "M1 RG-01 candidate-only activation check, both guarded roles (test evidence only)",
+  "not_claimed": [
+    "restore-to-cutoff",
+    "code-only rollback",
+    "cross-version rollback",
+    "eligibility of any earlier release revision",
+    "production state",
+    "deployment or Compose wiring",
+    "hosted or production database"
+  ],
+  "isolation": {
+    "attested_before_start": true,
+    "interfaces": [
+      "eth0",
+      "ifb0",
+      "ifb1",
+      "lo"
+    ],
+    "egress_probe": {
+      "1.1.1.1:443": "connected",
+      "8.8.8.8:53": "ECONNREFUSED"
+    },
+    "isolated": false
+  },
+  "result": "fail",
+  "checks": {
+    "isolation_attested_before_start": false,
+    "loopback_only_db": false,
+    "app_identity": false,
+    "scenario_candidate_as_expected": false,
+    "scenario_web_bypass_auth_unset_as_expected": false,
+    "scenario_web_bypass_posture_set_as_expected": false,
+    "scenario_worker_absent_as_expected": false,
+    "no_jobs_touched": false,
+    "no_connections_left": false
+  }
+}
