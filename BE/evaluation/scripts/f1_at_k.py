@@ -9,7 +9,6 @@ from collections import defaultdict
 from pathlib import Path
 
 from evaluation.metrics import (
-    LEGACY_RETRIEVAL_METRIC_VERSION,
     bootstrap_ci,
     validate_retrieval_metric_version,
 )
@@ -18,15 +17,15 @@ from evaluation.metrics import (
 def summarize_csv(path: Path, *, k: int = 6, seed: int = 20260811,
                   samples: int = 2000) -> list[dict]:
     groups: dict[tuple[str, str], list[tuple[float, float, float]]] = defaultdict(list)
-    versions: dict[tuple[str, str], str] = {}
+    versions: dict[tuple[str, str], str | None] = {}
     with Path(path).open("r", encoding="utf-8-sig", newline="") as handle:
         for row in csv.DictReader(handle):
             if not row["experiment_id"].endswith("_R1"):
                 continue
             key = (row["experiment_id"], row["run_id"])
-            version = validate_retrieval_metric_version(
-                row.get("retrieval_metric_version") or LEGACY_RETRIEVAL_METRIC_VERSION
-            )
+            version = row.get("retrieval_metric_version") or None
+            if version is not None:
+                validate_retrieval_metric_version(version)
             if key in versions and versions[key] != version:
                 raise ValueError("one run cannot mix retrieval metric versions")
             versions[key] = version

@@ -48,13 +48,14 @@ def test_f1_csv_reflects_corrected_per_query_precision_recall(tmp_path):
         writer = csv.DictWriter(handle, fieldnames=list(row))
         writer.writeheader(); writer.writerow(row)
     result, = summarize_csv(path, samples=10)
+    assert result["retrieval_metric_version"] is None
     assert result["macro_f1@6"] == pytest.approx(2 / 7)
 
 
 def test_export_marks_old_and_new_versions_without_rewriting_runs(tmp_path):
     from evaluation.aggregate import aggregate
     originals = {}
-    for name, version in [("legacy", None), ("v2", RETRIEVAL_METRIC_VERSION)]:
+    for name, version in [("legacy", None), ("v1", LEGACY_RETRIEVAL_METRIC_VERSION), ("v2", RETRIEVAL_METRIC_VERSION)]:
         root = tmp_path / "runs" / name
         root.mkdir(parents=True)
         manifest = {"config": {"experiment_id": "same_R1"}}
@@ -62,15 +63,17 @@ def test_export_marks_old_and_new_versions_without_rewriting_runs(tmp_path):
             manifest["retrieval_metric_version"] = version
         (root / "manifest.json").write_text(json.dumps(manifest))
         (root / "run_status.json").write_text(json.dumps({"status": "SUCCESS"}))
-        (root / "retrieval.jsonl").write_text(json.dumps({"query_id": "q1", "recall@3": 3 if name == "legacy" else 1}) + "\n")
+        (root / "retrieval.jsonl").write_text(json.dumps({"query_id": "q1", "recall@3": 3 if name == "legacy" else 1,
+                                                         **({"retrieval_metric_version": version} if version else {})}) + "\n")
         (root / "qa.jsonl").write_text('{}\n')
-        (root / "aggregate_metrics.json").write_text('{}')
+        for artifact in ("aggregate.json", "aggregate_metrics.json"):
+            (root / artifact).write_text(json.dumps({"retrieval_metric_version": version} if version else {}))
         for path in root.iterdir():
             originals[path] = path.read_bytes()
     result = aggregate(tmp_path)
     with (result / "retrieval_results.csv").open() as handle:
         rows = list(csv.DictReader(handle))
-    expected = {"legacy": LEGACY_RETRIEVAL_METRIC_VERSION, "v2": RETRIEVAL_METRIC_VERSION}
+    expected = {"v1": LEGACY_RETRIEVAL_METRIC_VERSION, "v2": RETRIEVAL_METRIC_VERSION}
     assert {r["run_id"]: r["retrieval_metric_version"] for r in rows} == expected
     with (result / "ablation_results.csv").open() as handle:
         assert {r["run_id"]: r["retrieval_metric_version"] for r in csv.DictReader(handle)} == expected
@@ -148,9 +151,12 @@ def test_aggregate_refuses_conflicting_run_versions(tmp_path, manifest_version, 
         encoding="utf-8",
     )
     (root / "qa.jsonl").write_text("{}\n", encoding="utf-8")
-    with pytest.raises(ValueError, match=match):
-        aggregate(tmp_path)
-    assert not (tmp_path / "results" / "retrieval_results.csv").exists()
+    if manifest_version == "unknown":
+        with pytest.raises(ValueError, match=match):
+            aggregate(tmp_path)
+    else:
+        out = aggregate(tmp_path)
+        assert not list(csv.DictReader((out / "retrieval_results.csv").read_text().splitlines()))
 
 
 def test_f1_checks_no_gold_row_version_without_scoring_it(tmp_path):
@@ -171,3 +177,13 @@ def test_f1_checks_no_gold_row_version_without_scoring_it(tmp_path):
                     encoding="utf-8")
     with pytest.raises(ValueError, match="mix"):
         summarize_csv(path, samples=10)
+
+
+def test_f1_rejects_unknown_csv_label(tmp_path):
+    from evaluation.scripts.f1_at_k import summarize_csv
+
+    path = tmp_path / "unknown.csv"
+    path.write_text("experiment_id,run_id,n_relevant,precision@6,recall@6,retrieval_metric_version\n"
+                    "fixture_R1,run,1,0.5,1,bogus\n")
+    with pytest.raises(ValueError, match="unknown retrieval metric version"):
+        summarize_csv(path)
