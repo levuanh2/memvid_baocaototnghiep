@@ -1,5 +1,17 @@
 # Handoff: StudyMap Adaptive Modular RAG
 
+## Final Delivery Sprint · handoff hiện hành (15/12/2026, ICT)
+
+Deadline **19/12/2026 23:59 ICT**. DOT Business giữ vai trò lead, Master SPEC, adaptive core/adapters, integration và final candidate. Claude tạm hết quota; khi quay lại hỗ trợ senior review/blocker đã bàn giao, không lấy lại lane đang chạy. Personal Dot giữ independent review, security/research validity và final acceptance, không tham gia viết phần mình sẽ review.
+
+- **Integration hiện tại:** `4a7605c3ae0cf93f0e2b3bf4f51d765da7e4baaa`, [push CI 14/14](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49509478550), không Deploy. `main` `dd3427e120c80552851236fbe23e99a039761371`. Fetch lại refs trước khi thao tác.
+- **DOT HOCSINH:** Security & Release Engineer; nhận [#330](https://github.com/levuanh2/memvid_baocaototnghiep/pull/330) stable review baseline `3f9924da`, làm code/test isolated cho authenticated-only admission và tách data recovery khỏi code rollback. Giữ owner PR/branch rõ ràng, không force push. [#325](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325) `936f6d7e` và [#335](https://github.com/levuanh2/memvid_baocaototnghiep/pull/335) `5af43a19` chỉ mở rộng thiết kế/fixture theo review gates, anonymous vẫn tắt; không wiring. [#338](https://github.com/levuanh2/memvid_baocaototnghiep/pull/338) `b3253703` giữ Draft/off, chỉ scope note và đề xuất/fixture phi triển khai. Personal Dot M1-PD-012–014 còn mở ở baseline. HOCSINH nhận parity legacy POSITIVE SSE như lane dự phòng sau #330; không nhận frontend R6. Handoff #320 7733350033 chỉ là bản trước khi sprint được owner cập nhật; nhiệm vụ code hiện hành ở [#330](https://github.com/levuanh2/memvid_baocaototnghiep/pull/330#issuecomment-7733516743).
+- **DOT Anh:** [#329](https://github.com/levuanh2/memvid_baocaototnghiep/pull/329) `e9af4d3c`, 99 synthetic, exact CI và advisory; chốt gate hoặc bàn giao lead, không tự merge. Sau đó nhận backend structured citations; không phụ trách JavaScript rendering.
+- **DOT Le Le:** [#331](https://github.com/levuanh2/memvid_baocaototnghiep/pull/331)/[#332](https://github.com/levuanh2/memvid_baocaototnghiep/pull/332) validator/manifest, chuẩn bị rater packet và environment/analysis; không mở held-out, tạo nhãn người, hoặc chạy benchmark thật khi chưa có exact lock. Annotator B còn PENDING.
+- **DOT Business:** [#313](https://github.com/levuanh2/memvid_baocaototnghiep/pull/313) adapter cô lập và [#336](https://github.com/levuanh2/memvid_baocaototnghiep/pull/336) frontend/plain-text gate; dùng Codex khi đường truy cập đã xác minh. Kiểm tra CI exact merge SHA trên integration sau mỗi merge được phép. Hàng title cũ trong phần dưới được giữ như historical baseline.
+
+Mỗi lane báo: PR, exact head và base, tests đã chạy thật, loại review, CI, giới hạn, blocker, owner tiếp theo. **Production NO-GO / real-model benchmark NOT RUN**. Không main/deploy/paid API/destructive operations; owner phải duyệt exact release candidate.
+
 GitHub là nguồn trạng thái dùng chung. Tài liệu này chuyển giao việc và bằng chứng, không xác nhận đã gửi lời mời, reviewer đang khả dụng, hay review đã hoàn tất. Dot Business giữ queue và cập nhật mốc exact SHA. Dot cá nhân có thể nhận independent review khi có kênh và quyền xác minh; Claude Duet giữ việc trên feature #311 cho đến khi có bàn giao rõ. Nếu không thể gửi trực tiếp qua kênh được cấp quyền, owner có thể chuyển tiếp packet sau khi PR và SHA cụ thể đã được ghi.
 
 ## Điểm bắt đầu · Owner decisions e2e
