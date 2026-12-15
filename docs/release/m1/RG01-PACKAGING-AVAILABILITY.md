@@ -49,8 +49,27 @@ counts as the candidate image. No other route to those hosts was tried.
 6. **Clean up.** Remove the containers, network, volumes and both images afterwards.
    Restore-to-cutoff and code-only or cross-version rollback stay separate records and NO-GO.
 
+## Second attempt after both hosts were allowed (2026-12-15 ~05:40Z)
+
+Both hosts now answer over HTTPS from the runner itself (Debian `Release` file 200, PyTorch CPU
+index 200). The unchanged `BE/Dockerfile` from `git archive f82f3c6c:BE` was then built with
+`docker build --network host` and the runner's proxy passed as build args. **Still NOT RUN:**
+no image was produced.
+
+| Stage | Result |
+|---|---|
+| Runtime `apt-get update` | Fails. The base image's Debian sources use plain `http://deb.debian.org`, and the runner's proxy only accepts HTTPS CONNECT, so every index fetch gets `405 Method Not Allowed`. |
+| Builder `pip install -r requirements.txt` (built alone with `--target builder`) | Fails. Inside the build container pip does not trust the runner proxy's certificate (`CERTIFICATE_VERIFY_FAILED: self-signed certificate in certificate chain`), for PyPI and the PyTorch index alike. |
+
+Getting past either needs a build-time change: rewriting the apt sources to HTTPS, or adding
+the proxy's CA to the build. Both change what the image is built from or how, which Dot
+Business ruled out (#330 comment 7724669566), so neither was tried and no substitute image was
+made. The local daemon was stopped afterwards.
+
 ## What would unblock it
 
-Either a runner whose network allows the Debian mirror and the PyTorch CPU index for the build
-only (the runtime network stays internal), or an already-built candidate image with a known
+Either a pre-authorized build runner whose normal network reaches the Debian mirror over plain HTTP
+and the PyTorch CPU index with a trusted certificate chain, for the build only (the runtime network
+stays internal), or a reviewer decision that an HTTPS apt source or a build-only CA is acceptable
+for the nonprod wrapper build, or an already-built candidate image with a known
 digest from a trusted builder. Until then RG-01 packaging evidence is open.
