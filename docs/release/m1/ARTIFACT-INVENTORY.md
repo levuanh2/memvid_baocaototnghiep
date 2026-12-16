@@ -56,6 +56,21 @@ Rebuilding an old SHA does not give the images that ran, for the reasons in (a).
 host. Going forward, (a) produces such records for every release, so the first release built
 that way becomes the first eligible rollback target.
 
+## Update 2026-12-16: stock build in CI was ephemeral
+
+- **Stock build in CI.** Push CI run 49791282636 built the unchanged `BE/Dockerfile` at exact
+  `fd8ee088` (`Docker Build Test`, success 12:02:44Z, no push). It logged:
+  - base `python:3.11-slim@sha256:7032841967d0…`;
+  - backend config `sha256:73ae25a6b7f8…`.
+- **Not kept.** The image was not retained: there is no image artifact or registry copy, and no
+  smoke ran on it. So it is not a release-identical artifact.
+- **Drift.** Its installed set (`evidence/ci-stock-build-fd8ee088-installed.txt`) differs from
+  the surrogate's in 5 package versions, from the same unpinned requirements file.
+- **Sandbox.** The unchanged recipe does not build in this sandbox: pip fails against the
+  TLS-inspecting proxy.
+- **Next.** The design for one kept-by-digest stock build plus smoke is `STOCK-CI-SMOKE-DESIGN.md`.
+  It is not run and needs Anh's decisions.
+
 ## What this means for the gates
 
 - The disposable compatibility protocol needs a real pair: the candidate image and an eligible
