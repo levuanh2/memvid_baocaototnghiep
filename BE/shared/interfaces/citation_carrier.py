@@ -136,6 +136,9 @@ def fixture_locator_extension(
     if (not isinstance(citations, list) or not 1 <= len(citations) <= 32
             or not isinstance(snapshot, tuple) or not 1 <= len(snapshot) <= 256):
         return {}
+    answer = checked.get("answer")
+    if not isinstance(answer, str) or all(char in _V2_FORBIDDEN_EDGES for char in answer):
+        return {}
     carrier = _project(checked, snapshot, document_versions, _fixture_id, _display_id)
     if carrier is None:
         return {}

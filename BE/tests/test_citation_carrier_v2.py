@@ -113,3 +113,17 @@ def test_shared_identifier_edges(case):
             locator["chunkId"] = case["chunkId"]
     serialized = json.dumps({**checked, **actual}, ensure_ascii=False).encode("utf-8")
     assert json.loads(serialized) == ({**checked, **expected} if case["emit"] else checked)
+
+
+_ANSWER_VECTOR = json.loads((_FIXTURES / "citation_locators_v2_answers.json").read_text("utf-8"))
+
+
+@pytest.mark.parametrize("case", _ANSWER_VECTOR["cases"], ids=lambda case: case["name"])
+def test_shared_answer_vector(case):
+    vector = json.loads((_FIXTURES / _ANSWER_VECTOR["baseFixture"]).read_text("utf-8"))
+    checked = {**vector["checked"], "answer": case["answer"]}
+    rows = tuple(make_row(row["displayChunkId"], row["chunkId"], row["stem"],
+                          row["documentId"], row["documentVersion"]) for row in vector["manifest"])
+    expected = vector["extension"]
+    assert expected["answer_citation_locators"]["version"] == _ANSWER_VECTOR["version"]
+    assert extension(checked, rows, vector["documentVersions"]) == (expected if case["emit"] else {})
