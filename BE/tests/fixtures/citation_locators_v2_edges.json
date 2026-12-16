@@ -1,0 +1,24 @@
+{
+  "baseFixture": "citation_locators_v2.json",
+  "targetDisplayChunkId": "5",
+  "cases": [
+    {"chunkId":"\u0085opaque","emit":false},
+    {"chunkId":"opaque\u0085","emit":false},
+    {"chunkId":"\u001copaque","emit":false},
+    {"chunkId":"opaque\u001c","emit":false},
+    {"chunkId":"\u001dopaque","emit":false},
+    {"chunkId":"opaque\u001d","emit":false},
+    {"chunkId":"\u001eopaque","emit":false},
+    {"chunkId":"opaque\u001e","emit":false},
+    {"chunkId":"\u001fopaque","emit":false},
+    {"chunkId":"opaque\u001f","emit":false},
+    {"chunkId":"\ufeffopaque","emit":false},
+    {"chunkId":"opaque\ufeff","emit":false},
+    {"chunkId":"\u00a0opaque","emit":false},
+    {"chunkId":"opaque\u00a0","emit":false},
+    {"chunkId":"a\u0085\u001c\u001d\u001e\u001f\ufeff\u00a0b","emit":true},
+    {"chunkId":"đề-cương🪐","emit":true},
+    {"chunkId":"e\u0301","emit":true},
+    {"chunkId":"\u200bopaque\u200b","emit":true}
+  ]
+}
