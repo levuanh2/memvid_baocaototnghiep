@@ -1,6 +1,6 @@
 """Offline projection over a server-checked publication and independent generation inputs."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Literal, TypeGuard
 
@@ -48,6 +48,16 @@ def project_citation_carrier(
     document_versions: Mapping[str, str] | None,
 ) -> CitationCarrier | None:
     """Use only server-owned inputs. None means omit the whole additive carrier."""
+    return _project(checked, snapshot, document_versions, _identifier, _identifier)
+
+
+def _project(
+    checked: Mapping[str, object],
+    snapshot: tuple[GenerationBinding, ...] | None,
+    document_versions: Mapping[str, str] | None,
+    identifier: Callable[[object], bool],
+    display_identifier: Callable[[object], bool],
+) -> CitationCarrier | None:
     if not isinstance(snapshot, tuple) or not isinstance(document_versions, Mapping):
         return None
     citations = checked.get("answer_citations")
@@ -64,7 +74,7 @@ def project_citation_carrier(
         if not isinstance(row, GenerationBinding) or not isinstance(row.locator, SourceLocator):
             return None
         locator = row.locator
-        if not all(_identifier(value) for value in (
+        if not all(identifier(value) for value in (
             row.stem, row.chunk_id, row.document_id, row.document_version, locator.source_unit_id,
         )):
             return None
@@ -73,7 +83,7 @@ def project_citation_carrier(
                 or document_versions.get(row.document_id) != row.document_version):
             return None
         display_id = row.display_chunk_id if isinstance(row, DisplayGenerationBinding) else row.chunk_id
-        if not _identifier(display_id):
+        if not display_identifier(display_id):
             return None
         legacy = (row.stem, display_id)
         physical = (row.document_id, row.chunk_id)
@@ -87,7 +97,7 @@ def project_citation_carrier(
         if not isinstance(citation, dict) or citation.keys() != {"stem", "chunk_id"}:
             return None
         stem, chunk_id = citation["stem"], citation["chunk_id"]
-        if not _identifier(stem) or not _identifier(chunk_id):
+        if not identifier(stem) or not display_identifier(chunk_id):
             return None
         locator = by_checked_key.pop((stem, chunk_id), None)
         if locator is None:
@@ -96,10 +106,19 @@ def project_citation_carrier(
     return CitationCarrier(tuple(ordered))
 
 
+# Explicit v2 identifier boundary shared with the Node fixture. Interior code
+# points remain literal, including whitespace and decomposed Unicode sequences.
+_V2_FORBIDDEN_EDGES = frozenset(
+    "\u0009\u000a\u000b\u000c\u000d"
+    "\u001c\u001d\u001e\u001f\u0020\u0085\u00a0\u1680"
+    "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+    "\u2028\u2029\u202f\u205f\u3000\ufeff"
+)
+
+
 def _fixture_id(value: object) -> TypeGuard[str]:
-    # ECMAScript trim includes the byte-order mark at either edge.
-    return (_identifier(value) and len(value) <= 256
-            and not value.startswith("\ufeff") and not value.endswith("\ufeff"))
+    return (isinstance(value, str) and 1 <= len(value) <= 256
+            and value[0] not in _V2_FORBIDDEN_EDGES and value[-1] not in _V2_FORBIDDEN_EDGES)
 
 
 def _display_id(value: object) -> bool:
@@ -117,19 +136,7 @@ def fixture_locator_extension(
     if (not isinstance(citations, list) or not 1 <= len(citations) <= 32
             or not isinstance(snapshot, tuple) or not 1 <= len(snapshot) <= 256):
         return {}
-    for row in snapshot:
-        if not isinstance(row, GenerationBinding) or not isinstance(row.locator, SourceLocator):
-            return {}
-        display_id = row.display_chunk_id if isinstance(row, DisplayGenerationBinding) else row.chunk_id
-        if not _display_id(display_id) or not all(_fixture_id(value) for value in (
-            row.stem, row.chunk_id, row.document_id, row.document_version, row.locator.source_unit_id,
-        )):
-            return {}
-    for citation in citations:
-        if (not isinstance(citation, dict) or not _fixture_id(citation.get("stem"))
-                or not _display_id(citation.get("chunk_id"))):
-            return {}
-    carrier = project_citation_carrier(checked, snapshot, document_versions=document_versions)
+    carrier = _project(checked, snapshot, document_versions, _fixture_id, _display_id)
     if carrier is None:
         return {}
     return {"answer_citation_locators": {

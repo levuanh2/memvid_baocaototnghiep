@@ -90,3 +90,26 @@ def test_numeric_equal_id_legacy_binding():
     legacy = GenerationBinding(row.stem, "5", row.document_id, row.document_version, row.locator)
     result = extension(checked_for((row,)), (legacy,), VERSIONS)
     assert result["answer_citation_locators"]["locators"][0]["chunkId"] == "5"
+
+
+_FIXTURES = Path(__file__).parent / "fixtures"
+_EDGE_VECTOR = json.loads((_FIXTURES / "citation_locators_v2_edges.json").read_text("utf-8"))
+
+
+@pytest.mark.parametrize("case", _EDGE_VECTOR["cases"])
+def test_shared_identifier_edges(case):
+    vector = json.loads((_FIXTURES / _EDGE_VECTOR["baseFixture"]).read_text("utf-8"))
+    checked = vector["checked"]
+    target = _EDGE_VECTOR["targetDisplayChunkId"]
+    rows = tuple(make_row(row["displayChunkId"],
+                          case["chunkId"] if row["displayChunkId"] == target else row["chunkId"],
+                          row["stem"], row["documentId"], row["documentVersion"])
+                 for row in vector["manifest"])
+    actual = extension(checked, rows, vector["documentVersions"])
+    expected = vector["extension"]
+    locators = expected["answer_citation_locators"]["locators"]
+    for citation, locator in zip(checked["answer_citations"], locators, strict=True):
+        if citation["chunk_id"] == target:
+            locator["chunkId"] = case["chunkId"]
+    serialized = json.dumps({**checked, **actual}, ensure_ascii=False).encode("utf-8")
+    assert json.loads(serialized) == ({**checked, **expected} if case["emit"] else checked)
