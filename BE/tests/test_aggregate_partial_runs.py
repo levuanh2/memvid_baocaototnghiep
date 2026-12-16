@@ -23,8 +23,10 @@ def _run_du(goc: Path, ten: str, exp: str, n: int = 2) -> Path:
     d.mkdir(parents=True)
     version = {"retrieval_metric_version": RETRIEVAL_METRIC_VERSION}
     (d / "manifest.json").write_text(json.dumps({"config": {"experiment_id": exp}, **version}), encoding="utf-8")
+    from evaluation.status import RunStatus, write_status
+    write_status(d, RunStatus.SUCCESS, n_questions=n, n_completed=n)
     for name in ("aggregate.json", "aggregate_metrics.json"):
-        (d / name).write_text(json.dumps(version), encoding="utf-8")
+        (d / name).write_text(json.dumps({**version, "n_queries": n}), encoding="utf-8")
     (d / "retrieval.jsonl").write_text(
         "".join(json.dumps({"query_id": f"Q{i}", "recall@6": 1.0, **version}) + "\n" for i in range(n)), encoding="utf-8")
     (d / "qa.jsonl").write_text(
@@ -94,8 +96,6 @@ def test_so_dong_giu_nguyen_day_du(tmp_path: Path):
 def test_bad_late_row_quarantines_entire_run(tmp_path, last_label):
     bad = _run_du(tmp_path, "aaa", "bad")
     good = _run_du(tmp_path, "zzz", "good")
-    for run in (bad, good):
-        (run / "run_status.json").write_text('{"status":"SUCCESS"}')
     path = bad / "retrieval.jsonl"
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     if last_label is None:

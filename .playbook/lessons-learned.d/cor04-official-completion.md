@@ -1,0 +1,1 @@
+File digests verify bytes. To assert completion, reconcile each consumed artifact against the committed count. Exercise the exporter with fresh synthetic runner output and a mixture of valid and damaged runs.

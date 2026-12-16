@@ -1,0 +1,1 @@
+Historical recalculation used the source run paths for output. Aggregate exports reused results/. Both entry points now publish a separate version and print the publication manifest SHA-256. The runner already reserves each run ID exclusively.
