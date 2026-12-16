@@ -14,7 +14,7 @@ from app.domains.vectorstore import dong_bo as _db_index
 from app.domains.vectorstore.persistence import PublishFailed as _PublishFailed
 from app.graphs.state import IngestState
 from app.domains.usage import UsageReservationContext
-from app.domains.usage.accounting import require_ingest_reservation
+from app.domains.usage.accounting import INGEST_QUOTA_ERROR, require_ingest_reservation
 from shared.source_id import canonical_source_stem
 
 # Ingest chạy trong daemon thread (`QUEUE_ENABLED=false`), nên hai lượt upload cùng lúc
@@ -517,6 +517,9 @@ def build_ingest_graph(
         err = (str(raw).strip() if raw is not None else "") or "unknown error"
         _set_job(state["job_id"], status="error", progress=0, current_node="ErrorHandler", error_text=err)
         log_node_event(state["job_id"], "ErrorHandler", "error", 0.0, {"error": err})
+        # BuildMemoryTree already recorded the quota error and retained chunk_query.
+        if state.get("current_node") == "BuildMemoryTree" and err == INGEST_QUOTA_ERROR:
+            return {**state, "current_node": "ErrorHandler"}
         try:
             update_source_status(state["source_id"], status="error", progress=0.0, error=err)
         except Exception:
