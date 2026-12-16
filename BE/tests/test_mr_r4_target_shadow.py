@@ -32,8 +32,8 @@ def test_authorized_legacy_poll_precedes_optional_observation(client, monkeypatc
     monkeypatch.setattr(api, "_load_source_registry", lambda: {stem: {"owner_id": actor}})
     monkeypatch.setattr(api, "owned_stems", lambda user: {stem} if user == actor else set())
     # Keep the authorization and polling code real; isolate identities, access
-    # store, quota backend, checkpoint files and provider dependencies.
-    monkeypatch.setattr(api, "_reserve_usage_context", lambda *args, **kwargs: None)
+    # store, checkpoint files and provider dependencies. Metering uses temporary SQLite.
+    monkeypatch.setenv("USAGE_DB_PATH", str(tmp_path / "usage.sqlite"))
     monkeypatch.setattr(sessions_store, "get_history", lambda *args, **kwargs: [])
     monkeypatch.setattr(api, "_save_conversation_turns", lambda *args, **kwargs: None)
     monkeypatch.setattr(llm_cache, "_RETRIEVAL_ENABLED", False)
@@ -80,7 +80,12 @@ def test_authorized_legacy_poll_precedes_optional_observation(client, monkeypatc
         terminal = response.get_json()
         assert terminal["status"] == "done"
         assert terminal["result"]["status"] == 200
-        assert answer in terminal["result"]["payload"]["answer"]
+        payload = terminal["result"]["payload"]
+        assert answer in payload["answer"]
+        assert payload["evidence_status"] == "VERIFIED_PROVENANCE"
+        assert payload["answer_render_mode"] == "checked_plaintext_v2"
+        assert payload["answer_citations"] == [{"stem": stem, "chunk_id": "1"}]
+        assert terminal["usage"]["status"] == "committed"
         calls.append("poll_consumed")
         return response.get_data()
 
