@@ -325,3 +325,50 @@ def test_shared_compiled_graph_overlapping_authorized_invocations():
             assert output["diagnostics"] == FixtureDiagnostics(
                 StageTiming(1, end_r - start_r), StageTiming(1, end_g - start_g))
             assert calls[route] == ["retrieve", "generate"]
+
+
+def test_overlapping_principals_keep_their_own_deadlines():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier, Event
+
+    from evaluation.round4_isolated_graph import FixtureDiagnostics, StageTiming
+
+    fern = FixtureEvidence("fern-1", "fern", "fronds", "passage", "Fern has four fronds.")
+    moon_scope = AuthorizedScope.from_authorized("moon-reader", ("moon",), all_sources=False, auth_protected=True)
+    fern_scope = AuthorizedScope.from_authorized("fern-reader", ("fern",), all_sources=False, auth_protected=True)
+    reached_tick_two = Event()
+    overlap = Barrier(2, action=reached_tick_two.set, timeout=5)
+    observed = {"B": [], "D": []}
+
+    def port(route, row):
+        def record(stage, request):
+            observed[route].append((stage, request.canonical.scope, request.source_ids))
+
+        def retrieve(request):
+            record("retrieve", request)
+            overlap.wait()
+            return (row,)
+
+        def generate(request, context, evidence):
+            record("generate", request)
+            assert context == row.text and evidence == (row,)
+            return FixtureDraft(row.text, (replace(CLAIM, citation_ids=(row.evidence_id,)),))
+
+        return FixturePort(retrieve, generate, frozenset({row.evidence_id}))
+
+    graph = compile_fixture_graph(fast=port("B", ROW), hierarchical=port("D", fern),
+                                  catalog={row.evidence_id: row for row in (ROW, fern)},
+                                  clock=lambda: 2 if reached_tick_two.is_set() else 1,
+                                  cancelled=lambda: False)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        early = pool.submit(graph.invoke, dict(query=QUERIES["B"], scope=moon_scope, deadline=2, budget=2))
+        later = pool.submit(graph.invoke, dict(query=QUERIES["D"], scope=fern_scope, deadline=3, budget=2))
+        expired, completed = early.result(timeout=10), later.result(timeout=10)
+
+    assert observed["B"] == [("retrieve", moon_scope, frozenset({"moon"}))]
+    assert observed["D"] == [(stage, fern_scope, frozenset({"fern"})) for stage in ("retrieve", "generate")]
+    assert expired["result"].status is Status.TIMEOUT
+    assert expired["result"].pipeline_id is None and expired["result"].answer is None
+    assert expired["diagnostics"] == FixtureDiagnostics(retrieval=StageTiming(1, 1))
+    assert (completed["result"].pipeline_id, completed["result"].answer) == ("D", fern.text)
+    assert completed["diagnostics"] == FixtureDiagnostics(StageTiming(1, 1), StageTiming(1, 0))
