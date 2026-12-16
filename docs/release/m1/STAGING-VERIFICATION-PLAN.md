@@ -82,7 +82,7 @@ the mechanism. It does not make any release eligible as a rollback target.
    advances (RG-01 worker smoke), both containers run the recorded image id, and anonymous
    requests to protected routes get 401. Web healthy with a missing or stopped worker is a
    failure.
-4a. **Upload executor (added for Dot Business comment 7773109734; status: PENDING, not run).**
+4a. **Upload executor (added for Dot Business comment 7773109734; status: web-thread mode rehearsed in an isolated sandbox, PASS; RQ consumer path PENDING; production queue mode UNKNOWN).**
    A healthy web process and an advancing Guided heartbeat do not show that an upload
    completes, because ingest does not run in the Guided worker. On integration `fd8ee088`:
    - `docker-compose.prod.yml` runs `python -m app.jobs.guided_worker` as
@@ -90,7 +90,8 @@ the mechanism. It does not make any release eligible as a rollback target.
    - `BE/app/jobs/queue.py` `enqueue_job` sends ingest to a daemon thread in the web process
      when `QUEUE_ENABLED` is false, and to the RQ `ingest` queue when it is true. The upload
      route calls it with `fail_closed=True`, so with the queue on and enqueue failing, the
-     document and job go to error instead of running in the web process.
+     upload is refused (503 in the rehearsal's negative control) instead of running in the
+     web process.
    - `docker-compose.prod.yml` defines no RQ consumer and no Redis service. The RQ consumer
      (`app.jobs.worker`) exists only as the optional `rq-worker` service in
      `docker-compose.yml`. `QUEUE_ENABLED` for production comes from the host env file, which
@@ -123,8 +124,16 @@ the mechanism. It does not make any release eligible as a rollback target.
      stayed pending, and nothing ran locally. That preflight had no authenticated HTTP upload,
      no real consumer, no owner status route and no app or production topology, so it does not
      complete this step.
-   - Until the isolated rehearsal can run, this check stays PENDING. No production inspection,
-     upload retry for the owner, flag change, image publication or release approval.
+   - **Isolated rehearsal (Dot Business comment 7780640305), see `UPLOAD-EXECUTOR-REHEARSAL.md`.**
+     On a locally adjusted image built from `fd8ee088` in Claude's own sandbox Docker, with an
+     internal network, disposable Postgres, invented users and fake providers: in web-thread
+     mode an authenticated upload ran on the web thread, not the Guided worker, and reached
+     source `ready` and job `done`, read back by the owner, with another user and anonymous
+     refused. A negative control with the queue on and no consumer refused the upload with
+     503. The RQ consumer path stays PENDING; production's queue mode stays unknown; the image
+     is not a release artifact.
+   - No production inspection, upload retry for the owner, flag change, image publication or
+     release approval.
 
 5. **Deploy and roll back on records.** On the staging stack: start P, write marker A, deploy
    C, write marker B, roll back to P. After each step observe both roles on the recorded
