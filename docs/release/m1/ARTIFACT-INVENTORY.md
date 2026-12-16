@@ -63,3 +63,6 @@ that way becomes the first eligible rollback target.
 - The RG-12 lanes in this directory stay test evidence for a locally adjusted build. They show
   ordering and binding on throwaway stacks, not the behaviour of `deploy.sh`, `rollback.sh` or
   `restore.sh`, and not an eligible rollback.
+
+Recheck on 2026-12-16 (Dot Business comment 7766171016): nothing new exists. See
+`STAGING-VERIFICATION-PLAN.md` for who can provide each record and a no-publish staging plan.
