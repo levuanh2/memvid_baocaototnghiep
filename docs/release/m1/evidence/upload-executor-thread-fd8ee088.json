@@ -6,12 +6,17 @@
   "checks": {
     "anonymous_refused": true,
     "anonymous_upload_401": true,
-    "dispatched_to_web_thread": true,
+    "dispatched_as_chosen": true,
+    "distinct_auth_contexts": true,
     "guided_worker_did_not_run_it": true,
     "job_terminal_done": true,
     "no_rq_dispatch": true,
-    "other_refused": true,
+    "other_list_200_well_formed_without_doc": true,
+    "other_refused_per_route": true,
+    "owner_job_read_200": true,
+    "owner_list_200_well_formed_with_doc": true,
     "owner_reads_document": true,
+    "owner_status_read_200": true,
     "owner_upload_accepted": true,
     "register_201": true,
     "source_terminal_ready": true,
@@ -20,15 +25,40 @@
   "containers_left": [],
   "executor": {
     "dispatcher_lines_in_web": [
-      "queue enqueue_thread queue=ingest mode=disabled job_id=73aae33f-57e0-4239-aa27-51d241b56354"
+      "queue enqueue_thread queue=ingest mode=disabled job_id=d90aef68-681d-404c-a361-4842ae417d6b"
     ],
     "rq_lines_in_web": [],
+    "thread_lines_in_web": [
+      "queue enqueue_thread queue=ingest mode=disabled job_id=d90aef68-681d-404c-a361-4842ae417d6b"
+    ],
     "web_log_names_job": true,
     "worker_log_names_job": false
   },
   "failures": [],
-  "finished_at": "2026-12-16T18:09:51+00:00",
-  "harness_sha256": "08e246fad8dcee98bb2213418ba2ae2098804c5dcd180a2ad96faa54a5157105",
+  "finished_at": "2026-12-16T19:06:17+00:00",
+  "guided_checks": {
+    "heartbeat_advanced": true,
+    "no_guided_job_created": true,
+    "one_worker_row": true,
+    "same_worker": true,
+    "worker_id_is_mindmap_worker": true
+  },
+  "guided_readiness": {
+    "first_sample": [
+      [
+        "mindmap-worker",
+        1797447972.634286
+      ]
+    ],
+    "guided_jobs": "0",
+    "last_sample": [
+      [
+        "mindmap-worker",
+        1797447975.643284
+      ]
+    ]
+  },
+  "harness_sha256": "a22a7aa47acec83d8a29851d427dee860e151ea0cfc689b9ef67184c696a71f5",
   "http_calls": [
     {
       "as": "owner",
@@ -131,8 +161,78 @@
       "method": "GET",
       "path": "/api/documents",
       "status": 401
+    },
+    {
+      "as": "owner",
+      "method": "POST",
+      "path": "/query",
+      "status": 202
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/query-status/017d3d64-c7ca-4ab0-b37c-d5cd01d24e90",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/query-status/017d3d64-c7ca-4ab0-b37c-d5cd01d24e90",
+      "status": 200
     }
   ],
+  "index_evidence": {
+    "document_chunks": {
+      "embedding_models": "FakeEmbeddings",
+      "rows": "2",
+      "with_embedding_id": "0"
+    },
+    "executor_vector_store_lines": [
+      "[vector_store] Skipped append_to_index (CI mode)"
+    ],
+    "index_root_files": [],
+    "index_root_in_container": "/app/index (bind-mounted from the run's data dir)",
+    "memory_dir_files": [
+      [
+        "conversations.sqlite",
+        28672
+      ],
+      [
+        "jobs.sqlite",
+        20480
+      ],
+      [
+        "logs.sqlite",
+        12288
+      ],
+      [
+        "mindmaps.sqlite",
+        20480
+      ],
+      [
+        "summaries.sqlite",
+        20480
+      ]
+    ],
+    "retrieval_probe": {
+      "error": null,
+      "final_status": "done",
+      "list_lengths": {},
+      "marker_in_result": false,
+      "payload_answer_chars": 50,
+      "payload_keys": [
+        "answer"
+      ],
+      "payload_list_lengths": {},
+      "post_status": 202,
+      "result_keys": [
+        "payload",
+        "status"
+      ],
+      "source_stem_known": true,
+      "stem_in_result": false
+    }
+  },
   "migration_exit": 0,
   "network": {
     "Driver": "bridge",
@@ -207,7 +307,7 @@
       ],
       "image_id": "sha256:0358601255d103d39a82134d743b09a9e5a230eb8d6fbc9eccab686329051364",
       "networks": [
-        "m1up2835b2e4_app"
+        "m1upa6218f0e_app"
       ],
       "path": "sh",
       "published_ports": [],
@@ -220,14 +320,14 @@
       ],
       "image_id": "sha256:0358601255d103d39a82134d743b09a9e5a230eb8d6fbc9eccab686329051364",
       "networks": [
-        "m1up2835b2e4_app"
+        "m1upa6218f0e_app"
       ],
       "path": "python",
       "published_ports": [],
       "running": true
     }
   },
-  "started_at": "2026-12-16T18:09:35+00:00",
+  "started_at": "2026-12-16T19:05:59+00:00",
   "upload": {
     "anon_upload": 401,
     "job_final": {
@@ -241,13 +341,21 @@
       "doc_status": "completed",
       "status": 200
     },
-    "owner_list_has_doc": true,
+    "owner_job_http": 200,
+    "owner_list": {
+      "has_doc": true,
+      "status": 200,
+      "well_formed": true
+    },
+    "owner_status_http": 200,
     "owner_upload": 201,
     "owner_upload_error": null,
     "refusals": {
       "/api/documents (list)": {
         "anonymous": 401,
-        "other_sees_doc": false
+        "other_sees_doc": false,
+        "other_status": 200,
+        "other_well_formed": true
       },
       "/api/documents/<sid>": {
         "anonymous": 401,
@@ -266,6 +374,24 @@
       201,
       201
     ],
+    "retrieval_probe": {
+      "error": null,
+      "final_status": "done",
+      "list_lengths": {},
+      "marker_in_result": false,
+      "payload_answer_chars": 50,
+      "payload_keys": [
+        "answer"
+      ],
+      "payload_list_lengths": {},
+      "post_status": 202,
+      "result_keys": [
+        "payload",
+        "status"
+      ],
+      "source_stem_known": true,
+      "stem_in_result": false
+    },
     "source_final": {
       "can_query": true,
       "capabilities": {
@@ -291,13 +417,14 @@
         "total_tokens": 0,
         "usage_source": "system"
       },
-      "video_stem": "m1-upload-m1up2835b2e4_txt"
+      "video_stem": "m1-upload-m1upa6218f0e_txt"
     },
-    "source_id": "73aae33f-57e0-4239-aa27-51d241b56354",
+    "source_id": "d90aef68-681d-404c-a361-4842ae417d6b",
     "source_trace": [
       "processing",
       "ready"
-    ]
+    ],
+    "tokens_distinct": true
   },
   "verdict": "pass",
   "web_health": "healthy"

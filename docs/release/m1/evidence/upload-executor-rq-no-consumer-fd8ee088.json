@@ -4,17 +4,27 @@
   "candidate_ref": "m1-candidate-fd8ee088:local-adjusted-a",
   "candidate_revision_label": "fd8ee08820a95d96e0b4d893dbf92d6be34fc80d",
   "containers_left": [],
+  "control_checks": {
+    "no_rq_success": true,
+    "no_source_id_returned": true,
+    "no_thread_dispatch": true,
+    "no_thread_fallback": true,
+    "one_fail_closed_ingest_event": true,
+    "owner_upload_503": true
+  },
+  "control_expected_refusal_observed": true,
   "executor": {
-    "rq_or_fail_closed_lines_in_web": [
-      "queue enqueue_failed_fail_closed queue=ingest job_id=ffe22836-7d54-4035-afe3-e5534b057572 err=Error -3 connecting to redis:6379. Temporary failure in name resolution."
+    "queue_lines_in_web": [
+      "queue reconcile_rq_unavailable err=Error -3 connecting to redis:6379. Temporary failure in name resolution.",
+      "queue enqueue_failed_fail_closed queue=ingest job_id=633a2a39-30f9-40f5-8009-007d2f5600ea err=Error -3 connecting to redis:6379. Temporary failure in name resolution."
     ]
   },
   "failures": [
     "upload_not_accepted",
     "stopped"
   ],
-  "finished_at": "2026-12-16T18:09:25+00:00",
-  "harness_sha256": "08e246fad8dcee98bb2213418ba2ae2098804c5dcd180a2ad96faa54a5157105",
+  "finished_at": "2026-12-16T19:06:33+00:00",
+  "harness_sha256": "a22a7aa47acec83d8a29851d427dee860e151ea0cfc689b9ef67184c696a71f5",
   "http_calls": [
     {
       "as": "owner",
@@ -63,7 +73,7 @@
   "queue_mode": {
     "QUEUE_ENABLED": "true",
     "REDIS_URL": "redis://redis:6379/0 (no such host on the network)",
-    "chosen": "rq-no-consumer (negative control)",
+    "chosen": "rq-no-consumer (negative control: Redis unreachable)",
     "expected_verdict": "fail",
     "intended_ingest_executor": "RQ consumer (absent)",
     "rq_consumer": "none"
@@ -118,7 +128,7 @@
       ],
       "image_id": "sha256:0358601255d103d39a82134d743b09a9e5a230eb8d6fbc9eccab686329051364",
       "networks": [
-        "m1upe4728e4b_app"
+        "m1upafe5565b_app"
       ],
       "path": "sh",
       "published_ports": [],
@@ -131,15 +141,15 @@
       ],
       "image_id": "sha256:0358601255d103d39a82134d743b09a9e5a230eb8d6fbc9eccab686329051364",
       "networks": [
-        "m1upe4728e4b_app"
+        "m1upafe5565b_app"
       ],
       "path": "python",
       "published_ports": [],
       "running": true
     }
   },
-  "started_at": "2026-12-16T18:09:09+00:00",
-  "stopped": "RuntimeError: upload not accepted; no job to follow",
+  "started_at": "2026-12-16T19:06:17+00:00",
+  "stopped": "RuntimeError: control: upload not accepted, as designed",
   "upload": {
     "anon_upload": 401,
     "owner_upload": 503,
@@ -148,7 +158,8 @@
       201,
       201
     ],
-    "source_id": null
+    "source_id": null,
+    "tokens_distinct": true
   },
   "verdict": "fail",
   "web_health": "healthy"

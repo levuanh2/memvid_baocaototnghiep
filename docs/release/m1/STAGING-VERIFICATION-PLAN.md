@@ -82,7 +82,7 @@ the mechanism. It does not make any release eligible as a rollback target.
    advances (RG-01 worker smoke), both containers run the recorded image id, and anonymous
    requests to protected routes get 401. Web healthy with a missing or stopped worker is a
    failure.
-4a. **Upload executor (added for Dot Business comment 7773109734; status: web-thread mode rehearsed in an isolated sandbox, PASS; RQ consumer path PENDING; production queue mode UNKNOWN).**
+4a. **Upload executor (added for Dot Business comment 7773109734; status: web-thread and RQ-consumer modes rehearsed in an isolated sandbox on a surrogate image, both PASS; production queue mode UNKNOWN; stock-candidate staging run PENDING).**
    A healthy web process and an advancing Guided heartbeat do not show that an upload
    completes, because ingest does not run in the Guided worker. On integration `fd8ee088`:
    - `docker-compose.prod.yml` runs `python -m app.jobs.guided_worker` as
@@ -129,9 +129,17 @@ the mechanism. It does not make any release eligible as a rollback target.
      internal network, disposable Postgres, invented users and fake providers: in web-thread
      mode an authenticated upload ran on the web thread, not the Guided worker, and reached
      source `ready` and job `done`, read back by the owner, with another user and anonymous
-     refused. A negative control with the queue on and no consumer refused the upload with
-     503. The RQ consumer path stays PENDING; production's queue mode stays unknown; the image
-     is not a release artifact.
+     refused. In RQ mode, with a real local Redis and one `python -m app.jobs.worker` container
+     from the same image, the consumer ran the same upload to the same terminal statuses and
+     the `ingest` queue drained. Two negative controls: with Redis unreachable the upload was
+     refused with 503 and one fail-closed event, no web-thread fallback; with Redis reachable
+     and no consumer the upload was accepted, enqueued and still waiting after 30 s.
+     The verdict requires HTTP 200 well-formed owner and other-user reads (M1-PD-015). The Guided worker's heartbeat was checked separately and advanced.
+     `ready` did not prove queryability: with fake embeddings the vector store skips its write,
+     the index root stayed empty, the chunks have no vector id, and a same-owner query found
+     nothing from the source.
+     Production's queue mode stays unknown (its compose has no Redis or RQ consumer); the image
+     is a surrogate, not the stock candidate or a release artifact.
    - No production inspection, upload retry for the owner, flag change, image publication or
      release approval.
 
