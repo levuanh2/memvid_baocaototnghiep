@@ -1,0 +1,426 @@
+{
+  "cutoffs": {
+    "round0": {
+      "cutoff_id": "5e3ff690-ef14-49cf-907c-4ca8b14c6afa",
+      "fingerprints": {
+        "data_dir": "6be478580973353b54732091aaf12f6f817f5bac82676375c422942016b68a65",
+        "object_standin": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "postgres": "d9a11f33964cebc39fb440d22f579853a9aa5a641a32301908e663f2c533da72"
+      },
+      "quiescence": "harness is the only writer; none runs until the last capture"
+    },
+    "round1": {
+      "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+      "fingerprints": {
+        "data_dir": "cf4b3dbca61c20a135f0fd89acd708a4a91a1cabcae33ceeaba3927d73cd632c",
+        "object_standin": "26400843c72552e37511b0c69a5d3f2051d525e1712fdd8f4406692ec8ed6094",
+        "postgres": "5d3ecca472cd91aaa162ba2a3b96c546d551d5c89d90b49f35168761d4637015"
+      },
+      "quiescence": "harness is the only writer; none runs until the last capture"
+    },
+    "round2": {
+      "cutoff_id": "fdba0927-f5d9-4c15-bd52-9da27d18c9d7",
+      "fingerprints": {
+        "data_dir": "c3f84a60bb55518325a42b8d39c390224a7f87a87a28f9f8f331035bf115ce11",
+        "object_standin": "38e24c3c46e0176b73827d78c634f37223fc564769d5e4a9173c962dc5f2b0ca",
+        "postgres": "c6e3dd65c1fab2fef240f6cd66dddd7c8af7aab832b74353717472b3b7760712"
+      },
+      "quiescence": "harness is the only writer; none runs until the last capture"
+    }
+  },
+  "events": [
+    {
+      "cutoff_id": "5e3ff690-ef14-49cf-907c-4ca8b14c6afa",
+      "event": "cutoff"
+    },
+    {
+      "archive_sha256": "d1801014a853998d431a615adbcc1b8f4a5617ae67afc7d68ca86cd79b387c29",
+      "cutoff_id": "5e3ff690-ef14-49cf-907c-4ca8b14c6afa",
+      "event": "capture",
+      "label": "round0",
+      "store": "data_dir"
+    },
+    {
+      "doc_only": false,
+      "event": "write",
+      "marker": "00000000-0000-4000-8000-0000000000a1"
+    },
+    {
+      "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+      "event": "cutoff"
+    },
+    {
+      "archive_sha256": "0a43981428948460bfd50bfbf33e5ca4b1de5800ce8a0b26f2aaa7ef88a6327b",
+      "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+      "event": "capture",
+      "label": "round1",
+      "store": "postgres"
+    },
+    {
+      "archive_sha256": "4266d43c7430a651f5d331867609c47e2b7831670904913887c468257c4749b9",
+      "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+      "event": "capture",
+      "label": "round1",
+      "store": "data_dir"
+    },
+    {
+      "archive_sha256": "911e2e2fd01f6c7927af258d407d04fdc7951b9bf52b4cc08c396c5dab3104ba",
+      "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+      "event": "capture",
+      "label": "round1",
+      "store": "object_standin"
+    },
+    {
+      "doc_only": false,
+      "event": "write",
+      "marker": "00000000-0000-4000-8000-0000000000b2"
+    },
+    {
+      "cutoff_id": "fdba0927-f5d9-4c15-bd52-9da27d18c9d7",
+      "event": "cutoff"
+    },
+    {
+      "archive_sha256": "d1f59a376cf876b21029606dfba6fc16de89c396ce3685d6bd8e667902c083af",
+      "cutoff_id": "fdba0927-f5d9-4c15-bd52-9da27d18c9d7",
+      "event": "capture",
+      "label": "round2",
+      "store": "data_dir"
+    },
+    {
+      "archive_sha256": "fd4b339748bc8f2196c34d2226ae5d4f3000b19f91c37e3d13289115741085df",
+      "cutoff_id": "fdba0927-f5d9-4c15-bd52-9da27d18c9d7",
+      "event": "capture",
+      "label": "round2",
+      "store": "object_standin"
+    },
+    {
+      "doc_only": true,
+      "event": "write",
+      "marker": "00000000-0000-4000-8000-0000000000c3"
+    },
+    {
+      "archive_sha256": "6456fcb19fdb3fa16731aafe20fc7dfb05e7ae70734c3f7e0566a42cb3697327",
+      "cutoff_id": "fdba0927-f5d9-4c15-bd52-9da27d18c9d7",
+      "event": "capture",
+      "label": "round2",
+      "store": "postgres"
+    }
+  ],
+  "harness_sha256": {
+    "tests/_m1_common_cutoff.py": "42dcd9a7d965171cde8eff4546de9526fa89ecb0a71eaa1c4c061bee8aaa10d1",
+    "tests/test_m1_common_cutoff_restore.py": "a0d78ff767fdf176fac8e138019ef686e8a14403a7cfaecc7c3eebbb2aec13a1"
+  },
+  "kind": "m1-common-cutoff-restore",
+  "ledger": [
+    {
+      "archives": {
+        "data_dir": "4266d43c7430a651f5d331867609c47e2b7831670904913887c468257c4749b9",
+        "object_standin": "911e2e2fd01f6c7927af258d407d04fdc7951b9bf52b4cc08c396c5dab3104ba",
+        "postgres": "0a43981428948460bfd50bfbf33e5ca4b1de5800ce8a0b26f2aaa7ef88a6327b"
+      },
+      "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+      "db": "m1cut_t0_test",
+      "oid": "17058",
+      "scenario": "common_cutoff_admitted"
+    }
+  ],
+  "markers": {
+    "a": "00000000-0000-4000-8000-0000000000a1",
+    "b": "00000000-0000-4000-8000-0000000000b2",
+    "w": "00000000-0000-4000-8000-0000000000c3"
+  },
+  "object_store": "local directory stand-in, not Supabase Storage",
+  "postgres": "loopback initdb cluster, not hosted PostgreSQL",
+  "scenarios": {
+    "common_cutoff_admitted": {
+      "archive_sha256_now": {
+        "data_dir": "4266d43c7430a651f5d331867609c47e2b7831670904913887c468257c4749b9",
+        "object_standin": "911e2e2fd01f6c7927af258d407d04fdc7951b9bf52b4cc08c396c5dab3104ba",
+        "postgres": "0a43981428948460bfd50bfbf33e5ca4b1de5800ce8a0b26f2aaa7ef88a6327b"
+      },
+      "cutoff": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+      "read": {
+        "conv_00000000-0000-4000-8000-0000000000a1": {
+          "n": 1,
+          "status": 200
+        },
+        "conv_00000000-0000-4000-8000-0000000000b2": {
+          "n": 0,
+          "status": 200
+        },
+        "documents": {
+          "ids": [
+            "00000000-0000-4000-8000-0000000000a1"
+          ],
+          "status": 200
+        },
+        "documents_anonymous": 401,
+        "job_00000000-0000-4000-8000-0000000000a1": 200,
+        "job_00000000-0000-4000-8000-0000000000b2": 404
+      },
+      "receipts": {
+        "data_dir": {
+          "archive_sha256": "4266d43c7430a651f5d331867609c47e2b7831670904913887c468257c4749b9",
+          "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+          "fingerprint_after_capture": "cf4b3dbca61c20a135f0fd89acd708a4a91a1cabcae33ceeaba3927d73cd632c",
+          "store": "data_dir"
+        },
+        "object_standin": {
+          "archive_sha256": "911e2e2fd01f6c7927af258d407d04fdc7951b9bf52b4cc08c396c5dab3104ba",
+          "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+          "fingerprint_after_capture": "26400843c72552e37511b0c69a5d3f2051d525e1712fdd8f4406692ec8ed6094",
+          "store": "object_standin"
+        },
+        "postgres": {
+          "archive_sha256": "0a43981428948460bfd50bfbf33e5ca4b1de5800ce8a0b26f2aaa7ef88a6327b",
+          "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+          "fingerprint_after_capture": "5d3ecca472cd91aaa162ba2a3b96c546d551d5c89d90b49f35168761d4637015",
+          "store": "postgres"
+        }
+      },
+      "restored": {
+        "data_dir": "cf4b3dbca61c20a135f0fd89acd708a4a91a1cabcae33ceeaba3927d73cd632c",
+        "object_standin": "26400843c72552e37511b0c69a5d3f2051d525e1712fdd8f4406692ec8ed6094",
+        "postgres": "5d3ecca472cd91aaa162ba2a3b96c546d551d5c89d90b49f35168761d4637015"
+      },
+      "target": {
+        "db": "m1cut_t0_test",
+        "oid": "17058"
+      },
+      "verdict": {
+        "admitted": true,
+        "failures": [],
+        "phase": "restored",
+        "restore_allowed": true
+      }
+    },
+    "neg_archive_changed": {
+      "archive_sha256_now": {
+        "data_dir": "4266d43c7430a651f5d331867609c47e2b7831670904913887c468257c4749b9",
+        "object_standin": "24e048e3e8a251fcaa3be85bae55e9e8b237f36590a0e2ef24eea3c68f73aa2d",
+        "postgres": "0a43981428948460bfd50bfbf33e5ca4b1de5800ce8a0b26f2aaa7ef88a6327b"
+      },
+      "cutoff": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+      "read": null,
+      "receipts": {
+        "data_dir": {
+          "archive_sha256": "4266d43c7430a651f5d331867609c47e2b7831670904913887c468257c4749b9",
+          "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+          "fingerprint_after_capture": "cf4b3dbca61c20a135f0fd89acd708a4a91a1cabcae33ceeaba3927d73cd632c",
+          "store": "data_dir"
+        },
+        "object_standin": {
+          "archive_sha256": "911e2e2fd01f6c7927af258d407d04fdc7951b9bf52b4cc08c396c5dab3104ba",
+          "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+          "fingerprint_after_capture": "26400843c72552e37511b0c69a5d3f2051d525e1712fdd8f4406692ec8ed6094",
+          "store": "object_standin"
+        },
+        "postgres": {
+          "archive_sha256": "0a43981428948460bfd50bfbf33e5ca4b1de5800ce8a0b26f2aaa7ef88a6327b",
+          "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+          "fingerprint_after_capture": "5d3ecca472cd91aaa162ba2a3b96c546d551d5c89d90b49f35168761d4637015",
+          "store": "postgres"
+        }
+      },
+      "restored": null,
+      "target": null,
+      "verdict": {
+        "admitted": false,
+        "failures": [
+          "archive_changed:object_standin"
+        ],
+        "phase": "receipts",
+        "restore_allowed": false
+      }
+    },
+    "neg_missing_receipt": {
+      "archive_sha256_now": {
+        "data_dir": "4266d43c7430a651f5d331867609c47e2b7831670904913887c468257c4749b9",
+        "postgres": "0a43981428948460bfd50bfbf33e5ca4b1de5800ce8a0b26f2aaa7ef88a6327b"
+      },
+      "cutoff": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+      "read": null,
+      "receipts": {
+        "data_dir": {
+          "archive_sha256": "4266d43c7430a651f5d331867609c47e2b7831670904913887c468257c4749b9",
+          "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+          "fingerprint_after_capture": "cf4b3dbca61c20a135f0fd89acd708a4a91a1cabcae33ceeaba3927d73cd632c",
+          "store": "data_dir"
+        },
+        "postgres": {
+          "archive_sha256": "0a43981428948460bfd50bfbf33e5ca4b1de5800ce8a0b26f2aaa7ef88a6327b",
+          "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+          "fingerprint_after_capture": "5d3ecca472cd91aaa162ba2a3b96c546d551d5c89d90b49f35168761d4637015",
+          "store": "postgres"
+        }
+      },
+      "restored": null,
+      "target": null,
+      "verdict": {
+        "admitted": false,
+        "failures": [
+          "receipt_missing:object_standin"
+        ],
+        "phase": "receipts",
+        "restore_allowed": false
+      }
+    },
+    "neg_stale_archive": {
+      "archive_sha256_now": {
+        "data_dir": "d1801014a853998d431a615adbcc1b8f4a5617ae67afc7d68ca86cd79b387c29",
+        "object_standin": "911e2e2fd01f6c7927af258d407d04fdc7951b9bf52b4cc08c396c5dab3104ba",
+        "postgres": "0a43981428948460bfd50bfbf33e5ca4b1de5800ce8a0b26f2aaa7ef88a6327b"
+      },
+      "cutoff": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+      "read": null,
+      "receipts": {
+        "data_dir": {
+          "archive_sha256": "d1801014a853998d431a615adbcc1b8f4a5617ae67afc7d68ca86cd79b387c29",
+          "cutoff_id": "5e3ff690-ef14-49cf-907c-4ca8b14c6afa",
+          "fingerprint_after_capture": "6be478580973353b54732091aaf12f6f817f5bac82676375c422942016b68a65",
+          "store": "data_dir"
+        },
+        "object_standin": {
+          "archive_sha256": "911e2e2fd01f6c7927af258d407d04fdc7951b9bf52b4cc08c396c5dab3104ba",
+          "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+          "fingerprint_after_capture": "26400843c72552e37511b0c69a5d3f2051d525e1712fdd8f4406692ec8ed6094",
+          "store": "object_standin"
+        },
+        "postgres": {
+          "archive_sha256": "0a43981428948460bfd50bfbf33e5ca4b1de5800ce8a0b26f2aaa7ef88a6327b",
+          "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+          "fingerprint_after_capture": "5d3ecca472cd91aaa162ba2a3b96c546d551d5c89d90b49f35168761d4637015",
+          "store": "postgres"
+        }
+      },
+      "restored": null,
+      "target": null,
+      "verdict": {
+        "admitted": false,
+        "failures": [
+          "cutoff_mismatch:data_dir"
+        ],
+        "phase": "receipts",
+        "restore_allowed": false
+      }
+    },
+    "neg_write_after_restore": {
+      "archive_sha256_now": {
+        "data_dir": "4266d43c7430a651f5d331867609c47e2b7831670904913887c468257c4749b9",
+        "object_standin": "911e2e2fd01f6c7927af258d407d04fdc7951b9bf52b4cc08c396c5dab3104ba",
+        "postgres": "0a43981428948460bfd50bfbf33e5ca4b1de5800ce8a0b26f2aaa7ef88a6327b"
+      },
+      "cutoff": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+      "read": {
+        "conv_00000000-0000-4000-8000-0000000000a1": {
+          "n": 1,
+          "status": 200
+        },
+        "conv_00000000-0000-4000-8000-0000000000b2": {
+          "n": 1,
+          "status": 200
+        },
+        "documents": {
+          "ids": [
+            "00000000-0000-4000-8000-0000000000b2",
+            "00000000-0000-4000-8000-0000000000a1"
+          ],
+          "status": 200
+        },
+        "documents_anonymous": 401,
+        "job_00000000-0000-4000-8000-0000000000a1": 200,
+        "job_00000000-0000-4000-8000-0000000000b2": 200
+      },
+      "receipts": {
+        "data_dir": {
+          "archive_sha256": "4266d43c7430a651f5d331867609c47e2b7831670904913887c468257c4749b9",
+          "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+          "fingerprint_after_capture": "cf4b3dbca61c20a135f0fd89acd708a4a91a1cabcae33ceeaba3927d73cd632c",
+          "store": "data_dir"
+        },
+        "object_standin": {
+          "archive_sha256": "911e2e2fd01f6c7927af258d407d04fdc7951b9bf52b4cc08c396c5dab3104ba",
+          "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+          "fingerprint_after_capture": "26400843c72552e37511b0c69a5d3f2051d525e1712fdd8f4406692ec8ed6094",
+          "store": "object_standin"
+        },
+        "postgres": {
+          "archive_sha256": "0a43981428948460bfd50bfbf33e5ca4b1de5800ce8a0b26f2aaa7ef88a6327b",
+          "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+          "fingerprint_after_capture": "5d3ecca472cd91aaa162ba2a3b96c546d551d5c89d90b49f35168761d4637015",
+          "store": "postgres"
+        }
+      },
+      "restored": {
+        "data_dir": "4cfdd8607a0319f931d8fb336be7d97deffceddfe77a775329cb69cb9a04f908",
+        "object_standin": "26400843c72552e37511b0c69a5d3f2051d525e1712fdd8f4406692ec8ed6094",
+        "postgres": "aebf522d6b13d3beb443cc115db964d5c729500d9f9287bd226855aaa05ed16f"
+      },
+      "target": {
+        "db": "m1cut_t1_test",
+        "oid": "17731"
+      },
+      "verdict": {
+        "admitted": false,
+        "failures": [
+          "b_absent:conversations",
+          "b_absent:documents",
+          "b_absent:jobs",
+          "restored_not_at_cutoff:data_dir",
+          "restored_not_at_cutoff:postgres"
+        ],
+        "phase": "restored",
+        "restore_allowed": true
+      }
+    },
+    "neg_write_during_capture": {
+      "archive_sha256_now": {
+        "data_dir": "d1f59a376cf876b21029606dfba6fc16de89c396ce3685d6bd8e667902c083af",
+        "object_standin": "fd4b339748bc8f2196c34d2226ae5d4f3000b19f91c37e3d13289115741085df",
+        "postgres": "6456fcb19fdb3fa16731aafe20fc7dfb05e7ae70734c3f7e0566a42cb3697327"
+      },
+      "cutoff": "fdba0927-f5d9-4c15-bd52-9da27d18c9d7",
+      "read": null,
+      "receipts": {
+        "data_dir": {
+          "archive_sha256": "d1f59a376cf876b21029606dfba6fc16de89c396ce3685d6bd8e667902c083af",
+          "cutoff_id": "fdba0927-f5d9-4c15-bd52-9da27d18c9d7",
+          "fingerprint_after_capture": "c3f84a60bb55518325a42b8d39c390224a7f87a87a28f9f8f331035bf115ce11",
+          "store": "data_dir"
+        },
+        "object_standin": {
+          "archive_sha256": "fd4b339748bc8f2196c34d2226ae5d4f3000b19f91c37e3d13289115741085df",
+          "cutoff_id": "fdba0927-f5d9-4c15-bd52-9da27d18c9d7",
+          "fingerprint_after_capture": "38e24c3c46e0176b73827d78c634f37223fc564769d5e4a9173c962dc5f2b0ca",
+          "store": "object_standin"
+        },
+        "postgres": {
+          "archive_sha256": "6456fcb19fdb3fa16731aafe20fc7dfb05e7ae70734c3f7e0566a42cb3697327",
+          "cutoff_id": "fdba0927-f5d9-4c15-bd52-9da27d18c9d7",
+          "fingerprint_after_capture": "e0a023e245913edd806277c1310dc8e22f439a276b96f65ba11eeb632724b68c",
+          "store": "postgres"
+        }
+      },
+      "restored": null,
+      "target": null,
+      "verdict": {
+        "admitted": false,
+        "failures": [
+          "capture_moved:postgres"
+        ],
+        "phase": "receipts",
+        "restore_allowed": false
+      }
+    }
+  },
+  "source_documents_at_end": [
+    "00000000-0000-4000-8000-0000000000a1",
+    "00000000-0000-4000-8000-0000000000b2",
+    "00000000-0000-4000-8000-0000000000c3"
+  ],
+  "synthetic": true,
+  "targets": [
+    "m1cut_t0_test",
+    "m1cut_t1_test"
+  ]
+}

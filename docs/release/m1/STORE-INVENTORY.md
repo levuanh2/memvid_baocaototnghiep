@@ -51,3 +51,8 @@ showing zero entries through that store's cutoff. These positions establish no s
 recovery point. The fixture models evidence completeness only. The RG-12 admitted PostgreSQL
 case and the candidate worker-stall STOP case cover admission ordering separately.
 Operational qualification still requires verified owner-held backups or verified exclusions.
+
+A shared recovery point is rehearsed separately in `COMMON-CUTOFF-RESTORE.md`: PostgreSQL, the
+data directory and a labelled local stand-in for Supabase Storage captured at one declared
+cutoff, restored into fresh targets and read through the app before admission. The stand-in is
+not Supabase evidence.

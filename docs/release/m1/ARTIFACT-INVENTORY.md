@@ -38,7 +38,7 @@ It changes the production pipeline, so it is out of scope for this thread.
 | The deployment ledger | On the production host. Not read: no production access in this task. |
 | GitHub deployment records | Name `main` commits but no image, digest or configuration. Under the brief, a historical `main` SHA is not an eligible fallback by inference. |
 | Historical deploy log for `dd3427e1` (Actions run 48609444260, job 149377425854, 2026-12-10) | Read-only, 2026-12-16, after Dot Business comment 7759797111. BuildKit on the host logged locally exported manifest digests for both roles (backend `sha256:d3a8375a…`, worker `sha256:3cd1be27…`), resolved the base image by digest at build time, and wrote `dd3427e1` to the ledger. Compose reported `memvid_backend` healthy; `memvid_mindmap_worker` only "Started", and `scripts/health.sh` checks the backend alone. These are local build outputs: nothing was pushed, so the digests do not show that either image is still retrievable. The image config digests in the log are not the runtime or Compose configuration that ran. |
-| Protected-reader compatibility | Cannot be assessed: there is no older image to run against the current schema and data contract. |
+| Protected-reader compatibility | Cannot be assessed: no older image has been verified retrievable to run against the current schema and data contract. |
 
 **Missing dependency.** Digest strings for an old release are not what is missing: the
 `dd3427e1` deploy log has local ones. What is missing is a **retrievable, immutable two-role
