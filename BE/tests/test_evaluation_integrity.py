@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 
-def _fixture(tmp_path: Path, monkeypatch, *, fail: bool, no_gold: bool = False):
+def _fixture(tmp_path: Path, monkeypatch, *, fail: bool, no_gold: bool = False, version="unique-credit-original-ranks-v2"):
     from evaluation import runner
     from evaluation import reproducibility
 
@@ -26,7 +26,7 @@ def _fixture(tmp_path: Path, monkeypatch, *, fail: bool, no_gold: bool = False):
     config.write_text("\n".join([
         "schema_version: memvid-evaluation-config-v1", "experiment_id: E0_bm25_R1",
         "split: test", f"index_dir: {index.as_posix()}", "representation_id: R1",
-        "retrieval: {mode: bm25, candidate_k: 2, top_k: 1}",
+        "retrieval: {mode: bm25, candidate_k: 2, top_k: 2}",
         "rerank: {enabled: false, top_n: 1}", "nli: {enabled: false}",
         "crag: {enabled: false}", "memory_tree: {enabled: false}",
         "cache: {semantic_answer: false, retrieval: false}", "hitl: {enabled: false}",
@@ -43,7 +43,7 @@ def _fixture(tmp_path: Path, monkeypatch, *, fail: bool, no_gold: bool = False):
         def run(self, query, cfg, trace):
             if fail:
                 raise RuntimeError("adapter exploded; document text must not be logged")
-            trace.final_evidence_ids = []
+            trace.final_evidence_ids = [1, 1]
             trace.system_answer = "no evidence"
             return trace
 
@@ -51,7 +51,7 @@ def _fixture(tmp_path: Path, monkeypatch, *, fail: bool, no_gold: bool = False):
         EvaluationPipeline=Pipeline, ProductionEvaluationAdapter=Adapter))
     monkeypatch.setattr(runner, "run", runner._run_worker)  # injected in-process worker fixture
     monkeypatch.setattr(runner, "check_preflight", lambda *a, **k: {"ok": True})
-    monkeypatch.setattr(reproducibility, "run_manifest", lambda **k: {"config": k["config"]})
+    monkeypatch.setattr(reproducibility, "run_manifest", lambda **k: {"config": k["config"], "retrieval_metric_version": version})
     return runner, config, dataset, tmp_path / "reports"
 
 
@@ -77,6 +77,25 @@ def test_unanswerable_is_not_system_error(tmp_path, monkeypatch):
     assert json.loads((run / "run_status.json").read_text())["status"] == "SUCCESS"
     assert json.loads((run / "aggregate.json").read_text())["n_no_gold"] == 1
     assert not (run / "error_summary.json").exists()
+
+
+@pytest.mark.parametrize("version,recall", [
+    ("occurrence-credit-v1", 2), ("unique-credit-original-ranks-v2", 1),
+])
+def test_cli_records_executed_metric(tmp_path, monkeypatch, version, recall):
+    runner, config, dataset, reports = _fixture(tmp_path, monkeypatch, fail=False, version=version)
+    assert runner.main(["run", "--config", str(config), "--dataset", str(dataset),
+                        "--reports-root", str(reports), "--run-id", "fixture"]) == 0
+    run = reports / "runs" / "fixture"
+    aggregate = json.loads((run / "aggregate.json").read_text())
+    assert aggregate == json.loads((run / "aggregate_metrics.json").read_text())
+    from evaluation.aggregate import aggregate as export
+    published = export(reports)
+    assert set(json.loads((published / "aggregate_metrics.json").read_bytes())) == {"fixture"}
+    assert aggregate["retrieval_metric_version"] == version
+    row = json.loads((run / "retrieval.jsonl").read_text())
+    assert row["retrieval_metric_version"] == version
+    assert row["recall@2"] == recall
 
 
 def test_missing_module_stops_before_question_one(tmp_path):
