@@ -118,7 +118,9 @@ out["owner_job_http"] = job_http
 
 def list_view(code, body):
     docs = body.get("documents") if isinstance(body, dict) else body
-    ok = isinstance(docs, list) and all(isinstance(d, dict) for d in docs)
+    ok = isinstance(docs, list) and all(
+        isinstance(d, dict) and isinstance(d.get("document_id"), str) and d["document_id"]
+        for d in docs)
     return {"status": code, "well_formed": ok,
             "ids": [d.get("document_id") for d in docs] if ok else None}
 c, doc = call("GET", f"/api/documents/{sid}", token=cfg["tok_a"])
@@ -195,14 +197,20 @@ def env_args(env: dict) -> list:
     return out
 
 
+PER_DOC_ROUTES = ("/sources/<sid>/status", "/api/jobs/<sid>", "/api/documents/<sid>")
+LIST_ROUTE = "/api/documents (list)"
+SOURCE_PRETERMINAL = ("uploading", "queued", "processing")
+JOB_PRETERMINAL = ("pending", "queued")
+
+
 def upload_checks(res: dict) -> dict:
     """Upload-and-status verdict from the client's raw observations (pure; unit-tested).
 
     Every owner read must be HTTP 200; the other user's list must be HTTP 200, well formed
     and lack the source, so an error or malformed list can never pass as isolation."""
     refusals = res.get("refusals") or {}
-    lst = refusals.get("/api/documents (list)") or {}
-    per_route = {k: v for k, v in refusals.items() if "list" not in k}
+    lst = refusals.get(LIST_ROUTE) or {}
+    per_route = {k: refusals.get(k) or {} for k in PER_DOC_ROUTES}
     owner_list = res.get("owner_list") or {}
     return {
         "register_201": res.get("register") == [201, 201],
@@ -216,12 +224,12 @@ def upload_checks(res: dict) -> dict:
         "owner_reads_document": (res.get("owner_document") or {}).get("status") == 200,
         "owner_list_200_well_formed_with_doc": owner_list.get("status") == 200
         and owner_list.get("well_formed") is True and owner_list.get("has_doc") is True,
-        "other_refused_per_route": bool(per_route)
-        and all(v.get("other") in (403, 404) for v in per_route.values()),
+        "refusal_route_set_exact": set(refusals) == set(PER_DOC_ROUTES) | {LIST_ROUTE},
+        "other_refused_per_route": all(v.get("other") in (403, 404) for v in per_route.values()),
         "other_list_200_well_formed_without_doc": lst.get("other_status") == 200
         and lst.get("other_well_formed") is True and lst.get("other_sees_doc") is False,
-        "anonymous_refused": bool(refusals)
-        and all(v.get("anonymous") == 401 for v in refusals.values()),
+        "anonymous_refused": all((refusals.get(k) or {}).get("anonymous") == 401
+                                 for k in PER_DOC_ROUTES + (LIST_ROUTE,)),
     }
 
 
@@ -240,18 +248,25 @@ def control_checks(res: dict, web_lines: list) -> dict:
     }
 
 
-def stalled_checks(res: dict, web_lines: list, queue_length: str, sid) -> dict:
+def stalled_checks(res: dict, web_lines: list, queue_length: str, queue_ids: list, sid) -> dict:
     """Reachable-Redis, no-consumer control (pure; unit-tested): the upload is accepted and
-    enqueued to RQ, but nothing runs it: within the window the source is not ready, the job
-    is not done, the job is still waiting in the ingest queue and the web thread never ran it."""
+    enqueued to RQ, but nothing runs it: owner reads succeed and show explicit pre-terminal
+    source and job states for the whole window, the same job (ingest job id == source id) is
+    the one entry waiting in the ingest queue, and the web thread never ran it."""
+    src = res.get("source_final") or {}
+    job = res.get("job_final") or {}
+    trace = res.get("source_trace") or []
     return {
         "owner_upload_accepted": res.get("owner_upload") in (200, 201, 202) and bool(sid),
         "enqueued_to_rq": bool(sid) and f"queue enqueue_rq queue=ingest job_id={sid}" in web_lines,
         "no_thread_dispatch": not any(l.startswith("queue enqueue_thread") for l in web_lines),
         "no_thread_fallback": not any(l.startswith("queue enqueue_failed_fallback_thread") for l in web_lines),
-        "source_not_ready": (res.get("source_final") or {}).get("status") not in ("ready", "index_ready"),
-        "job_not_done": (res.get("job_final") or {}).get("status") != "done",
-        "job_still_queued": queue_length == "1",
+        "owner_status_read_200": res.get("owner_status_http") == 200,
+        "owner_job_read_200": res.get("owner_job_http") == 200,
+        "source_preterminal_throughout": src.get("status") in SOURCE_PRETERMINAL
+        and bool(trace) and all(t in SOURCE_PRETERMINAL for t in trace),
+        "job_preterminal": job.get("status") in JOB_PRETERMINAL and not job.get("error"),
+        "same_job_waiting_in_queue": bool(sid) and queue_length == "1" and list(queue_ids) == [sid],
     }
 
 
@@ -483,8 +498,11 @@ def main() -> None:
             host, port = redis_url.split("//")[1].split("/")[0].split(":")
             qlen = sh([shutil.which("redis-cli"), "-h", host, "-p", port, "LLEN", "rq:queue:ingest"],
                       check=False).stdout.strip()
-            report["executor"] = {"queue_lines_in_web": qlines, "redis_ingest_queue_length": qlen}
-            sc = stalled_checks(res, qlines, qlen, sid)
+            qids = sh([shutil.which("redis-cli"), "-h", host, "-p", port, "LRANGE", "rq:queue:ingest",
+                       "0", "-1"], check=False).stdout.split()
+            report["executor"] = {"queue_lines_in_web": qlines, "redis_ingest_queue_length": qlen,
+                                  "redis_ingest_queue_is_this_job": qids == [sid]}
+            sc = stalled_checks(res, qlines, qlen, qids, sid)
             report["control_checks"] = sc
             report["control_expected_stall_observed"] = all(sc.values())
             verdict_fail.append("upload_not_completed")

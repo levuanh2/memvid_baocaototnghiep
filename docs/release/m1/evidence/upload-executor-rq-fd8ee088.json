@@ -18,6 +18,7 @@
     "owner_reads_document": true,
     "owner_status_read_200": true,
     "owner_upload_accepted": true,
+    "refusal_route_set_exact": true,
     "register_201": true,
     "rq_consumer_log_names_job": true,
     "rq_failed_registry_lacks_job": true,
@@ -29,13 +30,13 @@
   "containers_left": [],
   "executor": {
     "dispatcher_lines_in_web": [
-      "queue enqueue_rq queue=ingest job_id=7c2c2110-f111-414e-baca-d4009dadf3ab"
+      "queue enqueue_rq queue=ingest job_id=20bad3cc-7818-43b7-891d-1ce0e1220660"
     ],
     "redis_failed_has_job": false,
     "redis_finished_has_job": true,
     "redis_ingest_queue_length": "0",
     "rq_lines_in_web": [
-      "queue enqueue_rq queue=ingest job_id=7c2c2110-f111-414e-baca-d4009dadf3ab"
+      "queue enqueue_rq queue=ingest job_id=20bad3cc-7818-43b7-891d-1ce0e1220660"
     ],
     "rq_worker_log_names_job": true,
     "rq_worker_start_line": [
@@ -46,7 +47,7 @@
     "worker_log_names_job": false
   },
   "failures": [],
-  "finished_at": "2026-12-16T19:05:58+00:00",
+  "finished_at": "2026-12-16T19:34:08+00:00",
   "guided_checks": {
     "heartbeat_advanced": true,
     "no_guided_job_created": true,
@@ -58,18 +59,18 @@
     "first_sample": [
       [
         "mindmap-worker",
-        1797447949.839138
+        1797449639.351503
       ]
     ],
     "guided_jobs": "0",
     "last_sample": [
       [
         "mindmap-worker",
-        1797447955.854541
+        1797449645.369681
       ]
     ]
   },
-  "harness_sha256": "a22a7aa47acec83d8a29851d427dee860e151ea0cfc689b9ef67184c696a71f5",
+  "harness_sha256": "5ef763a162b7aed8b66585476e33325210fb7a276a059fb5c23727b7b989fc11",
   "http_calls": [
     {
       "as": "owner",
@@ -200,13 +201,13 @@
     {
       "as": "owner",
       "method": "GET",
-      "path": "/query-status/c3676c96-6996-4d7f-88af-62a2da3b0c83",
+      "path": "/query-status/25320ee0-341a-4083-b542-11dc20fb283e",
       "status": 200
     },
     {
       "as": "owner",
       "method": "GET",
-      "path": "/query-status/c3676c96-6996-4d7f-88af-62a2da3b0c83",
+      "path": "/query-status/25320ee0-341a-4083-b542-11dc20fb283e",
       "status": 200
     }
   ],
@@ -366,7 +367,7 @@
       ],
       "image_id": "sha256:0358601255d103d39a82134d743b09a9e5a230eb8d6fbc9eccab686329051364",
       "networks": [
-        "m1up501cb3da_app"
+        "m1up86f35f3d_app"
       ],
       "path": "sh",
       "published_ports": [],
@@ -379,7 +380,7 @@
       ],
       "image_id": "sha256:0358601255d103d39a82134d743b09a9e5a230eb8d6fbc9eccab686329051364",
       "networks": [
-        "m1up501cb3da_app"
+        "m1up86f35f3d_app"
       ],
       "path": "python",
       "published_ports": [],
@@ -392,14 +393,14 @@
       ],
       "image_id": "sha256:0358601255d103d39a82134d743b09a9e5a230eb8d6fbc9eccab686329051364",
       "networks": [
-        "m1up501cb3da_app"
+        "m1up86f35f3d_app"
       ],
       "path": "python",
       "published_ports": [],
       "running": true
     }
   },
-  "started_at": "2026-12-16T19:05:35+00:00",
+  "started_at": "2026-12-16T19:33:44+00:00",
   "upload": {
     "anon_upload": 401,
     "job_final": {
@@ -489,9 +490,9 @@
         "total_tokens": 0,
         "usage_source": "system"
       },
-      "video_stem": "m1-upload-m1up501cb3da_txt"
+      "video_stem": "m1-upload-m1up86f35f3d_txt"
     },
-    "source_id": "7c2c2110-f111-414e-baca-d4009dadf3ab",
+    "source_id": "20bad3cc-7818-43b7-891d-1ce0e1220660",
     "source_trace": [
       "processing",
       "ready"

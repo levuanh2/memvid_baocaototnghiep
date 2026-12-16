@@ -8,7 +8,8 @@ only. It is not release proof, not rollback proof and not staging. M1 stays BLOC
 production stays NO-GO.
 
 Answers Dot Business comments 7780640305, 7780671757 and 7782214775 (empty index), Personal
-Dot review 6378195737 (M1-PD-015, harness verdict) on #330, Personal Dot review
+Dot reviews 6378195737 (M1-PD-015, harness verdict) and 6378749603 (route set, stall
+states) on #330, Personal Dot review
 6377699548 (separate Guided readiness), and DOT HOCSINH comment 7781639368 (RQ preflight
 blocked for lack of a real Redis and redis-py 5.x on that runner).
 
@@ -78,19 +79,26 @@ Two roles from the same candidate image, matching `docker-compose.prod.yml` at `
 
 The HTTP client ran in a third container from the candidate image. Harness:
 `BE/scripts/m1_upload_executor_rehearsal.py`, sha256
-`a22a7aa47acec83d8a29851d427dee860e151ea0cfc689b9ef67184c696a71f5`. Runs on 2026-12-16 (UTC):
-RQ 19:05:35Z, web-thread 19:05:59Z, Redis-unreachable control 19:06:17Z, stalled-consumer
-control 19:06:33Z. The pass/fail logic is in pure functions (`upload_checks`,
+`5ef763a162b7aed8b66585476e33325210fb7a276a059fb5c23727b7b989fc11`. Runs on 2026-12-16 (UTC):
+RQ 19:33:44Z, web-thread 19:34:08Z, Redis-unreachable control 19:34:27Z, stalled-consumer
+control 19:34:43Z. The pass/fail logic is in pure functions (`upload_checks`,
 `control_checks`, `stalled_checks`) covered by `BE/tests/test_m1_upload_executor_contract.py`.
 
-## Verdict rules (after M1-PD-015)
+## Verdict rules (after M1-PD-015 and review 6378749603)
 
 An upload run passes only when both registered users got distinct tokens; every owner read
 (source status, job, document, list) returned HTTP 200, with the list well formed and holding
-the document; the other user got 403/404 on each per-document route and an HTTP 200,
-well-formed list without the document; and anonymous got 401 everywhere. An error or
+the document; the refusal record holds exactly the expected routes (source status, job,
+document, list), no more and no fewer; the other user got 403/404 on each per-document route
+and an HTTP 200, well-formed list without the document; and anonymous got 401 on every one of
+those routes. A list is well formed only when it is a list of objects that each carry a
+non-empty `document_id`. An error or
 malformed list can no longer count as isolation (unit-tested). The two controls are judged
-by their own explicit observations, recorded as `control_expected_refusal_observed` and
+by their own explicit observations. The stall control additionally needs HTTP 200 owner
+status and job reads, a source that stayed in a pre-terminal state (`uploading`, `queued` or
+`processing`) for the whole window, a job in `pending` or `queued` with no error, and the
+same job id as the only entry of the Redis ingest queue, so a terminal `error` cannot pass
+as a stall (unit-tested). Results are recorded as `control_expected_refusal_observed` and
 `control_expected_stall_observed`; the run's own verdict for a control is fail by design.
 
 ## Queue modes (explicit rehearsal choices)
@@ -158,10 +166,11 @@ control covers an unreachable Redis only.
 
 ## Control: Redis reachable, no consumer (`evidence/upload-executor-rq-stalled-fd8ee088.json`) — expected stall observed
 
-Same as the RQ run but with no RQ consumer. All seven control checks held: owner upload 201;
-web log `queue enqueue_rq queue=ingest job_id=<id>`; no thread dispatch or fallback; after
-30 s the source was still `processing`, the job `pending` at progress 0, and the job still
-waiting in the Redis `ingest` queue (length 1). So with the queue on and no consumer, an
+Same as the RQ run but with no RQ consumer. All nine control checks held: owner upload 201;
+web log `queue enqueue_rq queue=ingest job_id=<id>`; no thread dispatch or fallback; owner
+status and job reads HTTP 200; after 30 s the source had stayed `processing` throughout, the
+job was `pending` at progress 0 with no error, and the Redis `ingest` queue held exactly one
+entry, this job's id (ingest job id equals source id). So with the queue on and no consumer, an
 accepted upload waits; it is not run elsewhere, and the owner sees it stay `processing`.
 
 ## Index evidence: `ready` did not prove queryability

@@ -6,27 +6,30 @@
   "containers_left": [],
   "control_checks": {
     "enqueued_to_rq": true,
-    "job_not_done": true,
-    "job_still_queued": true,
+    "job_preterminal": true,
     "no_thread_dispatch": true,
     "no_thread_fallback": true,
+    "owner_job_read_200": true,
+    "owner_status_read_200": true,
     "owner_upload_accepted": true,
-    "source_not_ready": true
+    "same_job_waiting_in_queue": true,
+    "source_preterminal_throughout": true
   },
   "control_expected_stall_observed": true,
   "executor": {
     "queue_lines_in_web": [
       "queue reconcile_registry_aware live=0 active=0 interrupted=0 tai_lieu=0",
-      "queue enqueue_rq queue=ingest job_id=655a8f1b-95e8-4834-b20e-20181241485c"
+      "queue enqueue_rq queue=ingest job_id=80dbfe73-8888-4667-a5e4-b5324c5871de"
     ],
+    "redis_ingest_queue_is_this_job": true,
     "redis_ingest_queue_length": "1"
   },
   "failures": [
     "upload_not_completed",
     "stopped"
   ],
-  "finished_at": "2026-12-16T19:07:51+00:00",
-  "harness_sha256": "a22a7aa47acec83d8a29851d427dee860e151ea0cfc689b9ef67184c696a71f5",
+  "finished_at": "2026-12-16T19:36:01+00:00",
+  "harness_sha256": "5ef763a162b7aed8b66585476e33325210fb7a276a059fb5c23727b7b989fc11",
   "http_calls": [
     {
       "as": "owner",
@@ -558,7 +561,7 @@
       ],
       "image_id": "sha256:0358601255d103d39a82134d743b09a9e5a230eb8d6fbc9eccab686329051364",
       "networks": [
-        "m1up2eadec2d_app"
+        "m1up7593ccdf_app"
       ],
       "path": "sh",
       "published_ports": [],
@@ -571,14 +574,14 @@
       ],
       "image_id": "sha256:0358601255d103d39a82134d743b09a9e5a230eb8d6fbc9eccab686329051364",
       "networks": [
-        "m1up2eadec2d_app"
+        "m1up7593ccdf_app"
       ],
       "path": "python",
       "published_ports": [],
       "running": true
     }
   },
-  "started_at": "2026-12-16T19:06:33+00:00",
+  "started_at": "2026-12-16T19:34:43+00:00",
   "stopped": "RuntimeError: control: no consumer, upload not completed, as designed",
   "upload": {
     "anon_upload": 401,
@@ -636,9 +639,9 @@
       "status": "processing",
       "substatus": null,
       "usage": null,
-      "video_stem": "m1-upload-m1up2eadec2d_txt"
+      "video_stem": "m1-upload-m1up7593ccdf_txt"
     },
-    "source_id": "655a8f1b-95e8-4834-b20e-20181241485c",
+    "source_id": "80dbfe73-8888-4667-a5e4-b5324c5871de",
     "source_trace": [
       "processing"
     ],

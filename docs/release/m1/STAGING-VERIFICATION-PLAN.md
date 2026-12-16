@@ -134,7 +134,7 @@ the mechanism. It does not make any release eligible as a rollback target.
      the `ingest` queue drained. Two negative controls: with Redis unreachable the upload was
      refused with 503 and one fail-closed event, no web-thread fallback; with Redis reachable
      and no consumer the upload was accepted, enqueued and still waiting after 30 s.
-     The verdict requires HTTP 200 well-formed owner and other-user reads (M1-PD-015). The Guided worker's heartbeat was checked separately and advanced.
+     The verdict requires HTTP 200 well-formed owner and other-user reads over the exact route set, and the stall control requires pre-terminal states and the same job in the queue (M1-PD-015, review 6378749603). The Guided worker's heartbeat was checked separately and advanced.
      `ready` did not prove queryability: with fake embeddings the vector store skips its write,
      the index root stayed empty, the chunks have no vector id, and a same-owner query found
      nothing from the source.
