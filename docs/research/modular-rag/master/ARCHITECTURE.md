@@ -84,24 +84,23 @@ flowchart TD
         A["A: Legacy adapter"]
         B["B: Scoped BM25 + dense FAISS + fusion"]
         D["D: Scoped section/document hierarchy + linked passages"]
-        G["G: Insufficient evidence abstention"]
     end
     SH --> A
     RG --> A
     RG --> B
     RG --> D
-    RG --> G
     D -. "only a scoped hierarchy miss and budget remains" .-> B
     B --> RR["Reranker -> EvidenceSet, never expands it"]
     D --> RR
     RR --> EQ["Evidence quality: scope, provenance, freshness, sufficiency"]
-    EQ --> CB["ContextBuilder -> Grounded Generation"]
+    EQ -->|authorized and sufficient| CB["ContextBuilder -> Grounded Generation"]
+    EQ -->|authorized assessment completed: insufficient| G["G: Terminal abstention; no generation"]
     CB --> V["Independent checks -> Publication policy"]
     A --> V
     G --> V
 ```
 
-Trong #313, registry, classifier, fake budgets, verifier và legacy-only shadow là **offline đã thử fixture**, chưa nối vào serving; A dùng fixture callback. Trong thiết kế chuyển đổi, không chạy cả `SH` và `RG` cho một request. B/D/G không được tự chạy trong shadow để lấy counterfactual. So sánh C và multi-hop E chỉ là cải tiến có điều kiện của Round 5. Không có learned/LLM router lúc này.
+Trong #313, registry, classifier, fake budgets, verifier và legacy-only shadow là **offline đã thử fixture**, chưa nối vào serving; A dùng fixture callback. Trong thiết kế chuyển đổi, không chạy cả `SH` và `RG` cho một request. B/D không được tự chạy trong shadow để lấy counterfactual. G không nằm trong registry: chỉ là kết quả kết thúc khi đánh giá evidence được phép đã hoàn tất và kết luận thiếu bằng chứng. INVALID_SCOPE/403, lỗi truy hồi, timeout hay hủy giữ trạng thái riêng. So sánh C và multi-hop E chỉ là cải tiến có điều kiện của Round 5. Không có learned/LLM router lúc này.
 
 | Ranh giới | Đầu vào → đầu ra; quyền hạn |
 | --- | --- |

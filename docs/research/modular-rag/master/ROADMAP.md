@@ -53,7 +53,7 @@ Engineering **ACCEPTED** tại `9918580a12f42c095ad89358e33b65ac34862681`, [exac
 
 | Mục | Nội dung |
 | --- | --- |
-| Mục tiêu | Nâng tiếp #313: hiểu câu hỏi tiếng Việt, routing xác định, plans A/B/D/G thay thế module được, deadline/cancellation và verification có phân tầng. |
+| Mục tiêu | Nâng tiếp #313: hiểu câu hỏi tiếng Việt, routing xác định, pipelines A/B/D thay thế module được, G chỉ là kết quả kết thúc khi thiếu bằng chứng hợp lệ, deadline/cancellation và verification có phân tầng. |
 | Điều kiện vào | Spec đã đưa lên draft. Có thể tiếp tục offline trên #313 trước khi Round 3 kết thúc cho task đã duyệt. Chỉ rebase/sync theo quy trình có review; parity tích hợp phụ thuộc final Round 3 SHA và hợp đồng publication đã chốt. |
 | Việc và deliverables | R4.1 kiểu intent/structure và rewrite không mở scope; R4.2 hoàn thiện decision typed/complexity, lý do, evidence requirements, deadline và fallback; R4.3 registry nhỏ tái sử dụng LangGraph và cùng `AuthorizedScope`/`EvidenceSet`; R4.4 fake-provider tests cho timer, token/retrieval/provider/retry budget và cancel; R4.5 shadow chạy A một lần, phân biệt would/actual/fallback metadata; R4.6 kiểm scope/provenance/sufficiency/citation/claim/contradiction theo lớp, không tự gọi semantic provider. |
 | Rủi ro | Scope suy từ gold evidence, luật từ khóa quá rộng, context/evidence hai nguồn sự thật, shadow vô tình chạy candidate, timeout giả preemption, “fixture correctness” được diễn giải thành RAG quality. |
