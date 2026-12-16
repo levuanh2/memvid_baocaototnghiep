@@ -114,6 +114,15 @@ the mechanism. It does not make any release eligible as a rollback target.
      budget reaches a terminal ready status, and, if an over-budget fake-provider case is run,
      that it stops with the quota error and no incomplete index. It says nothing about
      production's queue mode, the production incident or past uploads.
+   - **Local preflight by Dot Business (comment 7780611232, not staging).** On `fd8ee088`, in a
+     network-isolated runner, Dot Business called the unchanged `_trigger_background_ingest`
+     with the real dispatcher, a disposable SQLite job store, an invented owner and a
+     fixture-only ingest callable. Two dispatch controls passed: with the queue off the callable
+     ran on a daemon thread, no RQ lookup was made, and the owner's terminal test job persisted;
+     with the queue on, one submission went to a recording RQ stub with the same job id, the job
+     stayed pending, and nothing ran locally. That preflight had no authenticated HTTP upload,
+     no real consumer, no owner status route and no app or production topology, so it does not
+     complete this step.
    - Until the isolated rehearsal can run, this check stays PENDING. No production inspection,
      upload retry for the owner, flag change, image publication or release approval.
 
