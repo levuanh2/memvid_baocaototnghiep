@@ -13,6 +13,8 @@ from app.graphs.sqlite_checkpointer import sqlite_saver_from_path
 from app.domains.vectorstore import dong_bo as _db_index
 from app.domains.vectorstore.persistence import PublishFailed as _PublishFailed
 from app.graphs.state import IngestState
+from app.domains.usage import UsageReservationContext
+from app.domains.usage.accounting import INGEST_QUOTA_ERROR, require_ingest_reservation
 from shared.source_id import canonical_source_stem
 
 # Ingest chạy trong daemon thread (`QUEUE_ENABLED=false`), nên hai lượt upload cùng lúc
@@ -128,10 +130,10 @@ def build_ingest_graph(
                 # Structured: cắt theo heading; Enriched: contextual + hypo-QA (gate trong enrich)
                 from app.domains.ingest.chunking import chunk_markdown_spans
                 from app.domains.ingest import enrich
-                from app.domains.usage import UsageReservationContext
                 doc_text, pieces = chunk_markdown_spans(markdown)
                 doc_context = doc_text[:2000]
                 usage_context = UsageReservationContext.from_dict(state.get("usage_context"))
+                require_ingest_reservation(usage_context)
                 chunks = []
                 for piece_index, p in enumerate(pieces):
                     txt = enrich.contextualize(
@@ -139,11 +141,15 @@ def build_ingest_graph(
                         usage_context=usage_context,
                         usage_attempt_id=f"upload:contextualize:{piece_index}",
                     )
+                    if s.contextual_embeddings:
+                        require_ingest_reservation(usage_context)
                     qa = enrich.hypothetical_qa(
                         p["text"],
                         usage_context=usage_context,
                         usage_attempt_id=f"upload:hypothetical-qa:{piece_index}",
                     )
+                    if s.hypo_qa:
+                        require_ingest_reservation(usage_context)
                     if qa:
                         txt = txt + "\n\n" + qa
                     if txt.strip():
@@ -342,12 +348,12 @@ def build_ingest_graph(
             # Remote embedding usage must be captured at the provider boundary.
             # Compute before taking the shared index lock so network latency never
             # blocks unrelated index writers. Local encoders remain unmetered.
-            if embeddings is None and state.get("usage_context"):
+            usage_context = UsageReservationContext.from_dict(state.get("usage_context"))
+            require_ingest_reservation(usage_context)
+            if embeddings is None and usage_context is not None:
                 from app.clients.llm_factory import FptEmbeddings, get_embeddings
-                from app.domains.usage import UsageReservationContext
-                usage_context = UsageReservationContext.from_dict(state.get("usage_context"))
                 embedding_client = get_embeddings()
-                if usage_context is not None and isinstance(embedding_client, FptEmbeddings):
+                if isinstance(embedding_client, FptEmbeddings):
                     import numpy as _np
                     embeddings = _np.asarray(
                         embedding_client.embed_documents_metered(
@@ -511,6 +517,9 @@ def build_ingest_graph(
         err = (str(raw).strip() if raw is not None else "") or "unknown error"
         _set_job(state["job_id"], status="error", progress=0, current_node="ErrorHandler", error_text=err)
         log_node_event(state["job_id"], "ErrorHandler", "error", 0.0, {"error": err})
+        # BuildMemoryTree already recorded the quota error and retained chunk_query.
+        if state.get("current_node") == "BuildMemoryTree" and err == INGEST_QUOTA_ERROR:
+            return {**state, "current_node": "ErrorHandler"}
         try:
             update_source_status(state["source_id"], status="error", progress=0.0, error=err)
         except Exception:
