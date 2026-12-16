@@ -36,7 +36,25 @@ def _decide(report, name, obs):
                      obs["read"], m["a"], m["b"])
 
 
+HARNESS_FILES = ("tests/_m1_common_cutoff.py", "tests/test_m1_common_cutoff_restore.py")
+
+
+def harness_binding_failures(binding) -> list:
+    """Both canonical harness files, no others, each with its current full SHA-256."""
+    if not isinstance(binding, dict):
+        return ["binding_missing"]
+    fails = [f"binding_missing:{rel}" for rel in HARNESS_FILES if rel not in binding]
+    fails += [f"binding_extra:{rel}" for rel in sorted(set(binding) - set(HARNESS_FILES))]
+    for rel in HARNESS_FILES:
+        digest = binding.get(rel)
+        if rel in binding and (not cc.is_sha256(digest) or cc.sha256_file(BE_ROOT / rel) != digest):
+            fails.append(f"binding_stale:{rel}")
+    return fails
+
+
 def test_record_is_bound_to_the_current_harness(report):
+    assert harness_binding_failures(report["harness_sha256"]) == []
+    assert set(report["harness_sha256"]) == set(HARNESS_FILES)
     for rel, digest in report["harness_sha256"].items():
         assert cc.sha256_file(BE_ROOT / rel) == digest, f"{rel} changed: record a new run"
     assert report["synthetic"] is True
@@ -241,3 +259,26 @@ def test_real_hash_positive_and_mismatch_controls_are_kept(report):
     assert cc.is_sha256(changed["archive_sha256_now"][s])
     assert changed["receipts"][s]["archive_sha256"] != changed["archive_sha256_now"][s]
     assert _decide(report, "neg_archive_changed", changed)["failures"] == [f"archive_changed:{s}"]
+
+
+@pytest.mark.parametrize("rel", HARNESS_FILES)
+def test_a_record_that_omits_a_harness_file_is_not_bound(report, rel):
+    binding = dict(report["harness_sha256"])
+    binding.pop(rel)
+    assert harness_binding_failures(binding) == [f"binding_missing:{rel}"]
+
+
+@pytest.mark.parametrize("label,binding", [
+    ("empty", {}), ("not_a_dict", None),
+    ("extra", "extra"), ("stale", "stale"), ("blank", "blank")])
+def test_a_harness_binding_must_be_exact(report, label, binding):
+    b = dict(report["harness_sha256"])
+    if binding == "extra":
+        b["tests/other.py"] = "0" * 64
+    elif binding == "stale":
+        b[HARNESS_FILES[0]] = "0" * 64
+    elif binding == "blank":
+        b[HARNESS_FILES[1]] = ""
+    else:
+        b = binding
+    assert harness_binding_failures(b), label

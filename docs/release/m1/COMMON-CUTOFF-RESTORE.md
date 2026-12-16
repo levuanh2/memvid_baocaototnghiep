@@ -72,7 +72,7 @@ databases, neither of them the source.
 
 ## Contract
 
-`BE/tests/test_m1_common_cutoff_contract.py` (164 offline cases) re-decides every recorded
+`BE/tests/test_m1_common_cutoff_contract.py` (171 offline cases) re-decides every recorded
 scenario from its raw observations, checks the ledger, the three distinct cutoffs and the
 fresh targets, and checks that any single change to the admitted re-entry refuses it: a
 missing, relabelled or other-cutoff receipt, a moved store, a changed archive, a restored
@@ -81,8 +81,9 @@ anonymously. For every store, an absent, null, blank, short, long, non-hex, uppe
 numeric archive identity on both sides, or on the observed side only, refuses before restore;
 the same holds for fingerprints and the cutoff id; a restored target without a real
 fingerprint is not at the cutoff. The real-hash admitted case and the real-hash mismatch
-control are kept. The record is bound to the harness files by SHA-256, so a harness change needs a
-new recorded run (`M1_COMMON_CUTOFF_REPORT=<path>` on the live test, as a non-root user).
+control are kept. The record is bound by SHA-256 to exactly the two harness files (`tests/_m1_common_cutoff.py`
+and `tests/test_m1_common_cutoff_restore.py`, both required, no others), so a harness change
+needs a new recorded run (`M1_COMMON_CUTOFF_REPORT=<path>` on the live test, as a non-root user).
 
 ## Kept separate: code-only rollback and the missing rollback image and config
 
