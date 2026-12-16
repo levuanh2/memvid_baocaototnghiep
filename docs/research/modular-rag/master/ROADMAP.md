@@ -7,7 +7,7 @@ Deadline **19/12/2026 23:59 ICT**. Đây là lịch thực thi và kiểm chứn
 | Mốc | Kết quả cần giao | Điều không được ghi DONE |
 |---|---|---|
 | M1 | Exact authenticated-only candidate, cả hai role & closed ingress trước admission, restore/rollback evidence, verified scope/exclusions | Fixture recovery, liveness, hoặc image digest đơn lẻ không phải production rollback |
-| M2 | Adaptive runtime trong môi trường cô lập dùng fake providers, adapter + tests, independent review; parity legacy riêng | Prototype offline hoặc polling-only test không phải serving/benchmark |
+| M2 | Adaptive runtime trong môi trường cô lập dùng fake providers, adapter + tests, independent review; parity legacy riêng | Prototype offline hoặc legacy polling/SSE kết quả cuối không phải adaptive serving/benchmark |
 | M3 | Typed citation contract + hiển thị math an toàn với browser evidence, kiểm tra locator/claim scope tách rõ | Không bật renderer chưa review; bảy strict xfails giữ đến khi có bằng chứng |
 | M4 | Annotation readiness do người thật, validated manifest và reproducible evaluation setup | Không ghi human-validated hoặc benchmark DONE nếu chưa thực hiện đúng protocol |
 | M5 | Final engineering acceptance đúng SHA và release decision packet cho owner | Không deploy/main; phiếu duyệt đúng candidate và gates vẫn bắt buộc |
