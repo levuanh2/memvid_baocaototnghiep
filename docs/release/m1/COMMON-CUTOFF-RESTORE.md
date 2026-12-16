@@ -46,7 +46,10 @@ Decided from raw observations by `tests/_m1_common_cutoff.py`, in two phases:
 1. **Receipts, before anything is restored.** Every required store has a receipt for that
    store; every receipt names this cutoff; the store did not move between the cutoff and the
    end of its capture; each archive still has its recorded SHA-256. Any failure refuses
-   admission, and nothing is restored.
+   admission, and nothing is restored. Every identity (the cutoff id, each fingerprint, each
+   recorded and each observed archive SHA-256) must be present and well formed on both sides
+   before it is compared: an absent, null, blank or malformed value refuses, even when both
+   sides hold the same non-value (Personal Dot 6367338569).
 2. **Restored targets.** Each fresh target's fingerprint equals the cutoff's, the
    authenticated reads show A and not B on all three routes, and the anonymous read is 401.
 
@@ -69,12 +72,16 @@ databases, neither of them the source.
 
 ## Contract
 
-`BE/tests/test_m1_common_cutoff_contract.py` (38 offline cases) re-decides every recorded
+`BE/tests/test_m1_common_cutoff_contract.py` (164 offline cases) re-decides every recorded
 scenario from its raw observations, checks the ledger, the three distinct cutoffs and the
 fresh targets, and checks that any single change to the admitted re-entry refuses it: a
 missing, relabelled or other-cutoff receipt, a moved store, a changed archive, a restored
 store off the cutoff or not restored, and each read losing A, showing B, failing or answering
-anonymously. The record is bound to the harness files by SHA-256, so a harness change needs a
+anonymously. For every store, an absent, null, blank, short, long, non-hex, uppercase, prefixed or
+numeric archive identity on both sides, or on the observed side only, refuses before restore;
+the same holds for fingerprints and the cutoff id; a restored target without a real
+fingerprint is not at the cutoff. The real-hash admitted case and the real-hash mismatch
+control are kept. The record is bound to the harness files by SHA-256, so a harness change needs a
 new recorded run (`M1_COMMON_CUTOFF_REPORT=<path>` on the live test, as a non-root user).
 
 ## Kept separate: code-only rollback and the missing rollback image and config

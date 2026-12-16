@@ -110,20 +110,53 @@ def restore_dir(archive: Path, target: Path) -> None:
 
 # --- the gate ----------------------------------------------------------------------------
 
+def is_sha256(value: object) -> bool:
+    """A full SHA-256 identity: 64 lowercase hex digits. Absent, None, blank or anything else
+    is no identity, even when both sides of a comparison are the same non-identity."""
+    return (isinstance(value, str) and len(value) == 64
+            and all(c in "0123456789abcdef" for c in value))
+
+
+def _cutoff_id(cutoff: Mapping) -> Optional[str]:
+    cid = cutoff.get("cutoff_id") if isinstance(cutoff, Mapping) else None
+    return cid if isinstance(cid, str) and cid.strip() else None
+
+
+def _cutoff_fingerprint(cutoff: Mapping, store: str) -> Optional[str]:
+    fps = cutoff.get("fingerprints") if isinstance(cutoff, Mapping) else None
+    fp = fps.get(store) if isinstance(fps, Mapping) else None
+    return fp if is_sha256(fp) else None
+
+
 def receipt_failures(cutoff: Mapping, receipts: Mapping[str, Mapping],
                      archive_sha256_now: Mapping[str, Optional[str]]) -> List[str]:
+    """Every identity is validated on both sides before it is compared (Personal Dot
+    6367338569): a missing, null, blank or malformed value fails closed, never matches."""
+    cid = _cutoff_id(cutoff)
+    if cid is None:
+        return ["cutoff_identity_invalid"]
+    receipts = receipts if isinstance(receipts, Mapping) else {}
+    now = archive_sha256_now if isinstance(archive_sha256_now, Mapping) else {}
     fails = []
     for store in REQUIRED_STORES:
         r = receipts.get(store)
         if not isinstance(r, Mapping) or r.get("store") != store:
             fails.append(f"receipt_missing:{store}")
             continue
-        if r.get("cutoff_id") != cutoff["cutoff_id"]:
+        if r.get("cutoff_id") != cid:
             fails.append(f"cutoff_mismatch:{store}")
             continue
-        if r.get("fingerprint_after_capture") != cutoff["fingerprints"][store]:
+        cut_fp, got_fp = _cutoff_fingerprint(cutoff, store), r.get("fingerprint_after_capture")
+        if cut_fp is None or not is_sha256(got_fp):
+            fails.append(f"fingerprint_identity_invalid:{store}")
+        elif got_fp != cut_fp:
             fails.append(f"capture_moved:{store}")
-        if archive_sha256_now.get(store) != r.get("archive_sha256"):
+        recorded, observed = r.get("archive_sha256"), now.get(store)
+        if not is_sha256(recorded):
+            fails.append(f"archive_identity_invalid:{store}")
+        elif not is_sha256(observed):
+            fails.append(f"archive_observation_invalid:{store}")
+        elif observed != recorded:
             fails.append(f"archive_changed:{store}")
     return fails
 
@@ -168,7 +201,8 @@ def decide(cutoff: Mapping, receipts: Mapping[str, Mapping],
         return {"admitted": False, "phase": "restore", "failures": ["not_restored"],
                 "restore_allowed": True}
     for store in REQUIRED_STORES:
-        if restored.get(store) != cutoff["fingerprints"][store]:
+        got = restored.get(store) if isinstance(restored, Mapping) else None
+        if not is_sha256(got) or got != _cutoff_fingerprint(cutoff, store):
             fails.append(f"restored_not_at_cutoff:{store}")
     fails += read_failures(read, a, b)
     return {"admitted": not fails, "phase": "restored", "failures": sorted(fails),

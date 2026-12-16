@@ -146,3 +146,98 @@ def test_job_and_conversation_reads_must_show_a_and_not_b(report, key, value):
         obs["read"][f"conv_{marker}"]["n"] = value
     got = _decide(report, "common_cutoff_admitted", obs)
     assert got["admitted"] is False and len(got["failures"]) == 1, got
+
+
+# --- identities are validated on both sides before comparison (Personal Dot 6367338569) ---
+
+_ABSENT = object()
+NON_IDENTITIES = [("absent", _ABSENT), ("null", None), ("blank", ""), ("spaces", " " * 64),
+                  ("short", "a" * 63), ("long", "a" * 65), ("non_hex", "g" * 64),
+                  ("upper", "A" * 64), ("prefixed", "sha256:" + "a" * 57), ("number", 0)]
+
+
+def _set(d, key, value):
+    if value is _ABSENT:
+        d.pop(key, None)
+    else:
+        d[key] = value
+
+
+def test_recorded_archive_and_fingerprint_identities_are_real_sha256(report):
+    ok = report["scenarios"]["common_cutoff_admitted"]
+    for store in cc.REQUIRED_STORES:
+        assert cc.is_sha256(ok["receipts"][store]["archive_sha256"]), store
+        assert cc.is_sha256(ok["archive_sha256_now"][store]), store
+        assert cc.is_sha256(ok["receipts"][store]["fingerprint_after_capture"]), store
+        assert cc.is_sha256(report["cutoffs"]["round1"]["fingerprints"][store]), store
+
+
+@pytest.mark.parametrize("store", cc.REQUIRED_STORES)
+@pytest.mark.parametrize("label,value", NON_IDENTITIES, ids=[n[0] for n in NON_IDENTITIES])
+def test_matching_non_identities_on_both_archive_sides_refuse_before_restore(report, store,
+                                                                            label, value):
+    obs = copy.deepcopy(report["scenarios"]["common_cutoff_admitted"])
+    _set(obs["receipts"][store], "archive_sha256", value)
+    _set(obs["archive_sha256_now"], store, value)
+    got = _decide(report, "common_cutoff_admitted", obs)
+    assert got == {"admitted": False, "phase": "receipts", "restore_allowed": False,
+                   "failures": [f"archive_identity_invalid:{store}"]}, (label, got)
+
+
+@pytest.mark.parametrize("store", cc.REQUIRED_STORES)
+@pytest.mark.parametrize("label,value", NON_IDENTITIES, ids=[n[0] for n in NON_IDENTITIES])
+def test_a_non_identity_observation_against_a_real_receipt_refuses(report, store, label, value):
+    obs = copy.deepcopy(report["scenarios"]["common_cutoff_admitted"])
+    _set(obs["archive_sha256_now"], store, value)
+    got = _decide(report, "common_cutoff_admitted", obs)
+    assert got["admitted"] is False and got["restore_allowed"] is False, label
+    assert got["failures"] == [f"archive_observation_invalid:{store}"], (label, got)
+
+
+@pytest.mark.parametrize("store", cc.REQUIRED_STORES)
+@pytest.mark.parametrize("label,value", NON_IDENTITIES, ids=[n[0] for n in NON_IDENTITIES])
+def test_matching_non_identity_fingerprints_refuse_before_restore(report, store, label, value):
+    obs = copy.deepcopy(report["scenarios"]["common_cutoff_admitted"])
+    cutoff = copy.deepcopy(report["cutoffs"]["round1"])
+    _set(obs["receipts"][store], "fingerprint_after_capture", value)
+    _set(cutoff["fingerprints"], store, value)
+    m = report["markers"]
+    got = cc.decide(cutoff, obs["receipts"], obs["archive_sha256_now"], obs["restored"],
+                    obs["read"], m["a"], m["b"])
+    assert got["admitted"] is False and got["restore_allowed"] is False, label
+    assert got["failures"] == [f"fingerprint_identity_invalid:{store}"], (label, got)
+
+
+@pytest.mark.parametrize("label,value", [("absent", _ABSENT), ("null", None), ("blank", ""),
+                                         ("spaces", "  ")], ids=lambda v: str(v)[:8])
+def test_cutoff_without_an_identity_admits_nothing(report, label, value):
+    obs = copy.deepcopy(report["scenarios"]["common_cutoff_admitted"])
+    cutoff = copy.deepcopy(report["cutoffs"]["round1"])
+    _set(cutoff, "cutoff_id", value)
+    for store in cc.REQUIRED_STORES:
+        _set(obs["receipts"][store], "cutoff_id", value)
+    m = report["markers"]
+    got = cc.decide(cutoff, obs["receipts"], obs["archive_sha256_now"], obs["restored"],
+                    obs["read"], m["a"], m["b"])
+    assert got["failures"] == ["cutoff_identity_invalid"] and not got["admitted"], (label, got)
+
+
+@pytest.mark.parametrize("store", cc.REQUIRED_STORES)
+@pytest.mark.parametrize("label,value", NON_IDENTITIES, ids=[n[0] for n in NON_IDENTITIES])
+def test_a_restored_target_without_a_real_fingerprint_is_not_at_the_cutoff(report, store,
+                                                                         label, value):
+    obs = copy.deepcopy(report["scenarios"]["common_cutoff_admitted"])
+    _set(obs["restored"], store, value)
+    got = _decide(report, "common_cutoff_admitted", obs)
+    assert got["failures"] == [f"restored_not_at_cutoff:{store}"] and not got["admitted"], label
+
+
+def test_real_hash_positive_and_mismatch_controls_are_kept(report):
+    ok = report["scenarios"]["common_cutoff_admitted"]
+    assert _decide(report, "common_cutoff_admitted", ok)["admitted"] is True
+    changed = report["scenarios"]["neg_archive_changed"]
+    s = "object_standin"
+    assert cc.is_sha256(changed["receipts"][s]["archive_sha256"])
+    assert cc.is_sha256(changed["archive_sha256_now"][s])
+    assert changed["receipts"][s]["archive_sha256"] != changed["archive_sha256_now"][s]
+    assert _decide(report, "neg_archive_changed", changed)["failures"] == [f"archive_changed:{s}"]

@@ -1,41 +1,41 @@
 {
   "cutoffs": {
     "round0": {
-      "cutoff_id": "5e3ff690-ef14-49cf-907c-4ca8b14c6afa",
+      "cutoff_id": "0db7aa5e-819d-4e6a-8036-e1cb4037a437",
       "fingerprints": {
         "data_dir": "6be478580973353b54732091aaf12f6f817f5bac82676375c422942016b68a65",
         "object_standin": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "postgres": "d9a11f33964cebc39fb440d22f579853a9aa5a641a32301908e663f2c533da72"
+        "postgres": "9553c1e99c163a5e747375260d147a35eb8986705c44104de8b55e6c0854d0f8"
       },
       "quiescence": "harness is the only writer; none runs until the last capture"
     },
     "round1": {
-      "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+      "cutoff_id": "331a66a0-a9ed-437c-b552-44fb1ef508e2",
       "fingerprints": {
-        "data_dir": "cf4b3dbca61c20a135f0fd89acd708a4a91a1cabcae33ceeaba3927d73cd632c",
+        "data_dir": "c62d7b403e2c25eb8c751dc7e5eb35bb7f4eb276480de3b3f07aa6986171caa8",
         "object_standin": "26400843c72552e37511b0c69a5d3f2051d525e1712fdd8f4406692ec8ed6094",
-        "postgres": "5d3ecca472cd91aaa162ba2a3b96c546d551d5c89d90b49f35168761d4637015"
+        "postgres": "45d42dd5a53886c3e9a81636d132e140a6ca4af9a93a066dad7c47b4fbbaf6c7"
       },
       "quiescence": "harness is the only writer; none runs until the last capture"
     },
     "round2": {
-      "cutoff_id": "fdba0927-f5d9-4c15-bd52-9da27d18c9d7",
+      "cutoff_id": "ee2575b1-a62e-402f-89f4-12b7152e3294",
       "fingerprints": {
-        "data_dir": "c3f84a60bb55518325a42b8d39c390224a7f87a87a28f9f8f331035bf115ce11",
+        "data_dir": "afce591040ae006e321bd2aa6501cf59fd70884220f0ede7f59b261f9959e618",
         "object_standin": "38e24c3c46e0176b73827d78c634f37223fc564769d5e4a9173c962dc5f2b0ca",
-        "postgres": "c6e3dd65c1fab2fef240f6cd66dddd7c8af7aab832b74353717472b3b7760712"
+        "postgres": "b8d721e17d07bfee898c77f9d862b1e23aff41701eb641bda8cfbdf51b183c8d"
       },
       "quiescence": "harness is the only writer; none runs until the last capture"
     }
   },
   "events": [
     {
-      "cutoff_id": "5e3ff690-ef14-49cf-907c-4ca8b14c6afa",
+      "cutoff_id": "0db7aa5e-819d-4e6a-8036-e1cb4037a437",
       "event": "cutoff"
     },
     {
-      "archive_sha256": "d1801014a853998d431a615adbcc1b8f4a5617ae67afc7d68ca86cd79b387c29",
-      "cutoff_id": "5e3ff690-ef14-49cf-907c-4ca8b14c6afa",
+      "archive_sha256": "4a8f79539f4db2178512ce8d7983fb4f79fa347e3650a9bf742f573a2304897b",
+      "cutoff_id": "0db7aa5e-819d-4e6a-8036-e1cb4037a437",
       "event": "capture",
       "label": "round0",
       "store": "data_dir"
@@ -46,26 +46,26 @@
       "marker": "00000000-0000-4000-8000-0000000000a1"
     },
     {
-      "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+      "cutoff_id": "331a66a0-a9ed-437c-b552-44fb1ef508e2",
       "event": "cutoff"
     },
     {
-      "archive_sha256": "0a43981428948460bfd50bfbf33e5ca4b1de5800ce8a0b26f2aaa7ef88a6327b",
-      "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+      "archive_sha256": "2ab8623c54a874fd20b7b5d0546f04dbaf6e58f6544fd57cf440bd6565af203f",
+      "cutoff_id": "331a66a0-a9ed-437c-b552-44fb1ef508e2",
       "event": "capture",
       "label": "round1",
       "store": "postgres"
     },
     {
-      "archive_sha256": "4266d43c7430a651f5d331867609c47e2b7831670904913887c468257c4749b9",
-      "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+      "archive_sha256": "f122198e6962db94a767fff381471a40503177d188f4726369c79c69ea864333",
+      "cutoff_id": "331a66a0-a9ed-437c-b552-44fb1ef508e2",
       "event": "capture",
       "label": "round1",
       "store": "data_dir"
     },
     {
-      "archive_sha256": "911e2e2fd01f6c7927af258d407d04fdc7951b9bf52b4cc08c396c5dab3104ba",
-      "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+      "archive_sha256": "6b50f6c0ca4314450e85fe7151158849ba56a8e1571518055e142f58fa9b49ae",
+      "cutoff_id": "331a66a0-a9ed-437c-b552-44fb1ef508e2",
       "event": "capture",
       "label": "round1",
       "store": "object_standin"
@@ -76,19 +76,19 @@
       "marker": "00000000-0000-4000-8000-0000000000b2"
     },
     {
-      "cutoff_id": "fdba0927-f5d9-4c15-bd52-9da27d18c9d7",
+      "cutoff_id": "ee2575b1-a62e-402f-89f4-12b7152e3294",
       "event": "cutoff"
     },
     {
-      "archive_sha256": "d1f59a376cf876b21029606dfba6fc16de89c396ce3685d6bd8e667902c083af",
-      "cutoff_id": "fdba0927-f5d9-4c15-bd52-9da27d18c9d7",
+      "archive_sha256": "46862ba71789aae06b63d62939b0f3e49f2256b57bdb23cde03d909c8d7865f9",
+      "cutoff_id": "ee2575b1-a62e-402f-89f4-12b7152e3294",
       "event": "capture",
       "label": "round2",
       "store": "data_dir"
     },
     {
-      "archive_sha256": "fd4b339748bc8f2196c34d2226ae5d4f3000b19f91c37e3d13289115741085df",
-      "cutoff_id": "fdba0927-f5d9-4c15-bd52-9da27d18c9d7",
+      "archive_sha256": "c7afdfb9f89a41d1640845b040551db48964e4fcfe0b40da3d88fedbbad95485",
+      "cutoff_id": "ee2575b1-a62e-402f-89f4-12b7152e3294",
       "event": "capture",
       "label": "round2",
       "store": "object_standin"
@@ -99,26 +99,26 @@
       "marker": "00000000-0000-4000-8000-0000000000c3"
     },
     {
-      "archive_sha256": "6456fcb19fdb3fa16731aafe20fc7dfb05e7ae70734c3f7e0566a42cb3697327",
-      "cutoff_id": "fdba0927-f5d9-4c15-bd52-9da27d18c9d7",
+      "archive_sha256": "1d391a7f49fb777ae05646f83b77fffa23da2e114d2b4151ab7ba2d9cefcdd5d",
+      "cutoff_id": "ee2575b1-a62e-402f-89f4-12b7152e3294",
       "event": "capture",
       "label": "round2",
       "store": "postgres"
     }
   ],
   "harness_sha256": {
-    "tests/_m1_common_cutoff.py": "42dcd9a7d965171cde8eff4546de9526fa89ecb0a71eaa1c4c061bee8aaa10d1",
+    "tests/_m1_common_cutoff.py": "de475bc14404f0da9e297639b78c6aef2d8f20d96b239fed7803a074f6e474a1",
     "tests/test_m1_common_cutoff_restore.py": "a0d78ff767fdf176fac8e138019ef686e8a14403a7cfaecc7c3eebbb2aec13a1"
   },
   "kind": "m1-common-cutoff-restore",
   "ledger": [
     {
       "archives": {
-        "data_dir": "4266d43c7430a651f5d331867609c47e2b7831670904913887c468257c4749b9",
-        "object_standin": "911e2e2fd01f6c7927af258d407d04fdc7951b9bf52b4cc08c396c5dab3104ba",
-        "postgres": "0a43981428948460bfd50bfbf33e5ca4b1de5800ce8a0b26f2aaa7ef88a6327b"
+        "data_dir": "f122198e6962db94a767fff381471a40503177d188f4726369c79c69ea864333",
+        "object_standin": "6b50f6c0ca4314450e85fe7151158849ba56a8e1571518055e142f58fa9b49ae",
+        "postgres": "2ab8623c54a874fd20b7b5d0546f04dbaf6e58f6544fd57cf440bd6565af203f"
       },
-      "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+      "cutoff_id": "331a66a0-a9ed-437c-b552-44fb1ef508e2",
       "db": "m1cut_t0_test",
       "oid": "17058",
       "scenario": "common_cutoff_admitted"
@@ -134,11 +134,11 @@
   "scenarios": {
     "common_cutoff_admitted": {
       "archive_sha256_now": {
-        "data_dir": "4266d43c7430a651f5d331867609c47e2b7831670904913887c468257c4749b9",
-        "object_standin": "911e2e2fd01f6c7927af258d407d04fdc7951b9bf52b4cc08c396c5dab3104ba",
-        "postgres": "0a43981428948460bfd50bfbf33e5ca4b1de5800ce8a0b26f2aaa7ef88a6327b"
+        "data_dir": "f122198e6962db94a767fff381471a40503177d188f4726369c79c69ea864333",
+        "object_standin": "6b50f6c0ca4314450e85fe7151158849ba56a8e1571518055e142f58fa9b49ae",
+        "postgres": "2ab8623c54a874fd20b7b5d0546f04dbaf6e58f6544fd57cf440bd6565af203f"
       },
-      "cutoff": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+      "cutoff": "331a66a0-a9ed-437c-b552-44fb1ef508e2",
       "read": {
         "conv_00000000-0000-4000-8000-0000000000a1": {
           "n": 1,
@@ -160,28 +160,28 @@
       },
       "receipts": {
         "data_dir": {
-          "archive_sha256": "4266d43c7430a651f5d331867609c47e2b7831670904913887c468257c4749b9",
-          "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
-          "fingerprint_after_capture": "cf4b3dbca61c20a135f0fd89acd708a4a91a1cabcae33ceeaba3927d73cd632c",
+          "archive_sha256": "f122198e6962db94a767fff381471a40503177d188f4726369c79c69ea864333",
+          "cutoff_id": "331a66a0-a9ed-437c-b552-44fb1ef508e2",
+          "fingerprint_after_capture": "c62d7b403e2c25eb8c751dc7e5eb35bb7f4eb276480de3b3f07aa6986171caa8",
           "store": "data_dir"
         },
         "object_standin": {
-          "archive_sha256": "911e2e2fd01f6c7927af258d407d04fdc7951b9bf52b4cc08c396c5dab3104ba",
-          "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+          "archive_sha256": "6b50f6c0ca4314450e85fe7151158849ba56a8e1571518055e142f58fa9b49ae",
+          "cutoff_id": "331a66a0-a9ed-437c-b552-44fb1ef508e2",
           "fingerprint_after_capture": "26400843c72552e37511b0c69a5d3f2051d525e1712fdd8f4406692ec8ed6094",
           "store": "object_standin"
         },
         "postgres": {
-          "archive_sha256": "0a43981428948460bfd50bfbf33e5ca4b1de5800ce8a0b26f2aaa7ef88a6327b",
-          "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
-          "fingerprint_after_capture": "5d3ecca472cd91aaa162ba2a3b96c546d551d5c89d90b49f35168761d4637015",
+          "archive_sha256": "2ab8623c54a874fd20b7b5d0546f04dbaf6e58f6544fd57cf440bd6565af203f",
+          "cutoff_id": "331a66a0-a9ed-437c-b552-44fb1ef508e2",
+          "fingerprint_after_capture": "45d42dd5a53886c3e9a81636d132e140a6ca4af9a93a066dad7c47b4fbbaf6c7",
           "store": "postgres"
         }
       },
       "restored": {
-        "data_dir": "cf4b3dbca61c20a135f0fd89acd708a4a91a1cabcae33ceeaba3927d73cd632c",
+        "data_dir": "c62d7b403e2c25eb8c751dc7e5eb35bb7f4eb276480de3b3f07aa6986171caa8",
         "object_standin": "26400843c72552e37511b0c69a5d3f2051d525e1712fdd8f4406692ec8ed6094",
-        "postgres": "5d3ecca472cd91aaa162ba2a3b96c546d551d5c89d90b49f35168761d4637015"
+        "postgres": "45d42dd5a53886c3e9a81636d132e140a6ca4af9a93a066dad7c47b4fbbaf6c7"
       },
       "target": {
         "db": "m1cut_t0_test",
@@ -196,29 +196,29 @@
     },
     "neg_archive_changed": {
       "archive_sha256_now": {
-        "data_dir": "4266d43c7430a651f5d331867609c47e2b7831670904913887c468257c4749b9",
-        "object_standin": "24e048e3e8a251fcaa3be85bae55e9e8b237f36590a0e2ef24eea3c68f73aa2d",
-        "postgres": "0a43981428948460bfd50bfbf33e5ca4b1de5800ce8a0b26f2aaa7ef88a6327b"
+        "data_dir": "f122198e6962db94a767fff381471a40503177d188f4726369c79c69ea864333",
+        "object_standin": "0452a2f823df41dbf8a63747af3fe6d621e7629bedf2449ce7ff67a0854d247e",
+        "postgres": "2ab8623c54a874fd20b7b5d0546f04dbaf6e58f6544fd57cf440bd6565af203f"
       },
-      "cutoff": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+      "cutoff": "331a66a0-a9ed-437c-b552-44fb1ef508e2",
       "read": null,
       "receipts": {
         "data_dir": {
-          "archive_sha256": "4266d43c7430a651f5d331867609c47e2b7831670904913887c468257c4749b9",
-          "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
-          "fingerprint_after_capture": "cf4b3dbca61c20a135f0fd89acd708a4a91a1cabcae33ceeaba3927d73cd632c",
+          "archive_sha256": "f122198e6962db94a767fff381471a40503177d188f4726369c79c69ea864333",
+          "cutoff_id": "331a66a0-a9ed-437c-b552-44fb1ef508e2",
+          "fingerprint_after_capture": "c62d7b403e2c25eb8c751dc7e5eb35bb7f4eb276480de3b3f07aa6986171caa8",
           "store": "data_dir"
         },
         "object_standin": {
-          "archive_sha256": "911e2e2fd01f6c7927af258d407d04fdc7951b9bf52b4cc08c396c5dab3104ba",
-          "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+          "archive_sha256": "6b50f6c0ca4314450e85fe7151158849ba56a8e1571518055e142f58fa9b49ae",
+          "cutoff_id": "331a66a0-a9ed-437c-b552-44fb1ef508e2",
           "fingerprint_after_capture": "26400843c72552e37511b0c69a5d3f2051d525e1712fdd8f4406692ec8ed6094",
           "store": "object_standin"
         },
         "postgres": {
-          "archive_sha256": "0a43981428948460bfd50bfbf33e5ca4b1de5800ce8a0b26f2aaa7ef88a6327b",
-          "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
-          "fingerprint_after_capture": "5d3ecca472cd91aaa162ba2a3b96c546d551d5c89d90b49f35168761d4637015",
+          "archive_sha256": "2ab8623c54a874fd20b7b5d0546f04dbaf6e58f6544fd57cf440bd6565af203f",
+          "cutoff_id": "331a66a0-a9ed-437c-b552-44fb1ef508e2",
+          "fingerprint_after_capture": "45d42dd5a53886c3e9a81636d132e140a6ca4af9a93a066dad7c47b4fbbaf6c7",
           "store": "postgres"
         }
       },
@@ -235,22 +235,22 @@
     },
     "neg_missing_receipt": {
       "archive_sha256_now": {
-        "data_dir": "4266d43c7430a651f5d331867609c47e2b7831670904913887c468257c4749b9",
-        "postgres": "0a43981428948460bfd50bfbf33e5ca4b1de5800ce8a0b26f2aaa7ef88a6327b"
+        "data_dir": "f122198e6962db94a767fff381471a40503177d188f4726369c79c69ea864333",
+        "postgres": "2ab8623c54a874fd20b7b5d0546f04dbaf6e58f6544fd57cf440bd6565af203f"
       },
-      "cutoff": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+      "cutoff": "331a66a0-a9ed-437c-b552-44fb1ef508e2",
       "read": null,
       "receipts": {
         "data_dir": {
-          "archive_sha256": "4266d43c7430a651f5d331867609c47e2b7831670904913887c468257c4749b9",
-          "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
-          "fingerprint_after_capture": "cf4b3dbca61c20a135f0fd89acd708a4a91a1cabcae33ceeaba3927d73cd632c",
+          "archive_sha256": "f122198e6962db94a767fff381471a40503177d188f4726369c79c69ea864333",
+          "cutoff_id": "331a66a0-a9ed-437c-b552-44fb1ef508e2",
+          "fingerprint_after_capture": "c62d7b403e2c25eb8c751dc7e5eb35bb7f4eb276480de3b3f07aa6986171caa8",
           "store": "data_dir"
         },
         "postgres": {
-          "archive_sha256": "0a43981428948460bfd50bfbf33e5ca4b1de5800ce8a0b26f2aaa7ef88a6327b",
-          "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
-          "fingerprint_after_capture": "5d3ecca472cd91aaa162ba2a3b96c546d551d5c89d90b49f35168761d4637015",
+          "archive_sha256": "2ab8623c54a874fd20b7b5d0546f04dbaf6e58f6544fd57cf440bd6565af203f",
+          "cutoff_id": "331a66a0-a9ed-437c-b552-44fb1ef508e2",
+          "fingerprint_after_capture": "45d42dd5a53886c3e9a81636d132e140a6ca4af9a93a066dad7c47b4fbbaf6c7",
           "store": "postgres"
         }
       },
@@ -267,29 +267,29 @@
     },
     "neg_stale_archive": {
       "archive_sha256_now": {
-        "data_dir": "d1801014a853998d431a615adbcc1b8f4a5617ae67afc7d68ca86cd79b387c29",
-        "object_standin": "911e2e2fd01f6c7927af258d407d04fdc7951b9bf52b4cc08c396c5dab3104ba",
-        "postgres": "0a43981428948460bfd50bfbf33e5ca4b1de5800ce8a0b26f2aaa7ef88a6327b"
+        "data_dir": "4a8f79539f4db2178512ce8d7983fb4f79fa347e3650a9bf742f573a2304897b",
+        "object_standin": "6b50f6c0ca4314450e85fe7151158849ba56a8e1571518055e142f58fa9b49ae",
+        "postgres": "2ab8623c54a874fd20b7b5d0546f04dbaf6e58f6544fd57cf440bd6565af203f"
       },
-      "cutoff": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+      "cutoff": "331a66a0-a9ed-437c-b552-44fb1ef508e2",
       "read": null,
       "receipts": {
         "data_dir": {
-          "archive_sha256": "d1801014a853998d431a615adbcc1b8f4a5617ae67afc7d68ca86cd79b387c29",
-          "cutoff_id": "5e3ff690-ef14-49cf-907c-4ca8b14c6afa",
+          "archive_sha256": "4a8f79539f4db2178512ce8d7983fb4f79fa347e3650a9bf742f573a2304897b",
+          "cutoff_id": "0db7aa5e-819d-4e6a-8036-e1cb4037a437",
           "fingerprint_after_capture": "6be478580973353b54732091aaf12f6f817f5bac82676375c422942016b68a65",
           "store": "data_dir"
         },
         "object_standin": {
-          "archive_sha256": "911e2e2fd01f6c7927af258d407d04fdc7951b9bf52b4cc08c396c5dab3104ba",
-          "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+          "archive_sha256": "6b50f6c0ca4314450e85fe7151158849ba56a8e1571518055e142f58fa9b49ae",
+          "cutoff_id": "331a66a0-a9ed-437c-b552-44fb1ef508e2",
           "fingerprint_after_capture": "26400843c72552e37511b0c69a5d3f2051d525e1712fdd8f4406692ec8ed6094",
           "store": "object_standin"
         },
         "postgres": {
-          "archive_sha256": "0a43981428948460bfd50bfbf33e5ca4b1de5800ce8a0b26f2aaa7ef88a6327b",
-          "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
-          "fingerprint_after_capture": "5d3ecca472cd91aaa162ba2a3b96c546d551d5c89d90b49f35168761d4637015",
+          "archive_sha256": "2ab8623c54a874fd20b7b5d0546f04dbaf6e58f6544fd57cf440bd6565af203f",
+          "cutoff_id": "331a66a0-a9ed-437c-b552-44fb1ef508e2",
+          "fingerprint_after_capture": "45d42dd5a53886c3e9a81636d132e140a6ca4af9a93a066dad7c47b4fbbaf6c7",
           "store": "postgres"
         }
       },
@@ -306,11 +306,11 @@
     },
     "neg_write_after_restore": {
       "archive_sha256_now": {
-        "data_dir": "4266d43c7430a651f5d331867609c47e2b7831670904913887c468257c4749b9",
-        "object_standin": "911e2e2fd01f6c7927af258d407d04fdc7951b9bf52b4cc08c396c5dab3104ba",
-        "postgres": "0a43981428948460bfd50bfbf33e5ca4b1de5800ce8a0b26f2aaa7ef88a6327b"
+        "data_dir": "f122198e6962db94a767fff381471a40503177d188f4726369c79c69ea864333",
+        "object_standin": "6b50f6c0ca4314450e85fe7151158849ba56a8e1571518055e142f58fa9b49ae",
+        "postgres": "2ab8623c54a874fd20b7b5d0546f04dbaf6e58f6544fd57cf440bd6565af203f"
       },
-      "cutoff": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+      "cutoff": "331a66a0-a9ed-437c-b552-44fb1ef508e2",
       "read": {
         "conv_00000000-0000-4000-8000-0000000000a1": {
           "n": 1,
@@ -333,28 +333,28 @@
       },
       "receipts": {
         "data_dir": {
-          "archive_sha256": "4266d43c7430a651f5d331867609c47e2b7831670904913887c468257c4749b9",
-          "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
-          "fingerprint_after_capture": "cf4b3dbca61c20a135f0fd89acd708a4a91a1cabcae33ceeaba3927d73cd632c",
+          "archive_sha256": "f122198e6962db94a767fff381471a40503177d188f4726369c79c69ea864333",
+          "cutoff_id": "331a66a0-a9ed-437c-b552-44fb1ef508e2",
+          "fingerprint_after_capture": "c62d7b403e2c25eb8c751dc7e5eb35bb7f4eb276480de3b3f07aa6986171caa8",
           "store": "data_dir"
         },
         "object_standin": {
-          "archive_sha256": "911e2e2fd01f6c7927af258d407d04fdc7951b9bf52b4cc08c396c5dab3104ba",
-          "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
+          "archive_sha256": "6b50f6c0ca4314450e85fe7151158849ba56a8e1571518055e142f58fa9b49ae",
+          "cutoff_id": "331a66a0-a9ed-437c-b552-44fb1ef508e2",
           "fingerprint_after_capture": "26400843c72552e37511b0c69a5d3f2051d525e1712fdd8f4406692ec8ed6094",
           "store": "object_standin"
         },
         "postgres": {
-          "archive_sha256": "0a43981428948460bfd50bfbf33e5ca4b1de5800ce8a0b26f2aaa7ef88a6327b",
-          "cutoff_id": "abee3231-3fb4-4ea3-bd98-bb10cdf819fa",
-          "fingerprint_after_capture": "5d3ecca472cd91aaa162ba2a3b96c546d551d5c89d90b49f35168761d4637015",
+          "archive_sha256": "2ab8623c54a874fd20b7b5d0546f04dbaf6e58f6544fd57cf440bd6565af203f",
+          "cutoff_id": "331a66a0-a9ed-437c-b552-44fb1ef508e2",
+          "fingerprint_after_capture": "45d42dd5a53886c3e9a81636d132e140a6ca4af9a93a066dad7c47b4fbbaf6c7",
           "store": "postgres"
         }
       },
       "restored": {
-        "data_dir": "4cfdd8607a0319f931d8fb336be7d97deffceddfe77a775329cb69cb9a04f908",
+        "data_dir": "d601a863d1ea3099c9a3a3c2405d896442a702c696313c466676393118440c20",
         "object_standin": "26400843c72552e37511b0c69a5d3f2051d525e1712fdd8f4406692ec8ed6094",
-        "postgres": "aebf522d6b13d3beb443cc115db964d5c729500d9f9287bd226855aaa05ed16f"
+        "postgres": "6266e96a70842e2322577f08f4950fb61931c1179924aef89ab535fd00b3e038"
       },
       "target": {
         "db": "m1cut_t1_test",
@@ -375,29 +375,29 @@
     },
     "neg_write_during_capture": {
       "archive_sha256_now": {
-        "data_dir": "d1f59a376cf876b21029606dfba6fc16de89c396ce3685d6bd8e667902c083af",
-        "object_standin": "fd4b339748bc8f2196c34d2226ae5d4f3000b19f91c37e3d13289115741085df",
-        "postgres": "6456fcb19fdb3fa16731aafe20fc7dfb05e7ae70734c3f7e0566a42cb3697327"
+        "data_dir": "46862ba71789aae06b63d62939b0f3e49f2256b57bdb23cde03d909c8d7865f9",
+        "object_standin": "c7afdfb9f89a41d1640845b040551db48964e4fcfe0b40da3d88fedbbad95485",
+        "postgres": "1d391a7f49fb777ae05646f83b77fffa23da2e114d2b4151ab7ba2d9cefcdd5d"
       },
-      "cutoff": "fdba0927-f5d9-4c15-bd52-9da27d18c9d7",
+      "cutoff": "ee2575b1-a62e-402f-89f4-12b7152e3294",
       "read": null,
       "receipts": {
         "data_dir": {
-          "archive_sha256": "d1f59a376cf876b21029606dfba6fc16de89c396ce3685d6bd8e667902c083af",
-          "cutoff_id": "fdba0927-f5d9-4c15-bd52-9da27d18c9d7",
-          "fingerprint_after_capture": "c3f84a60bb55518325a42b8d39c390224a7f87a87a28f9f8f331035bf115ce11",
+          "archive_sha256": "46862ba71789aae06b63d62939b0f3e49f2256b57bdb23cde03d909c8d7865f9",
+          "cutoff_id": "ee2575b1-a62e-402f-89f4-12b7152e3294",
+          "fingerprint_after_capture": "afce591040ae006e321bd2aa6501cf59fd70884220f0ede7f59b261f9959e618",
           "store": "data_dir"
         },
         "object_standin": {
-          "archive_sha256": "fd4b339748bc8f2196c34d2226ae5d4f3000b19f91c37e3d13289115741085df",
-          "cutoff_id": "fdba0927-f5d9-4c15-bd52-9da27d18c9d7",
+          "archive_sha256": "c7afdfb9f89a41d1640845b040551db48964e4fcfe0b40da3d88fedbbad95485",
+          "cutoff_id": "ee2575b1-a62e-402f-89f4-12b7152e3294",
           "fingerprint_after_capture": "38e24c3c46e0176b73827d78c634f37223fc564769d5e4a9173c962dc5f2b0ca",
           "store": "object_standin"
         },
         "postgres": {
-          "archive_sha256": "6456fcb19fdb3fa16731aafe20fc7dfb05e7ae70734c3f7e0566a42cb3697327",
-          "cutoff_id": "fdba0927-f5d9-4c15-bd52-9da27d18c9d7",
-          "fingerprint_after_capture": "e0a023e245913edd806277c1310dc8e22f439a276b96f65ba11eeb632724b68c",
+          "archive_sha256": "1d391a7f49fb777ae05646f83b77fffa23da2e114d2b4151ab7ba2d9cefcdd5d",
+          "cutoff_id": "ee2575b1-a62e-402f-89f4-12b7152e3294",
+          "fingerprint_after_capture": "086adfafc4f680d87123f5a5c19b0b624874013a37e46e112142d05ae11e8f01",
           "store": "postgres"
         }
       },
