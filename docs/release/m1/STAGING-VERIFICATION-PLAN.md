@@ -82,6 +82,41 @@ the mechanism. It does not make any release eligible as a rollback target.
    advances (RG-01 worker smoke), both containers run the recorded image id, and anonymous
    requests to protected routes get 401. Web healthy with a missing or stopped worker is a
    failure.
+4a. **Upload executor (added for Dot Business comment 7773109734; status: PENDING, not run).**
+   A healthy web process and an advancing Guided heartbeat do not show that an upload
+   completes, because ingest does not run in the Guided worker. On integration `fd8ee088`:
+   - `docker-compose.prod.yml` runs `python -m app.jobs.guided_worker` as
+     `memvid_mindmap_worker`, the Guided Mind Map worker only.
+   - `BE/app/jobs/queue.py` `enqueue_job` sends ingest to a daemon thread in the web process
+     when `QUEUE_ENABLED` is false, and to the RQ `ingest` queue when it is true. The upload
+     route calls it with `fail_closed=True`, so with the queue on and enqueue failing, the
+     document and job go to error instead of running in the web process.
+   - `docker-compose.prod.yml` defines no RQ consumer and no Redis service. The RQ consumer
+     (`app.jobs.worker`) exists only as the optional `rq-worker` service in
+     `docker-compose.yml`. `QUEUE_ENABLED` for production comes from the host env file, which
+     is not read here, so the effective production mode is unknown from this repository.
+
+   In the rehearsal:
+   - Record, separately from the Guided check, the effective non-secret queue mode
+     (`QUEUE_ENABLED`, whether `REDIS_URL` is set, `WORKER_CONCURRENCY`) and the intended ingest
+     executor: the web thread, or a named RQ consumer container with its image id. The intended
+     executor is the owner's decision; the rehearsal records it and does not pick one.
+   - Send one synthetic authenticated upload with fake providers (no network, no paid API).
+     Follow it through that executor to a persisted terminal status for both the job and the
+     document, read back by the owner through the app's own routes; another user and anonymous
+     are refused.
+   - If the intended path is RQ, show that an ingest consumer took the job: the job leaves the
+     `ingest` queue, the consumer's log names its id, and the web process did not run it. A job
+     that waits with no consumer, or a document that goes to error because enqueue failed, is a
+     failure. Do not change the queue mode to get a pass.
+   - Record what a pass shows for #341 (stop upload processing when usage is over budget):
+     only that, on the executor the rehearsal used and with synthetic data, an upload within
+     budget reaches a terminal ready status, and, if an over-budget fake-provider case is run,
+     that it stops with the quota error and no incomplete index. It says nothing about
+     production's queue mode, the production incident or past uploads.
+   - Until the isolated rehearsal can run, this check stays PENDING. No production inspection,
+     upload retry for the owner, flag change, image publication or release approval.
+
 5. **Deploy and roll back on records.** On the staging stack: start P, write marker A, deploy
    C, write marker B, roll back to P. After each step observe both roles on the recorded
    image id. Then run the existing reader compatibility harness
@@ -106,8 +141,8 @@ appears; or a step would need a login, a push, a production host or a real secre
 
 - **Would mean:** a candidate can be described by a complete two-role image and
   configuration record; tampered or incomplete records are refused; both roles are ready
-  before traffic; and deploy and rollback between two staged records keep both roles on the
-  recorded images.
+  before traffic; a synthetic upload completes on the recorded ingest executor; and deploy
+  and rollback between two staged records keep both roles on the recorded images.
 - **Would not mean:** that any production release is a rollback target; that the images are
   retrievable from a registry; that the build is reproducible; any production RTO or RPO; or
   M1 GO. Cross-version rollback for the first release stays BLOCKED until a real prior
