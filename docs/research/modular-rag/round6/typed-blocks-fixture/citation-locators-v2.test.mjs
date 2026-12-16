@@ -150,3 +150,51 @@ print(json.dumps(output))
     });
   }
 });
+
+
+// Set R6_V2_ANSWER_PRODUCER_ROOT to an offline checkout of #340 96aebc8a68f4b07fa046328f5d8f44b60965a831.
+const answerProducerRoot = process.env.R6_V2_ANSWER_PRODUCER_ROOT;
+test("v2 producer and consumer share the pinned blank-answer rule", { skip: !answerProducerRoot }, async t => {
+  function pinned(path, blob) {
+    const file = readFileSync(join(answerProducerRoot, path));
+    const digest = createHash("sha1").update(`blob ${file.length}\0`).update(file).digest("hex");
+    assert.equal(digest, blob, path);
+    return file;
+  }
+  const modulePath = "BE/shared/interfaces/citation_carrier.py";
+  pinned(modulePath, "9cdec53a5bdcc2f41d3a42b5d1b1cbb84c8cbd08");
+  const fixtures = "BE/tests/fixtures/";
+  const vectors = JSON.parse(pinned(fixtures + "citation_locators_v2_answers.json", "687852257f3439a21d77273233715880d704c8f2"));
+  const base = JSON.parse(pinned(fixtures + vectors.baseFixture, "3dcc2b1607e9fc90ac20220c30be4d19a0e7a6af"));
+  const runProducer = `
+import json, runpy, sys
+carrier = runpy.run_path(sys.argv[1])
+base, vectors = json.load(sys.stdin)
+snapshot = []
+for row in base["manifest"]:
+    doc, chunk, rev = row["documentId"], row["chunkId"], row["documentVersion"]
+    locator = carrier["SourceLocator"](doc, chunk, rev, "fixture-unit")
+    snapshot.append(carrier["DisplayGenerationBinding"](row["stem"], chunk, doc, rev, locator, row["displayChunkId"]))
+outputs = []
+for case in vectors["cases"]:
+    checked = dict(base["checked"], answer=case["answer"])
+    before = json.dumps(checked, ensure_ascii=False)
+    outputs.append(carrier["fixture_locator_extension"](checked, tuple(snapshot), document_versions=base["documentVersions"]))
+    assert json.dumps(checked, ensure_ascii=False) == before
+print(json.dumps(outputs))
+`;
+  const outputs = JSON.parse(execFileSync("python3", ["-IB", "-c", runProducer, join(answerProducerRoot, modulePath)], {
+    input: JSON.stringify([base, vectors]), encoding: "utf8",
+  }));
+  const manifest = { version: "study-checked-manifest-fixture-v2", rows: base.manifest };
+  assert.equal(outputs.length, vectors.cases.length);
+  for (const [i, { name, answer, emit }] of vectors.cases.entries()) {
+    await t.test(name, () => {
+      const checked = { ...base.checked, answer };
+      assert.deepEqual(outputs[i], emit ? base.extension : {});
+      for (const extension of [outputs[i], base.extension]) {
+        check({ ...checked, ...extension }, manifest, emit ? base.extension.answer_citation_locators.locators : []);
+      }
+    });
+  }
+});

@@ -16,6 +16,9 @@ function exactKeys(value, fields) {
 // The v2 producer checks these code points only at the two identifier boundaries.
 const forbiddenEdge = /[\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]/u;
 
+// Reuse the identifier edge set to recognize wholly blank v2 answers without rewriting them.
+const blankAnswer = new RegExp(`^(?:${forbiddenEdge.source})*$`, "u");
+
 function id(value) {
   return typeof value === "string" && value.length > 0 && value.length <= 512 && [...value].length <= 256 &&
     !forbiddenEdge.test(value[0]) && !forbiddenEdge.test(value.at(-1));
@@ -40,7 +43,7 @@ export function projectCheckedCitationLocatorsV2(payload, { checkedCitations, ma
   const fallback = { locators: [], semanticSupport: "unknown" };
   if (payload?.evidence_status !== "VERIFIED_PROVENANCE" ||
       payload?.answer_render_mode !== "checked_plaintext_v2" ||
-      typeof payload.answer !== "string" || !payload.answer.trim()) return fallback;
+      typeof payload.answer !== "string" || blankAnswer.test(payload.answer)) return fallback;
 
   const ext = payload.answer_citation_locators;
   if (!exactKeys(ext, ["version", "locators"]) || ext.version !== LOCATOR_VERSION ||
