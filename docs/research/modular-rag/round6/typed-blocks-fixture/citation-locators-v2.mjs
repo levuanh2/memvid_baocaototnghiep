@@ -13,9 +13,12 @@ function exactKeys(value, fields) {
     fields.every(key => Object.hasOwn(value, key));
 }
 
+// The v2 producer checks these code points only at the two identifier boundaries.
+const forbiddenEdge = /[\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]/u;
+
 function id(value) {
   return typeof value === "string" && value.length > 0 && value.length <= 512 && [...value].length <= 256 &&
-    value.trim() === value;
+    !forbiddenEdge.test(value[0]) && !forbiddenEdge.test(value.at(-1));
 }
 
 function displayId(value) {

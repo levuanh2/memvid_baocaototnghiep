@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { checkedAnswerCitations, pickQueryDisplayText } from "../../../../../FE/src/utils/queryText.js";
 import { projectCheckedCitationLocatorsV2 } from "./citation-locators-v2.mjs";
 
@@ -90,5 +94,59 @@ test("accepts the 32-locator and 256-row limits and rejects either overflow", ()
     const p = { ...payload, answer_citations: selected.map(({ stem, displayChunkId }) => ({ stem, chunk_id: displayChunkId })),
       answer_citation_locators: { ...payload.answer_citation_locators, locators } };
     check(p, { ...manifest, rows: rows.slice(0, rowCount) }, count === 32 && rowCount === 256 ? locators : []);
+  }
+});
+
+// Set R6_PD_PRODUCER_ROOT to a local #340 checkout at d68ca86600a34bc80a0555b13447f578e52265b9.
+const producerRoot = process.env.R6_PD_PRODUCER_ROOT;
+test("paired producer and consumer on the pinned physical-ID edge vectors", { skip: !producerRoot }, async t => {
+  function pinned(path, blob) {
+    const file = readFileSync(join(producerRoot, path));
+    const digest = createHash("sha1").update(`blob ${file.length}\0`).update(file).digest("hex");
+    assert.equal(digest, blob, path);
+    return file;
+  }
+  const modulePath = "BE/shared/interfaces/citation_carrier.py";
+  pinned(modulePath, "c40a26f57de2fea3b557e8300952112a19c25f8c");
+  const fixtures = "BE/tests/fixtures/";
+  const edges = JSON.parse(pinned(fixtures + "citation_locators_v2_edges.json", "77c7ff9fb9fe8e489867da48c16865fa8408b56a"));
+  const base = JSON.parse(pinned(fixtures + edges.baseFixture, "3dcc2b1607e9fc90ac20220c30be4d19a0e7a6af"));
+  const runProducer = `
+import json, runpy, sys
+carrier = runpy.run_path(sys.argv[1])
+base, edges = json.load(sys.stdin)
+output = []
+for case in edges["cases"]:
+    snapshot = []
+    for row in base["manifest"]:
+        chunk = case["chunkId"] if row["displayChunkId"] == edges["targetDisplayChunkId"] else row["chunkId"]
+        doc, rev = row["documentId"], row["documentVersion"]
+        locator = carrier["SourceLocator"](doc, chunk, rev, "fixture-unit")
+        snapshot.append(carrier["DisplayGenerationBinding"](row["stem"], chunk, doc, rev, locator, row["displayChunkId"]))
+    output.append(carrier["fixture_locator_extension"](base["checked"], tuple(snapshot), document_versions=base["documentVersions"]))
+print(json.dumps(output))
+`;
+  const outputs = JSON.parse(execFileSync("python3", ["-IB", "-c", runProducer, join(producerRoot, modulePath)], {
+    input: JSON.stringify([base, edges]), encoding: "utf8",
+  }));
+  const checked = base.checked;
+  const citations = checked.answer_citations.map(({ stem, chunk_id }) => ({ stem, chunkId: chunk_id }));
+  const target = citations.findIndex(c => c.chunkId === edges.targetDisplayChunkId);
+  assert.ok(target >= 0);
+  assert.equal(outputs.length, edges.cases.length);
+  for (const [i, { chunkId, emit }] of edges.cases.entries()) {
+    await t.test(`shared case ${i + 1}`, () => {
+      const rows = base.manifest.map(row => row.displayChunkId === edges.targetDisplayChunkId ? { ...row, chunkId } : row);
+      const candidate = structuredClone(base.extension);
+      const locators = candidate.answer_citation_locators.locators;
+      locators[target].chunkId = chunkId;
+      assert.deepEqual(outputs[i], emit ? candidate : {});
+      for (const extension of [outputs[i], candidate]) {
+        const p = { ...checked, ...extension };
+        check(p, { version: "study-checked-manifest-fixture-v2", rows }, emit ? locators : []);
+        assert.deepEqual(Buffer.from(pickQueryDisplayText({ payload: p })), Buffer.from(checked.answer));
+        assert.deepEqual(checkedAnswerCitations(p), citations);
+      }
+    });
   }
 });
