@@ -37,12 +37,20 @@ It changes the production pipeline, so it is out of scope for this thread.
 | `scripts/rollback.sh` | Rolls back only to a SHA in the host's deployment ledger (`/opt/memvid/deployments.log` by default), then rebuilds it with `compose build`. The ledger holds SHAs, not images or digests. |
 | The deployment ledger | On the production host. Not read: no production access in this task. |
 | GitHub deployment records | Name `main` commits but no image, digest or configuration. Under the brief, a historical `main` SHA is not an eligible fallback by inference. |
+| Historical deploy log for `dd3427e1` (Actions run 48609444260, job 149377425854, 2026-12-10) | Read-only, 2026-12-16, after Dot Business comment 7759797111. BuildKit on the host logged locally exported manifest digests for both roles (backend `sha256:d3a8375a…`, worker `sha256:3cd1be27…`), resolved the base image by digest at build time, and wrote `dd3427e1` to the ledger. Compose reported `memvid_backend` healthy; `memvid_mindmap_worker` only "Started", and `scripts/health.sh` checks the backend alone. These are local build outputs: nothing was pushed, so the digests do not show that either image is still retrievable. The image config digests in the log are not the runtime or Compose configuration that ran. |
 | Protected-reader compatibility | Cannot be assessed: there is no older image to run against the current schema and data contract. |
 
-**Missing dependency.** A prior release recorded as an immutable image digest plus its
-configuration, with a ledger entry that shows it was deployed and healthy, and that can be
-pulled into a disposable environment. Rebuilding an old SHA does not give the image that ran,
-for the reasons in (a).
+**Missing dependency.** Digest strings for an old release are not what is missing: the
+`dd3427e1` deploy log has local ones. What is missing is a **retrievable, immutable two-role
+artifact set** for a prior release, that is:
+
+1. the backend and worker images, pullable by digest into a disposable environment;
+2. the exact runtime configuration they ran with (Compose file revision and both roles'
+   environment posture, secrets excluded);
+3. evidence that both roles were ready on that deployment, not only the backend's health;
+4. compatibility evidence of those images against the current schema and data contract.
+
+Rebuilding an old SHA does not give the images that ran, for the reasons in (a).
 
 **Who can clear it.** Only the owner can export a ledger entry or an image from the production
 host. Going forward, (a) produces such records for every release, so the first release built
