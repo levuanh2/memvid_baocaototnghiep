@@ -2,17 +2,16 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
 
-const root = "https://fixture.invalid/";
 const directory = new URL("../../docs/research/modular-rag/round6/typed-blocks-fixture/", import.meta.url);
-const resources = new Map([
-  [root, { contentType: "text/html", body: "<!doctype html><meta charset=utf-8><title>Range fixture</title>" }],
-]);
-for (const name of ["range-adoption.mjs", "structured-ranges.mjs"]) {
-  resources.set(root + name, {
-    contentType: "text/javascript",
-    body: readFileSync(new URL(name, directory)),
-  });
-}
+const structured = readFileSync(new URL("structured-ranges.mjs", directory)).toString("base64");
+const adoption = readFileSync(new URL("range-adoption.mjs", directory), "utf8");
+const documentHtml = `<!doctype html><meta charset=utf-8><title>Range fixture</title>
+<base href="http://127.0.0.1/">
+<script type="importmap">{"imports":{"./structured-ranges.mjs":"data:text/javascript;base64,${structured}"}}</script>
+<script type="module">${adoption}
+globalThis.prepareFixtureRanges = prepareCheckedAnswerRanges;
+</script>`;
+const entry = "data:text/html;base64," + Buffer.from(documentHtml).toString("base64");
 
 const answer = "Tie\u0302\u0301ng Việt";
 const status = "Đang kiểm tra: ";
@@ -28,22 +27,15 @@ for (const [name, start, disableSegmenter, expected] of [
   test(name, async ({ context, page }) => {
     const unexpected = [];
     await context.route("**/*", async route => {
-      const request = route.request();
-      const resource = resources.get(request.url());
-      if (request.method() === "GET" && resource) {
-        await route.fulfill(resource);
-      } else {
-        unexpected.push(request.url());
-        await route.abort();
-      }
+      unexpected.push(route.request().url());
+      await route.abort();
     });
     if (disableSegmenter) {
       await page.addInitScript(() => Object.defineProperty(Intl, "Segmenter", { value: undefined }));
     }
-    await page.goto(root);
+    await page.goto(entry);
     const result = await page.evaluate(async ({ answer, status, start }) => {
-      const { prepareCheckedAnswerRanges } = await import("/range-adoption.mjs");
-      const projection = prepareCheckedAnswerRanges({
+      const projection = globalThis.prepareFixtureRanges({
         evidence_status: "VERIFIED_PROVENANCE",
         answer_render_mode: "checked_plaintext_v2",
         answer,
