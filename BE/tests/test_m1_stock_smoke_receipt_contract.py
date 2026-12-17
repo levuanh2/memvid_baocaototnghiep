@@ -1,207 +1,337 @@
-"""M1 stock smoke: the public receipt is allowlisted and fails closed.
+"""M1 stock smoke: the public receipt is schema-allowlisted and fails closed.
 
 No Docker and no app. The harness report is the committed thread-mode evidence from fd8ee088;
-build metadata is invented in the shape buildx writes. Each negative control must fail its
-named check, and nothing from the raw report beyond the allowlist may reach the receipt.
+build metadata, package lists and diagnostics are invented. Each negative control must fail its
+named check, and invented private text must never reach stdout or stderr.
 """
 from __future__ import annotations
 
 import copy
 import importlib.util
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 _ROOT = Path(__file__).resolve().parents[2]
-_spec = importlib.util.spec_from_file_location(
-    "m1_stock_smoke_receipt", _ROOT / "BE" / "scripts" / "m1_stock_smoke_receipt.py")
+_SCRIPT = _ROOT / "BE" / "scripts" / "m1_stock_smoke_receipt.py"
+_spec = importlib.util.spec_from_file_location("m1_stock_smoke_receipt", _SCRIPT)
 sr = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sr)
 
-REPORT = json.loads((_ROOT / "docs/release/m1/evidence/upload-executor-thread-fd8ee088.json").read_text())
+EVIDENCE = _ROOT / "docs/release/m1/evidence"
+REPORT = json.loads((EVIDENCE / "upload-executor-thread-fd8ee088.json").read_text())
+REVIEWED = (EVIDENCE / "ci-stock-build-fd8ee088-installed.txt").read_text()
+REVIEWED_LINES = [l for l in REVIEWED.splitlines() if l and not l.startswith("#")]
+FREEZE = "\n".join(REVIEWED_LINES + ["pip==25.3", "setuptools==79.0.1", "wheel==0.45.1"]) + "\n"
 IMAGE = REPORT["candidate_image_id"]
+HARNESS_SHA = REPORT["harness_sha256"]
 SHA = "fd8ee08820a95d96e0b4d893dbf92d6be34fc80d"
+HEAD = "1" * 40
 BASE_DIGEST = "a" * 64
 DOCKERFILE = "FROM python:3.11-slim AS builder\nRUN true\nFROM python:3.11-slim AS runtime\nCOPY --from=builder /x /x\n"
+AUTH = {"pr": 330, "repository": "levuanh2/memvid_baocaototnghiep", "head_ref": "claude/m1-release-safety",
+        "head_sha": HEAD, "label": f"m1smoke-{HEAD}", "workflow_blob": "2" * 40, "labeled_by": "someone", "triggered_by": "someone"}
+PRIVATE = "INVENTED-PRIVATE-DIAGNOSTIC owner@example.invalid token=abc /srv/secret"
 
 
 def meta(materials=None) -> dict:
     if materials is None:
         materials = [{"uri": "pkg:docker/python@3.11-slim?platform=linux%2Famd64",
                       "digest": {"sha256": BASE_DIGEST}}]
-    return {"buildx.build.provenance": {"materials": materials}, "containerimage.digest": "sha256:" + "b" * 64}
+    return {"buildx.build.provenance": {"materials": materials}}
 
 
-def receipt(report=None, metadata=None, image=IMAGE, queue="thread", dockerfile=DOCKERFILE):
+def receipt(report=None, metadata=None, image=IMAGE, queue="thread", freeze=FREEZE,
+            reviewed=REVIEWED, auth=None, harness_sha=HARNESS_SHA, dpkg="libc6\t2.41\n"):
     return sr.public_receipt(
         REPORT if report is None else report, queue_mode=queue, candidate_sha=SHA,
-        candidate_tree="t" * 40, image_id=image, postgres_ref="postgres:16@sha256:" + "c" * 64,
-        harness_blob="h" * 40, receipt_blob="r" * 40,
-        base_refs=sr.dockerfile_base_refs(dockerfile), build_metadata=meta() if metadata is None else metadata,
-        packages={"pip_freeze_sha256": "p" * 64}, authorization={"label": "m1smoke-x"}, run={"id": "1"},
+        candidate_tree="3" * 40, image_id=image, postgres_ref="postgres:16@sha256:" + "c" * 64,
+        harness_blob="4" * 40, harness_sha256=harness_sha, receipt_blob="5" * 40,
+        base_refs=sr.dockerfile_base_refs(DOCKERFILE), build_metadata=meta() if metadata is None else metadata,
+        reviewed_inventory=reviewed, pip_freeze=freeze, dpkg=dpkg,
+        authorization=AUTH if auth is None else auth, run={"id": "7", "attempt": "1"},
     )
 
 
-def failed(r) -> set:
-    return {k for k, v in r["receipt_checks"].items() if not v}
+def smoke_failed(r) -> set:
+    return {k for k, v in r["smoke_checks"].items() if not v}
 
 
-def test_valid_control_passes():
+def stock_failed(r) -> set:
+    return {k for k, v in r["stock_checks"].items() if not v}
+
+
+# ---------------------------------------------------------------- valid control
+
+def test_valid_control_passes_both():
     r = receipt()
-    assert failed(r) == set()
-    assert r["verdict"] == "stock smoke passed in thread mode, retrieval not proved"
+    assert smoke_failed(r) == set() and stock_failed(r) == set()
+    assert r["smoke_verdict"] == sr.SMOKE_PASS and r["stock_verdict"] == sr.STOCK_PASS
     assert r["retrieval_proved"] is False
-    assert r["base_digests_recorded_by_build"] == {"python:3.11-slim": "sha256:" + BASE_DIGEST}
+    assert sr.exit_code(r) == 0
+    assert r["stock_inputs"]["base_identity"]["digests"] == {"python:3.11-slim": "sha256:" + BASE_DIGEST}
+    assert r["stock_inputs"]["python_packages"]["result"] == "equivalent"
+    assert r["stock_inputs"]["python_packages"]["excluded_base_tooling"] == [
+        "pip==25.3", "setuptools==79.0.1", "wheel==0.45.1"]
     assert sorted(r["roles"]) == ["backend", "mindmap-worker"]
 
 
-def test_receipt_keys_are_the_allowlist():
-    assert set(receipt()) == {
+def test_receipt_keys_are_the_schema():
+    r = receipt()
+    assert set(r) == {
         "record", "not_a_claim_about", "authorization", "run", "candidate_sha", "candidate_tree",
-        "image_id", "base_refs", "base_digests_recorded_by_build", "base_resolution_problems",
-        "packages", "postgres_ref", "postgres_image_id", "harness_blob", "harness_sha256",
-        "receipt_blob", "queue_mode", "roles", "harness_checks", "harness_guided_checks",
-        "harness_failures", "harness_failures_redacted", "retrieval_proved", "receipt_checks", "verdict",
+        "image_id", "postgres_ref", "postgres_image_id", "harness_blob", "harness_sha256",
+        "receipt_blob", "queue_mode", "roles", "unexpected_roles", "harness_checks",
+        "harness_guided_checks", "harness_failures", "harness_failures_redacted", "retrieval_proved",
+        "smoke_checks", "smoke_verdict", "stock_inputs", "stock_checks", "stock_verdict",
     }
-    assert set(receipt()["roles"]["backend"]) == {"image_id", "running"}
+    assert set(r["roles"]["backend"]) == {"image_id", "running"}
+    assert set(r["harness_checks"]) == set(sr.THREAD_CHECKS)
+    assert set(r["stock_inputs"]) == {"base_identity", "python_packages", "os_packages"}
 
 
-@pytest.mark.parametrize("raw_key", ["executor", "http_calls", "upload", "index_evidence",
-                                     "guided_readiness", "role_env_keys", "network", "providers"])
-def test_raw_report_sections_never_reach_the_receipt(raw_key):
-    text = json.dumps(receipt())
-    assert f'"{raw_key}"' not in text
-    for line in REPORT["executor"].get("thread_lines_in_web", []):
-        assert line not in text
-    assert REPORT["upload"]["source_id"] not in text
-
-
-def test_stopped_exception_text_is_not_published():
-    rep = copy.deepcopy(REPORT)
-    rep["stopped"] = "RuntimeError: invented log line with /secret/path and token=abc"
-    rep["verdict"] = "fail"
-    rep["failures"] = ["stopped", "Traceback: invented diagnostic text"]
-    r = receipt(rep)
-    text = json.dumps(r)
-    assert "invented log line" not in text and "invented diagnostic" not in text
-    assert r["harness_failures"] == ["stopped"] and r["harness_failures_redacted"] == 1
-    assert "harness_verdict_pass" in failed(r)
-
+# ---------------------------------------------------------------- roles
 
 @pytest.mark.parametrize("drop", ["backend", "mindmap-worker"])
 def test_missing_role_fails(drop):
     rep = copy.deepcopy(REPORT)
     del rep["roles"][drop]
-    assert {"role_set_exact", "every_required_role_runs_built_image"} <= failed(receipt(rep))
+    assert {"role_set_exact", "every_required_role_runs_built_image"} <= smoke_failed(receipt(rep))
 
 
-def test_empty_role_map_fails():
+def test_empty_and_absent_role_map_fail():
+    for value in ({}, None, "x"):
+        rep = copy.deepcopy(REPORT)
+        rep["roles"] = value
+        assert {"role_set_exact", "every_required_role_runs_built_image"} <= smoke_failed(receipt(rep))
+
+
+def test_extra_role_fails_and_its_name_is_not_shown():
     rep = copy.deepcopy(REPORT)
-    rep["roles"] = {}
-    assert {"role_set_exact", "every_required_role_runs_built_image"} <= failed(receipt(rep))
-
-
-def test_extra_role_fails():
-    rep = copy.deepcopy(REPORT)
-    rep["roles"]["rq-worker"] = copy.deepcopy(rep["roles"]["backend"])
-    assert failed(receipt(rep)) == {"role_set_exact"}
+    rep["roles"][PRIVATE] = copy.deepcopy(rep["roles"]["backend"])
+    r = receipt(rep)
+    assert smoke_failed(r) == {"role_set_exact"}
+    assert r["unexpected_roles"] == 1 and PRIVATE not in json.dumps(r)
 
 
 def test_role_on_other_image_fails():
     rep = copy.deepcopy(REPORT)
     rep["roles"]["mindmap-worker"]["image_id"] = "sha256:" + "d" * 64
-    assert failed(receipt(rep)) == {"every_required_role_runs_built_image"}
+    assert smoke_failed(receipt(rep)) == {"every_required_role_runs_built_image"}
 
 
 def test_stopped_role_fails():
     rep = copy.deepcopy(REPORT)
     rep["roles"]["backend"]["running"] = False
-    assert failed(receipt(rep)) == {"every_required_role_runs_built_image"}
+    assert smoke_failed(receipt(rep)) == {"every_required_role_runs_built_image"}
 
 
-def test_harness_saw_other_image_fails():
-    assert {"harness_saw_built_image", "every_required_role_runs_built_image"} <= failed(
-        receipt(image="sha256:" + "e" * 64))
+# ---------------------------------------------------------------- teardown
 
+@pytest.mark.parametrize("change", [
+    {"network_left": True}, {"containers_left": ["abc"]}, {"network_left": None}, {"containers_left": None},
+])
+def test_leftover_resources_fail(change):
+    rep = copy.deepcopy(REPORT)
+    rep.update(change)
+    assert smoke_failed(receipt(rep)) == {"teardown_observed_clean"}
+
+
+@pytest.mark.parametrize("field", ["containers_left", "network_left"])
+def test_omitted_cleanup_observation_fails(field):
+    rep = copy.deepcopy(REPORT)
+    del rep[field]
+    assert smoke_failed(receipt(rep)) == {"teardown_observed_clean"}
+
+
+# ---------------------------------------------------------------- harness fields
 
 def test_harness_fail_verdict_fails():
     rep = copy.deepcopy(REPORT)
     rep["verdict"] = "fail"
-    assert failed(receipt(rep)) == {"harness_verdict_pass"}
+    assert smoke_failed(receipt(rep)) == {"harness_verdict_pass"}
+
+
+def test_harness_failure_list_fails_even_with_pass_verdict():
+    rep = copy.deepcopy(REPORT)
+    rep["failures"] = ["web_not_healthy"]
+    r = receipt(rep)
+    assert smoke_failed(r) == {"no_harness_failures"} and r["harness_failures"] == ["web_not_healthy"]
+
+
+def test_other_harness_script_fails():
+    assert smoke_failed(receipt(harness_sha="9" * 64)) == {"harness_is_the_pinned_script"}
 
 
 def test_other_app_commit_fails():
     rep = copy.deepcopy(REPORT)
     rep["app_commit"] = "0" * 40
-    assert failed(receipt(rep)) == {"harness_app_commit_is_candidate"}
+    assert smoke_failed(receipt(rep)) == {"harness_app_commit_is_candidate"}
+
+
+def test_harness_saw_other_image_fails():
+    assert {"harness_saw_built_image", "every_required_role_runs_built_image"} <= smoke_failed(
+        receipt(image="sha256:" + "e" * 64))
 
 
 def test_unknown_queue_mode_fails():
-    assert "queue_mode_known" in failed(receipt(queue="rq"))
+    assert "queue_mode_known" in smoke_failed(receipt(queue="rq"))
 
 
-def test_leftover_container_fails():
+@pytest.mark.parametrize("mutate", [
+    lambda c: c.pop("register_201"),
+    lambda c: c.update({"register_201": False}),
+    lambda c: c.update({"register_201": "true"}),
+    lambda c: c.update({"invented_extra_check": True}),
+])
+def test_harness_checks_must_be_complete_known_and_true(mutate):
     rep = copy.deepcopy(REPORT)
-    rep["containers_left"] = ["abc"]
-    assert failed(receipt(rep)) == {"nothing_left_running"}
+    mutate(rep["checks"])
+    assert smoke_failed(receipt(rep)) == {"harness_checks_complete_and_true"}
 
 
-def test_missing_provenance_fails():
+def test_guided_checks_must_be_complete():
+    rep = copy.deepcopy(REPORT)
+    del rep["guided_checks"]["heartbeat_advanced"]
+    assert smoke_failed(receipt(rep)) == {"guided_checks_complete_and_true"}
+
+
+# ---------------------------------------------------------------- stock inputs
+
+def test_version_drift_is_a_distinct_stock_result():
+    drifted = FREEZE.replace("aiohttp==3.14.5", "aiohttp==3.14.6")
+    r = receipt(freeze=drifted)
+    assert smoke_failed(r) == set() and r["smoke_verdict"] == sr.SMOKE_PASS
+    assert stock_failed(r) == {"python_packages_equal_reviewed_inventory"}
+    py = r["stock_inputs"]["python_packages"]
+    assert py["result"] == "drift"
+    assert py["changed"] == [{"name": "aiohttp", "reviewed": "3.14.5", "built": "3.14.6"}]
+    assert sr.exit_code(r) == 2
+
+
+def test_added_and_removed_packages_are_drift():
+    r = receipt(freeze=FREEZE.replace("aiohttp==3.14.5\n", "") + "newpkg==1.0\n")
+    py = r["stock_inputs"]["python_packages"]
+    assert py["result"] == "drift" and py["added"] == ["newpkg==1.0"] and py["removed"] == ["aiohttp==3.14.5"]
+
+
+def test_unparseable_freeze_is_not_compared_and_not_echoed():
+    r = receipt(freeze=FREEZE + f"{PRIVATE} @ file:///srv/x\n")
+    py = r["stock_inputs"]["python_packages"]
+    assert py["result"] == "not_compared" and py["unparsed_built_lines"] == 1
+    assert PRIVATE not in json.dumps(r) and sr.exit_code(r) == 2
+
+
+def test_missing_provenance_marks_base_unverified():
     r = receipt(metadata={"containerimage.digest": "sha256:" + "b" * 64})
-    assert failed(r) == {"base_resolved_by_build"}
-    assert r["base_resolution_problems"] == ["build_provenance_missing"]
+    base = r["stock_inputs"]["base_identity"]
+    assert base["status"] == "unverified" and "build_provenance_missing" in base["problems"]
+    assert smoke_failed(r) == set() and stock_failed(r) == {"base_identity_recorded_by_build"}
 
 
-def test_base_not_in_materials_fails():
-    r = receipt(metadata=meta([]))
-    assert failed(r) == {"base_resolved_by_build"}
-    assert r["base_resolution_problems"] == ["base_not_resolved_once:python:3.11-slim"]
-
-
-def test_base_with_two_digests_fails():
+def test_base_not_in_materials_or_two_digests_unverified():
+    assert receipt(metadata=meta([]))["stock_inputs"]["base_identity"]["status"] == "unverified"
     m = meta()
     m["buildx.build.provenance"]["materials"].append(
         {"uri": "pkg:docker/python@3.11-slim?platform=linux%2Farm64", "digest": {"sha256": "f" * 64}})
-    assert failed(receipt(metadata=m)) == {"base_resolved_by_build"}
+    assert receipt(metadata=m)["stock_inputs"]["base_identity"]["problems"] == ["base_not_resolved_once"]
 
 
-def test_unexpected_image_material_fails():
+def test_unexpected_image_material_counted_not_named():
     m = meta()
     m["buildx.build.provenance"]["materials"].append(
-        {"uri": "pkg:docker/busybox@1.36?platform=linux%2Famd64", "digest": {"sha256": "1" * 64}})
+        {"uri": f"pkg:docker/{PRIVATE}@1?platform=x", "digest": {"sha256": "1" * 64}})
     r = receipt(metadata=m)
-    assert failed(r) == {"base_resolved_by_build"}
-    assert "unexpected_image_material:busybox:1.36" in r["base_resolution_problems"]
+    base = r["stock_inputs"]["base_identity"]
+    assert base["status"] == "unverified" and base["unexpected_image_materials"] == 1
+    assert PRIVATE not in json.dumps(r)
 
 
-def test_non_image_materials_are_ignored():
-    m = meta()
-    m["buildx.build.provenance"]["materials"].append({"uri": "https://example.invalid/x.tar", "digest": {"sha256": "2" * 64}})
-    assert failed(receipt(metadata=m)) == set()
+def test_dpkg_is_hashed_not_shown():
+    r = receipt(dpkg=f"libc6\t2.41\n{PRIVATE}\t1\n")
+    os_pkgs = r["stock_inputs"]["os_packages"]
+    assert os_pkgs["result"] == "not_compared" and os_pkgs["lines"] == 2
+    assert PRIVATE not in json.dumps(r)
 
 
 def test_dockerfile_base_refs_skip_stage_aliases():
     assert sr.dockerfile_base_refs(DOCKERFILE) == ["python:3.11-slim"]
     assert sr.dockerfile_base_refs("FROM a:1 AS x\nFROM x\nFROM --platform=linux/amd64 b:2\n") == ["a:1", "b:2"]
+    assert sr.dockerfile_base_refs((_ROOT / "BE" / "Dockerfile").read_text()) == ["python:3.11-slim"]
 
 
-def test_candidate_dockerfile_base_is_python_slim():
-    text = (_ROOT / "BE" / "Dockerfile").read_text()
-    assert sr.dockerfile_base_refs(text) == ["python:3.11-slim"]
+def test_reviewed_inventory_parses_cleanly():
+    parsed, bad = sr.parse_inventory(REVIEWED)
+    assert bad == 0 and len(parsed) == 150
 
 
-def test_main_exit_codes(tmp_path, capsys):
-    rp, mp, dp = tmp_path / "r.json", tmp_path / "m.json", tmp_path / "Dockerfile"
-    rp.write_text(json.dumps(REPORT)); mp.write_text(json.dumps(meta())); dp.write_text(DOCKERFILE)
-    args = ["--report", str(rp), "--build-metadata", str(mp), "--dockerfile", str(dp),
-            "--candidate-sha", SHA, "--candidate-tree", "t" * 40, "--image-id", IMAGE,
-            "--postgres-ref", "postgres:16@sha256:" + "c" * 64, "--harness-blob", "h" * 40,
-            "--receipt-blob", "r" * 40, "--packages", "{}", "--authorization", "{}", "--run", "{}"]
-    assert sr.main(args) == 0
-    assert json.loads(capsys.readouterr().out)["retrieval_proved"] is False
-    rep = copy.deepcopy(REPORT); del rep["roles"]["mindmap-worker"]; rp.write_text(json.dumps(rep))
-    assert sr.main(args) == 1
-    capsys.readouterr()
-    rp.write_text("not json")
-    assert sr.main(args) == 1
+# ---------------------------------------------------------------- authorization record
+
+def test_authorization_values_are_validated():
+    bad = dict(AUTH, label="m1-stock-smoke", labeled_by=PRIVATE, repository="other/repo")
+    a = receipt(auth=bad)["authorization"]
+    assert a["label"] == a["labeled_by"] == a["repository"] == sr.INVALID
+    assert PRIVATE not in json.dumps(a)
+
+
+# ---------------------------------------------------------------- stdout / stderr boundary
+
+def _run_cli(tmp_path, report, freeze=FREEZE, metadata=None, dpkg="libc6\t2.41\n", auth=AUTH):
+    files = {"report.json": json.dumps(report), "meta.json": json.dumps(metadata or meta()),
+             "Dockerfile": DOCKERFILE, "reviewed.txt": REVIEWED, "freeze.txt": freeze, "dpkg.txt": dpkg}
+    for name, body in files.items():
+        (tmp_path / name).write_text(body)
+    args = [sys.executable, "-I", str(_SCRIPT),
+            "--report", str(tmp_path / "report.json"), "--build-metadata", str(tmp_path / "meta.json"),
+            "--dockerfile", str(tmp_path / "Dockerfile"), "--reviewed-inventory", str(tmp_path / "reviewed.txt"),
+            "--pip-freeze", str(tmp_path / "freeze.txt"), "--dpkg", str(tmp_path / "dpkg.txt"),
+            "--candidate-sha", SHA, "--candidate-tree", "3" * 40, "--image-id", IMAGE,
+            "--postgres-ref", "postgres:16@sha256:" + "c" * 64, "--harness-blob", "4" * 40,
+            "--harness-sha256", HARNESS_SHA, "--receipt-blob", "5" * 40,
+            "--authorization", json.dumps(auth), "--run", '{"id":"7","attempt":"1"}']
+    return subprocess.run(args, capture_output=True, text=True)
+
+
+def _poisoned(report: dict, keep_pass: bool) -> dict:
+    rep = copy.deepcopy(report)
+    rep["stopped"] = f"RuntimeError: {PRIVATE}"
+    rep["invented_top_level"] = PRIVATE
+    rep["executor"]["thread_lines_in_web"] = [PRIVATE]
+    if not keep_pass:
+        rep["verdict"] = "fail"
+        rep["failures"] = ["stopped", f"Traceback: {PRIVATE}"]
+        rep["roles"]["backend"]["image_id"] = PRIVATE
+        rep["checks"]["register_201"] = PRIVATE
+        rep["postgres_image_id"] = PRIVATE
+        rep["queue_mode"] = {"chosen": PRIVATE}
+    return rep
+
+
+@pytest.mark.parametrize("keep_pass", [True, False])
+def test_private_text_never_reaches_stdout_or_stderr(tmp_path, keep_pass):
+    p = _run_cli(tmp_path, _poisoned(REPORT, keep_pass), dpkg=f"{PRIVATE}\t1\n",
+                 auth=dict(AUTH, labeled_by=PRIVATE))
+    assert PRIVATE not in p.stdout and PRIVATE not in p.stderr
+    assert "owner@example.invalid" not in p.stdout + p.stderr
+    out = json.loads(p.stdout)
+    assert out["retrieval_proved"] is False
+    assert p.returncode == (0 if keep_pass else 1)
+    assert REPORT["upload"]["source_id"] not in p.stdout
+
+
+def test_cli_exit_codes(tmp_path):
+    assert _run_cli(tmp_path, REPORT).returncode == 0
+    assert _run_cli(tmp_path, REPORT, freeze=FREEZE.replace("aiohttp==3.14.5", "aiohttp==9.9")).returncode == 2
+    rep = copy.deepcopy(REPORT); del rep["roles"]["mindmap-worker"]
+    assert _run_cli(tmp_path, rep).returncode == 1
+
+
+def test_cli_unreadable_input_prints_only_a_fixed_code(tmp_path):
+    p = _run_cli(tmp_path, REPORT)
+    (tmp_path / "Dockerfile").unlink()
+    args = p.args
+    q = subprocess.run(args, capture_output=True, text=True)
+    assert q.returncode == 1 and q.stdout == "" and q.stderr == "m1_stock_smoke_receipt: inputs_unreadable\n"
