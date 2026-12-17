@@ -1,0 +1,144 @@
+name: M1 stock smoke (rehearsal, non-publishing)
+
+# Phase one of docs/release/m1/STOCK-CI-SMOKE-DESIGN.md (approved as documentation on PR #330,
+# review 6385406562). One fresh runner builds the unchanged BE/Dockerfile once at a pinned
+# candidate tree, then runs the existing upload-executor harness on that exact image ID in
+# thread mode with fake providers.
+#
+# What it can show: the stock recipe at the pinned tree builds, and the authenticated upload
+# path plus the Guided heartbeat work on that one image. What it never shows: indexed
+# retrieval (retrieval_proved is always false here), production queue mode or topology, a
+# release, a rollback, or anything about production.
+#
+# It runs only when someone with triage rights adds the label `m1-stock-smoke` to a pull
+# request, and only on that labeling event, so later pushes do not re-run it. Nothing leaves
+# the runner except the job log: no artifact, no cache, no registry login, no secret.
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: m1-stock-smoke-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+env:
+  # The candidate tree whose stock recipe is built. Changing it is a reviewed edit to this file.
+  CANDIDATE_SHA: fd8ee08820a95d96e0b4d893dbf92d6be34fc80d
+  CANDIDATE_TREE: b37a33003ce2760eb90dfbcdfb24537ed1e15bc1
+  DOCKERFILE_BLOB: 492953090c120a234d02f7fe15ff993449f87f28
+  REQUIREMENTS_BLOB: d986468afde50e47fa3cf4ec89bcf7c1bab01226
+  COMPOSE_BLOB: 703a8a2ddc3c6d6450fd93a0ebf1a73e32ebab7e
+  # The reviewed harness, read from the pull request head and pinned by blob.
+  HARNESS_BLOB: 8787739ccd2cf557087d2020a7d6099769c93a67
+  POSTGRES_REF: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+
+jobs:
+  stock-smoke:
+    name: Stock build + thread-mode smoke (retrieval not proved)
+    if: github.event.label.name == 'm1-stock-smoke'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out the pinned candidate tree
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          path: candidate
+          persist-credentials: false
+
+      - name: Check out the harness from the pull request head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: harness
+          persist-credentials: false
+          sparse-checkout: BE/scripts/m1_upload_executor_rehearsal.py
+          sparse-checkout-cone-mode: false
+
+      - name: Verify pinned tree, recipe blobs and harness blob
+        run: |
+          set -euo pipefail
+          cd candidate
+          [ "$(git rev-parse HEAD)" = "$CANDIDATE_SHA" ] || { echo "::error::checkout is not $CANDIDATE_SHA"; exit 1; }
+          [ "$(git rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE" ] || { echo "::error::tree differs"; exit 1; }
+          [ "$(git rev-parse HEAD:BE/Dockerfile)" = "$DOCKERFILE_BLOB" ] || { echo "::error::Dockerfile differs"; exit 1; }
+          [ "$(git rev-parse HEAD:BE/requirements.txt)" = "$REQUIREMENTS_BLOB" ] || { echo "::error::requirements differ"; exit 1; }
+          [ "$(git rev-parse HEAD:docker-compose.prod.yml)" = "$COMPOSE_BLOB" ] || { echo "::error::compose differs"; exit 1; }
+          cd ../harness
+          [ "$(git hash-object BE/scripts/m1_upload_executor_rehearsal.py)" = "$HARNESS_BLOB" ] \
+            || { echo "::error::harness differs from the reviewed blob"; exit 1; }
+
+      - name: Pre-stage PostgreSQL by digest
+        run: |
+          set -euo pipefail
+          docker pull "$POSTGRES_REF"
+          want="${POSTGRES_REF#*@}"
+          docker image inspect "$POSTGRES_REF" --format '{{range .RepoDigests}}{{println .}}{{end}}' \
+            | grep -qx "postgres@$want" || { echo "::error::PostgreSQL digest not verified"; exit 1; }
+
+      - name: Build the stock recipe once
+        run: |
+          set -euo pipefail
+          cd candidate
+          docker build --iidfile ../iid \
+            --label "org.opencontainers.image.revision=$CANDIDATE_SHA" \
+            -f BE/Dockerfile ./BE
+          id="$(cat ../iid)"
+          [[ "$id" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad image id '$id'"; exit 1; }
+          echo "IMAGE_ID=$id" >> "$GITHUB_ENV"
+
+      - name: Package receipt
+        run: |
+          set -euo pipefail
+          base="$(sed -n 's/^FROM[[:space:]]\+\([^[:space:]]\+\).*/\1/p' candidate/BE/Dockerfile | head -1)"
+          echo "base_ref=$base resolved=$(docker image inspect "$base" --format '{{range .RepoDigests}}{{.}} {{end}}')"
+          docker run --rm --network none "$IMAGE_ID" pip freeze --all > pip-freeze.txt
+          docker run --rm --network none "$IMAGE_ID" dpkg-query -W > dpkg.txt
+          echo "pip_freeze_sha256=$(sha256sum pip-freeze.txt | cut -d' ' -f1) lines=$(wc -l < pip-freeze.txt)"
+          echo "dpkg_sha256=$(sha256sum dpkg.txt | cut -d' ' -f1) lines=$(wc -l < dpkg.txt)"
+          cat pip-freeze.txt
+
+      - name: Run the existing harness (thread mode, fake providers)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/m1"
+          python3 -I harness/BE/scripts/m1_upload_executor_rehearsal.py \
+            --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" \
+            --app-commit "$CANDIDATE_SHA" --queue-mode thread \
+            --workdir "$RUNNER_TEMP/m1/work" --out "$RUNNER_TEMP/m1/report.json"
+
+      - name: Receipt and verdict
+        run: |
+          set -euo pipefail
+          python3 -I - "$RUNNER_TEMP/m1/report.json" <<'PY'
+          import json, os, sys
+          r = json.load(open(sys.argv[1]))
+          receipt = {
+              "record": "M1 stock smoke phase one (rehearsal evidence only)",
+              "not_a_claim_about": ["retrieval", "production queue mode", "production topology",
+                                    "release", "rollback", "release role configuration"],
+              "candidate_sha": os.environ["CANDIDATE_SHA"], "candidate_tree": os.environ["CANDIDATE_TREE"],
+              "image_id": os.environ["IMAGE_ID"], "postgres_ref": os.environ["POSTGRES_REF"],
+              "harness_blob": os.environ["HARNESS_BLOB"], "harness_sha256": r.get("harness_sha256"),
+              "candidate_image_id_seen_by_harness": r.get("candidate_image_id"),
+              "role_image_ids": {k: v.get("image_id") for k, v in (r.get("roles") or {}).items()},
+              "queue_mode": "thread",
+              "harness_verdict": r.get("verdict"), "harness_failures": r.get("failures"),
+              "retrieval_proved": False,
+              "run_id": os.environ["GITHUB_RUN_ID"], "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+          }
+          same = receipt["candidate_image_id_seen_by_harness"] == receipt["image_id"] and \
+              receipt["role_image_ids"] and all(v == receipt["image_id"] for v in receipt["role_image_ids"].values())
+          receipt["every_role_runs_the_built_image"] = bool(same)
+          ok = r.get("verdict") == "pass" and same
+          receipt["verdict"] = ("stock smoke passed in thread mode, retrieval not proved" if ok
+                                else "stock smoke failed")
+          print(json.dumps(receipt, indent=2, sort_keys=True))
+          print("--- harness report ---")
+          print(json.dumps(r, indent=2, sort_keys=True))
+          sys.exit(0 if ok else 1)
+          PY
