@@ -10,9 +10,15 @@ name: M1 stock smoke (rehearsal, non-publishing)
 # retrieval (retrieval_proved is always false here), production queue mode or topology, a
 # release, a rollback, or anything about production.
 #
-# It runs only when someone with triage rights adds the label `m1-stock-smoke` to a pull
-# request, and only on that labeling event, so later pushes do not re-run it. Nothing leaves
-# the runner except the job log: no artifact, no cache, no registry login, no secret.
+# Authorization is bound to one reviewed revision, not to any label on any PR. The job runs
+# only on PR #330, only from a branch of this repository, and only when the label added is
+# exactly `m1smoke-<full head SHA>`. A label naming any other commit fails the first step, so
+# a push after review needs a new review and a new label. The workflow file that runs must also
+# be the one at that head. Adding the label is a human decision recorded outside this file.
+#
+# Nothing leaves the runner except the job log: no artifact, no cache, no registry login, no
+# secret. The log carries only the allowlisted receipt from BE/scripts/m1_stock_smoke_receipt.py
+# and the package list, never the raw harness report (which holds app logs and diagnostics).
 
 on:
   pull_request:
@@ -26,23 +32,43 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # The candidate tree whose stock recipe is built. Changing it is a reviewed edit to this file.
+  # The approved rehearsal scope. Changing any of these is a reviewed edit to this file.
+  APPROVED_PR: "330"
   CANDIDATE_SHA: fd8ee08820a95d96e0b4d893dbf92d6be34fc80d
   CANDIDATE_TREE: b37a33003ce2760eb90dfbcdfb24537ed1e15bc1
   DOCKERFILE_BLOB: 492953090c120a234d02f7fe15ff993449f87f28
   REQUIREMENTS_BLOB: d986468afde50e47fa3cf4ec89bcf7c1bab01226
   COMPOSE_BLOB: 703a8a2ddc3c6d6450fd93a0ebf1a73e32ebab7e
-  # The reviewed harness, read from the pull request head and pinned by blob.
+  # The reviewed harness and receipt scripts, read from the pull request head and pinned by blob.
   HARNESS_BLOB: 8787739ccd2cf557087d2020a7d6099769c93a67
+  RECEIPT_BLOB: 102fe31195d07e15de76e84fc4631915509403ab
   POSTGRES_REF: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+  QUEUE_MODE: thread
+  # Have buildx record the build's own base image resolution in its metadata file.
+  BUILDX_METADATA_PROVENANCE: min
 
 jobs:
   stock-smoke:
     name: Stock build + thread-mode smoke (retrieval not proved)
-    if: github.event.label.name == 'm1-stock-smoke'
+    if: >-
+      github.event.pull_request.number == 330 &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.label.name, 'm1smoke-')
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      LABEL: ${{ github.event.label.name }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      LABELED_BY: ${{ github.event.sender.login }}
     steps:
+      - name: Bind the trigger to the reviewed head
+        run: |
+          set -euo pipefail
+          [ "$PR_NUMBER" = "$APPROVED_PR" ] || { echo "::error::not the approved PR"; exit 1; }
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::bad head sha"; exit 1; }
+          [ "$LABEL" = "m1smoke-$HEAD_SHA" ] || { echo "::error::label does not name the current head commit"; exit 1; }
+
       - name: Check out the pinned candidate tree
         uses: actions/checkout@v4
         with:
@@ -50,16 +76,28 @@ jobs:
           path: candidate
           persist-credentials: false
 
-      - name: Check out the harness from the pull request head
+      - name: Check out the scripts and workflow from the labeled head
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           path: harness
           persist-credentials: false
-          sparse-checkout: BE/scripts/m1_upload_executor_rehearsal.py
+          sparse-checkout: |
+            BE/scripts/m1_upload_executor_rehearsal.py
+            BE/scripts/m1_stock_smoke_receipt.py
+            .github/workflows/m1-stock-smoke.yml
           sparse-checkout-cone-mode: false
 
-      - name: Verify pinned tree, recipe blobs and harness blob
+      - name: Check out the workflow revision that is running
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: running
+          persist-credentials: false
+          sparse-checkout: .github/workflows/m1-stock-smoke.yml
+          sparse-checkout-cone-mode: false
+
+      - name: Verify pinned tree, recipe blobs, scripts and workflow revision
         run: |
           set -euo pipefail
           cd candidate
@@ -69,8 +107,15 @@ jobs:
           [ "$(git rev-parse HEAD:BE/requirements.txt)" = "$REQUIREMENTS_BLOB" ] || { echo "::error::requirements differ"; exit 1; }
           [ "$(git rev-parse HEAD:docker-compose.prod.yml)" = "$COMPOSE_BLOB" ] || { echo "::error::compose differs"; exit 1; }
           cd ../harness
+          [ "$(git rev-parse HEAD)" = "$HEAD_SHA" ] || { echo "::error::scripts not from the labeled head"; exit 1; }
           [ "$(git hash-object BE/scripts/m1_upload_executor_rehearsal.py)" = "$HARNESS_BLOB" ] \
             || { echo "::error::harness differs from the reviewed blob"; exit 1; }
+          [ "$(git hash-object BE/scripts/m1_stock_smoke_receipt.py)" = "$RECEIPT_BLOB" ] \
+            || { echo "::error::receipt script differs from the reviewed blob"; exit 1; }
+          head_wf="$(git hash-object .github/workflows/m1-stock-smoke.yml)"
+          run_wf="$(git -C ../running hash-object .github/workflows/m1-stock-smoke.yml)"
+          [ "$head_wf" = "$run_wf" ] || { echo "::error::running workflow is not the one at the labeled head"; exit 1; }
+          echo "WORKFLOW_BLOB=$head_wf" >> "$GITHUB_ENV"
 
       - name: Pre-stage PostgreSQL by digest
         run: |
@@ -83,62 +128,51 @@ jobs:
       - name: Build the stock recipe once
         run: |
           set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/m1"
           cd candidate
-          docker build --iidfile ../iid \
+          docker buildx build --load \
+            --iidfile "$RUNNER_TEMP/m1/iid" \
+            --metadata-file "$RUNNER_TEMP/m1/build-metadata.json" \
             --label "org.opencontainers.image.revision=$CANDIDATE_SHA" \
             -f BE/Dockerfile ./BE
-          id="$(cat ../iid)"
+          id="$(cat "$RUNNER_TEMP/m1/iid")"
           [[ "$id" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad image id '$id'"; exit 1; }
           echo "IMAGE_ID=$id" >> "$GITHUB_ENV"
 
       - name: Package receipt
         run: |
           set -euo pipefail
-          base="$(sed -n 's/^FROM[[:space:]]\+\([^[:space:]]\+\).*/\1/p' candidate/BE/Dockerfile | head -1)"
-          echo "base_ref=$base resolved=$(docker image inspect "$base" --format '{{range .RepoDigests}}{{.}} {{end}}')"
-          docker run --rm --network none "$IMAGE_ID" pip freeze --all > pip-freeze.txt
-          docker run --rm --network none "$IMAGE_ID" dpkg-query -W > dpkg.txt
-          echo "pip_freeze_sha256=$(sha256sum pip-freeze.txt | cut -d' ' -f1) lines=$(wc -l < pip-freeze.txt)"
-          echo "dpkg_sha256=$(sha256sum dpkg.txt | cut -d' ' -f1) lines=$(wc -l < dpkg.txt)"
-          cat pip-freeze.txt
+          docker run --rm --network none "$IMAGE_ID" pip freeze --all > "$RUNNER_TEMP/m1/pip-freeze.txt"
+          docker run --rm --network none "$IMAGE_ID" dpkg-query -W > "$RUNNER_TEMP/m1/dpkg.txt"
+          pip_sha="$(sha256sum "$RUNNER_TEMP/m1/pip-freeze.txt" | cut -d' ' -f1)"
+          dpkg_sha="$(sha256sum "$RUNNER_TEMP/m1/dpkg.txt" | cut -d' ' -f1)"
+          printf '{"pip_freeze_sha256":"%s","pip_freeze_lines":%d,"dpkg_sha256":"%s","dpkg_lines":%d}' \
+            "$pip_sha" "$(wc -l < "$RUNNER_TEMP/m1/pip-freeze.txt")" \
+            "$dpkg_sha" "$(wc -l < "$RUNNER_TEMP/m1/dpkg.txt")" > "$RUNNER_TEMP/m1/packages.json"
+          # The Python package list is public dependency data; it is printed on purpose.
+          cat "$RUNNER_TEMP/m1/pip-freeze.txt"
 
       - name: Run the existing harness (thread mode, fake providers)
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/m1"
           python3 -I harness/BE/scripts/m1_upload_executor_rehearsal.py \
             --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" \
-            --app-commit "$CANDIDATE_SHA" --queue-mode thread \
+            --app-commit "$CANDIDATE_SHA" --queue-mode "$QUEUE_MODE" \
             --workdir "$RUNNER_TEMP/m1/work" --out "$RUNNER_TEMP/m1/report.json"
 
-      - name: Receipt and verdict
+      - name: Public receipt and verdict
         run: |
           set -euo pipefail
-          python3 -I - "$RUNNER_TEMP/m1/report.json" <<'PY'
-          import json, os, sys
-          r = json.load(open(sys.argv[1]))
-          receipt = {
-              "record": "M1 stock smoke phase one (rehearsal evidence only)",
-              "not_a_claim_about": ["retrieval", "production queue mode", "production topology",
-                                    "release", "rollback", "release role configuration"],
-              "candidate_sha": os.environ["CANDIDATE_SHA"], "candidate_tree": os.environ["CANDIDATE_TREE"],
-              "image_id": os.environ["IMAGE_ID"], "postgres_ref": os.environ["POSTGRES_REF"],
-              "harness_blob": os.environ["HARNESS_BLOB"], "harness_sha256": r.get("harness_sha256"),
-              "candidate_image_id_seen_by_harness": r.get("candidate_image_id"),
-              "role_image_ids": {k: v.get("image_id") for k, v in (r.get("roles") or {}).items()},
-              "queue_mode": "thread",
-              "harness_verdict": r.get("verdict"), "harness_failures": r.get("failures"),
-              "retrieval_proved": False,
-              "run_id": os.environ["GITHUB_RUN_ID"], "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
-          }
-          same = receipt["candidate_image_id_seen_by_harness"] == receipt["image_id"] and \
-              receipt["role_image_ids"] and all(v == receipt["image_id"] for v in receipt["role_image_ids"].values())
-          receipt["every_role_runs_the_built_image"] = bool(same)
-          ok = r.get("verdict") == "pass" and same
-          receipt["verdict"] = ("stock smoke passed in thread mode, retrieval not proved" if ok
-                                else "stock smoke failed")
-          print(json.dumps(receipt, indent=2, sort_keys=True))
-          print("--- harness report ---")
-          print(json.dumps(r, indent=2, sort_keys=True))
-          sys.exit(0 if ok else 1)
-          PY
+          printf '{"pr":%s,"label":"%s","head_sha":"%s","workflow_blob":"%s","labeled_by":"%s"}' \
+            "$PR_NUMBER" "$LABEL" "$HEAD_SHA" "$WORKFLOW_BLOB" "$LABELED_BY" > "$RUNNER_TEMP/m1/authorization.json"
+          python3 -I harness/BE/scripts/m1_stock_smoke_receipt.py \
+            --report "$RUNNER_TEMP/m1/report.json" \
+            --build-metadata "$RUNNER_TEMP/m1/build-metadata.json" \
+            --dockerfile candidate/BE/Dockerfile \
+            --queue-mode "$QUEUE_MODE" \
+            --candidate-sha "$CANDIDATE_SHA" --candidate-tree "$CANDIDATE_TREE" \
+            --image-id "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" \
+            --harness-blob "$HARNESS_BLOB" --receipt-blob "$RECEIPT_BLOB" \
+            --packages "$(cat "$RUNNER_TEMP/m1/packages.json")" \
+            --authorization "$(cat "$RUNNER_TEMP/m1/authorization.json")" \
+            --run "{\"id\":\"$GITHUB_RUN_ID\",\"attempt\":\"$GITHUB_RUN_ATTEMPT\"}"
