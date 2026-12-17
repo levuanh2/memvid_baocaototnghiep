@@ -105,30 +105,54 @@ One job on one fresh `ubuntu-latest` runner. Nothing leaves the runner except th
 3. **Package receipt.** Run `docker run --rm --network none <id> pip freeze --all` and
    `dpkg-query -W` inside the image. Record their sha256 and compare against the reviewed list.
    Any difference is reported, not hidden.
-4. **Isolated services.** Create an `--internal` Docker network with no published ports. Run
-   `postgres:16` by digest with a throwaway `_test` database and a tmpfs data directory. For an
-   RQ run, also run `redis:7` by digest on the same network. No production host, data,
-   configuration or secret, and no provider keys.
-5. **Explicit queue choice.** One run per mode, named on the command line: `thread`
-   (`QUEUE_ENABLED=false`) or `rq` with one consumer from the same image ID. The receipt says
-   which mode ran and that it is not a statement about production.
-6. **Start both roles before traffic.** Run migrations. Start web (`AUTH_PROTECT_APP_APIS=true`,
-   `SKIP_MODEL_LOAD=1`) and the Guided worker from the same image ID. Wait for `/health` and a
-   Guided heartbeat row. Then `docker inspect` each running role container and refuse unless
-   its image ID equals the ID in the build record from step 2. A role started from any other
-   image fails the job.
-7. **Authenticated smoke.** Run `BE/scripts/m1_upload_executor_rehearsal.py` with
-   `--candidate-ref <image id>`. Use its existing verdict: the exact refusal route set, HTTP 200
-   owner reads, the other user and anonymous refused on every route, and the chosen executor's
-   own log lines. No new pass rules.
-8. **Retrieval gate.** Upload `ready` is never counted as retrieval. Positive source
-   retrieval is a separate field that needs its own observation (§5). With fake providers the
-   receipt must state `retrieval_proved: false`.
-   The job's verdict is "stock smoke passed, retrieval not proved". It is never a plain pass
-   (see §5).
-9. **Receipt.** Print one JSON object to the job log with: commit, tree, blob hashes, base
-   digest, image ID, each role container's image ID and whether it matched, package-receipt
-   hashes, harness sha256, queue mode, run and job ids, verdicts. A rerun prints its own receipt. Nothing is uploaded.
+**Topology owner: the existing harness.** Steps 4 to 7 are not separate workflow steps. The
+exact existing harness, `BE/scripts/m1_upload_executor_rehearsal.py`, takes the image ID and
+creates everything itself: the `--internal` network, PostgreSQL by digest with a tmpfs `_test`
+database, migrations, and both roles from that one image. The workflow only builds the image,
+then calls the harness once. It never starts services or roles itself. (Review 7794556255 on
+#330.)
+
+4. **Phase-one lane: thread mode only.** Run the harness with `--queue-mode thread`
+   (`QUEUE_ENABLED=false`, no Redis) and fake providers. The receipt says that thread mode ran
+   and that this is not a statement about production. RQ mode is not in phase one: the
+   harness's RQ mode starts a `redis-server` installed on the host, not a Redis container by
+   digest. That is follow-up A.
+5. **Authenticated smoke.** Call the harness with `--candidate-ref <image id>`
+   `--postgres-ref postgres:16@sha256:…`. Use its existing verdict: the exact refusal route
+   set, HTTP 200 owner reads, the other user and anonymous refused on every route, and the
+   executor's own log lines. No new pass rules.
+6. **Per-role image check, and what it does not cover.** Before cleanup, the existing harness
+   runs `docker inspect` on each running role container (backend, Guided worker, and the RQ
+   worker when requested). It fails on an image-ID mismatch or a stopped container. It records
+   the image ID, command and args, running state, published ports, networks, and the env key
+   names it passed in. So phase one does cover "every role runs the one built image". It does
+   not cover the second half of criterion 1. The actual effective safe configuration of each
+   role is not compared with independently pinned expected values: command, authentication,
+   queue and mount policy. Env key names alone are not that receipt. That is follow-up C.
+   (Correction from review 6384888444 on #330.)
+7. **Retrieval: not proved.** Upload `ready` is never counted as retrieval. With fake
+   providers the receipt states `retrieval_proved: false`. The phase-one verdict is "stock
+   smoke passed in thread mode, retrieval not proved". It is never a plain pass, and never
+   candidate credit. Positive indexed retrieval is follow-up B.
+8. **Receipt.** Print one JSON object to the job log with: commit, tree, blob hashes, base
+   digest, image ID, package-receipt hashes, harness sha256, queue mode, run and job ids, and
+   the harness verdicts. Include the harness's per-role image IDs. Add effective-configuration verdicts only once follow-up C exists. A rerun
+   prints its own receipt. Nothing is uploaded.
+
+**Follow-ups, each with its own harness or route acceptance, and each a separate decision for
+Anh.** None of them can run through the exact existing harness.
+
+- **A. RQ with a Redis container pinned by digest.** This needs a harness change, because the
+  current RQ mode uses host `redis-server`. It also needs its own contract tests and review,
+  and a pinned `redis` digest.
+- **B. Positive indexed retrieval.** This needs pinned model weights (§5) and a route that
+  returns retrieved source IDs, which is still unknown. It also needs a check that the owner
+  retrieves the synthetic source and the other user does not. Fetching weights waits for Anh.
+- **C. Effective role configuration receipt.** This needs a harness change. It compares each
+  running role's actual effective configuration with independently pinned expected values for
+  command, authentication, queue and mounts, read from `docker inspect` before teardown. It
+  needs a synthetic wrong-role negative control that must fail, and no secret values in logs.
+  It also needs its own contract tests and review.
 
 **What this needs that does not exist.** A job like this cannot be added without a workflow
 change: the existing `Docker Build Test` builds but keeps no ID and runs no smoke. Adding it is
@@ -188,8 +212,8 @@ first. Fetching weights or starting a real-model run waits for Anh.
 
 ## 6. Single missing prerequisite and the allowed next action
 
-- **Missing prerequisite:** a job that builds the unchanged recipe *and* runs the smoke on that
-  image ID in the same runner.
+- **Missing prerequisite:** a job that builds the unchanged recipe *and* runs the phase-one
+  smoke (§3, thread mode, retrieval not proved) on that image ID in the same runner.
   - This sandbox cannot build the unchanged recipe (pip behind a TLS-inspecting proxy).
   - The existing `Docker Build Test` builds it but runs no smoke and keeps no ID.
   - So the prerequisite is Anh's approval of a new non-publishing CI job. That is a workflow
