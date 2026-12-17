@@ -54,6 +54,29 @@ What the readiness patch was checked against (scratch worktree only, not pushed)
 - `docker-compose.prod.yml` sets neither variable, so the patched process would report not ready until the host env pins both.
 - The deploy probes `/health` (compose healthcheck and `scripts/health.sh`), never `/ready`. A readiness refusal alone does not stop a deploy or a rollback; the probe has to consult `/ready` (or the posture has to be checked on `/health` too) for RG-01 to be a gate. This touches the production pipeline, so it is reported here, not changed.
 
+## Frontend release receipt (any candidate that changes the frontend artifact)
+
+Added 2026-12-17 from PR #330 comment 7793444981 and review 6384330120. This applies to any candidate whose frontend artifact changes, not only one that includes #342. I checked both claims at exact `dd3427e1`:
+
+- **The script stops at the request.** `scripts/deploy_frontend.sh` checks that the backend
+  reports the revision, then POSTs to the Render deploy hook. A 2xx answer ends the script with
+  "Frontend deploy requested". Render activation is never observed.
+- **Backend rollback leaves the frontend alone.** `docs/AWS_DEPLOYMENT.md` says rollback reverts
+  backend code and images only. The frontend is a separate rollback on Render.
+
+What such a candidate needs before frontend credit:
+
+1. **Pinned activated identity.** The Render deploy ID and commit that actually went live, read
+   from Render, matching the candidate.
+2. **Behavior on that same version.** A smoke check against that live version, including the
+   sidebar when #342 is in the candidate.
+3. **Rollback identity.** A verified known-good frontend identity to roll back to, or tested
+   compatibility for as long as frontend and backend versions differ.
+
+A webhook 2xx is recorded as "frontend requested, not verified". That is not an observed
+failure, and it does not change whether #342 can be integrated. Nothing here authorizes a production check,
+a hook call, a configuration change or a deploy.
+
 ## Not done here, by design
 
 - No merge to `main`, no deploy, no change to `deploy.yml`, `deploy.sh`, compose, branch
