@@ -34,6 +34,7 @@ BASE_DIGEST = "a" * 64
 DOCKERFILE = "FROM python:3.11-slim AS builder\nRUN true\nFROM python:3.11-slim AS runtime\nCOPY --from=builder /x /x\n"
 AUTH = {"pr": 330, "repository": "levuanh2/memvid_baocaototnghiep", "head_ref": "claude/m1-release-safety",
         "head_sha": HEAD, "label": f"m1smoke-{HEAD}", "workflow_blob": "2" * 40, "labeled_by": "someone", "triggered_by": "someone"}
+CLEAN_OBS = {"containers_rc": 0, "containers_count": 0, "networks_rc": 0, "networks_count": 0}
 PRIVATE = "INVENTED-PRIVATE-DIAGNOSTIC owner@example.invalid token=abc /srv/secret"
 
 
@@ -45,7 +46,8 @@ def meta(materials=None) -> dict:
 
 
 def receipt(report=None, metadata=None, image=IMAGE, queue="thread", freeze=FREEZE,
-            reviewed=REVIEWED, auth=None, harness_sha=HARNESS_SHA, dpkg="libc6\t2.41\n"):
+            reviewed=REVIEWED, auth=None, harness_sha=HARNESS_SHA, dpkg="libc6\t2.41\n",
+            harness_exit=0, obs=CLEAN_OBS):
     return sr.public_receipt(
         REPORT if report is None else report, queue_mode=queue, candidate_sha=SHA,
         candidate_tree="3" * 40, image_id=image, postgres_ref="postgres:16@sha256:" + "c" * 64,
@@ -53,6 +55,7 @@ def receipt(report=None, metadata=None, image=IMAGE, queue="thread", freeze=FREE
         base_refs=sr.dockerfile_base_refs(DOCKERFILE), build_metadata=meta() if metadata is None else metadata,
         reviewed_inventory=reviewed, pip_freeze=freeze, dpkg=dpkg,
         authorization=AUTH if auth is None else auth, run={"id": "7", "attempt": "1"},
+        harness_exit=harness_exit, teardown_observation=obs,
     )
 
 
@@ -95,6 +98,7 @@ def test_receipt_keys_are_the_schema():
         "receipt_blob", "queue_mode", "roles", "unexpected_roles", "harness_checks",
         "harness_guided_checks", "harness_failures", "harness_failures_redacted", "retrieval_proved",
         "smoke_checks", "smoke_verdict", "stock_inputs", "stock_checks", "stock_verdict",
+        "harness_exit", "teardown",
     }
     assert set(r["roles"]["backend"]) == {"image_id", "running"}
     assert set(r["harness_checks"]) == set(sr.THREAD_CHECKS)
@@ -153,6 +157,45 @@ def test_omitted_cleanup_observation_fails(field):
     rep = copy.deepcopy(REPORT)
     del rep[field]
     assert smoke_failed(receipt(rep)) == {"teardown_observed_clean"}
+
+
+@pytest.mark.parametrize("obs", [
+    dict(CLEAN_OBS, containers_rc=1),
+    dict(CLEAN_OBS, networks_rc=125),
+    dict(CLEAN_OBS, containers_count=None),
+    {k: v for k, v in CLEAN_OBS.items() if k != "networks_rc"},
+    {},
+    None,
+    dict(CLEAN_OBS, containers_rc=True),
+])
+def test_failed_or_missing_independent_observation_is_unknown(obs):
+    r = receipt(obs=obs)
+    assert r["teardown"]["status"] == "unknown"
+    assert smoke_failed(r) == {"teardown_observed_clean"}
+
+
+def test_failed_container_observation_with_harness_reporting_clean_is_not_clean():
+    # The harness's own cleanup readout looks clean, but its docker command failed silently;
+    # the independent observation's nonzero status keeps the receipt from reading clean.
+    r = receipt(obs=dict(CLEAN_OBS, containers_rc=1))
+    assert r["teardown"]["harness_reported_clean"] is True and r["teardown"]["status"] == "unknown"
+
+
+def test_failed_network_observation_is_not_clean():
+    r = receipt(obs=dict(CLEAN_OBS, networks_rc=1))
+    assert r["teardown"]["status"] == "unknown" and "teardown_observed_clean" in smoke_failed(r)
+
+
+@pytest.mark.parametrize("obs", [dict(CLEAN_OBS, containers_count=1), dict(CLEAN_OBS, networks_count=2)])
+def test_independent_observation_finding_resources_is_leftover(obs):
+    r = receipt(obs=obs)
+    assert r["teardown"]["status"] == "leftover" and smoke_failed(r) == {"teardown_observed_clean"}
+
+
+@pytest.mark.parametrize("code", [1, 2, None])
+def test_nonzero_or_missing_harness_exit_fails(code):
+    r = receipt(harness_exit=code)
+    assert smoke_failed(r) == {"harness_exited_zero"}
 
 
 # ---------------------------------------------------------------- harness fields
@@ -287,8 +330,9 @@ def test_authorization_values_are_validated():
 
 # ---------------------------------------------------------------- stdout / stderr boundary
 
-def _run_cli(tmp_path, report, freeze=FREEZE, metadata=None, dpkg="libc6\t2.41\n", auth=AUTH):
-    files = {"report.json": json.dumps(report), "meta.json": json.dumps(metadata or meta()),
+def _run_cli(tmp_path, report, freeze=FREEZE, metadata=None, dpkg="libc6\t2.41\n", auth=AUTH,
+             harness_exit="0", obs=CLEAN_OBS):
+    files = {"obs.json": json.dumps(obs), "report.json": json.dumps(report), "meta.json": json.dumps(metadata or meta()),
              "Dockerfile": DOCKERFILE, "reviewed.txt": REVIEWED, "freeze.txt": freeze, "dpkg.txt": dpkg}
     for name, body in files.items():
         (tmp_path / name).write_text(body)
@@ -299,7 +343,8 @@ def _run_cli(tmp_path, report, freeze=FREEZE, metadata=None, dpkg="libc6\t2.41\n
             "--candidate-sha", SHA, "--candidate-tree", "3" * 40, "--image-id", IMAGE,
             "--postgres-ref", "postgres:16@sha256:" + "c" * 64, "--harness-blob", "4" * 40,
             "--harness-sha256", HARNESS_SHA, "--receipt-blob", "5" * 40,
-            "--authorization", json.dumps(auth), "--run", '{"id":"7","attempt":"1"}']
+            "--authorization", json.dumps(auth), "--run", '{"id":"7","attempt":"1"}',
+            "--harness-exit", harness_exit, "--teardown-observation", str(tmp_path / "obs.json")]
     return subprocess.run(args, capture_output=True, text=True)
 
 
@@ -335,6 +380,9 @@ def test_cli_exit_codes(tmp_path):
     assert _run_cli(tmp_path, REPORT, freeze=FREEZE.replace("aiohttp==3.14.5", "aiohttp==9.9")).returncode == 2
     rep = copy.deepcopy(REPORT); del rep["roles"]["mindmap-worker"]
     assert _run_cli(tmp_path, rep).returncode == 1
+    assert _run_cli(tmp_path, REPORT, harness_exit="1").returncode == 1
+    assert _run_cli(tmp_path, REPORT, harness_exit="x").returncode == 1
+    assert _run_cli(tmp_path, REPORT, obs={"containers_rc": 1}).returncode == 1
 
 
 def test_cli_unreadable_input_prints_only_a_fixed_code(tmp_path):

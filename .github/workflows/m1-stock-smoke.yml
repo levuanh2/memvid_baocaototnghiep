@@ -59,7 +59,7 @@ env:
   COMPOSE_BLOB: 703a8a2ddc3c6d6450fd93a0ebf1a73e32ebab7e
   # The reviewed harness and receipt scripts, read from the pull request head and pinned by blob.
   HARNESS_BLOB: 8787739ccd2cf557087d2020a7d6099769c93a67
-  RECEIPT_BLOB: 2c9445d75841e80b33c40955d85e62e27cd23b71
+  RECEIPT_BLOB: c101ba7cd0cceb19ad2aec3f10f16f844388e07e
   # The reviewed stock install list the built image's Python packages are compared against.
   INVENTORY_PATH: docs/release/m1/evidence/ci-stock-build-fd8ee088-installed.txt
   INVENTORY_BLOB: 2844d4147b11ae13180fef6a5343897904cfdf44
@@ -181,13 +181,29 @@ jobs:
 
       - name: Run the existing harness (thread mode, fake providers)
         run: |
-          set -euo pipefail
+          set -uo pipefail
           python3 -I harness/BE/scripts/m1_upload_executor_rehearsal.py \
             --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" \
             --app-commit "$CANDIDATE_SHA" --queue-mode "$QUEUE_MODE" \
             --workdir "$RUNNER_TEMP/m1/work" --out "$RUNNER_TEMP/m1/report.json" \
-            > "$RUNNER_TEMP/m1/harness-output.txt" 2>&1 || echo "harness exited nonzero; the receipt decides"
-          echo "harness finished"
+            > "$RUNNER_TEMP/m1/harness-output.txt" 2>&1
+          rc=$?
+          echo "$rc" > "$RUNNER_TEMP/m1/harness-exit"
+          echo "harness exit status $rc (carried into the receipt)"
+
+      - name: Observe teardown independently (exit statuses recorded)
+        run: |
+          set -u
+          # The harness's own cleanup readout ignores its commands' exit codes, so a failed
+          # docker command would read as clean. Observe again and keep each exit status; the
+          # receipt reads 'clean' only when both commands succeeded and found nothing.
+          ps_out="$(docker ps -aq 2>/dev/null)"; ps_rc=$?
+          net_out="$(docker network ls -q --filter type=custom 2>/dev/null)"; net_rc=$?
+          ps_n=$(printf '%s' "$ps_out" | grep -c . || true)
+          net_n=$(printf '%s' "$net_out" | grep -c . || true)
+          printf '{"containers_rc":%d,"containers_count":%d,"networks_rc":%d,"networks_count":%d}' \
+            "$ps_rc" "$ps_n" "$net_rc" "$net_n" > "$RUNNER_TEMP/m1/teardown.json"
+          echo "teardown observation: containers rc=$ps_rc count=$ps_n, custom networks rc=$net_rc count=$net_n"
 
       - name: Public receipt and verdict
         run: |
@@ -208,4 +224,6 @@ jobs:
             --harness-blob "$HARNESS_BLOB" --harness-sha256 "$HARNESS_SHA256" \
             --receipt-blob "$RECEIPT_BLOB" \
             --authorization "$(cat "$RUNNER_TEMP/m1/authorization.json")" \
-            --run "{\"id\":\"$GITHUB_RUN_ID\",\"attempt\":\"$GITHUB_RUN_ATTEMPT\"}"
+            --run "{\"id\":\"$GITHUB_RUN_ID\",\"attempt\":\"$GITHUB_RUN_ATTEMPT\"}" \
+            --harness-exit "$(cat "$RUNNER_TEMP/m1/harness-exit")" \
+            --teardown-observation "$RUNNER_TEMP/m1/teardown.json"

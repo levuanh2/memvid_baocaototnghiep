@@ -274,10 +274,43 @@ def _clean_run(run) -> dict:
     return {"id": _keep(_DIGITS, run.get("id")), "attempt": _keep(_DIGITS, run.get("attempt"))}
 
 
+def teardown_status(report: dict, observation) -> dict:
+    """Clean only when both the harness and an independent post-run observation say so.
+
+    The harness records its own cleanup observation but does not check its commands' exit codes,
+    so an empty answer from a failed command would read as clean. The workflow therefore observes
+    again after the harness, records each command's exit status and a count, and this function
+    reads 'clean' only when every observation succeeded and found nothing. A failed or missing
+    observation is 'unknown'; anything found is 'leftover'. Both fail the smoke.
+    """
+    harness_clean = ("containers_left" in report and report["containers_left"] == []
+                     and "network_left" in report and report["network_left"] is False)
+    harness_leftover = ((isinstance(report.get("containers_left"), list) and report["containers_left"] != [])
+                        or report.get("network_left") is True)
+    obs = observation if isinstance(observation, dict) else {}
+    fields = {}
+    for key in ("containers_rc", "containers_count", "networks_rc", "networks_count"):
+        v = obs.get(key)
+        fields[key] = v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 10**6 else None
+    observed = fields["containers_rc"] == 0 and fields["networks_rc"] == 0 \
+        and fields["containers_count"] is not None and fields["networks_count"] is not None
+    found = observed and (fields["containers_count"] > 0 or fields["networks_count"] > 0)
+    if harness_leftover or found:
+        status = "leftover"
+    elif harness_clean and observed:
+        status = "clean"
+    else:
+        status = "unknown"
+    return {"status": status, "harness_reported_clean": harness_clean,
+            "independent_observation": fields,
+            "source": "harness report plus docker ps -aq and docker network ls --filter type=custom after the harness"}
+
+
 def public_receipt(report, *, queue_mode: str, candidate_sha: str, candidate_tree: str,
                    image_id: str, postgres_ref: str, harness_blob: str, harness_sha256: str,
                    receipt_blob: str, base_refs: list[str], build_metadata, reviewed_inventory: str,
-                   pip_freeze: str, dpkg: str, authorization, run) -> dict:
+                   pip_freeze: str, dpkg: str, authorization, run, harness_exit=None,
+                   teardown_observation=None) -> dict:
     report = report if isinstance(report, dict) else {}
     required = REQUIRED_ROLES.get(queue_mode)
     raw_roles = report.get("roles") if isinstance(report.get("roles"), dict) else {}
@@ -295,6 +328,7 @@ def public_receipt(report, *, queue_mode: str, candidate_sha: str, candidate_tre
     inputs_ok = (_ok(_HEX40, candidate_sha) and _ok(_HEX40, candidate_tree) and _ok(_SHA256_ID, image_id)
                  and _ok(_IMAGE_REF, postgres_ref) and _ok(_HEX40, harness_blob)
                  and _ok(_HEX64, harness_sha256) and _ok(_HEX40, receipt_blob))
+    teardown = teardown_status(report, teardown_observation)
     smoke_checks = {
         "queue_mode_known": required is not None,
         "inputs_well_formed": inputs_ok,
@@ -308,8 +342,8 @@ def public_receipt(report, *, queue_mode: str, candidate_sha: str, candidate_tre
             r in roles and roles[r]["running"] and roles[r]["image_id"] == image_id for r in required),
         "harness_checks_complete_and_true": checks_complete,
         "guided_checks_complete_and_true": guided_complete,
-        "teardown_observed_clean": ("containers_left" in report and report["containers_left"] == []
-                                    and "network_left" in report and report["network_left"] is False),
+        "teardown_observed_clean": teardown["status"] == "clean",
+        "harness_exited_zero": harness_exit == 0,
         "no_harness_failures": isinstance(report.get("failures"), list) and report["failures"] == [],
     }
     smoke_ok = all(smoke_checks.values())
@@ -343,6 +377,9 @@ def public_receipt(report, *, queue_mode: str, candidate_sha: str, candidate_tre
         "harness_failures": failures,
         "harness_failures_redacted": redacted,
         "retrieval_proved": False,
+        "harness_exit": harness_exit if isinstance(harness_exit, int) and not isinstance(harness_exit, bool)
+        and 0 <= harness_exit < 256 else INVALID,
+        "teardown": teardown,
         "smoke_checks": smoke_checks,
         "smoke_verdict": SMOKE_PASS if smoke_ok else SMOKE_FAIL,
         "stock_inputs": {"base_identity": base, "python_packages": py, "os_packages": dpkg_inventory(dpkg)},
@@ -362,7 +399,7 @@ def main(argv: list[str] | None = None) -> int:
     for flag in ("--report", "--build-metadata", "--dockerfile", "--reviewed-inventory",
                  "--pip-freeze", "--dpkg", "--candidate-sha", "--candidate-tree", "--image-id",
                  "--postgres-ref", "--harness-blob", "--harness-sha256", "--receipt-blob",
-                 "--authorization", "--run"):
+                 "--authorization", "--run", "--harness-exit", "--teardown-observation"):
         p.add_argument(flag, required=True)
     p.add_argument("--queue-mode", default="thread")
     try:
@@ -395,6 +432,8 @@ def main(argv: list[str] | None = None) -> int:
             base_refs=dockerfile_base_refs(text(a.dockerfile)), build_metadata=load(a.build_metadata),
             reviewed_inventory=text(a.reviewed_inventory), pip_freeze=text(a.pip_freeze), dpkg=text(a.dpkg),
             authorization=load_arg(a.authorization), run=load_arg(a.run),
+            harness_exit=int(a.harness_exit) if a.harness_exit.isdigit() else None,
+            teardown_observation=load(a.teardown_observation),
         )
     except Exception:  # never echo what was read
         sys.stderr.write("m1_stock_smoke_receipt: inputs_unreadable\n")
