@@ -61,7 +61,8 @@ lock format. Anh decides whether the release recipe adopts it. See `ARTIFACT-INV
 
 **Observed.** See `ARTIFACT-INVENTORY.md` (b) and `STAGING-VERIFICATION-PLAN.md`:
 
-- No release-identical image exists, because images are built on the production host.
+- No release-identical candidate image has been selected and verified in the inspected
+  evidence. Images are built on the production host.
 - No retrievable prior two-role image set exists with its runtime configuration and readiness
   evidence. The deployment ledger holds SHAs, and `rollback.sh` rebuilds.
 - The `dd3427e1` deploy log has local build digests only.
@@ -79,9 +80,20 @@ lock format. Anh decides whether the release recipe adopts it. See `ARTIFACT-INV
 `main`, `dd3427e1` and `bc67fb7b` are not substitutes, and no rollback target is inferred from
 history.
 
+**Eligibility.** Building or preserving an image does not qualify it as a prior deployed
+rollback target. A target is eligible only with all of these:
+
+- a retrievable immutable image record for each role (one digest may serve both roles if it is
+  bound to each role independently);
+- the matching deployed configuration;
+- an observed healthy deployment;
+- compatibility with the intended candidate.
+
+If no eligible prior target exists, the first cutover stays NO-GO. No exception is inferred, and
+nothing here authorizes a first deployment in order to create rollback evidence.
+
 **Who can clear it.** Dot Business selects the candidate. Only the owner can export an image or
-a ledger entry from the production host. Until then the first release built under item 1
-becomes the first eligible target.
+a ledger entry from the production host.
 
 ## 3. Positive authorized indexed retrieval
 
@@ -94,14 +106,23 @@ design. `STOCK-CI-SMOKE-DESIGN.md` §5 lists the local model inputs. Nothing was
 - A separate, approved lane (not this thread smoke, not production) with pinned model weights,
   revision and file hashes (for example `BAAI/bge-m3`, or `all-MiniLM-L6-v2` with
   `LATE_CHUNKING=0`). Reranker and NLI are off for a retrieval-only check.
-- A normal authenticated route that returns the retrieved source IDs. It is not identified yet;
-  the fake-mode probe saw only `answer`.
-- The check itself: the owner retrieves their synthetic source, and the other user and
-  anonymous do not.
+- The route, now identified read-only (review 6387659214, rechecked here at exact `fd8ee088`):
+  `POST /api/documents/<document_id>/search` (`BE/app/main.py` 4005–4023). It requires an app
+  user, checks that the caller owns the document (another user's document is 404), runs
+  `semantic_search` (`BE/app/domains/retrieval/search.py` 44–81), and keeps only hits for that
+  document. Hits are looked up by embedding ID with the owner's ID when auth protection is on,
+  and the response carries document and chunk IDs plus text, with no answer generation. It is
+  preferred over `/query` for this gate. Nothing was requested or run against it.
+- The check itself, on the separate synthetic lane: record that auth is on; bind the positive
+  hit to a document and chunk that were independently verified as indexed; report the owner's
+  success and each refusal case (other user, anonymous) separately.
+- Limits of that check: the search is hybrid (BM25 plus vector, fused by rank), so a hit does
+  not prove the vector leg. A route refusal does not prove isolation before retrieval, because
+  ownership filtering runs after the hybrid search. It also says nothing about behaviour with
+  auth off. No retrieval has been exercised.
 
 **Who can clear it.** Anh decides whether to fetch weights and where to run. Under D5 that means
-free local models only, no paid API and not the production EC2. The route identification can
-be done read-only first.
+free local models only, no paid API and not the production EC2.
 
 ## Not claimed
 
