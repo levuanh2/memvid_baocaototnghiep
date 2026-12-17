@@ -181,24 +181,27 @@ jobs:
 
       - name: Run the existing harness (thread mode, fake providers)
         run: |
-          set -uo pipefail
-          python3 -I harness/BE/scripts/m1_upload_executor_rehearsal.py \
+          # Runs under the runner's default `bash -e`; the status is captured inside a
+          # conditional so a nonzero harness exit reaches the receipt instead of ending the step.
+          set -euo pipefail
+          if python3 -I harness/BE/scripts/m1_upload_executor_rehearsal.py \
             --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" \
             --app-commit "$CANDIDATE_SHA" --queue-mode "$QUEUE_MODE" \
             --workdir "$RUNNER_TEMP/m1/work" --out "$RUNNER_TEMP/m1/report.json" \
             > "$RUNNER_TEMP/m1/harness-output.txt" 2>&1
-          rc=$?
+          then rc=0; else rc=$?; fi
           echo "$rc" > "$RUNNER_TEMP/m1/harness-exit"
           echo "harness exit status $rc (carried into the receipt)"
 
       - name: Observe teardown independently (exit statuses recorded)
         run: |
-          set -u
           # The harness's own cleanup readout ignores its commands' exit codes, so a failed
           # docker command would read as clean. Observe again and keep each exit status; the
-          # receipt reads 'clean' only when both commands succeeded and found nothing.
-          ps_out="$(docker ps -aq 2>/dev/null)"; ps_rc=$?
-          net_out="$(docker network ls -q --filter type=custom 2>/dev/null)"; net_rc=$?
+          # receipt reads 'clean' only when both commands succeeded and found nothing. Each
+          # status is captured inside a conditional, so this is safe under the runner's `bash -e`.
+          set -euo pipefail
+          if ps_out="$(docker ps -aq 2>/dev/null)"; then ps_rc=0; else ps_rc=$?; ps_out=""; fi
+          if net_out="$(docker network ls -q --filter type=custom 2>/dev/null)"; then net_rc=0; else net_rc=$?; net_out=""; fi
           ps_n=$(printf '%s' "$ps_out" | grep -c . || true)
           net_n=$(printf '%s' "$net_out" | grep -c . || true)
           printf '{"containers_rc":%d,"containers_count":%d,"networks_rc":%d,"networks_count":%d}' \
