@@ -9,14 +9,16 @@ pattern or set. A value that fails its check is replaced by a marker, never echo
 It gives two separate results:
 - smoke: the harness passed in thread mode on the built image, with exactly the two roles and
   an observed clean teardown. Retrieval is never proved here.
-- stock inputs: the base image identity the build recorded, and whether the Python packages
-  equal the reviewed stock inventory. A smoke pass says nothing about this.
+- stock inputs: whether this build recorded its own base image digest, and whether the Python
+  packages match the reviewed stock install list. The recorded base digest is not compared
+  with any reviewed base, so base and OS-package equivalence to the historical stock build are
+  left unassessed. A smoke pass says nothing about any of this.
 
 Stdlib only, so the workflow can run it with ``python3 -I`` on a bare runner.
 
-Exit code: 0 when the smoke passed and the stock inputs were shown equivalent; 2 when the smoke
-passed but the stock inputs were not shown equivalent; 1 when the smoke failed or the inputs
-could not be read. Only the receipt goes to stdout; stderr gets at most a fixed error code.
+Exit code: 0 when the smoke passed, the base digest was recorded and the Python inventory
+matched; 2 when the smoke passed but either of those was not shown; 1 when the smoke failed or
+the inputs could not be read. Only the receipt goes to stdout; stderr gets at most a fixed error code.
 """
 from __future__ import annotations
 
@@ -36,12 +38,13 @@ NOT_A_CLAIM_ABOUT = [
     "rollback",
     "release role configuration",
     "production",
+    "base image equivalence to the reviewed stock build (base digest recorded, not compared)",
     "operating system packages (dpkg list is hashed, not compared)",
 ]
 SMOKE_PASS = "stock smoke passed in thread mode, retrieval not proved"
 SMOKE_FAIL = "stock smoke failed"
-STOCK_PASS = "stock inputs equivalent to the reviewed stock build (base recorded by build, Python packages)"
-STOCK_FAIL = "stock inputs not shown equivalent to the reviewed stock build"
+STOCK_PASS = "base recorded by this build; Python inventory matched the reviewed stock list; base and OS equivalence not assessed"
+STOCK_FAIL = "base not recorded by this build, or Python inventory not shown to match the reviewed stock list"
 
 # Thread mode runs exactly these roles. A missing or an extra role is a failure.
 REQUIRED_ROLES = {"thread": ("backend", "mindmap-worker")}
@@ -164,6 +167,7 @@ def base_identity(metadata, base_refs: list[str]) -> dict:
     return {
         "status": "verified" if verified else "unverified",
         "source": "buildx metadata provenance of this build",
+        "compared_with_reviewed_base": False,
         "refs": base_refs if refs_ok else INVALID,
         "digests": digests,
         "unexpected_image_materials": unexpected,

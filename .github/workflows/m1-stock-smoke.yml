@@ -30,9 +30,11 @@ name: M1 stock smoke (rehearsal, non-publishing)
 # schema-allowlisted receipt from BE/scripts/m1_stock_smoke_receipt.py, never the raw harness
 # report or raw package lists.
 #
-# Outcome: the step exits 0 when the smoke passed and the stock inputs were shown equivalent to
-# the reviewed stock build, 2 when the smoke passed but they were not (the receipt says which:
-# base identity unverified, or Python package drift), and 1 when the smoke failed.
+# Outcome: the step exits 0 when the smoke passed, this build recorded its own base digest and
+# the Python inventory matched the reviewed stock list; 2 when the smoke passed but either of
+# those was not shown (the receipt says which); 1 when the smoke failed. The recorded base
+# digest is not compared with a reviewed base, so base and OS-package equivalence to the
+# historical stock build stay unassessed.
 
 on:
   pull_request:
@@ -57,7 +59,7 @@ env:
   COMPOSE_BLOB: 703a8a2ddc3c6d6450fd93a0ebf1a73e32ebab7e
   # The reviewed harness and receipt scripts, read from the pull request head and pinned by blob.
   HARNESS_BLOB: 8787739ccd2cf557087d2020a7d6099769c93a67
-  RECEIPT_BLOB: 2faddc07fa63a1a207d929b2e448f14e7291d2b5
+  RECEIPT_BLOB: 2c9445d75841e80b33c40955d85e62e27cd23b71
   # The reviewed stock install list the built image's Python packages are compared against.
   INVENTORY_PATH: docs/release/m1/evidence/ci-stock-build-fd8ee088-installed.txt
   INVENTORY_BLOB: 2844d4147b11ae13180fef6a5343897904cfdf44

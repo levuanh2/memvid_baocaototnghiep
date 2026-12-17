@@ -79,6 +79,14 @@ def test_valid_control_passes_both():
     assert sorted(r["roles"]) == ["backend", "mindmap-worker"]
 
 
+def test_stock_wording_does_not_claim_base_equivalence():
+    r = receipt()
+    assert "equivalen" not in sr.STOCK_PASS.replace("equivalence not assessed", "")
+    assert "not assessed" in sr.STOCK_PASS
+    assert r["stock_inputs"]["base_identity"]["compared_with_reviewed_base"] is False
+    assert any(c.startswith("base image equivalence") for c in r["not_a_claim_about"])
+
+
 def test_receipt_keys_are_the_schema():
     r = receipt()
     assert set(r) == {
