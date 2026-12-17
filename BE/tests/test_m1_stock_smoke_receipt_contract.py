@@ -47,7 +47,7 @@ def meta(materials=None) -> dict:
 
 def receipt(report=None, metadata=None, image=IMAGE, queue="thread", freeze=FREEZE,
             reviewed=REVIEWED, auth=None, harness_sha=HARNESS_SHA, dpkg="libc6\t2.41\n",
-            harness_exit=0, obs=CLEAN_OBS):
+            harness_exit=0, obs=CLEAN_OBS, frontend=None):
     return sr.public_receipt(
         REPORT if report is None else report, queue_mode=queue, candidate_sha=SHA,
         candidate_tree="3" * 40, image_id=image, postgres_ref="postgres:16@sha256:" + "c" * 64,
@@ -55,7 +55,7 @@ def receipt(report=None, metadata=None, image=IMAGE, queue="thread", freeze=FREE
         base_refs=sr.dockerfile_base_refs(DOCKERFILE), build_metadata=meta() if metadata is None else metadata,
         reviewed_inventory=reviewed, pip_freeze=freeze, dpkg=dpkg,
         authorization=AUTH if auth is None else auth, run={"id": "7", "attempt": "1"},
-        harness_exit=harness_exit, teardown_observation=obs,
+        harness_exit=harness_exit, teardown_observation=obs, frontend_ref=frontend,
     )
 
 
@@ -391,3 +391,91 @@ def test_cli_unreadable_input_prints_only_a_fixed_code(tmp_path):
     args = p.args
     q = subprocess.run(args, capture_output=True, text=True)
     assert q.returncode == 1 and q.stdout == "" and q.stderr == "m1_stock_smoke_receipt: inputs_unreadable\n"
+
+
+# ---------------------------------------------------------------- declared syntax frontend
+
+FE_URI = "pkg:docker/docker/dockerfile@1"  # as buildx records it (checked with buildx v0.39.1)
+FE_DIGEST = "e" * 64
+
+
+def meta_with_frontend(extra=None) -> dict:
+    m = meta()
+    m["buildx.build.provenance"]["materials"].insert(0, {"uri": FE_URI, "digest": {"sha256": FE_DIGEST}})
+    m["buildx.build.provenance"]["materials"].extend(extra or [])
+    return m
+
+
+def test_syntax_directive_read_only_where_buildkit_reads_it():
+    assert sr.dockerfile_syntax_frontend("# syntax=docker/dockerfile:1\nFROM a\n") == "docker/dockerfile:1"
+    assert sr.dockerfile_syntax_frontend("#SYNTAX = docker/dockerfile:1.7\n") == "docker/dockerfile:1.7"
+    assert sr.dockerfile_syntax_frontend("# check=skip=all\n# syntax=docker/dockerfile:1\n") == "docker/dockerfile:1"
+    assert sr.dockerfile_syntax_frontend("\n# syntax=docker/dockerfile:1\n") is None
+    assert sr.dockerfile_syntax_frontend("# a comment\n# syntax=docker/dockerfile:1\n") is None
+    assert sr.dockerfile_syntax_frontend("FROM a\n# syntax=docker/dockerfile:1\n") is None
+    assert sr.dockerfile_syntax_frontend(f"# syntax={PRIVATE}\n") is None
+    assert sr.dockerfile_syntax_frontend(DOCKERFILE) is None
+    assert sr.dockerfile_syntax_frontend((_ROOT / "BE" / "Dockerfile").read_text()) == "docker/dockerfile:1"
+
+
+def test_declared_frontend_recorded_apart_from_base():
+    r = receipt(metadata=meta_with_frontend(), frontend="docker/dockerfile:1")
+    base = r["stock_inputs"]["base_identity"]
+    assert base["status"] == "verified" and base["unexpected_image_materials"] == 0
+    assert base["digests"] == {"python:3.11-slim": "sha256:" + BASE_DIGEST}
+    assert base["syntax_frontend"] == {"declared": "docker/dockerfile:1", "status": "recorded",
+                                       "digests": ["sha256:" + FE_DIGEST], "problems": []}
+    assert stock_failed(r) == set() and sr.exit_code(r) == 0
+
+
+def test_frontend_material_without_declaration_is_still_unexpected():
+    r = receipt(metadata=meta_with_frontend())
+    base = r["stock_inputs"]["base_identity"]
+    assert base["status"] == "unverified" and base["unexpected_image_materials"] == 1
+    assert base["syntax_frontend"]["status"] == "none_declared"
+    assert stock_failed(r) == {"base_identity_recorded_by_build"}
+
+
+def test_other_material_still_unexpected_with_declared_frontend():
+    extra = [{"uri": f"pkg:docker/{PRIVATE}@1?platform=x", "digest": {"sha256": "1" * 64}}]
+    r = receipt(metadata=meta_with_frontend(extra), frontend="docker/dockerfile:1")
+    base = r["stock_inputs"]["base_identity"]
+    assert base["status"] == "unverified" and base["unexpected_image_materials"] == 1
+    assert PRIVATE not in json.dumps(r)
+
+
+def test_frontend_problems_do_not_pass_as_recorded_and_do_not_touch_base():
+    no_digest = meta()
+    no_digest["buildx.build.provenance"]["materials"].insert(0, {"uri": FE_URI})
+    f = receipt(metadata=no_digest, frontend="docker/dockerfile:1")["stock_inputs"]["base_identity"]
+    assert f["syntax_frontend"]["status"] == "unverified" and f["status"] == "verified"
+    two = meta_with_frontend([{"uri": FE_URI, "digest": {"sha256": "d" * 64}}])
+    f = receipt(metadata=two, frontend="docker/dockerfile:1")["stock_inputs"]["base_identity"]["syntax_frontend"]
+    assert f["status"] == "unverified" and f["problems"] == ["frontend_not_resolved_once"]
+    pinned = receipt(metadata=meta_with_frontend(), frontend="docker/dockerfile:1@sha256:" + "9" * 64)
+    f = pinned["stock_inputs"]["base_identity"]["syntax_frontend"]
+    assert f["status"] == "unverified" and f["problems"] == ["frontend_digest_differs_from_pin"]
+    absent = receipt(frontend="docker/dockerfile:1")["stock_inputs"]["base_identity"]["syntax_frontend"]
+    assert absent["status"] == "not_recorded"
+
+
+def test_cli_reads_the_directive_from_the_dockerfile(tmp_path):
+    (tmp_path / "Dockerfile").write_text("# syntax=docker/dockerfile:1\n" + DOCKERFILE)
+    files = {"report.json": json.dumps(REPORT), "meta.json": json.dumps(meta_with_frontend()),
+             "reviewed.txt": REVIEWED, "freeze.txt": FREEZE, "dpkg.txt": "libc6\t2.41\n",
+             "obs.json": json.dumps(CLEAN_OBS)}
+    for k, v in files.items():
+        (tmp_path / k).write_text(v)
+    out = subprocess.run(
+        [sys.executable, "-I", str(_SCRIPT), "--report", str(tmp_path / "report.json"),
+         "--build-metadata", str(tmp_path / "meta.json"), "--dockerfile", str(tmp_path / "Dockerfile"),
+         "--reviewed-inventory", str(tmp_path / "reviewed.txt"), "--pip-freeze", str(tmp_path / "freeze.txt"),
+         "--dpkg", str(tmp_path / "dpkg.txt"), "--candidate-sha", SHA, "--candidate-tree", "3" * 40,
+         "--image-id", IMAGE, "--postgres-ref", "postgres:16@sha256:" + "c" * 64, "--harness-blob", "4" * 40,
+         "--harness-sha256", HARNESS_SHA, "--receipt-blob", "5" * 40, "--authorization", json.dumps(AUTH),
+         "--run", json.dumps({"id": "7", "attempt": "1"}), "--harness-exit", "0",
+         "--teardown-observation", str(tmp_path / "obs.json")],
+        capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    base = json.loads(out.stdout)["stock_inputs"]["base_identity"]
+    assert base["status"] == "verified" and base["syntax_frontend"]["status"] == "recorded"

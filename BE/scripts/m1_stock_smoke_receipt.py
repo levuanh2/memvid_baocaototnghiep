@@ -40,6 +40,7 @@ NOT_A_CLAIM_ABOUT = [
     "production",
     "base image equivalence to the reviewed stock build (base digest recorded, not compared)",
     "operating system packages (dpkg list is hashed, not compared)",
+    "Dockerfile syntax frontend (digest recorded, not compared, not part of the base)",
 ]
 SMOKE_PASS = "stock smoke passed in thread mode, retrieval not proved"
 SMOKE_FAIL = "stock smoke failed"
@@ -78,6 +79,7 @@ _PKG_NAME = re.compile(r"^[a-z0-9]([a-z0-9-]{0,80}[a-z0-9])?$")
 _PKG_VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+!_-]{0,40}$")
 _LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 _DIGITS = re.compile(r"^[0-9]{1,20}$")
+_DIRECTIVE = re.compile(r"^#\s*([A-Za-z][A-Za-z0-9_-]*)\s*=\s*(\S*)\s*$")
 _FROM = re.compile(r"^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)(?:\s+AS\s+(\S+))?\s*$", re.I)
 
 
@@ -107,6 +109,17 @@ def dockerfile_base_refs(text: str) -> list[str]:
     return refs
 
 
+def dockerfile_syntax_frontend(text: str) -> str | None:
+    """The `# syntax=` parser directive, if declared where BuildKit reads it (before anything else)."""
+    for line in text.splitlines():
+        m = _DIRECTIVE.match(line)
+        if not m:
+            return None  # a blank line, comment or instruction ends the directive block
+        if m.group(1).lower() == "syntax":
+            return m.group(2) if _ok(_IMAGE_REF, m.group(2)) else None
+    return None
+
+
 def _normalize_ref(ref: str) -> str:
     for prefix in ("docker.io/library/", "index.docker.io/library/", "docker.io/"):
         if ref.startswith(prefix):
@@ -126,8 +139,12 @@ def _material_ref(uri: str) -> str | None:
     return _normalize_ref(f"{name}{sep}{version}")
 
 
-def base_identity(metadata, base_refs: list[str]) -> dict:
-    """Base digests as this build recorded them (buildx provenance materials), else unverified."""
+def base_identity(metadata, base_refs: list[str], frontend_ref: str | None = None) -> dict:
+    """Base digests as this build recorded them (buildx provenance materials), else unverified.
+
+    A material that is the Dockerfile's declared `# syntax=` frontend is recorded on its own and is
+    neither a base nor unexpected. Any other image material still counts as unexpected.
+    """
     problems: list[str] = []
     refs_ok = bool(base_refs) and all(_ok(_IMAGE_REF, r) for r in base_refs)
     prov = metadata.get("buildx.build.provenance") if isinstance(metadata, dict) else None
@@ -140,6 +157,10 @@ def base_identity(metadata, base_refs: list[str]) -> dict:
         problems.append("build_provenance_missing")
         materials = []
     wanted = {_normalize_ref(r) for r in base_refs}
+    fe_name, _, fe_pin = (frontend_ref or "").partition("@")
+    fe_name = _normalize_ref(fe_name) if frontend_ref else None
+    fe_digests: set[str] = set()
+    fe_problems: list[str] = []
     for m in materials:
         if not isinstance(m, dict):
             continue
@@ -147,6 +168,12 @@ def base_identity(metadata, base_refs: list[str]) -> dict:
         if ref is None:
             continue
         digest = (m.get("digest") or {}).get("sha256") if isinstance(m.get("digest"), dict) else None
+        if ref not in wanted and fe_name is not None and ref == fe_name:
+            if _ok(_HEX64, digest):
+                fe_digests.add("sha256:" + digest)
+            else:
+                fe_problems.append("frontend_material_without_digest")
+            continue
         if ref not in wanted:
             unexpected += 1
             continue
@@ -164,6 +191,17 @@ def base_identity(metadata, base_refs: list[str]) -> dict:
     if unexpected:
         problems.append("unexpected_image_material")
     verified = refs_ok and not problems and len(digests) == len(base_refs)
+    if fe_name is None:
+        frontend = {"declared": None, "status": "none_declared", "digests": [], "problems": []}
+    else:
+        if fe_pin and fe_digests and fe_digests != {fe_pin}:
+            fe_problems.append("frontend_digest_differs_from_pin")
+        if len(fe_digests) > 1:
+            fe_problems.append("frontend_not_resolved_once")
+        status = ("recorded" if len(fe_digests) == 1 and not fe_problems
+                  else "not_recorded" if not fe_digests and not fe_problems else "unverified")
+        frontend = {"declared": frontend_ref, "status": status, "digests": sorted(fe_digests),
+                    "problems": sorted(set(fe_problems))}
     return {
         "status": "verified" if verified else "unverified",
         "source": "buildx metadata provenance of this build",
@@ -172,6 +210,7 @@ def base_identity(metadata, base_refs: list[str]) -> dict:
         "digests": digests,
         "unexpected_image_materials": unexpected,
         "problems": sorted(set(problems)),
+        "syntax_frontend": frontend,
     }
 
 
@@ -310,7 +349,7 @@ def public_receipt(report, *, queue_mode: str, candidate_sha: str, candidate_tre
                    image_id: str, postgres_ref: str, harness_blob: str, harness_sha256: str,
                    receipt_blob: str, base_refs: list[str], build_metadata, reviewed_inventory: str,
                    pip_freeze: str, dpkg: str, authorization, run, harness_exit=None,
-                   teardown_observation=None) -> dict:
+                   teardown_observation=None, frontend_ref: str | None = None) -> dict:
     report = report if isinstance(report, dict) else {}
     required = REQUIRED_ROLES.get(queue_mode)
     raw_roles = report.get("roles") if isinstance(report.get("roles"), dict) else {}
@@ -348,7 +387,7 @@ def public_receipt(report, *, queue_mode: str, candidate_sha: str, candidate_tre
     }
     smoke_ok = all(smoke_checks.values())
 
-    base = base_identity(build_metadata, base_refs)
+    base = base_identity(build_metadata, base_refs, frontend_ref)
     py = python_inventory(reviewed_inventory, pip_freeze)
     stock_checks = {
         "base_identity_recorded_by_build": base["status"] == "verified",
@@ -425,11 +464,13 @@ def main(argv: list[str] | None = None) -> int:
             return {}
 
     try:
+        dockerfile = text(a.dockerfile)
         receipt = public_receipt(
             load(a.report), queue_mode=a.queue_mode, candidate_sha=a.candidate_sha,
             candidate_tree=a.candidate_tree, image_id=a.image_id, postgres_ref=a.postgres_ref,
             harness_blob=a.harness_blob, harness_sha256=a.harness_sha256, receipt_blob=a.receipt_blob,
-            base_refs=dockerfile_base_refs(text(a.dockerfile)), build_metadata=load(a.build_metadata),
+            base_refs=dockerfile_base_refs(dockerfile), frontend_ref=dockerfile_syntax_frontend(dockerfile),
+            build_metadata=load(a.build_metadata),
             reviewed_inventory=text(a.reviewed_inventory), pip_freeze=text(a.pip_freeze), dpkg=text(a.dpkg),
             authorization=load_arg(a.authorization), run=load_arg(a.run),
             harness_exit=int(a.harness_exit) if a.harness_exit.isdigit() else None,

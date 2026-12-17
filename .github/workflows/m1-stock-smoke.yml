@@ -59,7 +59,7 @@ env:
   COMPOSE_BLOB: 703a8a2ddc3c6d6450fd93a0ebf1a73e32ebab7e
   # The reviewed harness and receipt scripts, read from the pull request head and pinned by blob.
   HARNESS_BLOB: 8787739ccd2cf557087d2020a7d6099769c93a67
-  RECEIPT_BLOB: c101ba7cd0cceb19ad2aec3f10f16f844388e07e
+  RECEIPT_BLOB: d08927a038d3c4133f444a5dc022f3db7e393ce2
   # The reviewed stock install list the built image's Python packages are compared against.
   INVENTORY_PATH: docs/release/m1/evidence/ci-stock-build-fd8ee088-installed.txt
   INVENTORY_BLOB: 2844d4147b11ae13180fef6a5343897904cfdf44
