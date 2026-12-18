@@ -372,3 +372,52 @@ def test_overlapping_principals_keep_their_own_deadlines():
     assert expired["diagnostics"] == FixtureDiagnostics(retrieval=StageTiming(1, 1))
     assert (completed["result"].pipeline_id, completed["result"].answer) == ("D", fern.text)
     assert completed["diagnostics"] == FixtureDiagnostics(StageTiming(1, 1), StageTiming(1, 0))
+
+
+def test_retrieval_error_stays_with_its_overlapping_invocation():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from unittest.mock import Mock
+
+    from evaluation.round4_isolated_graph import FixtureDiagnostics, StageTiming
+
+    overlap = Barrier(2, timeout=5)
+    fern = AuthorizedScope.from_authorized("fern-reader", ("fern",), all_sources=False, auth_protected=True)
+    moon = scope((ROW.source_id,))
+    failed_requests = []
+
+    def fail_retrieval(request):
+        failed_requests.append(request)
+        overlap.wait()
+        raise OSError("fixture retrieval unavailable")
+
+    h = Harness()
+    successful = h.port("D")
+
+    def retrieve_moon(request):
+        assert request.canonical.scope == moon
+        assert request.source_ids == frozenset({ROW.source_id})
+        overlap.wait()
+        return successful.retrieve(request)
+
+    unused_generator = Mock()
+    graph = compile_fixture_graph(
+        fast=FixturePort(fail_retrieval, unused_generator, frozenset({"fern-1"})),
+        hierarchical=replace(successful, retrieve=retrieve_moon),
+        catalog={ROW.evidence_id: ROW}, clock=lambda: 1, cancelled=lambda: False,
+    )
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        b = pool.submit(graph.invoke, dict(query=QUERIES["B"], scope=fern, deadline=5, budget=2))
+        d = pool.submit(graph.invoke, dict(query=QUERIES["D"], scope=moon, deadline=5, budget=2))
+        failed, completed = b.result(timeout=10), d.result(timeout=10)
+
+    assert len(failed_requests) == 1 and failed_requests[0].canonical.scope == fern
+    assert failed["result"].status is Status.RETRIEVAL_ERROR
+    assert failed["result"].answer is None and failed["result"].pipeline_id is None
+    assert failed["diagnostics"] == FixtureDiagnostics(retrieval=StageTiming(1, 0))
+    unused_generator.assert_not_called()
+
+    # Harness.generate checks the exact context text and evidence tuple it receives.
+    assert h.calls == [("D", "retrieve"), ("D", "generate")]
+    assert (completed["result"].pipeline_id, completed["result"].answer) == ("D", h.draft.text)
+    assert completed["diagnostics"] == FixtureDiagnostics(StageTiming(1, 0), StageTiming(1, 0))

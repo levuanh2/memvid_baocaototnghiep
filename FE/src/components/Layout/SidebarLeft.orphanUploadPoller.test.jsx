@@ -39,13 +39,14 @@ const flush = () => act(async () => {
   await Promise.resolve();
 });
 
-async function mountSidebar() {
+async function mountSidebar(initialSources) {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () => {
     root.render(
       <SidebarLeft
+        initialSources={initialSources}
         selectedSources={[]}
         setSelectedSources={vi.fn()}
         onSourcesChange={vi.fn()}
@@ -144,4 +145,41 @@ describe("SidebarLeft late upload lifecycle", () => {
     const listCalls = mocks.apiFetch.mock.calls.filter(([path]) => path === "/list-indexed");
     expect(listCalls).toHaveLength(1);
   });
+});
+
+it("shows a quota stop only for the queryable row with fresh optimizing poll evidence", async () => {
+  const callbacks = new Map();
+  mocks.taoBoTheoDoiNguon.mockImplementation((handlers) => ({
+    start: (id) => callbacks.set(id, handlers), stop: vi.fn(),
+  }));
+  const { nguonConDangXuLy } = await import("../../utils/nguonDangXuLy");
+  const rows = ["fern", "moon"].map((id) => ({
+    source_id: id, video_stem: id, filename: id, status: "index_ready",
+    can_query: true, substatus: "building_memory_tree", usage: { status: "overage" },
+  }));
+  nguonConDangXuLy.mockReturnValueOnce(rows.map((s) => ({ sourceId: s.source_id, filename: s.filename })));
+  await mountSidebar(rows);
+  const box = (id) => container.querySelector(`input[aria-label="Chọn ${id}"]`);
+  const row = (id) => box(id).parentElement.parentElement;
+  const stopped = "Đã dừng tạo cây trí nhớ do hết hạn mức.";
+  const active = "Đang hoàn thiện cây trí nhớ…";
+  const poll = async (updates) => {
+    await act(async () => callbacks.get("fern").onTrangThai({ ...rows[0], ...updates }));
+  };
+  expect(container.textContent).not.toContain(stopped);
+  for (const usage of [null, { status: "committed" }]) {
+    await poll({ usage: { status: "overage" } });
+    expect(row("fern").textContent).toContain(stopped);
+    expect(row("moon").textContent).toContain(active);
+    expect(box("fern").disabled).toBe(false);
+    await poll({ usage });
+    expect(row("fern").textContent).toContain(active);
+    expect(container.textContent).not.toContain(stopped);
+  }
+  await poll({ substatus: "memory_tree_ready" });
+  expect(container.textContent).not.toContain(stopped);
+  await poll({ can_query: false, status: "error" });
+  expect(row("fern").textContent).toContain("Lỗi");
+  expect(box("fern").disabled).toBe(true);
+  expect(container.textContent).not.toContain(stopped);
 });
