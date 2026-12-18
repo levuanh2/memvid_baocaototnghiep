@@ -15,11 +15,13 @@ import { captureOpener, restoreFocusTo } from "../../utils/dialogOpener";
 const SUBSTATUS_OPTIMIZING = new Set(["faiss_ready", "building_memory_tree"]);
 
 // ── Status config ──────────────────────────────────────
-const getStatusConfig = (status, substatus, canQuery) => {
+const getStatusConfig = (status, substatus, canQuery, quotaStopped) => {
   if (canQuery === true) {
     return {
       mainText: "Sẵn sàng tra cứu",
-      subText: substatus && SUBSTATUS_OPTIMIZING.has(substatus) ? "Đang hoàn thiện cây trí nhớ…" : null,
+      subText: SUBSTATUS_OPTIMIZING.has(substatus)
+        ? (quotaStopped && status !== "error" ? "Đã dừng tạo cây trí nhớ do hết hạn mức." : "Đang hoàn thiện cây trí nhớ…")
+        : null,
       showProgress: false,
       checkboxEnabled: true,
       badgeText: "Sẵn sàng",
@@ -106,6 +108,14 @@ export default function SidebarLeft({ selectedSources, setSelectedSources, onSou
   // never focused it on click, so focus would otherwise stay on <body>).
   const chooserOpenerRef = useRef(null);
   const pollersRef = useRef({});
+  const [quotaStoppedSources, setQuotaStoppedSources] = useState(() => new Set());
+  const markQuotaStopped = (sourceId, stopped) => setQuotaStoppedSources((previous) => {
+    if (previous.has(sourceId) === stopped) return previous;
+    const next = new Set(previous);
+    if (stopped) next.add(sourceId);
+    else next.delete(sourceId);
+    return next;
+  });
   const completionRefreshTimerRef = useRef(null);
   const settleFileChooser = useCallback(() => {
     fileChooserOpenRef.current = false;
@@ -148,9 +158,12 @@ export default function SidebarLeft({ selectedSources, setSelectedSources, onSou
 
   const pollSourceStatus = (sourceId) => {
     if (!conSongRef.current || pollersRef.current[sourceId]) return;   // đang theo dõi rồi, đừng dựng bộ thứ hai
+    markQuotaStopped(sourceId, false);
     const bo = taoBoTheoDoiNguon({
       layTrangThai,
       onTrangThai: (data) => {
+        markQuotaStopped(sourceId, data.usage?.status === "overage" && data.can_query === true
+          && SUBSTATUS_OPTIMIZING.has(data.substatus) && data.status !== "error");
         setSources((prev) => prev.map((s) => s.source_id === sourceId ? { ...s, status: data.status, progress: data.progress ?? s.progress, substatus: data.substatus, capabilities: data.capabilities, can_query: data.can_query === true, video_stem: data.video_stem ?? s.video_stem, error: data.error, usage: data.usage ?? s.usage, trucTracTamThoi: false, matDauVet: false } : s));
       },
       onKetThuc: (data) => {
@@ -620,7 +633,7 @@ export default function SidebarLeft({ selectedSources, setSelectedSources, onSou
           const isDeleting = deletingFile === (src.video_stem || src.video);
           const isSelected = selectedSources.includes(src.video_stem || src.video);
           const isSelectable = src?.can_query === true;
-          const statusConfig = getStatusConfig(src.status, src.substatus, isSelectable);
+          const statusConfig = getStatusConfig(src.status, src.substatus, isSelectable, quotaStoppedSources.has(src.source_id));
           const checkboxEnabled = statusConfig.checkboxEnabled && isSelectable && !isDeleting;
 
           return (
