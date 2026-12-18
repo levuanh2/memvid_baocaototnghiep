@@ -2,11 +2,11 @@
 
 ## Final Delivery Sprint · queue ưu tiên hiện hành (15–19/12/2026 ICT)
 
-Owner deadline: **19/12/2026 23:59 ICT**. Cập nhật 18/12/2026, 13:58 ICT. Các mục dưới đây thay ownership và ưu tiên V2 khi có khác nhau; các bảng cũ là lịch sử, không phải queue thứ hai. M2–M4 chạy song song M1. Production vẫn **NO-GO**; không main/deploy/paid API/GPU/production writes/destructive operations.
+Owner deadline: **19/12/2026 23:59 ICT**. Cập nhật 18/12/2026, 22:32 ICT. Các mục dưới đây thay ownership và ưu tiên V2 khi có khác nhau; các bảng cũ là lịch sử, không phải queue thứ hai. M2–M4 chạy song song M1. Production vẫn **NO-GO**; không main/deploy/paid API/GPU/production writes/destructive operations.
 
 | ID / mốc | Owner / mã chính | Dự phòng hoặc việc tiếp | Điều kiện chấp nhận / trạng thái |
 |---|---|---|---|
-| FS-M1 / P0 | Claude [#330](https://github.com/levuanh2/memvid_baocaototnghiep/pull/330); Business giữ candidate | #344 source-only retrieval đạt, upload chưa ready. Kiểm [rollback fixture](https://github.com/levuanh2/memvid_baocaototnghiep/pull/330#issuecomment-7831883379) và #345 build nguyên bản | Chưa có release candidate, đọc index đúng image, restore hoặc fallback tương thích. Hai image hiện tại giữ trên EC2, không chuyển |
+| FS-M1 / P0 | Claude [#330](https://github.com/levuanh2/memvid_baocaototnghiep/pull/330); Business giữ candidate | [#346](https://github.com/levuanh2/memvid_baocaototnghiep/pull/346) đã đóng lỗi CI bỏ Docker. [#345 CI](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/50295365829) Build/Compose xanh nhưng là hai lần build; #345 vẫn Draft | Chưa chốt image ứng viên. Trên cùng image phải chứng minh upload kết thúc và tài liệu ready, truy vấn đúng dữ liệu/phân quyền. Còn thiếu đọc index cũ sau restore và rollback tương thích. Hai image cũ giữ trên EC2, không chuyển |
 | FS-M2 / P0 | Business #313 Draft `da36e5c`; HOCSINH #333 Draft `2e17c4c` | Offline #313 33/33, legacy #333 7/7, cả hai dùng base `1693e66` | Không xem fixture hoặc legacy parity là adaptive serving; giữ Draft |
 | FS-COR / P0 | DOT Anh: COR-04 [#329](https://github.com/levuanh2/memvid_baocaototnghiep/pull/329) đã vào integration `5c12277` | DOT Anh đã chuyển sang backend structured citations [#340](https://github.com/levuanh2/memvid_baocaototnghiep/pull/340) | [Exact push CI 14/14](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/49589759335), không Deploy. Evaluation engineering đã tích hợp; E6 chưa chạy |
 | FS-M3 / P1 | Business #336 Draft, DOT Anh #340/#343/#339 test/fixture | #339 tích hợp test owner-poll giữ thứ tự citation; không có locator carrier. #336 named Chrome/Firefox 3/3, named WebKit chưa chạy | Không bật renderer, không semantic support hay đóng bảy strict xfails |
