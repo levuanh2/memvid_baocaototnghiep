@@ -1,0 +1,42 @@
+{
+ "index_dir_files": [],
+ "d1_index": {
+  "chunks": 1,
+  "with_embedding_id": 0,
+  "embedding_ids_in_index_json": 0,
+  "embedding_models": [
+   "FakeEmbeddings"
+  ],
+  "embedding_dims": [
+   0
+  ],
+  "owners_distinct": 1,
+  "stem": "velmora-notes_txt"
+ },
+ "d2_index": {
+  "chunks": 1,
+  "with_embedding_id": 0,
+  "embedding_ids_in_index_json": 0,
+  "embedding_models": [
+   "FakeEmbeddings"
+  ],
+  "embedding_dims": [
+   0
+  ],
+  "owners_distinct": 1,
+  "stem": "quandrel-notes_txt"
+ },
+ "index_json_entries": 0,
+ "faiss_ntotal": null,
+ "owners_differ": true,
+ "verified_indexed_d1_chunk_ids": [],
+ "c1_hits_all_verified_d1": false,
+ "stems_used": [
+  "velmora-notes_txt",
+  "quandrel-notes_txt"
+ ],
+ "vector_only_phrase_a_scope_d1": [],
+ "vector_only_phrase_a_scope_d2": [],
+ "embeddings_class": "FakeEmbeddings",
+ "embedding_dim_live": 384
+}

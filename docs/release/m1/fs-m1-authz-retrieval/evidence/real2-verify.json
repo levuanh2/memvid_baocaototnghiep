@@ -1,0 +1,54 @@
+{
+ "index_dir_files": [
+  "chunks.sqlite",
+  "chunks.sqlite-shm",
+  "chunks.sqlite-wal",
+  "index.faiss",
+  "index.json"
+ ],
+ "d1_index": {
+  "chunks": 1,
+  "with_embedding_id": 1,
+  "embedding_ids_in_index_json": 1,
+  "embedding_models": [
+   "sentence-transformers/all-MiniLM-L6-v2"
+  ],
+  "embedding_dims": [
+   0
+  ],
+  "owners_distinct": 1,
+  "stem": "velmora-notes_txt"
+ },
+ "d2_index": {
+  "chunks": 1,
+  "with_embedding_id": 1,
+  "embedding_ids_in_index_json": 1,
+  "embedding_models": [
+   "sentence-transformers/all-MiniLM-L6-v2"
+  ],
+  "embedding_dims": [
+   0
+  ],
+  "owners_distinct": 1,
+  "stem": "quandrel-notes_txt"
+ },
+ "index_json_entries": 3,
+ "faiss_ntotal": 2,
+ "owners_differ": true,
+ "verified_indexed_d1_chunk_ids": [
+  "4eccdc04-07fc-4aa5-8622-1b76e43b8154"
+ ],
+ "c1_hits_all_verified_d1": true,
+ "stems_used": [
+  "velmora-notes_txt",
+  "quandrel-notes_txt"
+ ],
+ "vector_only_phrase_a_scope_d1": [
+  "57c1501e-02cd-4926-8a16-b408e42b390b"
+ ],
+ "vector_only_phrase_a_scope_d2": [
+  "2d2f59a6-9e8b-4ad1-b459-44f386f7c189"
+ ],
+ "embeddings_class": "HuggingFaceEmbeddings",
+ "embedding_dim_live": 384
+}
