@@ -17,6 +17,11 @@ trap normalize_reserved_status EXIT
 
 SHA="${1:-}"
 [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { printf 'invalid deploy SHA\n' >&2; exit 1; }
+# Optional: the CI-built release image digest for SHA (deploy.sh re-validates it fully).
+IMAGE="${2:-}"
+if [ -n "$IMAGE" ] && [[ ! "$IMAGE" =~ ^ghcr\.io/levuanh2/memvid-backend@sha256:[0-9a-f]{64}$ ]]; then
+  printf 'invalid release image reference\n' >&2; exit 1
+fi
 REPO_ROOT="${MEMVID_REMOTE_REPO_ROOT:-/opt/memvid/app}"
 LOCK_FILE="${MEMVID_LOCK_FILE:-/opt/memvid/deploy.lock}"
 cd "$REPO_ROOT"
@@ -32,7 +37,7 @@ git -c advice.detachedHead=false checkout --detach "$SHA"
 chmod +x scripts/*.sh
 
 set +e
-MEMVID_LOCK_INHERITED=1 ./scripts/deploy.sh "$SHA"
+MEMVID_LOCK_INHERITED=1 MEMVID_RELEASE_IMAGE="$IMAGE" ./scripts/deploy.sh "$SHA"
 status=$?
 set -e
 if [ "$status" -eq 75 ]; then

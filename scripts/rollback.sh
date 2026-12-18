@@ -3,11 +3,20 @@
 # requires the same explicit, audited break-glass flag as deploy.sh, plus
 # MEMVID_BREAK_GLASS_REASON. The ledger starts empty: until the first pinned
 # deploy is recorded, every rollback is a break-glass rollback.
+# Two separate lanes, chosen by the newest successful ledger line (what runs now):
+# - release-image lane (that line records image=<digest>): the target must have a
+#   recorded image too; both digests are pulled and revision-checked BEFORE any
+#   database access, the archive preflight runs in the deployed digest (never a
+#   local tag), the target starts with --no-build, and success is ledgered only
+#   once both roles are observed running it. No rebuild, no break-glass rebuild.
+# - legacy lane (no image recorded): unchanged; the target is rebuilt from source,
+#   which is not the image that ran, and the log says so.
 # Usage: scripts/rollback.sh <full-sha>
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=_lib.sh
 source "$SCRIPT_DIR/_lib.sh"
+reset_release_image_env
 
 REF="${1:-}"
 LOCK_FILE="${MEMVID_LOCK_FILE:-/opt/memvid/deploy.lock}"
@@ -33,6 +42,22 @@ if ! awk -v sha="$SHA" '$2 == sha && ($3 == "deploy" || $3 == "rollback" || $3 =
   else
     die "rollback SHA $SHA is not in the deployment ledger; use MEMVID_BREAK_GLASS=1 only for an audited emergency"
   fi
+fi
+
+LATEST="$(ledger_latest "$LEDGER_FILE")"
+LATEST_SHA="${LATEST%% *}" LATEST_IMAGE="${LATEST#* }"
+[ "$LATEST_IMAGE" != "$LATEST" ] || LATEST_IMAGE=""
+RELEASE_IMAGE=""
+if [ -n "$LATEST_IMAGE" ]; then
+  HEAD_SHA="$(git -C "$REPO_ROOT" rev-parse HEAD)"
+  [ "$HEAD_SHA" = "$LATEST_SHA" ] \
+    || die "rollback refused: the last recorded deployment is $LATEST_SHA ($LATEST_IMAGE) but $REPO_ROOT is at $HEAD_SHA; nothing was checked out"
+  RELEASE_IMAGE="$(ledger_image "$LEDGER_FILE" "$SHA")"
+  [ -n "$RELEASE_IMAGE" ] \
+    || die "rollback refused: this host runs release images and no release image is recorded for $SHA; a rebuild is not the image that ran (no fallback); nothing was checked out"
+  log "release-image lane: target $RELEASE_IMAGE, archive preflight in the deployed $LATEST_IMAGE"
+  use_release_image "$RELEASE_IMAGE" "$SHA"
+  use_release_image "$LATEST_IMAGE" "$LATEST_SHA"
 fi
 
 # Archive rollback floor (issue #18, migrations 20261118/20261119; owner 2026-11-19).
@@ -72,6 +97,11 @@ if [ "$PREFLIGHT_OK" = 1 ] && [[ "$PREFLIGHT" =~ $FACTS_RE ]]; then
 else
   tail -n 5 "$PREFLIGHT_ERR" >&2 2>/dev/null || true
   rm -f "$PREFLIGHT_ERR"
+  # Release-image lane: unknown facts are a STOP. The legacy continuation below exists
+  # for an emergency rebuild on the legacy lane and is not carried into digest
+  # acceptance (Dot Business 7743794226).
+  [ -z "$RELEASE_IMAGE" ] \
+    || die "rollback refused: the archive preflight could not read the database (or its output was not exactly one facts line) on the release-image lane; unknown facts stop a digest rollback; nothing was checked out"
   # Unknown facts: only a target that is safe whatever they are (archive-aware) may go,
   # so a database outage does not block an emergency rollback to a safe SHA.
   target_supports_archive "$SHA" \
@@ -92,14 +122,23 @@ APP_BUILD_SHA="$(git -C "$REPO_ROOT" rev-parse HEAD)"
 export APP_BUILD_SHA
 log "repo is now intentionally detached at $APP_BUILD_SHA"
 
-compose build
-compose up -d
+if [ -n "$RELEASE_IMAGE" ]; then
+  log "rolling back to the recorded release image $RELEASE_IMAGE (no build)"
+  use_release_image "$RELEASE_IMAGE" "$APP_BUILD_SHA"
+  compose up -d --no-build
+else
+  # Legacy lane only: the last recorded deployment carries no release image.
+  log "WARNING: no release image is recorded for $SHA; rebuilding it from source (not the image that ran)"
+  compose build
+  compose up -d
+fi
 
 for _ in $(seq 1 30); do
   if compose exec -T backend curl -fsS http://localhost:8080/health >/dev/null 2>&1; then
+    [ -z "$RELEASE_IMAGE" ] || verify_running_image "$RELEASE_IMAGE"
     action=rollback
     [ "$BREAK_GLASS" = "1" ] && action=break-glass
-    ledger_record "$LEDGER_FILE" "$APP_BUILD_SHA" "$action"
+    ledger_record "$LEDGER_FILE" "$APP_BUILD_SHA" "$action" "$RELEASE_IMAGE"
     log "backend healthy; rollback complete and recorded in $LEDGER_FILE"
     exit 0
   fi

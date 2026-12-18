@@ -10,6 +10,10 @@
 #        verified. The attempt is ledgered before any change, the result after.
 #        MEMVID_FORCE_RESET=1 discards tracked local edits before pinning; it
 #        never permits modified, untracked or ignored BE/ build inputs.
+#        MEMVID_RELEASE_IMAGE=ghcr.io/levuanh2/memvid-backend@sha256:<digest>
+#        activates that exact CI-built image (pulled, revision-checked) instead
+#        of building on this host, and ledgers its digest for rollback. Unset,
+#        the image is built here as before.
 set -euo pipefail
 
 SUPERSEDED=0
@@ -30,10 +34,12 @@ trap normalize_reserved_status EXIT
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=_lib.sh
 source "$SCRIPT_DIR/_lib.sh"
+reset_release_image_env
 
 LOCK_FILE="${MEMVID_LOCK_FILE:-/opt/memvid/deploy.lock}"
 LEDGER_FILE="${MEMVID_DEPLOY_LEDGER:-/opt/memvid/deployments.log}"
 DEPLOY_SHA="${1:-${MEMVID_DEPLOY_SHA:-}}"
+RELEASE_IMAGE="${MEMVID_RELEASE_IMAGE:-}"
 BREAK_GLASS=0
 
 warn_break_glass() {
@@ -92,6 +98,11 @@ fi
 if [ -z "$DEPLOY_SHA" ] && [ "${MEMVID_BREAK_GLASS:-}" != "1" ]; then
   die "usage: scripts/deploy.sh <full-main-sha> (an unpinned deploy requires MEMVID_BREAK_GLASS=1)"
 fi
+if [ -n "$RELEASE_IMAGE" ]; then
+  valid_release_image "$RELEASE_IMAGE" \
+    || die "MEMVID_RELEASE_IMAGE must be $RELEASE_IMAGE_REPO@sha256:<64 hex> (a digest, not a tag)"
+  [ -n "$DEPLOY_SHA" ] || die "a release image deploy must be pinned to the SHA it was built from"
+fi
 
 acquire_deploy_lock "$LOCK_FILE"
 require_compose_file
@@ -145,8 +156,13 @@ else
   die "deployment requires a git clone at $REPO_ROOT"
 fi
 
-log "step 4/7: building backend image"
-compose build
+if [ -n "$RELEASE_IMAGE" ]; then
+  log "step 4/7: pulling release image $RELEASE_IMAGE (no build on this host)"
+  use_release_image "$RELEASE_IMAGE" "$APP_BUILD_SHA"
+else
+  log "step 4/7: building backend image"
+  compose build
+fi
 
 if [ -n "$DEPLOY_SHA" ]; then
   require_current_main "before migration"
@@ -180,18 +196,23 @@ if [ -n "$DEPLOY_SHA" ]; then
     || die "activation refused: HEAD moved after build (expected $DEPLOY_SHA, found $ACTIVE_SHA)"
   log "activation SHA verified: $ACTIVE_SHA"
 fi
-compose up -d
+if [ -n "$RELEASE_IMAGE" ]; then
+  compose up -d --no-build
+else
+  compose up -d
+fi
 
 log "step 7/7: health check"
 if ! "$SCRIPT_DIR/health.sh"; then
   die "backend failed its health check — deploy did NOT complete successfully"
 fi
 
+[ -z "$RELEASE_IMAGE" ] || verify_running_image "$RELEASE_IMAGE"
 if [ "$BREAK_GLASS" = "1" ]; then
-  ledger_record "$LEDGER_FILE" "$APP_BUILD_SHA" break-glass
+  ledger_record "$LEDGER_FILE" "$APP_BUILD_SHA" break-glass "$RELEASE_IMAGE"
   BREAK_GLASS=0 # recorded as a success; the EXIT trap must not add a failure line
 else
-  ledger_record "$LEDGER_FILE" "$APP_BUILD_SHA" deploy
+  ledger_record "$LEDGER_FILE" "$APP_BUILD_SHA" deploy "$RELEASE_IMAGE"
 fi
 log "deploy complete; recorded $APP_BUILD_SHA in $LEDGER_FILE"
 compose ps || log "WARNING: deploy succeeded, but compose ps diagnostics failed"

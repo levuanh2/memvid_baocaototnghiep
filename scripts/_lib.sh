@@ -181,9 +181,76 @@ require_break_glass_reason() {
   [ -n "${MEMVID_BREAK_GLASS_REASON:-}" ] \
     || die "MEMVID_BREAK_GLASS=1 also requires MEMVID_BREAK_GLASS_REASON=\"<why>\" for the audit record"
 }
-ledger_record() { # ledger_record <ledger-file> <sha> <action>
-  local reason
+ledger_record() { # ledger_record <ledger-file> <sha> <action> [release-image]
+  local reason image=""
   reason="$(printf '%s' "${MEMVID_BREAK_GLASS_REASON:-}" | tr -c 'A-Za-z0-9._:/-' '_' | cut -c1-200)"
+  if [ -n "${4:-}" ]; then
+    valid_release_image "$4" || die "refusing to ledger an invalid release image reference"
+    image=" image=$4"
+  fi
   mkdir -p "$(dirname "$1")"
-  printf '%s %s %s user=%s reason=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$2" "$3" "$(whoami)" "${reason:--}" >>"$1"
+  printf '%s %s %s user=%s reason=%s%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$2" "$3" "$(whoami)" "${reason:--}" "$image" >>"$1"
+}
+
+# Release images (owner decision 2026-12-15, draft): CI builds the backend image ONCE per
+# deployable main SHA, pushes it to this repository's GHCR package and hands the deploy
+# its digest. The host then pulls those exact bytes instead of running `compose build`,
+# and the ledger keeps the digest, so a rollback runs the image that actually ran. Only a
+# digest reference to that one package is accepted: never a tag, never another registry.
+RELEASE_IMAGE_REPO="ghcr.io/levuanh2/memvid-backend"
+RELEASE_IMAGE_RE='^ghcr\.io/levuanh2/memvid-backend@sha256:[0-9a-f]{64}$'
+valid_release_image() { [[ "${1:-}" =~ $RELEASE_IMAGE_RE ]]; }
+
+# use_release_image <image-ref> <expected-commit>: pull the exact digest and prove it was
+# built from the commit being activated (OCI revision label written by deploy.yml). On any
+# failure there is no fallback to a server build: a digest deploy fails closed.
+use_release_image() {
+  local ref="$1" want="$2" rev
+  valid_release_image "$ref" \
+    || die "release image must be $RELEASE_IMAGE_REPO@sha256:<64 hex> (a digest, not a tag); got '$ref'"
+  docker pull "$ref" >/dev/null \
+    || die "could not pull $ref (is the host logged in to ghcr.io with read-only package access?); not falling back to a server build"
+  rev="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$ref")" \
+    || die "could not inspect $ref"
+  [ "$rev" = "$want" ] || die "release image $ref was built from '$rev', not $want; refusing"
+  MEMVID_BACKEND_IMAGE="$ref"
+  export MEMVID_BACKEND_IMAGE
+}
+
+# ledger_image <ledger-file> <sha>: the release image recorded with the newest successful
+# deploy, rollback or break-glass line for <sha>, or nothing (a server-built deploy).
+# Only use_release_image may choose the image compose runs: drop any value
+# inherited from the caller, and refuse one set in the env file (compose would
+# read it from --env-file and tag or run that name instead).
+reset_release_image_env() {
+  unset MEMVID_BACKEND_IMAGE
+  [ -z "$(env_value MEMVID_BACKEND_IMAGE)" ] \
+    || die "MEMVID_BACKEND_IMAGE must not be set in $ENV_FILE; deploy.sh and rollback.sh choose the image"
+}
+# PD-013: before a success ledger line on the release-image lane, observe what is
+# actually running: both long-running roles must be running the pulled image
+# (same image id), not merely have had it pulled and label-checked. Identity only;
+# this is not a readiness or pre-traffic check.
+RELEASE_ROLE_CONTAINERS="memvid_backend memvid_mindmap_worker"
+verify_running_image() { # verify_running_image <release-image-ref>
+  local ref="$1" want got c
+  want="$(docker image inspect --format '{{.Id}}' "$ref" 2>/dev/null)" || want=""
+  [[ "$want" =~ ^sha256:[0-9a-f]{64}$ ]] || die "could not read the image id of $ref; not recording success"
+  for c in $RELEASE_ROLE_CONTAINERS; do
+    got="$(docker inspect --format '{{.Image}} {{.State.Running}}' "$c" 2>/dev/null)" || got=""
+    [ "$got" = "$want true" ] \
+      || die "$c is not running $ref (expected '$want true', observed '${got:-no container}'); not recording success"
+  done
+  log "observed both roles running $ref ($want)"
+}
+# The newest successful ledger line as "<sha> <image-or-empty>" (empty output: none).
+ledger_latest() {
+  awk '$3 == "deploy" || $3 == "rollback" || $3 == "break-glass" {
+    img = ""; for (i = 4; i <= NF; i++) if ($i ~ /^image=/) img = substr($i, 7); line = $2 " " img
+  } END { print line }' "$1" 2>/dev/null
+}
+ledger_image() {
+  awk -v sha="$2" '$2 == sha && ($3 == "deploy" || $3 == "rollback" || $3 == "break-glass") {
+    img = ""; for (i = 4; i <= NF; i++) if ($i ~ /^image=/) img = substr($i, 7); last = img
+  } END { print last }' "$1" 2>/dev/null
 }
