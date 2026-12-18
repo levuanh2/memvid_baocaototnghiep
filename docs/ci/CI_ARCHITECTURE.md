@@ -118,8 +118,9 @@ graph TD
 | :--- | :--- |
 | **Push to `integ/modular-rag`** | **Full Matrix Always**, same as `main`, but no deploy follows (§1). |
 | **Push to `main`** | **Full Matrix Always**: every job's `if:` has `github.ref == 'refs/heads/main' \|\| ...` — every check runs unconditionally, including `e2e-critical`. |
-| **Frontend-only PR** (`FE/**`) | Runs: `frontend-tests`, `frontend-build`, `e2e-critical` (needs `frontend` OR `backend` OR `shared`), `security-and-static`. Skips: `backend-contracts-and-unit`, `backend-integration-and-smoke`, `docker-build-test`/`docker-compose-run-test` (shared-path only). |
+| **Frontend-only PR** (`FE/**`) | Runs: `frontend-tests`, `frontend-build`, `e2e-critical` (needs `frontend` OR `backend` OR `shared`), `security-and-static`. Skips: `backend-contracts-and-unit`, `backend-integration-and-smoke`, `docker-build-test`/`docker-compose-run-test` (shared or backend image-input paths only). |
 | **Backend-only PR** (`BE/**`, `scripts/**`) | Runs: `backend-contracts-and-unit`, `backend-integration-and-smoke`, `e2e-critical`, `security-and-static`. Skips: `frontend-tests`/`frontend-build` (unless `shared` also changed). |
+| **Backend image-input PR** (`BE/Dockerfile`, `BE/.dockerignore`, `BE/requirements.lock.txt`, `BE/requirements-bootstrap.lock.txt`; filter output `backend_image`) | Everything a backend-only PR runs, plus `docker-build-test` and `docker-compose-run-test`, so a change to the image recipe or its hash locks is built before merge (PR #345). |
 | **Docs-only PR** (e.g. `docs/**`, outside `FE/**`/`BE/**`/`scripts/**`/`.github/**`/`docker-compose*`/`*.yml`/`alembic/**`) | Only `detect-changes` + `security-and-static` run; every other job is legitimately **skipped**. `ci-success` still passes — see §8. |
 | **Full / Shared PR** (`.github/**`, `docker-compose*`, `*.yml`/`*.yaml`, `alembic/**`) | Executes full suite across all layers, including `e2e-critical`. |
 
@@ -250,7 +251,7 @@ skipped required check counts as passing.) It checks out `scripts/` + `.github/`
 | `frontend-tests`, `frontend-build`, `fixture-smoke` | push to main, or `frontend`/`shared` changed | `skipped` / `success` |
 | `backend-contracts-and-unit`, `backend-integration-and-smoke` | push to main, or `backend`/`shared` changed | `skipped` / `success` |
 | `e2e-critical` | push to main, or `frontend`/`backend`/`shared` changed | `skipped` / `success` |
-| `docker-build-test`, `docker-compose-run-test` | push to main, or `shared` changed | `skipped` / `success` |
+| `docker-build-test`, `docker-compose-run-test` | push to main or integ/modular-rag, or `shared` or `backend_image` changed | `skipped` / `success` |
 
 `detect-changes` must also emit exactly `'true'`/`'false'` outputs. A missing job, an
 unknown result (e.g. `abandoned`, seen during the 2026-11-10 GitHub outage), `failure`,

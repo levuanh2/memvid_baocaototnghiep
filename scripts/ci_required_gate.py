@@ -41,11 +41,12 @@ REQUIRED_WHEN = {
     "backend-contracts-and-unit": ("backend", "shared"),
     "backend-integration-and-smoke": ("backend", "shared"),
     "e2e-critical": ("frontend", "backend", "shared"),
-    "docker-build-test": ("shared",),
+    # backend_image: BE/Dockerfile, BE/.dockerignore and the hash locks (PR #345)
+    "docker-build-test": ("shared", "backend_image"),
     # no `if:` of its own; runs exactly when docker-build-test succeeds
-    "docker-compose-run-test": ("shared",),
+    "docker-compose-run-test": ("shared", "backend_image"),
 }
-OUTPUTS = ("frontend", "backend", "shared")
+OUTPUTS = ("frontend", "backend", "shared", "backend_image")
 MAIN_REF = "refs/heads/main"
 # Round 3 PR-R3-01: refs whose push runs the full suite (exact integrated SHA evidence).
 # Only MAIN_REF deploys; that is decided by deploy.yml + scripts/deploy_gate.sh, not here.
