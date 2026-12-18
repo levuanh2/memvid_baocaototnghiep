@@ -52,6 +52,7 @@ jobs:
       frontend: ${{ steps.filter.outputs.frontend }}
       backend: ${{ steps.filter.outputs.backend }}
       shared: ${{ steps.filter.outputs.shared }}
+      image: ${{ steps.filter.outputs.image }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -67,6 +68,11 @@ jobs:
             backend:
               - 'BE/**'
               - 'scripts/**'
+            image:
+              - 'BE/Dockerfile'
+              - 'BE/requirements.txt'
+              - 'BE/requirements*.lock.txt'
+              - 'BE/.dockerignore'
             shared:
               - '.github/**'
               - 'docker-compose*'
@@ -797,7 +803,7 @@ jobs:
           fi
 
   # ---------------------------------------------------------------------------
-  # Stage 4: Docker & Compose Validation (Main or Shared Infra PRs)
+  # Stage 4: Docker & Compose Validation (Full refs, Shared Infra or Image Inputs)
   # ---------------------------------------------------------------------------
   docker-build-test:
     name: Docker Build Test
@@ -807,7 +813,8 @@ jobs:
     if: >
       github.ref == 'refs/heads/main' ||
       github.ref == 'refs/heads/integ/modular-rag' ||
-      needs.detect-changes.outputs.shared == 'true'
+      needs.detect-changes.outputs.shared == 'true' ||
+      needs.detect-changes.outputs.image == 'true'
 
     env:
       DATABASE_URL: postgresql://ci:ci@localhost:5432/ci_build_only
