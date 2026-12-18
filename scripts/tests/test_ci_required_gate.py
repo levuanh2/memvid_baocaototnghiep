@@ -23,10 +23,10 @@ NEEDS_ORDER = ["detect-changes", "security-and-static", "frontend-tests", "front
                "deploy-script-tests", "docker-build-test", "docker-compose-run-test", "fixture-smoke"]
 
 
-def healthy(ref, frontend=False, backend=False, shared=False, backend_image=False, **override):
+def healthy(ref, frontend=False, backend=False, shared=False, image=False, **override):
     """A run where exactly the jobs the workflow `if:`s select ran and succeeded."""
     out = {"frontend": str(frontend).lower(), "backend": str(backend).lower(), "shared": str(shared).lower(),
-           "backend_image": str(backend_image).lower()}
+           "image": str(image).lower()}
     changed = {k for k, v in out.items() if v == "true"}
     needs = {}
     for job in list(gate.ALWAYS) + list(gate.REQUIRED_WHEN):
@@ -45,8 +45,6 @@ def healthy(ref, frontend=False, backend=False, shared=False, backend_image=Fals
 def replay(results_line, outputs):
     """Rebuild `needs` from a real `Pipeline job results:` log line (same order as NEEDS_ORDER)."""
     needs = {job: {"result": r, "outputs": {}} for job, r in zip(NEEDS_ORDER, results_line.split())}
-    # `backend_image` was added after that run (PR #345); it was 'false' then (no image input changed).
-    outputs = {"backend_image": "false", **outputs} if outputs else outputs
     needs["detect-changes"]["outputs"] = outputs
     # A job added to the workflow after that run did not exist then: give it the result a
     # healthy run would, so old log lines keep testing exactly the jobs they recorded.
@@ -56,7 +54,7 @@ def replay(results_line, outputs):
     return needs
 
 
-FE_ONLY = {"frontend": "true", "backend": "false", "shared": "false"}
+FE_ONLY = {"frontend": "true", "backend": "false", "shared": "false", "image": "false"}
 # (name, ref, needs, expected): True = the gate passes; a string = the gate fails AND reports
 # exactly that problem (so a broken fixture cannot fail for the wrong reason and still pass).
 # Shared with the A/B harness that replays the old gate.
@@ -80,12 +78,16 @@ SCENARIOS = [
      healthy("refs/heads/integ/v6-trial"), True),
     ("FE-only PR, intentional backend/docker skips", PR, healthy(PR, frontend=True), True),
     ("BE-only PR, intentional frontend/docker skips", PR, healthy(PR, backend=True), True),
+    ("image-input PR, both Docker jobs selected", PR, healthy(PR, backend=True, image=True), True),
+    ("image-input PR, Docker build skipped", PR, healthy(PR, image=True, docker_build_test="skipped"),
+     "docker-build-test: required but skipped"),
+    ("image-input PR, Docker Compose skipped", PR, healthy(PR, image=True, docker_compose_run_test="skipped"),
+     "docker-compose-run-test: required but skipped"),
+    ("missing image detector output fails closed", PR,
+     detect_outputs({k: v for k, v in FE_ONLY.items() if k != "image"}), NOT_TF),
     ("shared-infrastructure PR, everything required", PR, healthy(PR, shared=True), True),
     ("documentation-only PR, only always-on jobs", PR, healthy(PR), True),
     ("FE+BE PR, docker intentionally skipped", PR, healthy(PR, frontend=True, backend=True), True),
-    # PR #345: a change to the backend image recipe or its hash locks builds the image
-    ("backend image-input PR, docker build and compose required", PR,
-     healthy(PR, backend=True, backend_image=True), True),
     ("healthy FE PR where an optional job still ran green", PR,
      healthy(PR, frontend=True, docker_build_test="success"), True),
     ("replay PR #148 attempt 3 (real log line)", PR, replay(
@@ -100,8 +102,6 @@ SCENARIOS = [
     ("detect-changes cancelled", PR, healthy(PR, frontend=True, detect_changes="cancelled"),
      "detect-changes: cancelled (must be success)"),
     ("detect-changes success but outputs missing", PR, detect_outputs({}), NOT_TF),
-    ("detect-changes without the backend_image output", PR,
-     detect_outputs({"frontend": "false", "backend": "true", "shared": "false"}), NOT_TF),
     ("detect-changes output empty string", PR,
      detect_outputs({"frontend": "", "backend": "false", "shared": "false"}), NOT_TF),
     ("detect-changes outputs as JSON booleans", PR,
@@ -132,15 +132,6 @@ SCENARIOS = [
      "backend-integration-and-smoke: required but skipped"),
     ("FE PR, e2e-critical skipped (the PR #39 cascade)", PR, healthy(PR, frontend=True, e2e_critical="skipped"),
      "e2e-critical: required but skipped"),
-    ("backend image-input PR, docker-build-test skipped", PR,
-     healthy(PR, backend=True, backend_image=True, docker_build_test="skipped"),
-     "docker-build-test: required but skipped"),
-    ("backend image-input PR, docker-compose-run-test skipped", PR,
-     healthy(PR, backend=True, backend_image=True, docker_compose_run_test="skipped"),
-     "docker-compose-run-test: required but skipped"),
-    ("backend image-input PR, docker-build-test failure", PR,
-     healthy(PR, backend=True, backend_image=True, docker_build_test="failure"),
-     "docker-build-test: failure"),
     ("shared PR, docker-compose-run-test skipped", PR,
      healthy(PR, shared=True, docker_compose_run_test="skipped"),
      "docker-compose-run-test: required but skipped"),
@@ -246,6 +237,19 @@ class WorkflowDrift(unittest.TestCase):
             cls.text = fh.read()
         cls.jobs = jobs_of(cls.text)
 
+    def test_detector_exposes_all_gate_outputs_and_limits_image_inputs(self):
+        detect = self.jobs["detect-changes"]
+        outputs = re.findall(r"^      (\w+): \$\{\{ steps\.filter\.outputs\.(\w+) \}\}$", detect, re.M)
+        self.assertCountEqual(outputs, [(name, name) for name in gate.OUTPUTS])
+        image = re.search(r"^            image:\n((?:              - .*\n)+)", detect, re.M)
+        self.assertIsNotNone(image)
+        self.assertCountEqual(image.group(1).splitlines(), [
+            "              - 'BE/Dockerfile'",
+            "              - 'BE/requirements.txt'",
+            "              - 'BE/requirements*.lock.txt'",
+            "              - 'BE/.dockerignore'",
+        ])
+
     def test_ci_success_needs_every_other_job_and_matches_model(self):
         needs = needs_of(self.jobs["ci-success"])
         self.assertEqual(len(needs), len(set(needs)), "duplicate entry in ci-success.needs")
@@ -280,31 +284,6 @@ class WorkflowDrift(unittest.TestCase):
                 want = {f"github.ref == '{r}'" for r in gate.FULL_RUN_REFS} | {
                     f"needs.detect-changes.outputs.{o} == 'true'" for o in outputs}
                 self.assertEqual(clauses, want, FIX)
-
-    def test_detect_changes_outputs_match_gate_outputs(self):
-        # Every output the gate reads must be emitted by detect-changes from a filter of the same
-        # name, or the gate fails closed on every run (missing output -> not 'true'/'false').
-        block = self.jobs["detect-changes"]
-        emitted = dict(re.findall(r"^      ([a-z_]+): \$\{\{ steps\.filter\.outputs\.([a-z_]+) \}\}$",
-                                  block, flags=re.M))
-        self.assertEqual(set(emitted), set(gate.OUTPUTS), FIX)
-        for name, source in emitted.items():
-            with self.subTest(name):
-                self.assertEqual(name, source, FIX)
-                self.assertRegex(block, rf"(?m)^            {name}:$", FIX)
-
-    def test_backend_image_filter_lists_existing_image_inputs(self):
-        # PR #345: the docker jobs must run when the backend recipe or its hash locks change.
-        block = self.jobs["detect-changes"]
-        m = re.search(r"^            backend_image:\n((?:              - .*\n)+)", block, flags=re.M)
-        self.assertIsNotNone(m, "detect-changes has no backend_image filter")
-        paths = re.findall(r"- '([^']+)'", m.group(1))
-        for required in ("BE/Dockerfile", "BE/requirements.lock.txt", "BE/requirements-bootstrap.lock.txt"):
-            self.assertIn(required, paths)
-        for path in paths:
-            with self.subTest(path):
-                self.assertNotIn("*", path, "image-input filter lists exact files only")
-                self.assertTrue(os.path.isfile(os.path.join(ROOT, path)), f"{path} does not exist")
 
     def test_no_needs_cascade_skips_a_required_job(self):
         # PR #39: a job must not `needs:` a job whose own condition is narrower.

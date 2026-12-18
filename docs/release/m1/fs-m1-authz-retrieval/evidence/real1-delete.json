@@ -1,0 +1,11 @@
+{
+ "delete_http": 200,
+ "global_after_delete": {
+  "http": 200,
+  "doc_ids": []
+ },
+ "doc_after_delete": {
+  "http": 404,
+  "n": 0
+ }
+}

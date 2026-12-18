@@ -52,7 +52,7 @@ jobs:
       frontend: ${{ steps.filter.outputs.frontend }}
       backend: ${{ steps.filter.outputs.backend }}
       shared: ${{ steps.filter.outputs.shared }}
-      backend_image: ${{ steps.filter.outputs.backend_image }}
+      image: ${{ steps.filter.outputs.image }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -68,19 +68,17 @@ jobs:
             backend:
               - 'BE/**'
               - 'scripts/**'
+            image:
+              - 'BE/Dockerfile'
+              - 'BE/requirements.txt'
+              - 'BE/requirements*.lock.txt'
+              - 'BE/.dockerignore'
             shared:
               - '.github/**'
               - 'docker-compose*'
               - '*.yml'
               - '*.yaml'
               - 'alembic/**'
-            # Inputs that change the backend image recipe itself (M1 version lock,
-            # PR #345): a PR touching them must build the image, not only run tests.
-            backend_image:
-              - 'BE/Dockerfile'
-              - 'BE/.dockerignore'
-              - 'BE/requirements.lock.txt'
-              - 'BE/requirements-bootstrap.lock.txt'
 
   # ---------------------------------------------------------------------------
   # Stage 1: Security & Static Integrity
@@ -805,7 +803,7 @@ jobs:
           fi
 
   # ---------------------------------------------------------------------------
-  # Stage 4: Docker & Compose Validation (Main/integ, Shared Infra or Backend Image-Input PRs)
+  # Stage 4: Docker & Compose Validation (Full refs, Shared Infra or Image Inputs)
   # ---------------------------------------------------------------------------
   docker-build-test:
     name: Docker Build Test
@@ -816,7 +814,7 @@ jobs:
       github.ref == 'refs/heads/main' ||
       github.ref == 'refs/heads/integ/modular-rag' ||
       needs.detect-changes.outputs.shared == 'true' ||
-      needs.detect-changes.outputs.backend_image == 'true'
+      needs.detect-changes.outputs.image == 'true'
 
     env:
       DATABASE_URL: postgresql://ci:ci@localhost:5432/ci_build_only
