@@ -1,0 +1,275 @@
+{
+ "schema": "m1-locked-image-rq-receipt/1",
+ "record": "Redacted receipt for the owner-requested RQ queue-mode follow-up on the locked #345 image, reported in PR #330 comment 7872503177. Not release proof. M1 stays BLOCKED.",
+ "run_dates_utc": "2026-12-19T18:24Z to 2026-12-19T18:29Z",
+ "candidate_image_id": "sha256:71767484ecfee3ff37eadf6e936b41ac9935c6fd36e5b955b110fec298d26d25",
+ "locked_composition": "f0595eee3fc122eb717f984d958b360f81677444",
+ "redis": {
+  "image": "redis:7.4",
+  "image_id": "sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669",
+  "server": "7.4.12",
+  "persistence": "off",
+  "bind": "127.0.0.1 inside the --network none namespace"
+ },
+ "postgres": {
+  "image_id": "sha256:2c8b5bd9fc09bfde001dd6a6f7cd19294a20be098d555b64c945a1de8a233a49",
+  "server_version": "17.12"
+ },
+ "roles": [
+  {
+   "role": "web",
+   "command": "image default (gunicorn)",
+   "env": "QUEUE_ENABLED=true, PROCESS_ROLE=web"
+  },
+  {
+   "role": "rq-worker",
+   "command": "python -m app.jobs.worker",
+   "env": "QUEUE_ENABLED=true, PROCESS_ROLE=rq-worker"
+  }
+ ],
+ "harness": {
+  "run-rq.sh": "4bad0fd1b588d3be0bdeb6d1d775848faab59c76e7603ebc54d34aed8b9fa6cb",
+  "ctl.py": "e54540b712e79a2b551f21fe8aeadc4a3ed9ee0d9729e21eb2869bc3bdf16f55",
+  "client.py": "a610a650de453126d4729875a62393acde316b4b7c6a034471806838e6a80280",
+  "verify.py": "1b601f3a595f6b21f4e7da63fa1f131ef85b033ed108a0c98acc4dcf874aba2b",
+  "verdict.py": "ade3ee8a55221ebf7eb688dabaab141177a304a5b9669c1189810fbd5036afc9",
+  "mkcfg.py": "6ffe18967aaa091485690840a98186b651bbcd6ec5d38b02a7ebc8c970f9fe34"
+ },
+ "arms": {
+  "q1": {
+   "RAG_EVIDENCE_GATE": "1",
+   "role_images": {
+    "web": "sha256:71767484ecfee3ff37eadf6e936b41ac9935c6fd36e5b955b110fec298d26d25",
+    "rq_worker": "sha256:71767484ecfee3ff37eadf6e936b41ac9935c6fd36e5b955b110fec298d26d25",
+    "web_unreachable_redis": "sha256:71767484ecfee3ff37eadf6e936b41ac9935c6fd36e5b955b110fec298d26d25"
+   },
+   "consumer_present": {
+    "enqueue_log": [
+     "enqueue_rq queue=ingest",
+     "enqueue_rq queue=ingest"
+    ],
+    "verdict_pass": true,
+    "checks": {
+     "real_embeddings_384": true,
+     "register_two_users": true,
+     "d1_ready_after_same_job_done": true,
+     "d2_ready_after_same_job_done": true,
+     "d1_indexed": true,
+     "d2_indexed": true,
+     "c1_owner_doc_hit_bound": true,
+     "c2_owner_global_only_own_and_bound": true,
+     "c3_other_phrase_no_foreign_hit": true,
+     "c3b_other_owner_only_own_and_bound": true,
+     "c4_other_users_doc_404": true,
+     "c4b_other_user_status_404": true,
+     "c5_anonymous_and_bad_token_401": true,
+     "c7_vector_only_scope_d1": true,
+     "c7_vector_only_scope_d2_no_d1": true
+    },
+    "readiness": [
+     {
+      "doc": "d1",
+      "job_terminal": "done",
+      "fresh_after": [
+       {
+        "kind": "source_after",
+        "http": 200,
+        "status": "ready",
+        "can_query": true
+       },
+       {
+        "kind": "doc_after",
+        "http": 200,
+        "status": "completed",
+        "ingest_status": "ready"
+       }
+      ]
+     },
+     {
+      "doc": "d2",
+      "job_terminal": "done",
+      "fresh_after": [
+       {
+        "kind": "source_after",
+        "http": 200,
+        "status": "ready",
+        "can_query": true
+       },
+       {
+        "kind": "doc_after",
+        "http": 200,
+        "status": "completed",
+        "ingest_status": "ready"
+       }
+      ]
+     }
+    ]
+   },
+   "no_consumer": {
+    "upload_http": 201,
+    "observed_s": 30,
+    "states_seen": [
+     "pending/processing"
+    ],
+    "ingest_queue_holds_only_this_job": true,
+    "enqueue_log": "enqueue_rq queue=ingest"
+   },
+   "consumer_back": {
+    "same_job": true,
+    "terminal": "done",
+    "seconds": 6.1,
+    "fresh_after": {
+     "source_http": 200,
+     "source_status": "ready",
+     "can_query": true,
+     "doc_http": 200,
+     "doc_status": "completed",
+     "ingest_status": "ready"
+    },
+    "ingest_queue_empty_after": true,
+    "in_faiss_id_map": true
+   },
+   "redis_unreachable": {
+    "upload_http": 503,
+    "document_id_returned": false,
+    "enqueue_log": [
+     "enqueue_failed_fail_closed queue=ingest"
+    ]
+   }
+  },
+  "q0": {
+   "RAG_EVIDENCE_GATE": "0",
+   "role_images": {
+    "web": "sha256:71767484ecfee3ff37eadf6e936b41ac9935c6fd36e5b955b110fec298d26d25",
+    "rq_worker": "sha256:71767484ecfee3ff37eadf6e936b41ac9935c6fd36e5b955b110fec298d26d25",
+    "web_unreachable_redis": "sha256:71767484ecfee3ff37eadf6e936b41ac9935c6fd36e5b955b110fec298d26d25"
+   },
+   "consumer_present": {
+    "enqueue_log": [
+     "enqueue_rq queue=ingest",
+     "enqueue_rq queue=ingest"
+    ],
+    "verdict_pass": true,
+    "checks": {
+     "real_embeddings_384": true,
+     "register_two_users": true,
+     "d1_ready_after_same_job_done": true,
+     "d2_ready_after_same_job_done": true,
+     "d1_indexed": true,
+     "d2_indexed": true,
+     "c1_owner_doc_hit_bound": true,
+     "c2_owner_global_only_own_and_bound": true,
+     "c3_other_phrase_no_foreign_hit": true,
+     "c3b_other_owner_only_own_and_bound": true,
+     "c4_other_users_doc_404": true,
+     "c4b_other_user_status_404": true,
+     "c5_anonymous_and_bad_token_401": true,
+     "c7_vector_only_scope_d1": true,
+     "c7_vector_only_scope_d2_no_d1": true
+    },
+    "readiness": [
+     {
+      "doc": "d1",
+      "job_terminal": "done",
+      "fresh_after": [
+       {
+        "kind": "source_after",
+        "http": 200,
+        "status": "ready",
+        "can_query": true
+       },
+       {
+        "kind": "doc_after",
+        "http": 200,
+        "status": "completed",
+        "ingest_status": "ready"
+       }
+      ]
+     },
+     {
+      "doc": "d2",
+      "job_terminal": "done",
+      "fresh_after": [
+       {
+        "kind": "source_after",
+        "http": 200,
+        "status": "ready",
+        "can_query": true
+       },
+       {
+        "kind": "doc_after",
+        "http": 200,
+        "status": "completed",
+        "ingest_status": "ready"
+       }
+      ]
+     }
+    ]
+   },
+   "no_consumer": {
+    "upload_http": 201,
+    "observed_s": 30,
+    "states_seen": [
+     "pending/processing"
+    ],
+    "ingest_queue_holds_only_this_job": true,
+    "enqueue_log": "enqueue_rq queue=ingest"
+   },
+   "consumer_back": {
+    "same_job": true,
+    "terminal": "done",
+    "seconds": 7.1,
+    "fresh_after": {
+     "source_http": 200,
+     "source_status": "ready",
+     "can_query": true,
+     "doc_http": 200,
+     "doc_status": "completed",
+     "ingest_status": "ready"
+    },
+    "ingest_queue_empty_after": true,
+    "in_faiss_id_map": true
+   },
+   "redis_unreachable": {
+    "upload_http": 503,
+    "document_id_returned": false,
+    "enqueue_log": [
+     "enqueue_failed_fail_closed queue=ingest"
+    ],
+    "documents_rows_after": [
+     {
+      "status": "completed",
+      "chunks": 1
+     },
+     {
+      "status": "completed",
+      "chunks": 1
+     },
+     {
+      "status": "completed",
+      "chunks": 1
+     },
+     {
+      "status": "failed",
+      "chunks": 0
+     }
+    ]
+   }
+  }
+ },
+ "observation": "The refused upload leaves a documents row with status failed and 0 chunks (row listing taken in arm q0 only). Not investigated.",
+ "not_tested": [
+  "Guided job execution",
+  "more than one consumer, consumer crash mid-job, retries, job timeouts",
+  "Redis persistence or restart",
+  "restore and old-reader lanes under RQ",
+  "EC2 pair",
+  "production models",
+  "RG-07/RG-11",
+  "drain"
+ ],
+ "withheld": [
+  "raw logs, client transcripts, synthetic texts",
+  "credentials, tokens, AUTH_SECRET, database password"
+ ]
+}

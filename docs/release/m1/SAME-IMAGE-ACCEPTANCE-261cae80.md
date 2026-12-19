@@ -37,8 +37,10 @@ revision and file digest.
   `done`; only after that terminal record did fresh reads show `/sources/<id>/status` ready
   with `can_query` and `/api/documents/<id>` completed with `ingest_status` ready.
 - Authorized retrieval: each returned hit's document ID, chunk ID and text SHA-256 join to the
-  persisted chunk row, its `embedding_id`, `index.json` and the FAISS ID map. 16 returned hits
-  per arm, all joined. Other user's document 404, anonymous and invalid token 401.
+  persisted chunk row, its `embedding_id`, `index.json` and the FAISS ID map. All returned hits
+  joined: 16 per arm across both lanes (4 initial, 4 after restore before any write, 1 after
+  the post-restore write, 7 on the old reader), not 16 in this lane alone (Personal Dot review
+  6423235684). Other user's document 404, anonymous and invalid token 401.
 - Vector control, reported apart from the HTTP responses: each chunk's own text searches to its
   own FAISS ID at L2 0.0, and scoped vector-only probes return only the scoped document.
 - Synthetic controls ran before Docker and behaved as designed (stale `index_ready` before
