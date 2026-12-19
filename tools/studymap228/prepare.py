@@ -3,6 +3,11 @@ import argparse
 import hashlib
 import json
 import re
+import os
+import sys
+import shutil
+import tempfile
+import stat
 from collections import Counter
 from pathlib import Path
 
@@ -15,7 +20,13 @@ def sha(data):
     return hashlib.sha256(data.encode('utf-8')).hexdigest()
 
 
-def prepare(source, out):
+def inside_git(parent):
+    return any(os.path.lexists(p / '.git') for p in (parent, *parent.parents))
+
+
+def prepare(source, out, *, private_local_confirmed=False):
+    if private_local_confirmed is not True:
+        raise ValueError('Confirm private local storage before extraction')
     source = source.read_text(encoding='utf-8-sig')
     if sha(source) != SOURCE:
         raise ValueError('Expected the original StudyMap_228_import.html')
@@ -38,17 +49,59 @@ def prepare(source, out):
     html = template.replace('__LOCAL_STUDYMAP_PACKET__', original)
     if sha(html) != SOURCE:
         raise ValueError('Round-trip failed')
-    out = out.resolve()
-    if any((p / '.git').exists() for p in (out, *out.parents)):
+    parent = out.parent.resolve(strict=True)
+    if not parent.is_dir() or out.name in ('', '..'):
+        raise ValueError('Choose a new directory in an existing private folder')
+    if inside_git(parent):
         raise ValueError('Choose a private directory outside Git')
-    out.mkdir(mode=0o700, parents=True, exist_ok=False)
-    (out / 'StudyMap_228_import.html.in').write_bytes(template.encode('utf-8'))
-    (out / 'packet.json').write_bytes(packet.encode('ascii'))
+    if os.name == 'nt':
+        roots = [Path(v).resolve() for k, v in os.environ.items()
+                 if k.lower().startswith('onedrive') and v]
+        if (parent.drive.startswith('\\') or any(parent.is_relative_to(r) for r in roots)
+                or any(part.lower().startswith(('onedrive', 'dropbox', 'google drive'))
+                       for part in parent.parts)):
+            raise ValueError('Network and synced folders are unsupported')
+    else:
+        info = parent.stat()
+        if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) & 0o077:
+            raise ValueError('Parent must be owner-only')
+    dest = parent / out.name
+    if os.path.lexists(dest):
+        raise FileExistsError('Output already exists')
+    stage = Path(tempfile.mkdtemp(prefix='.sm228-', dir=parent))
+    try:
+        (stage / 'StudyMap_228_import.html.in').write_bytes(template.encode('utf-8'))
+        (stage / 'packet.json').write_bytes(packet.encode('ascii'))
+        publish(stage, dest)
+    except BaseException:
+        shutil.rmtree(stage)
+        raise
 
 
-if __name__ == '__main__':
+def publish(stage, dest):
+    if os.name == 'nt':
+        stage.rename(dest)  # Windows refuses an existing target.
+    elif sys.platform == 'linux':
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+        # AT_FDCWD, RENAME_NOREPLACE. Never fall back to replacing rename.
+        if libc.renameat2(-100, os.fsencode(stage), -100, os.fsencode(dest), 1):
+            code = ctypes.get_errno()
+            raise OSError(code, os.strerror(code))
+    else:
+        raise OSError('Exclusive directory publication unsupported')
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('source_html', type=Path)
     parser.add_argument('new_private_dir', type=Path)
-    args = parser.parse_args()
-    prepare(args.source_html, args.new_private_dir)
+    parser.add_argument('--private-local-confirmed', required=True, action='store_true',
+                        help='Verified private ACL, local, unmanaged and not synced')
+    args = parser.parse_args(argv)
+    prepare(args.source_html, args.new_private_dir,
+            private_local_confirmed=args.private_local_confirmed)
+
+
+if __name__ == '__main__':
+    main()
