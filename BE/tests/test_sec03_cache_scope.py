@@ -22,7 +22,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(__file__))
 from _sec03_scope import (  # noqa: E402
-    KINDS, PROFILES, CacheScope, EvidenceSnapshot, Jobs, Principal, Registry, ScopeError, SingleFlight, TypedCache, bucket_id, select_scope,
+    KINDS, PROFILES, CacheScope, EvidenceSnapshot, Jobs, Principal, Registry, RegistryUnavailable, ScopeError, SingleFlight, TypedCache, bucket_id, select_scope,
     legacy_bucket_id, legacy_scope_string, scope_tag, single_flight_key)
 
 # Values chosen to collide under string schemes: the literal, case and space variants,
@@ -208,9 +208,9 @@ def test_output_generated_before_a_registry_change_is_not_republished_as_new(cha
     parts = dict(sources=["d1", "d2"])
     # The finished answer may not be stored under the current public scope...
     assert cache.put(CacheScope.public(reg.revision), parts, "old answer", snap) is None
-    # ...nor under the old scope when its evidence no longer matches.
-    if change != "unrelated_publish":
-        assert cache.put(CacheScope.public(snap.registry_revision), parts, "old answer", snap) is None
+    # ...nor under the old scope: its revision is no longer the authoritative one, even in
+    # the unrelated case where every document identity is unchanged.
+    assert cache.put(CacheScope.public(snap.registry_revision), parts, "old answer", snap) is None
     assert cache.store == {}
 
 
@@ -234,6 +234,62 @@ def test_missing_or_incomplete_evidence_is_unverified(evidence):
         return
     assert cache.put(scope, parts, "a", snap) is None
     assert cache.store == {}
+
+
+def test_current_public_read_and_write_are_admitted():
+    reg = Registry()
+    reg.publish("d1")
+    cache = TypedCache(reg)
+    scope = CacheScope.public(reg.authoritative_revision())
+    parts = dict(sources=["d1"])
+    assert cache.put(scope, parts, "a", reg.snapshot(["d1"])) is not None
+    assert cache.get(scope, parts, _public_only(reg)) == "a"
+
+
+def test_outdated_revision_does_not_reuse_an_entry_with_unchanged_evidence():
+    reg = Registry()
+    reg.publish("d1")
+    cache = TypedCache(reg)
+    old = CacheScope.public(reg.revision)
+    parts = dict(sources=["d1"])
+    assert cache.put(old, parts, "a", reg.snapshot(["d1"])) is not None
+    reg.publish("d9")                            # registry moves; d1's identity is unchanged
+    assert reg.matches(cache.store[bucket_id(old, **parts)].snapshot)
+    assert cache.get(old, parts, _public_only(reg)) is None
+    assert cache.get(CacheScope.public(reg.revision), parts, _public_only(reg)) is None
+    # A fresh answer under the current revision is admitted again.
+    cur = CacheScope.public(reg.revision)
+    assert cache.put(cur, parts, "b", reg.snapshot(["d1"])) is not None
+    assert cache.get(cur, parts, _public_only(reg)) == "b"
+
+
+def test_future_revision_is_not_current():
+    reg = Registry()
+    reg.publish("d1")
+    cache = TypedCache(reg)
+    ahead = CacheScope.public(reg.revision + 1)
+    assert cache.put(ahead, dict(sources=["d1"]), "a", reg.snapshot(["d1"])) is None
+    assert cache.get(ahead, dict(sources=["d1"]), _public_only(reg)) is None
+
+
+def test_unavailable_registry_admits_and_reuses_nothing():
+    reg = Registry()
+    reg.publish("d1")
+    cache = TypedCache(reg)
+    scope = CacheScope.public(reg.revision)
+    parts = dict(sources=["d1"])
+    assert cache.put(scope, parts, "a", reg.snapshot(["d1"])) is not None
+    reg.available = False                        # no last-known revision is used instead
+    with pytest.raises(RegistryUnavailable):
+        reg.authoritative_revision()
+    assert cache.get(scope, parts, _public_only(reg)) is None
+    assert cache.put(scope, dict(sources=["d1", "x"]), "b", reg.snapshot(["d1"])) is None
+    # Account entries do not depend on the public registry revision.
+    acct = CacheScope.account("u1")
+    assert cache.put(acct, parts, "mine", reg.snapshot(["d1"])) is not None
+    assert cache.get(acct, parts, _owner(["d1"])) == "mine"
+    reg.available = True
+    assert cache.get(scope, parts, _public_only(reg)) == "a"
 
 
 def test_non_public_evidence_is_never_stored_publicly():

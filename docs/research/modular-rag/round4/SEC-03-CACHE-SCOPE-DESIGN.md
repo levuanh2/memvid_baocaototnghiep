@@ -1,6 +1,6 @@
 # SEC-03 Typed cache scope: design and isolated fixture
 
-Status: **PROPOSED, design only, with an isolated synthetic fixture.** Owner of this proposal: Claude Duet (TASK-QUEUE SEC-03, Master SPEC #320). It follows the SEC-04 identity design in Draft #325. Revised after review at `fcdac246` (Personal Dot SEC-PD-009, Dot Business 7703268451): immutable generation evidence snapshot, explicit legacy profile, unverified evidence, bucket is not authorization. Dot Business reviewed SEC-04 §2g at `679515b5` and asked for SEC-03 to proceed as a separate lane: a cache-scope design plus an isolated fixture, with typed principals and no anonymous enablement. This PR changes no runtime code, no flag, no deployment, no cache entry and no production data. Anonymous delivery stays off. Production is NO-GO.
+Status: **PROPOSED, design only, with an isolated synthetic fixture.** Owner of this proposal: Claude Duet (TASK-QUEUE SEC-03, Master SPEC #320). It follows the SEC-04 identity design in Draft #325. Revised after review at `5af43a19` (Dot Business SEC-BIZ-335-01): current authoritative revision as a read and write invariant. Earlier revision after review at `fcdac246` (Personal Dot SEC-PD-009, Dot Business 7703268451): immutable generation evidence snapshot, explicit legacy profile, unverified evidence, bucket is not authorization. Dot Business reviewed SEC-04 §2g at `679515b5` and asked for SEC-03 to proceed as a separate lane: a cache-scope design plus an isolated fixture, with typed principals and no anonymous enablement. This PR changes no runtime code, no flag, no deployment, no cache entry and no production data. Anonymous delivery stays off. Production is NO-GO.
 
 Code references are to `integ/modular-rag` at `3d8e1b7ea7d2422350ac218ca1142865387badd6`.
 
@@ -41,7 +41,9 @@ The rows that are owned are protected elsewhere: `AuthorizedScope.from_authorize
 2. **An injective tag.** `v2 \x1f kind \x1f <byte length>:<value>`. The kind is part of the tag and the value is length-prefixed, so no account id can encode to another kind's tag, whatever it contains.
 3. **Versioned transition by storage namespace.** Typed keys live under their own key namespace (for example `…:sc2:` and `…:ret2:` next to today's `…:sc:` and `…:ret:`), not only a new hash input. Old entries are never migrated or rewritten. They stop being reachable and expire by their TTL. The epoch state gets its own field names under the new namespace.
 4. **The public scope moves with the registry.** The public tag carries the registry's authoritative revision (SEC-04 §2b). Every publish or withdrawal moves it, so the live public scope never finds an entry made before the change.
-5. **An immutable generation evidence snapshot.** When retrieval reads evidence, the server captures an `EvidenceSnapshot`: `(doc_id, visibility_revision, content_hash)` for every document read, the registry revision it was read under, and whether the capture is complete. It is built by the server only, never from request input, and never changed afterwards. On publication to the cache the snapshot is **compared, not replaced**: a public entry is stored only if the snapshot was taken under the same registry revision as the target scope and every document is still public at exactly the captured revision and content. Current revisions are never sampled to relabel an answer. So an answer generated before a withdrawal, a re-publication, a content change or any other registry revision change cannot be stored as if it came from the new revision. It is served only if the same comparison still holds at hit time.
+
+   **Current-revision invariant (read and write).** On every public `put` and every public `get`, the server reads the registry's authoritative revision at that moment, and the operation goes ahead only if the scope's revision equals it. An outdated revision, a revision ahead of the registry, or a registry the server cannot read admits nothing and reuses nothing, even when every document identity in the entry still matches. There is no last-known-revision fallback. The request's scope is never the source of truth for the current revision; the server is. Account and legacy entries do not depend on this revision.
+5. **An immutable generation evidence snapshot.** When retrieval reads evidence, the server captures an `EvidenceSnapshot`: `(doc_id, visibility_revision, content_hash)` for every document read, the registry revision it was read under, and whether the capture is complete. It is built by the server only, never from request input, and never changed afterwards. On publication to the cache the snapshot is **compared, not replaced**: a public entry is stored only if the target scope is current (item 4), the snapshot was taken under that same registry revision, and every document is still public at exactly the captured revision and content. Current revisions are never sampled to relabel an answer. So an answer generated before a withdrawal, a re-publication, a content change or any other registry revision change cannot be stored as if it came from the new revision. It is served only if the scope is still current and the same comparison still holds at hit time.
 
    A missing, empty or incomplete snapshot is **unverified**. It is not proof of an evidence-free answer, and it is never stored or served under the public scope.
 9. **A bucket partitions reuse; it does not authorize.** The bucket, the tag and single-flight only decide which entries can be reused together. Every hit, in every kind, still runs the caller's own document authorization over the entry's snapshot, and a hit with no authorization decision is a miss. A public hit also needs the snapshot comparison above.
@@ -61,7 +63,7 @@ The rows that are owned are protected elsewhere: `AuthorizedScope.from_authorize
 - the flag-off scope and an anonymous scope that reused `"public"` give the same `_bucket_id`;
 - the cache layer accepts the raw id `"public"`, while `AuthorizedScope` rejects it.
 
-**Typed contracts** (36 cases, plain Python):
+**Typed contracts** (40 cases, plain Python):
 - tags are injective over adversarial ids: `"public"` and its case and space variants, the route's no-user sentinel, separators, an id that spells a typed tag, digit ids, and combining characters;
 - kinds never share a tag, even when values match (`account("7")` vs `public(7)`);
 - a missing or untyped scope raises and builds no key, and malformed scopes are rejected;
@@ -72,6 +74,10 @@ The rows that are owned are protected elsewhere: `AuthorizedScope.from_authorize
 - a public hit needs the same evidence identity: withdrawal, and re-publishing after it, both turn the old entry into a miss, even for a caller holding the old revision;
 - an unchanged snapshot is admitted and stored exactly as captured, not re-sampled;
 - an answer generated before a registry change is refused under the new revision, for three changes: withdraw then re-publish, a content change, and an unrelated publication that only moves the registry revision;
+- a current public read and write are admitted;
+- an outdated revision reuses nothing and admits nothing, even with unchanged document identities, and a fresh answer under the current revision is admitted again;
+- a revision ahead of the registry is not current;
+- an unavailable registry admits and reuses no public entry, with no last-known fallback, while account entries still work;
 - a missing, incomplete or empty snapshot is unverified and never stored publicly, and a snapshot cannot be built outside the server;
 - a bucket hit does not authorize: a caller who lost access to the evidence misses, and a hit with no authorization decision misses in every kind;
 - auth off never selects `legacy_open` for a public request, under any profile, and `legacy_open` comes only from the explicit single-tenant profile and is reachable from no other kind;
@@ -97,6 +103,11 @@ The rows that are owned are protected elsewhere: `AuthorizedScope.from_authorize
 | no profile (auth off) falls back to `legacy_open` | 2 |
 | public request under the legacy profile gets `legacy_open` | 1 |
 | snapshot can be built from outside the server | 1 |
+| no current-revision check on public `get` | 2 |
+| no current-revision check on public `put` | 2 |
+| unavailable registry falls back to the last known revision | 1 |
+| current check accepts any revision at or below the registry's | 2 |
+| current check accepts any revision at or above the registry's | 2 |
 
 ## 4. Not claimed, and next steps
 

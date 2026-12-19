@@ -23,6 +23,9 @@ This module models the typed replacement so its contracts can be tested in isola
   The cache compares it with the registry and never replaces it with current revisions,
   so an answer generated before a registry change cannot be stored as if it came from
   the new revision. A missing, empty or incomplete snapshot is unverified.
+- Every public read and write also needs the scope's revision to be the registry's
+  authoritative revision at that moment, read by the server. An outdated, future or
+  unreadable revision admits and reuses nothing, even with unchanged evidence.
 - A bucket partitions reuse and never authorizes: every hit still runs the caller's
   own authorization over the snapshot. Eligibility is not delivery: under SEC-04 a hit
   or a follower's result still needs a lease per unit.
@@ -151,6 +154,10 @@ def single_flight_key(scope, question, sources, **kw) -> str:
 _SNAPSHOT_TOKEN = object()
 
 
+class RegistryUnavailable(ScopeError):
+    pass
+
+
 @dataclass(frozen=True)
 class EvidenceSnapshot:
     """Immutable, server-owned identity of the evidence one answer was generated from:
@@ -177,6 +184,14 @@ class Registry:
     def __init__(self):
         self.docs: dict[str, tuple[str, int, str]] = {}
         self.revision = 1
+        self.available = True       # False models a registry the server cannot read now
+
+    def authoritative_revision(self):
+        """The registry's current revision, read by the server at the time of the cache
+        operation. Raises when it cannot be read: there is no last-known fallback."""
+        if not self.available:
+            raise RegistryUnavailable("authoritative registry revision unavailable")
+        return self.revision
 
     def publish(self, doc_id, content="v1"):
         _, rev, _ = self.docs.get(doc_id, ("private", 0, ""))
@@ -219,10 +234,21 @@ class TypedCache:
         self.registry = registry
         self.store: dict[str, Entry] = {}
 
+    def _is_current_public(self, scope) -> bool:
+        """Read and write side invariant for the public kind: the scope's revision is the
+        registry's authoritative revision right now. An outdated, future or unreadable
+        revision admits and reuses nothing, even when every document identity matches."""
+        try:
+            current = self.registry.authoritative_revision()
+        except RegistryUnavailable:
+            return False
+        return type(current) is int and scope.value == str(current)
+
     def put(self, scope, key_parts, answer, snapshot):
         if not isinstance(snapshot, EvidenceSnapshot):
             return None                           # no snapshot: unverified, not evidence-free
-        if scope.kind == "public" and (str(snapshot.registry_revision) != scope.value
+        if scope.kind == "public" and (not self._is_current_public(scope)
+                                       or str(snapshot.registry_revision) != scope.value
                                        or not self.registry.matches(snapshot)):
             return None                           # compared, never relabelled with current revisions
         key = bucket_id(scope, **key_parts)
@@ -235,8 +261,9 @@ class TypedCache:
         e = self.store.get(bucket_id(scope, **key_parts))
         if e is None or e.scope_tag != scope_tag(scope):
             return None
-        if scope.kind == "public" and not self.registry.matches(e.snapshot):
-            return None                           # evidence identity changed or unverified
+        if scope.kind == "public" and (not self._is_current_public(scope)
+                                       or not self.registry.matches(e.snapshot)):
+            return None                           # stale revision, or evidence changed or unverified
         if not e.snapshot.complete or not authorize(e.snapshot.doc_ids):
             return None
         return e.answer
