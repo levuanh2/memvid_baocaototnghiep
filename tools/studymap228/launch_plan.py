@@ -72,20 +72,50 @@ def check_historical_config(arm, raw):
         raise ValueError('Historical review mode mismatch')
 
 
-def plan(*, bindings=None, verifier=None):
+HISTORICAL = 'HISTORICAL_FULL_PIPELINE'
+RETRIEVAL = 'RETRIEVAL_ONLY_E0_E3'
+
+
+def _retrieval_proposal():
+    arms = {}
+    for arm, mode in [('E0', 'bm25'), ('E1', 'faiss'), ('E2', 'hybrid'), ('E3', 'hybrid')]:
+        required = ['assisted_review_receipt', 'locked_split_cohort', 'official_frozen_manifest',
+                    'independent_scope', 'matched_sources', 'index_identity', 'representation_qrels',
+                    'paired_controls', 'dev_config_freeze', 'retrieval_adapter']
+        if arm != 'E0':
+            required.append('embedding_adapter')
+        if mode == 'hybrid':
+            required.append('same_ordered_fusion_pool')
+        if arm == 'E3':
+            required.append('reranker')
+        arms[arm] = dict(mode=mode, required=required, candidate_k=20, metric_k=6,
+                         selection='rerank_pool_to_6' if arm == 'E3' else 'first_6')
+    return arms
+
+
+def plan(*, bindings=None, verifier=None, mode=HISTORICAL):
     """Verifier authenticates a complete set of private receipt digests out of band."""
-    arms = inventory()
+    if mode not in (HISTORICAL, RETRIEVAL):
+        raise ValueError('Unknown inventory')
+    arms = inventory() if mode == HISTORICAL else _retrieval_proposal()
     needed = {item for spec in arms.values() for item in spec['required']}
     refs = bindings if type(bindings) is dict else {}
     supplied = {k: v for k, v in refs.items() if k in needed and type(v) is str
                 and re.fullmatch('[a-f0-9]{64}', v)}
     report = dict(status='BENCHMARK NOT RUN', executable=False, profile='StudyMap-228-assisted-v1',
-                  blind=False, exploratory=True, code_reference=CODE, yaml_reference=HISTORY,
-                  historical_yaml_sha256=dict(YAML_SHA), historical_split='test', historical_representation='R2',
-                  historical_generator='qwen2.5:7b-instruct', required_metric=METRIC,
-                  other_experiments='A0–A4 separate', hitl_efficacy=False,
-                  arms=arms, blockers=['historical_configs_only', 'no_assisted_runner_binding',
-                                      'official_preflight_not_run'])
+                  blind=False, exploratory=True, code_reference=CODE, mode=mode,
+                  required_metric=METRIC, arms=arms, blockers=['no_assisted_runner_binding',
+                                                             'official_preflight_not_run'])
+    if mode == HISTORICAL:
+        report.update(yaml_reference=HISTORY, historical_yaml_sha256=dict(YAML_SHA),
+                      historical_split='test', historical_representation='R2',
+                      historical_generator='qwen2.5:7b-instruct',
+                      other_experiments='A0–A4 separate', hitl_efficacy=False)
+        report['blockers'].append('historical_configs_only')
+    else:
+        report.update(proposed=True, metrics=['Recall@6', 'MRR@6', 'nDCG@6'],
+                      denominator='locked_split_cohort', paired_pool='E2/E3 identical ordered top 20')
+        report['blockers'].append('unverified_retrieval_only_entrypoint')
     verified = False
     if not callable(verifier):
         report['blockers'].append('external_verifier_missing')
@@ -102,7 +132,7 @@ def plan(*, bindings=None, verifier=None):
     for arm, spec in arms.items():
         spec['unverified'] = [k for k in spec['required'] if not verified or k not in supplied]
         spec['blockers'] = list(report['blockers']) + spec['unverified']
-        if arm in ('E2', 'E3'):
+        if mode == HISTORICAL and arm in ('E2', 'E3'):
             spec['blockers'].append('historical_fusion_depth_6_vs_20_requires_paired_control')
         if arm == 'E7':
             spec['expected_review_state'] = 'awaiting_real_human_review'
@@ -122,6 +152,9 @@ YAML_SHA = {
 
 
 def main(argv):
+    if argv == ['--dry-run', '--retrieval-only']:
+        print(json.dumps(plan(mode=RETRIEVAL), ensure_ascii=False, indent=2))
+        return 1
     if argv != ['--dry-run']:
         print('Offline inventory only. Supply --dry-run.', file=sys.stderr)
         return 2

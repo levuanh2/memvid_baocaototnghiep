@@ -21,6 +21,29 @@ class LaunchPlan(unittest.TestCase):
         dry = cli('--dry-run')
         self.assertEqual(dry.returncode, 1)
         self.assertEqual(json.loads(dry.stdout), p.plan())
+        only = cli('--dry-run', '--retrieval-only')
+        self.assertEqual(only.returncode, 1)
+        self.assertEqual(json.loads(only.stdout), p.plan(mode=p.RETRIEVAL))
+
+    def test_retrieval_only(self):
+        result = p.plan(mode=p.RETRIEVAL)
+        self.assertEqual(result['mode'], 'RETRIEVAL_ONLY_E0_E3')
+        self.assertEqual(set(result['arms']), {'E0', 'E1', 'E2', 'E3'})
+        self.assertFalse(result['executable'])
+        self.assertIn('unverified_retrieval_only_entrypoint', result['blockers'])
+        for token in ('generator', 'qwen', 'qa', 'historical_file', 'cohort_digest'):
+            self.assertNotIn(token, json.dumps(result).lower())
+        for arm, spec in result['arms'].items():
+            self.assertEqual(spec['metric_k'], 6)
+            for key in ('matched_sources', 'independent_scope', 'locked_split_cohort'):
+                self.assertIn(key, spec['unverified'])
+            if arm in ('E2', 'E3'):
+                self.assertIn('same_ordered_fusion_pool', spec['unverified'])
+        historical = p.plan()
+        self.assertEqual(historical['mode'], 'HISTORICAL_FULL_PIPELINE')
+        self.assertEqual(historical['historical_generator'], 'qwen2.5:7b-instruct')
+        for spec in historical['arms'].values():
+            self.assertIn('local_generator', spec['required'])
 
     def test_routes(self):
         report = p.plan()

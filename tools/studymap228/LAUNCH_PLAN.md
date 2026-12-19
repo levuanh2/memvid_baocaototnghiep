@@ -40,3 +40,20 @@ khi đủ biên nhận, đây vẫn là bản kiểm kê lịch sử, không c�
 Không có bộ xác thực thực tế đi kèm.
 
 Kiểm thử từ tools/studymap228 với PYTHONPATH=../../BE python -B -m unittest test_launch_plan
+
+### Hai chế độ kiểm kê
+
+Mặc định --dry-run giữ HISTORICAL_FULL_PIPELINE E0–E7 và Qwen lịch sử.
+Dùng --dry-run --retrieval-only cho đề xuất RETRIEVAL_ONLY_E0_E3.
+Chỉ so truy xuất, không sinh câu trả lời hoặc QA. Khóa cùng roster, nguồn,
+scope, index và qrels. E2 lấy 6 đầu từ cùng pool fusion có thứ tự 20 mà
+E3 rerank còn 6. Chưa xác minh entrypoint chỉ truy xuất. Cả hai đều chặn
+thực thi và không in ID, khóa cá nhân hay kết quả.
+
+Trong bộ nhớ riêng, review trả cohort.ids sắp theo chuỗi ID và cohort_digest
+ràng buộc split, digest manifest đã xác thực và toàn bộ ID. Đối chiếu từng
+ID với waterfall và đối chiếu counts với denominator trước khi ghép arm.
+Mẫu số kiểm kê luôn là toàn split. Báo riêng số đủ điều kiện tính metric.
+retrieval_scope chỉ cấp nguồn cho nhóm accepted. rejected và unresolved
+vẫn thuộc roster. Lỗi xác thực, timeout, thiếu hoặc lệch dòng phải dừng,
+không đổi thành điểm 0 hay loại khỏi roster.

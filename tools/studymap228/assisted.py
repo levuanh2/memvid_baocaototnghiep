@@ -130,6 +130,31 @@ def review(batch, *, manifest, documents, reviewer, receipt, history='unknown', 
         raise ValueError('Invalid or unverified assisted review') from None
 
 
+def _waterfall(keys, split, receipt, accepted, excluded):
+    """Private, complete split. Only the reviewed scope subset may be retrieved."""
+    require(not (accepted.keys() & excluded.keys()))
+    require(accepted.keys() | excluded.keys() == keys)
+    ids = sorted(keys)
+    cohort = dict(split=split, manifest=receipt['manifest'], ids=ids)
+    counts = dict(accepted=0, rejected=0, unresolved=0)
+    outcomes = {}
+    for key in ids:
+        reason = excluded.get(key)
+        if key in accepted:
+            state = 'accepted'
+        elif reason == 'reject':
+            state = 'rejected'
+        else:
+            require(reason in ('skipped', 'unfinished', 'incomplete_scope',
+                               'missing_evidence', 'unmapped_evidence'))
+            state = 'unresolved'
+        outcomes[key] = dict(state=state, reason=reason)
+        counts[state] += 1
+    require(sum(counts.values()) == len(ids))
+    return dict(cohort=cohort, cohort_digest=digest(cohort), waterfall=outcomes,
+                counts=counts, denominator=len(ids))
+
+
 def _review(batch, manifest, docs, reviewer, receipt, history, freeze):
     require(batch['profile'] == PROFILE and batch['blind'] is False)
     require(name(reviewer) and receipt['reviewer_id'] == reviewer)
@@ -212,5 +237,6 @@ def _review(batch, manifest, docs, reviewer, receipt, history, freeze):
         else:
             scopes[key] = list(scope)
             accepted[key] = dict(answer=final['answer'], spans=spans, qrels=sorted(relevant))
-    return dict(**status, split=split, total=len(keys), accepted=accepted,
+    roster = _waterfall(keys, split, receipt, accepted, excluded)
+    return dict(**status, **roster, split=split, total=len(keys), accepted=accepted,
                 excluded=excluded, retrieval_scope=scopes, receipt_digest=digest(receipt))

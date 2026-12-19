@@ -77,6 +77,35 @@ class Synthetic(unittest.TestCase):
         self.assertFalse(result['blind'])
         self.assertEqual(result['pre_freeze_exposure'], 'unknown')
 
+    def test_complete_waterfall(self):
+        self.build(a.TEST)
+        self.args['freeze'] = self.freeze
+        self.rows[0]['final']['decision'] = 'reject'
+        self.rows[1]['final'] = None
+        self.rows[2]['final']['skip'] = True
+        self.rows[3]['final']['evidence'] = []
+        result = self.run_review()
+        expected = sorted(str(i) for i in range(78, 228))
+        self.assertEqual(result['cohort']['ids'], expected)
+        self.assertEqual(list(result['waterfall']), expected)
+        self.assertEqual(result['counts'], dict(accepted=146, rejected=1, unresolved=3))
+        self.assertEqual(result['denominator'], 150)
+        self.assertEqual(result['waterfall']['78'], dict(state='rejected', reason='reject'))
+        self.assertEqual(result['waterfall']['80'], dict(state='unresolved', reason='skipped'))
+        self.assertEqual(set(result['retrieval_scope']), set(result['accepted']))
+        self.assertEqual(result['cohort']['manifest'], a.digest(self.args['manifest']))
+        self.rows.reverse()
+        reordered = self.run_review()
+        self.assertEqual(result['cohort_digest'], reordered['cohort_digest'])
+        self.assertEqual(result['waterfall'], reordered['waterfall'])
+
+    def test_same_size_swap(self):
+        self.rows[0]['id'] = '78'
+        with self.assertRaises(ValueError):
+            self.run_review()
+        with self.assertRaises(ValueError):
+            a._waterfall({'0', '1'}, a.DEV, self.receipt, {'0': {}}, {'78': 'reject'})
+
     def test_invalid(self):
         row = self.rows[0]
         final = row['final']
