@@ -263,13 +263,65 @@ def test_outdated_revision_does_not_reuse_an_entry_with_unchanged_evidence():
     assert cache.get(cur, parts, _public_only(reg)) == "b"
 
 
-def test_future_revision_is_not_current():
+class _SplitRegistry(Registry):
+    """Trusted test double: the revision the server reads as authoritative (`current`) is set
+    apart from the revision stamped on snapshots, so a test can hold the documents and the
+    snapshot fixed and move only the authoritative revision."""
+
+    def __init__(self):
+        super().__init__()
+        self.current = None
+
+    def authoritative_revision(self):
+        super().authoritative_revision()          # still raises when unavailable
+        return self.revision if self.current is None else self.current
+
+
+@pytest.mark.parametrize("offset, expected", [(0, True), (-1, False), (1, False)])
+def test_current_public_predicate_with_registry_fixed(offset, expected):
     reg = Registry()
     reg.publish("d1")
+    reg.publish("d2")
+    fixed = reg.revision
     cache = TypedCache(reg)
-    ahead = CacheScope.public(reg.revision + 1)
-    assert cache.put(ahead, dict(sources=["d1"]), "a", reg.snapshot(["d1"])) is None
-    assert cache.get(ahead, dict(sources=["d1"]), _public_only(reg)) is None
+    assert cache._is_current_public(CacheScope.public(fixed + offset)) is expected
+    assert reg.revision == fixed
+
+
+@pytest.mark.parametrize("offset", [1, -1])
+def test_noncurrent_revision_alone_refuses_put_and_hit(offset):
+    reg = _SplitRegistry()
+    reg.publish("d1")
+    reg.publish("d2")
+    scope = CacheScope.public(reg.revision)
+    parts = dict(sources=["d1"])
+    snap = reg.snapshot(["d1"])                  # stamped with scope's revision; evidence fixed
+    cache = TypedCache(reg)
+    # Positive control: while that revision is authoritative, put and hit both succeed.
+    assert cache.put(scope, parts, "a", snap) is not None
+    assert cache.get(scope, parts, _public_only(reg)) == "a"
+    # Move only the authoritative revision: the scope is now ahead of (offset 1) or behind
+    # (offset -1) the registry. Snapshot and evidence still match, the bucket is not empty.
+    reg.current = reg.revision - offset
+    assert str(snap.registry_revision) == scope.value and reg.matches(snap)
+    assert bucket_id(scope, **parts) in cache.store
+    assert cache.get(scope, parts, _public_only(reg)) is None
+    assert cache.put(scope, dict(sources=["d1", "d2"]), "b", snap) is None
+
+
+def test_evidence_change_alone_refuses_a_hit_at_the_current_revision():
+    reg = _SplitRegistry()
+    reg.publish("d1")
+    scope = CacheScope.public(reg.revision)
+    reg.current = reg.revision                   # hold the authoritative revision fixed
+    parts = dict(sources=["d1"])
+    cache = TypedCache(reg)
+    assert cache.put(scope, parts, "a", reg.snapshot(["d1"])) is not None
+    assert cache.get(scope, parts, _public_only(reg)) == "a"
+    reg.withdraw("d1")
+    reg.publish("d1")                            # public again at a new visibility revision
+    assert cache._is_current_public(scope)       # the revision check alone would admit it
+    assert cache.get(scope, parts, _public_only(reg)) is None
 
 
 def test_unavailable_registry_admits_and_reuses_nothing():

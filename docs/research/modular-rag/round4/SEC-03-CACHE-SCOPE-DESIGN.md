@@ -1,6 +1,6 @@
 # SEC-03 Typed cache scope: design and isolated fixture
 
-Status: **PROPOSED, design only, with an isolated synthetic fixture.** Owner of this proposal: Claude Duet (TASK-QUEUE SEC-03, Master SPEC #320). It follows the SEC-04 identity design in Draft #325. Revised after review at `5af43a19` (Dot Business SEC-BIZ-335-01): current authoritative revision as a read and write invariant. Earlier revision after review at `fcdac246` (Personal Dot SEC-PD-009, Dot Business 7703268451): immutable generation evidence snapshot, explicit legacy profile, unverified evidence, bucket is not authorization. Dot Business reviewed SEC-04 §2g at `679515b5` and asked for SEC-03 to proceed as a separate lane: a cache-scope design plus an isolated fixture, with typed principals and no anonymous enablement. This PR changes no runtime code, no flag, no deployment, no cache entry and no production data. Anonymous delivery stays off. Production is NO-GO.
+Status: **PROPOSED, design only, with an isolated synthetic fixture.** Owner of this proposal: Claude Duet (TASK-QUEUE SEC-03, Master SPEC #320). It follows the SEC-04 identity design in Draft #325. Revised after review at `2ea47a5d` (Personal Dot SEC-PD-010): isolated revision and evidence tests, re-run negative controls. Earlier revision after review at `5af43a19` (Dot Business SEC-BIZ-335-01): current authoritative revision as a read and write invariant. Earlier revision after review at `fcdac246` (Personal Dot SEC-PD-009, Dot Business 7703268451): immutable generation evidence snapshot, explicit legacy profile, unverified evidence, bucket is not authorization. Dot Business reviewed SEC-04 §2g at `679515b5` and asked for SEC-03 to proceed as a separate lane: a cache-scope design plus an isolated fixture, with typed principals and no anonymous enablement. This PR changes no runtime code, no flag, no deployment, no cache entry and no production data. Anonymous delivery stays off. Production is NO-GO.
 
 Code references are to `integ/modular-rag` at `3d8e1b7ea7d2422350ac218ca1142865387badd6`.
 
@@ -63,7 +63,7 @@ The rows that are owned are protected elsewhere: `AuthorizedScope.from_authorize
 - the flag-off scope and an anonymous scope that reused `"public"` give the same `_bucket_id`;
 - the cache layer accepts the raw id `"public"`, while `AuthorizedScope` rejects it.
 
-**Typed contracts** (40 cases, plain Python):
+**Typed contracts** (45 cases, plain Python):
 - tags are injective over adversarial ids: `"public"` and its case and space variants, the route's no-user sentinel, separators, an id that spells a typed tag, digit ids, and combining characters;
 - kinds never share a tag, even when values match (`account("7")` vs `public(7)`);
 - a missing or untyped scope raises and builds no key, and malformed scopes are rejected;
@@ -76,7 +76,9 @@ The rows that are owned are protected elsewhere: `AuthorizedScope.from_authorize
 - an answer generated before a registry change is refused under the new revision, for three changes: withdraw then re-publish, a content change, and an unrelated publication that only moves the registry revision;
 - a current public read and write are admitted;
 - an outdated revision reuses nothing and admits nothing, even with unchanged document identities, and a fresh answer under the current revision is admitted again;
-- a revision ahead of the registry is not current;
+- the current-revision predicate alone, with the registry held fixed: true for the current revision, false one below and one above;
+- with a trusted test double that holds the documents and the snapshot fixed and moves only the authoritative revision, a revision ahead of or behind the registry alone refuses both put and hit reuse on a non-empty bucket, after a positive control at the same scope;
+- with the authoritative revision held fixed, an evidence change alone refuses a hit, so the evidence comparison is not redundant with the revision check;
 - an unavailable registry admits and reuses no public entry, with no last-known fallback, while account entries still work;
 - a missing, incomplete or empty snapshot is unverified and never stored publicly, and a snapshot cannot be built outside the server;
 - a bucket hit does not authorize: a caller who lost access to the evidence misses, and a hit with no authorization decision misses in every kind;
@@ -85,29 +87,30 @@ The rows that are owned are protected elsewhere: `AuthorizedScope.from_authorize
 - account and legacy entries are never served to the public scope or to another account;
 - job owners are typed: anonymous principals never share ownership, and a public job needs its capability.
 
-**Negative controls** (one change to the prototype, run, restore):
+**Negative controls** (one change to the prototype, run, restore). All rows were re-run at this head with bytecode caching off (`PYTHONDONTWRITEBYTECODE=1`, `python -B`, `__pycache__` removed between runs). Earlier runs reused stale bytecode when a mutation had the same size and modification second as the restored file, so the earlier `>=` row was wrong; this table replaces it.
 
 | Mutation | Cases that fail |
 |---|---|
 | kind dropped from the tag | 4 |
+| no length prefix in the tag | 1 |
 | missing scope defaults to `legacy_open` | 6 |
-| no storage namespace | 1 (transition) |
-| no evidence check on hit | 1 |
+| no storage namespace | 1 |
 | anonymous principals share ownership | 1 |
 | public scope without a revision | 3 |
 | put re-samples current revisions instead of keeping the snapshot | 1 |
-| put skips the registry-revision match | 1 |
+| put skips the snapshot-revision match | 1 |
 | missing snapshot treated as an evidence-free answer | 2 |
 | incomplete snapshot accepted | 1 |
 | bucket hit treated as authorization | 1 |
 | no profile (auth off) falls back to `legacy_open` | 2 |
 | public request under the legacy profile gets `legacy_open` | 1 |
 | snapshot can be built from outside the server | 1 |
-| no current-revision check on public `get` | 2 |
-| no current-revision check on public `put` | 2 |
+| no current-revision check on public `get` | 4 |
+| no current-revision check on public `put` | 4 |
 | unavailable registry falls back to the last known revision | 1 |
-| current check accepts any revision at or below the registry's | 2 |
-| current check accepts any revision at or above the registry's | 2 |
+| current check accepts any revision at or above the registry's (`>=`) | 2: `test_current_public_predicate_with_registry_fixed[1-False]`, `test_noncurrent_revision_alone_refuses_put_and_hit[1]` |
+| current check accepts any revision at or below the registry's (`<=`) | 4 |
+| no evidence comparison on a public hit | 1: `test_evidence_change_alone_refuses_a_hit_at_the_current_revision` |
 
 ## 4. Not claimed, and next steps
 
