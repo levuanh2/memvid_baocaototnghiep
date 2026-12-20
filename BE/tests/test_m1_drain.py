@@ -1358,3 +1358,63 @@ def test_finished_left_active_that_cannot_be_recorded_breaks_all_accounted(store
     r = lifecycle.drain(5.0)
     assert r["finished_left_active"] == 1 and r["finished_left_active_unrecorded"] == 1
     assert r["all_accounted"] is False
+
+
+
+def test_job_left_active_by_a_thread_that_retires_before_the_snapshot_is_recorded(store):
+    """DRAIN-PD-006: the thread finishes while an admitted request still holds the
+    drain open, so it is gone from the close snapshot; its active job must still be
+    recorded. A normally completed job (control) is left alone."""
+    states = {"j-left": "running", "j-ok": "done"}
+    marked = []
+    lifecycle.read_job = lambda jid: states.get(jid)
+
+    def mark(jid, code):
+        marked.append((jid, code))
+        states[jid] = "interrupted"
+        return "interrupted"
+    lifecycle.mark_job = mark
+    gate = threading.Event()
+    lifecycle.start_background(gate.wait, job_id="j-left")
+    lifecycle.start_background(gate.wait, job_id="j-ok")
+    assert lifecycle.admit_request()                  # a request admitted before SIGTERM
+    lifecycle.begin_drain()
+    gate.set()                                         # both threads finish during the drain
+    deadline = time.time() + 5
+    while lifecycle.outstanding()["threads"] and time.time() < deadline:
+        time.sleep(0.01)
+    assert lifecycle.outstanding()["threads"] == 0    # retired before the snapshot
+    threading.Timer(0.2, lifecycle.release_request).start()
+    r = lifecycle.drain(5.0)
+    assert r["threads_at_close"] == 0
+    assert r["finished_left_active"] == 1 and r["finished_left_active_unrecorded"] == 0
+    assert marked == [("j-left", "drain_finished_active")]
+    assert r["all_accounted"] is True
+
+
+def test_unreadable_store_for_a_retired_job_still_tries_the_mark(store):
+    lifecycle.read_job = lambda jid: (_ for _ in ()).throw(OSError("db down"))
+    marked = []
+
+    def mark(jid, code):
+        marked.append(jid)
+        return "interrupted"
+    lifecycle.mark_job = mark
+    gate = threading.Event()
+    lifecycle.start_background(gate.wait, job_id="j-x")
+    lifecycle.begin_drain()
+    gate.set()
+    r = lifecycle.drain(5.0)
+    assert marked == ["j-x"] and r["finished_left_active"] == 1 and r["all_accounted"] is True
+
+
+def test_thread_finishing_before_drain_is_not_rechecked(store):
+    """Normal service: a thread that ends while the process is open is not part of
+    the drain's accounting."""
+    lifecycle.read_job = lambda jid: "running"
+    marked = []
+    lifecycle.mark_job = lambda jid, code: marked.append(jid) or "interrupted"
+    t = lifecycle.start_background(lambda: None, job_id="j-early")
+    t.join(5)
+    r = lifecycle.drain(1.0)
+    assert marked == [] and r["finished_left_active"] == 0
