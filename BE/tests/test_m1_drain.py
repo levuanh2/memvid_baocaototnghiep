@@ -52,6 +52,7 @@ def store():
         writes.append((job_id, code))
         return "interrupted"
     lifecycle.mark_job = mark
+    lifecycle.read_job = lambda job_id: "done"   # a finished thread wrote its own terminal state
     return writes
 
 
@@ -718,8 +719,13 @@ _PROBE_APP = textwrap.dedent('''
         jid = "probe-" + uuid.uuid4().hex[:8]
         secs = float(request.args.get("secs", "3"))
         jobs_store.create_job(jid, "query", status="running")
+        pool = request.args.get("pool") == "1"
         def work():
             time.sleep(secs)
+            if pool:   # like LangGraph: the job submits to a thread pool late in its run
+                from concurrent.futures import ThreadPoolExecutor
+                with ThreadPoolExecutor(1) as ex:
+                    ex.submit(lambda: None).result()
             jobs_store.update_job(jid, status="done")
         lifecycle.start_background(work, name="probe-job", job_id=jid)
         return jid
@@ -732,7 +738,7 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-def _run_gunicorn_and_stop(tmp_path: Path, job_secs: float, graceful: int):
+def _run_gunicorn_and_stop(tmp_path: Path, job_secs: float, graceful: int, pool: bool = False):
     gunicorn = Path(sys.executable).with_name("gunicorn")
     if not gunicorn.exists():
         pytest.skip("gunicorn not installed in this environment")
@@ -763,7 +769,7 @@ def _run_gunicorn_and_stop(tmp_path: Path, job_secs: float, graceful: int):
                 time.sleep(0.5)
         else:
             pytest.fail("gunicorn did not start:\n" + log.read_text()[-3000:])
-        jid = urllib.request.urlopen(f"{base}/__drain_probe/start?secs={job_secs}",
+        jid = urllib.request.urlopen(f"{base}/__drain_probe/start?secs={job_secs}&pool={int(pool)}",
                                      timeout=5).read().decode()
         time.sleep(0.5)
         t0 = time.monotonic()
@@ -793,3 +799,70 @@ def test_gunicorn_sigterm_records_a_job_cut_by_the_budget(tmp_path):
     assert status == "interrupted", log[-3000:]
     assert elapsed < 6 + 5, (elapsed, log[-3000:])
     assert "cut_recorded=1" in log and "all_accounted=True" in log, log[-3000:]
+
+
+@pytest.mark.timeout(240)
+def test_gunicorn_drain_runs_before_interpreter_shutdown(tmp_path):
+    """L-M1-4 finding: the drain ran in atexit, after Python had stopped thread
+    pools, so a job that submits to a pool during the drain (as LangGraph does)
+    failed and its document ended in error. The drain now runs in worker_exit."""
+    status, elapsed, code, log = _run_gunicorn_and_stop(tmp_path, job_secs=3, graceful=30, pool=True)
+    assert status == "done", log[-3000:]
+    assert code == 0
+    assert "finished=1" in log and "finished_left_active=0" in log and "all_accounted=True" in log, log[-3000:]
+
+
+def test_worker_exit_hook_drains_only_in_the_worker(monkeypatch):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("gconf", BE_DIR / "gunicorn.conf.py")
+    gconf = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gconf)
+    calls = []
+    monkeypatch.setattr(lifecycle, "drain", lambda budget: calls.append(budget))
+
+    class W:
+        pass
+    master_side = W(); master_side.pid = os.getpid() + 1      # the master reaping a worker
+    gconf.worker_exit(None, master_side)
+    assert calls == []
+    worker_side = W(); worker_side.pid = os.getpid()
+    gconf.worker_exit(None, worker_side)
+    assert len(calls) == 1
+
+
+def test_finished_thread_that_left_its_job_active_is_recorded(store):
+    """A thread can end without its job's own terminal write (it raised first).
+    drain() records that job interrupted instead of reporting it as done."""
+    states = {"j-ok": "done", "j-left": "running"}
+    marked = []
+    lifecycle.read_job = lambda jid: states.get(jid)
+
+    def mark(jid, code):
+        marked.append((jid, code))
+        states[jid] = "interrupted"
+        return "interrupted"
+    lifecycle.mark_job = mark
+    gate = threading.Event()
+    for jid in ("j-ok", "j-left"):
+        lifecycle.start_background(gate.wait, job_id=jid)
+    lifecycle.begin_drain()
+    threading.Timer(0.2, gate.set).start()
+    r = lifecycle.drain(5.0)
+    assert r["finished"] == 2 and r["finished_left_active"] == 1
+    assert r["finished_left_active_unrecorded"] == 0 and r["all_accounted"] is True
+    assert marked == [("j-left", "drain_finished_active")]
+
+
+def test_finished_left_active_that_cannot_be_recorded_breaks_all_accounted(store):
+    lifecycle.read_job = lambda jid: "running"
+
+    def mark(jid, code):
+        raise OSError("db down")
+    lifecycle.mark_job = mark
+    gate = threading.Event()
+    lifecycle.start_background(gate.wait, job_id="j-left")
+    lifecycle.begin_drain()
+    threading.Timer(0.2, gate.set).start()
+    r = lifecycle.drain(5.0)
+    assert r["finished_left_active"] == 1 and r["finished_left_active_unrecorded"] == 1
+    assert r["all_accounted"] is False
