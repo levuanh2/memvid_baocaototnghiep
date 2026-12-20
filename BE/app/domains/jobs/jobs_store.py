@@ -172,6 +172,29 @@ def update_job(job_id: str, **kwargs: Any) -> None:
             conn.close()
 
 
+def mark_interrupted_if_active(job_id: str, error_code: str = "drain_cut") -> Optional[str]:
+    """Mark ONE job interrupted only if it is still active, then read it back.
+
+    Conditional so a job that reached a terminal state a moment earlier keeps
+    it (no overwrite of `done`). Returns the status stored afterwards, or None
+    when there is no such row. Used by app.lifecycle.drain for the jobs the
+    process itself tracked (L-M1-6), so the drain receipt reports stored state.
+    """
+    init_db()
+    with _lock:
+        conn = get_conn()
+        try:
+            conn.execute(
+                "UPDATE jobs SET status='interrupted', error_code=?, current_node=?, updated_at=? "
+                "WHERE job_id=? AND status IN ('pending','running','processing')",
+                (error_code, "Drain", _now(), job_id))
+            conn.commit()
+            row = conn.execute("SELECT status FROM jobs WHERE job_id=?", (job_id,)).fetchone()
+        finally:
+            conn.close()
+    return row[0] if row else None
+
+
 def get_job(job_id: str) -> Optional[dict]:
     init_db()
     with _lock:

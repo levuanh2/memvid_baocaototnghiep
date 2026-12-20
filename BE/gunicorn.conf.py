@@ -9,7 +9,9 @@ pick it up from the working directory by default.
 - post_worker_init runs in each worker after the app is imported. It wraps the
   SIGTERM handler to start draining (readiness 503, state-changing requests 503)
   and registers an exit hook that waits for tracked background jobs within the
-  remaining budget, then reconciles whatever is still running.
+  remaining budget, then records every tracked job still running as
+  interrupted (only if still active) and reads the stored status back. The
+  startup reconcile in app.main stays the recovery for anything untracked.
 
 Not registered as `worker_exit`: gunicorn also calls that hook in the master
 when it reaps a worker, and the master never imports the app.
@@ -36,7 +38,6 @@ def post_worker_init(worker):
     signal.signal(signal.SIGTERM, _sigterm)
 
     def _drain_on_exit():
-        from app.main import _reconcile_jobs_safe
-        lifecycle.drain(lifecycle.drain_budget_seconds(), _reconcile_jobs_safe)
+        lifecycle.drain(lifecycle.drain_budget_seconds())
 
     atexit.register(_drain_on_exit)
