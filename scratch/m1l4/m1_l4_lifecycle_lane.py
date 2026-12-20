@@ -221,19 +221,19 @@ def main() -> None:
         # 2. drain with accepted work
         cfg = {"host": "backend", "step": "upload", "email_a": f"owner-{run}@example.invalid",
                "email_b": f"other-{run}@example.invalid", "pw": "l4-" + secrets.token_hex(6),
-               "fname": f"m1-l4-{run}.txt", "text": ("Synthetic lifecycle document. " * 400) + f"Marker {run}."}
+               "fname": f"m1-l4-{run}.txt", "text": ("Synthetic lifecycle document. " * 3000) + f"Marker {run}."}
+        import subprocess as _sp
+        probe = _sp.Popen(["docker", "run", "--rm", "-i", "--network", net, "--entrypoint", "python",
+                           a.candidate_ref, "-I", "-c", PROBE], stdin=_sp.PIPE, stdout=_sp.PIPE,
+                          stderr=_sp.PIPE, text=True)
+        probe.stdin.write(json.dumps({"host": "backend", "mode": "during_drain", "window": 40}))
+        probe.stdin.close()
+        time.sleep(3)                       # the drain probe is up and sampling before any upload
         up = pyin(a.candidate_ref, net, CLIENT, cfg)
         chk["traffic_after_admission"] = up["first_request_at"] > adm["eligible_at"]
         rep["upload"] = {k: up.get(k) for k in ("register", "upload")}
         chk["upload_accepted_confirmed"] = (up.get("upload") or {}).get("status") in (200, 201) and \
             (up.get("upload") or {}).get("dispatch_state") == "confirmed" and bool(up.get("sid"))
-        import subprocess as _sp
-        probe = _sp.Popen(["docker", "run", "--rm", "-i", "--network", net, "--entrypoint", "python",
-                           a.candidate_ref, "-I", "-c", PROBE], stdin=_sp.PIPE, stdout=_sp.PIPE,
-                          stderr=_sp.PIPE, text=True)
-        probe.stdin.write(json.dumps({"host": "backend", "mode": "during_drain", "window": 10}))
-        probe.stdin.close()
-        time.sleep(1.5)                     # the probe container is up and sampling
         t0 = time.time()
         docker("kill", "--signal", "TERM", web1)
         pout, perr = probe.communicate(timeout=60)
@@ -277,6 +277,8 @@ def main() -> None:
         # have finished: document ready, job done. A cut job would show in the receipt.
         chk["accepted_document_ready_after_restart"] = (ar["source"] or {}).get("status") in ("ready", "index_ready")
         chk["accepted_job_done_after_restart"] = (ar["job"] or {}).get("status") == "done"
+        begin = (rep["drain"].get("begin") or [""])[0]
+        chk["ingest_running_at_sigterm"] = "threads=0" not in begin and "threads=" in begin
         chk["receipt_finished_left_active_zero"] = bool(receipt) and "finished_left_active=0" in receipt[-1]
         chk["owner_reads_200_other_refused"] = ar["owner_doc"] == 200 and ar["other_doc"] in (403, 404) and ar["anon_doc"] == 401
         # 4. Guided worker stop
