@@ -12,15 +12,23 @@ import csv
 import json
 from pathlib import Path
 
+import pytest
+
 from evaluation.aggregate import aggregate
+from evaluation.metrics import RETRIEVAL_METRIC_VERSION
 
 
 def _run_du(goc: Path, ten: str, exp: str, n: int = 2) -> Path:
     d = goc / "runs" / ten
     d.mkdir(parents=True)
-    (d / "manifest.json").write_text(json.dumps({"config": {"experiment_id": exp}}), encoding="utf-8")
+    version = {"retrieval_metric_version": RETRIEVAL_METRIC_VERSION}
+    (d / "manifest.json").write_text(json.dumps({"config": {"experiment_id": exp}, **version}), encoding="utf-8")
+    from evaluation.status import RunStatus, write_status
+    write_status(d, RunStatus.SUCCESS, n_questions=n, n_completed=n)
+    for name in ("aggregate.json", "aggregate_metrics.json"):
+        (d / name).write_text(json.dumps({**version, "n_queries": n}), encoding="utf-8")
     (d / "retrieval.jsonl").write_text(
-        "".join(json.dumps({"query_id": f"Q{i}", "recall@6": 1.0}) + "\n" for i in range(n)), encoding="utf-8")
+        "".join(json.dumps({"query_id": f"Q{i}", "recall@6": 1.0, **version}) + "\n" for i in range(n)), encoding="utf-8")
     (d / "qa.jsonl").write_text(
         "".join(json.dumps({"query_id": f"Q{i}", "answer": "x"}) + "\n" for i in range(n)), encoding="utf-8")
     return d
@@ -83,3 +91,22 @@ def test_so_dong_giu_nguyen_day_du(tmp_path: Path):
     _run_do_dang(tmp_path, "bbb", "E4")
     out = aggregate(tmp_path)
     assert len(_doc(out / "retrieval_results.csv")) == 30, "khong duoc mat dong nao cua run du"
+
+@pytest.mark.parametrize("last_label", [None, "unrecognized", "occurrence-credit-v1"])
+def test_bad_late_row_quarantines_entire_run(tmp_path, last_label):
+    bad = _run_du(tmp_path, "aaa", "bad")
+    good = _run_du(tmp_path, "zzz", "good")
+    path = bad / "retrieval.jsonl"
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    if last_label is None:
+        del rows[-1]["retrieval_metric_version"]
+    else:
+        rows[-1]["retrieval_metric_version"] = last_label
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    original = {p: p.read_bytes() for run in (bad, good) for p in run.iterdir()}
+    out = aggregate(tmp_path)
+    for filename, expected_count in (("retrieval_results.csv", 2), ("qa_results.csv", 2),
+                                     ("ablation_results.csv", 1)):
+        assert [r["run_id"] for r in _doc(out / filename)] == ["zzz"] * expected_count
+    assert set(json.loads((out / "aggregate_metrics.json").read_text())) == {"zzz"}
+    assert all(p.read_bytes() == value for p, value in original.items())

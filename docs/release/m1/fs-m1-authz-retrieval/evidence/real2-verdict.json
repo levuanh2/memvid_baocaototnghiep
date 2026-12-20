@@ -1,0 +1,23 @@
+{
+ "run": "real2",
+ "pass": false,
+ "checks": {
+  "setup_two_users_distinct_tokens": true,
+  "setup_both_uploads_ready": false,
+  "setup_real_embeddings": true,
+  "index_d1_chunks_indexed": true,
+  "index_d2_chunks_indexed": true,
+  "index_faiss_ntotal_matches": true,
+  "c1_owner_doc_search_hit_bound_to_verified_chunk": true,
+  "c2_owner_global_only_own": true,
+  "c3_other_phrase_no_foreign_hit": true,
+  "c3b_other_owner_finds_own": true,
+  "c4_other_users_doc_404": true,
+  "c5_anonymous_401": true,
+  "c5b_invalid_token_401": true,
+  "c7_vector_only_scope_d1_returns_d1": true,
+  "c7_vector_only_scope_d2_no_d1": true,
+  "c8_delete_200": true,
+  "c8_after_delete_no_d1": true
+ }
+}

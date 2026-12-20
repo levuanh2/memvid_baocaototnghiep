@@ -1,0 +1,1 @@
+Treat only the final version directory as published. Hidden reservations survive interrupted attempts. Use a fresh --version on retry. Verify a receipt from BE with python -m evaluation.publication DIRECTORY MANIFEST_SHA256. Synthetic CLI tests check source and output digests, version metadata, concurrent writers and interrupted retries.

@@ -1,0 +1,17 @@
+{
+  "checked": {
+    "answer": "Hai nguồn giả định.",
+    "evidence_status": "VERIFIED_PROVENANCE",
+    "answer_render_mode": "checked_plaintext_v2",
+    "answer_citations": [{"stem":"đề-cương","chunk_id":"5"},{"stem":"đề-cương","chunk_id":"9"}]
+  },
+  "manifest": [
+    {"stem":"đề-cương","displayChunkId":"9","documentId":"fixture-doc","chunkId":"chunk:opaque-b","documentVersion":"rev1"},
+    {"stem":"đề-cương","displayChunkId":"5","documentId":"fixture-doc","chunkId":"chunk:opaque-a","documentVersion":"rev1"}
+  ],
+  "documentVersions": {"fixture-doc":"rev1"},
+  "extension": {"answer_citation_locators":{"version":"study-citation-locators-fixture-v2","locators":[
+    {"documentId":"fixture-doc","chunkId":"chunk:opaque-a","documentVersion":"rev1"},
+    {"documentId":"fixture-doc","chunkId":"chunk:opaque-b","documentVersion":"rev1"}
+  ]}}
+}

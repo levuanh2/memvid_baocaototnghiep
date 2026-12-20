@@ -22,6 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
+from evaluation.metrics import RETRIEVAL_METRIC_VERSION
 from evaluation.trace import QueryTrace
 from tests._qg_build import StubChunk, StubRetriever, base_env, build, init_state, run
 
@@ -228,7 +229,9 @@ def _runner_fixture(tmp_path, monkeypatch, auth_env="false"):
     ]), encoding="utf-8")
     monkeypatch.setattr(runner, "run", runner._run_worker)  # injected in-process worker fixture
     monkeypatch.setattr(runner, "check_preflight", lambda *a, **k: {"ok": True})
-    monkeypatch.setattr(reproducibility, "run_manifest", lambda **k: {"config": k["config"]})
+    monkeypatch.setattr(reproducibility, "run_manifest", lambda **k: {
+        "config": k["config"], "retrieval_metric_version": RETRIEVAL_METRIC_VERSION,
+    })
     real = graph_adapter.GraphEvaluationAdapter
 
     def isolated(index_dir, run_dir):
