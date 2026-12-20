@@ -37,6 +37,20 @@ Chỉ kiểm tra và xuất bản tệp tổng hợp đã rà soát. Các tệp 
 kết quả riêng theo câu để tiếp tục nếu gián đoạn. Chỉ tiếp tục cùng phiên
 khi còn tin cậy toàn bộ thư mục. Không dùng dữ liệu không rõ nguồn.
 
+### Ràng buộc checkpoint riêng (v2)
+
+Dùng thư mục chạy **mới** khi chuyển từ checkpoint v1. Kết quả tổng hợp
+cũ không chứa pool và không phải trạng thái để resume; các hàng `.part`
+cũ không được nhập. Công cụ v2 khóa digest đầu vào, mã nguồn, phiên bản
+runtime và pin model. E2–E4 còn khóa SHA-256 tệp predecessor đã kiểm
+toàn bộ dòng và digest của các pool theo đúng thứ tự. Khi dùng lại hàng
+nó kiểm khóa, dạng dữ liệu, số đoạn, thứ hạng và tính lại metric từ
+qrels cố định; hàng cũ, lỗi hoặc từ pool khác làm dừng lượt chạy. Đây
+là biện pháp chống dùng nhầm checkpoint trong thư mục riêng đáng tin,
+không phải chữ ký hoặc chứng thực độc lập. Chỉ công bố số liệu tổng
+hợp; receipt từng lượt, rank/pool và hàng `.part` giữ ngoài Git.
+
+
 Cùng 150 câu, 39 đoạn, năm nguồn Test. Scope không lọc theo primary
 hoặc bằng chứng. Nhãn đoạn dựa trên giao ký tự khác khoảng trắng,
 không phải qrels chấm trực tiếp. BM25 theo công thức của gói đối chiếu.

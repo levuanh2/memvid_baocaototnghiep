@@ -8,6 +8,7 @@ import argparse
 import sys
 from benchmark import prepare, aggregate, digest, require, store, ARMS, retrieval_metrics
 from neural import PINS, REVISIONS
+from resume_guard import checkpoint
 
 METRICS = ['recall@6','precision@6','mrr','ndcg@6','hit6','top1','p50_ms','p95_ms']
 NAMES = ['BM25','BGE-M3 FAISS','Hybrid RRF','BGE reranker','NLI','CRAG','Memory Tree','PRE_REVIEW']
@@ -37,7 +38,8 @@ def summarize(private, lock, labels):
         entry=dict(arm=arm,method=name,status='NOT_RUN',n=None)
         if file.exists():
             require(arm=='E0' or last is not None)
-            rows=validate(json.loads(file.read_text()),arm,lock,labels)
+            record = checkpoint(private, arm, lock, labels)['value'] if arm in ARMS[:5] else json.loads(file.read_text())
+            rows=validate(record,arm,lock,labels)
             entry.update(aggregate(rows),status='MEASURED' if arm!='E7' else 'PRE_REVIEW')
             if last is not None:
                 change={'pair':arm+' − '+results[-1]['arm'],'n':entry['n']}

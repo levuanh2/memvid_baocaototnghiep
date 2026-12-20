@@ -81,7 +81,7 @@ def prepare(path):
                 metric=RETRIEVAL_METRIC_VERSION, k=K, candidate_k=20, rrf_constant=60,
                 source_locked=data['locked'], latency='sum of measured stage ms, excludes model/index load',
                 source_hashes={p.name:sha(p.read_bytes()) for p in sorted(Path(__file__).parent.glob('*.py'))
-                               if p.name in ('benchmark.py','neural.py','stages.py')})
+                               if p.name in ('benchmark.py','neural.py','stages.py','resume_guard.py')})
     return lock, queries, labels, [c[3] for c in corpus]
 
 
@@ -120,16 +120,21 @@ def run(path, out, arm):
     target = out/(arm+'.json')
     require(not target.exists())
     from stages import stage
-    search, previous = stage(arm, corpus, out, lock, queries)
+    from resume_guard import checkpoint, predecessor, receipt, trusted_row, validated_part
+    prior_arm = predecessor(arm)
+    prior_checkpoint = checkpoint(out, prior_arm, lock, labels) if prior_arm else None
+    binding = receipt(arm, lock, prior_checkpoint)
+    previous = prior_checkpoint['value']['rows'] if prior_checkpoint else None
+    search = stage(arm, corpus)
     rows = {}
     for key, query in queries.items():
-        checkpoint = out/(arm+'-'+sha(key.encode())+'.part')
-        if checkpoint.exists():
-            part = json.loads(checkpoint.read_text())
-            require(part['lock'] == digest(lock) and part['arm'] == arm and part['key'] == key)
-            rows[key] = part['row']
+        part_path = out/(arm+'-'+sha(key.encode())+'.part')
+        before = previous[key] if previous is not None else None
+        if part_path.exists() or part_path.is_symlink():
+            rows[key] = validated_part(part_path, key=key, arm=arm, binding=binding,
+                                       before=before, label=labels[key], lock=lock)
             continue
-        prior = previous[key] if previous else {}
+        prior = before or {}
         start = time.perf_counter_ns()
         pool = search(query, tuple(prior.get('pool', ())))
         elapsed = (time.perf_counter_ns()-start)/1e6
@@ -140,9 +145,10 @@ def run(path, out, arm):
         scores = retrieval_metrics(ranked,set(gold),K,metric_version=lock['metric']) if gold else None
         rows[key] = dict(rank=ranked, pool=pool, ms=elapsed+prior.get('ms',0),
                          stage_ms=elapsed, state=state, scores=scores)
-        store(checkpoint, dict(arm=arm,key=key,lock=digest(lock),row=rows[key]))
+        rows[key] = trusted_row(rows[key], arm=arm, before=before, label=labels[key], lock=lock)
+        store(part_path, dict(arm=arm, key=key, binding=digest(binding), row=rows[key]))
     require(len(rows) == lock['queries'])
-    store(target, dict(arm=arm, lock=digest(lock), rows=rows,
+    store(target, dict(arm=arm, lock=digest(lock), binding=binding, rows=rows,
                        code_sha256=sha(Path(__file__).read_bytes())))
     print(arm, lock['counts'], aggregate(rows))
 

@@ -1,0 +1,9 @@
+profile,human_reviewer_count,blind,arm,method,status,n,recall@6,precision@6,mrr,ndcg@6,hit6,top1,p50_ms,p95_ms,removed,rewrites,rewritten_queries,fallbacks
+AI-labelled exploratory,0,False,E0,BM25,MEASURED,123,0.8706542779713511,0.24390243902439024,0.891869918699187,0.8428344622425258,0.975609756097561,104,0.342069,6.376092,,,,
+AI-labelled exploratory,0,False,E1,BGE-M3 FAISS,NOT_RUN,,,,,,,,,,,,,
+AI-labelled exploratory,0,False,E2,Hybrid RRF,NOT_RUN,,,,,,,,,,,,,
+AI-labelled exploratory,0,False,E3,BGE reranker,NOT_RUN,,,,,,,,,,,,,
+AI-labelled exploratory,0,False,E4,NLI,NOT_RUN,,,,,,,,,,,,,
+AI-labelled exploratory,0,False,E5,CRAG,NOT_RUN,,,,,,,,,,,,,
+AI-labelled exploratory,0,False,E6,Memory Tree,NOT_RUN,,,,,,,,,,,,,
+AI-labelled exploratory,0,False,E7,PRE_REVIEW,NOT_RUN,,,,,,,,,,,,,

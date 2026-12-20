@@ -15,6 +15,7 @@ from benchmark import (aggregate, bm25, chunks, digest, prepare, require, retrie
 from neural import ROOT, check, dense, nli_filter, reranker
 from policies import bind
 from report import validate
+from resume_guard import checkpoint
 from stages import rrf
 
 QWEN = 'Qwen/Qwen2.5-7B-Instruct-GGUF@bb5d59e06d9551d752d08b292a50eb208b07ab1f'
@@ -169,7 +170,8 @@ def extended(source,private,arm):
     lock,queries,labels,corpus=prepare(source)
     require(json.loads((private/'lock.json').read_text())==lock)
     prior_arm='E'+str(int(arm[1])-1)
-    prior_record=json.loads((private/(prior_arm+'.json')).read_text())
+    prior_record = (checkpoint(private, prior_arm, lock, labels)['value'] if arm=='E5'
+                    else json.loads((private/(prior_arm+'.json')).read_text()))
     previous=validate(prior_record,prior_arm,lock,labels)
     prior={k:dict(rank=r['rank'],ms=r['ms']) for k,r in previous.items()}
     extra=dict(qwen=QWEN,weights=GGUF,runtime=LLAMA,base=digest(lock),
