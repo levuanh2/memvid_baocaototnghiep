@@ -1,0 +1,79 @@
+# TEMPORARY scratch workflow (Claude Duet, Anh's yes on 2026-12-20 19:41Z): L-M1-4 rehearsal
+# on ONE image built once from candidate #350 (tree = claude/m1-candidate 873b6ab6 + this file
+# and scratch/m1l4/). Fake providers, synthetic users, throwaway databases, internal Docker
+# networks with no egress. Not for merge; not release evidence on its own; delete the branch.
+name: scratch-m1-l4
+on:
+  push:
+    branches: ["claude/scratch-m1-l4-1797795916"]
+permissions:
+  contents: read
+env:
+  CANDIDATE_SHA: 873b6ab6f6653e2c0db4910e3714aeb2d642b310
+  POSTGRES_REF: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+jobs:
+  l4:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Bind to the candidate tree
+        run: |
+          set -euo pipefail
+          [ "$(git rev-parse HEAD^)" = "$CANDIDATE_SHA" ] || { echo "::error::parent is not the candidate"; exit 1; }
+          git diff --name-only "$CANDIDATE_SHA" HEAD | tee /tmp/added.txt
+          ! grep -v -E '^(\.github/workflows/scratch-m1-l4\.yml|scratch/m1l4/)' /tmp/added.txt || { echo "::error::tree differs from the candidate outside scratch files"; exit 1; }
+          echo "candidate tree: $(git rev-parse "$CANDIDATE_SHA^{tree}")"
+      - name: Build the candidate image ONCE (locked recipe BE/Dockerfile)
+        run: |
+          set -euo pipefail
+          docker build -t m1-candidate:l4 --label "org.opencontainers.image.revision=$CANDIDATE_SHA" -f BE/Dockerfile ./BE
+          IMAGE_ID=$(docker image inspect m1-candidate:l4 --format '{{.Id}}')
+          echo "IMAGE_ID=$IMAGE_ID" >> "$GITHUB_ENV"
+          echo "candidate image id: $IMAGE_ID"
+          docker image inspect m1-candidate:l4 --format 'Cmd={{json .Config.Cmd}} label={{index .Config.Labels "org.opencontainers.image.revision"}}'
+          docker pull -q "$POSTGRES_REF"
+          sudo apt-get update -qq && sudo apt-get install -y -qq redis-server redis-tools >/dev/null
+          sudo systemctl stop redis-server || true
+          mkdir -p "$RUNNER_TEMP/m1"
+      - name: Lane thread (upload executor, web thread)
+        run: python3 -I scratch/m1l4/m1_upload_executor_rehearsal.py --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" --app-commit "$CANDIDATE_SHA" --queue-mode thread --workdir "$RUNNER_TEMP/m1/thread" --out "$RUNNER_TEMP/m1/thread.json" || true
+      - name: Lane rq (upload executor, RQ consumer from the same image)
+        run: python3 -I scratch/m1l4/m1_upload_executor_rehearsal.py --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" --app-commit "$CANDIDATE_SHA" --queue-mode rq --workdir "$RUNNER_TEMP/m1/rq" --out "$RUNNER_TEMP/m1/rq.json" || true
+      - name: Control rq-no-consumer (Redis unreachable, expected refusal)
+        run: python3 -I scratch/m1l4/m1_upload_executor_rehearsal.py --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" --app-commit "$CANDIDATE_SHA" --queue-mode rq-no-consumer --workdir "$RUNNER_TEMP/m1/rqnc" --out "$RUNNER_TEMP/m1/rq-no-consumer.json" || true
+      - name: Lane lifecycle (admission before traffic, drain, restart, worker stop)
+        run: python3 -I scratch/m1l4/m1_l4_lifecycle_lane.py --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" --app-commit "$CANDIDATE_SHA" --workdir "$RUNNER_TEMP/m1/life" --out "$RUNNER_TEMP/m1/lifecycle.json" || true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Lane old reader + export + stored result, gate on (same-SHA control)
+        run: |
+          set -u
+          python -m venv "$RUNNER_TEMP/venv" && . "$RUNNER_TEMP/venv/bin/activate"
+          pip install -q -r BE/requirements.txt
+          python scratch/m1l4/m1_rollback_reader.py --candidate "$CANDIDATE_SHA" --known-good "$CANDIDATE_SHA" --evidence-gate on --writer-graphs mock --out "$RUNNER_TEMP/m1/reader-gate-on.json" || true
+      - name: Summaries
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/m1"
+          for f in thread rq rq-no-consumer lifecycle reader-gate-on; do
+            echo "=== $f"; [ -f "$f.json" ] || { echo "missing"; continue; }
+            python3 - "$f.json" <<'PY'
+          import json, sys
+          r = json.load(open(sys.argv[1]))
+          keep = ("verdict","failures","result","coverage","missing_required","rg11","checks","control_checks",
+                  "control_expected_refusal_observed","guided_checks","stopped","candidate_image_id","roles",
+                  "role_image_ids","admission","during_drain","drain","restart_admission","after_restart","worker_stop","upload")
+          print(json.dumps({k: r[k] for k in keep if k in r}, indent=1, sort_keys=True)[:12000])
+          PY
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1-l4-reports
+          path: ${{ runner.temp }}/m1/*.json
+          retention-days: 7
