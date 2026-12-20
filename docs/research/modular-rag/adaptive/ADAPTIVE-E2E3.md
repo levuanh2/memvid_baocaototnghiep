@@ -56,9 +56,19 @@ CheckSources → SelectRetrievalProfile → CacheLookup → RetrieveMemory → R
 
 Ghi qua `log_sink` (sự kiện `AdaptiveRoute`) và `state["retrieval_trace"]`. Chỉ khi thêm `ADAPTIVE_TRACE_PAYLOAD=1` (dùng cho demo local) trace mới được chép vào payload trả về. Trace được thêm **sau** lúc ghi cache nên không bao giờ nằm trong answer cache.
 
-Trường cố định: `request_id`, `selected_route`, `decision_reason`, `policy_version`, `intent`, `source_count`, `rerank_requested`, `rerank_applied`, `rerank_status`, `fallback_reason`, `candidate_count`, `final_top_k`, `cache_hit`, `retrieval_latency_ms`, `rerank_latency_ms`, `total_latency_ms`, `rerank_backend`, `embedding_backend`, `executed`. Không có câu hỏi, nội dung chunk hay dữ liệu người dùng.
+Trường cố định: `request_id`, `selected_route`, `decision_reason`, `policy_version`, `intent`, `source_count`, `outcome`, `rerank_requested`, `rerank_applied`, `rerank_status`, `fallback_reason`, `candidate_count`, `final_top_k`, `cache_hit`, `retrieval_latency_ms`, `rerank_latency_ms`, `total_latency_ms`, `rerank_backend`, `embedding_backend`, `executed`. Không có câu hỏi, nội dung chunk hay dữ liệu người dùng.
 
-`fallback_reason` tách quyết định khỏi điều thực sự xảy ra, để cache hit hay lỗi reranker không bao giờ bị đếm là FAST:
+`outcome` ghi điều thực sự xảy ra với request, tách khỏi route đã chọn (ADP-PD-001). Có thời gian đo không có nghĩa là đã chạy: chỉ `retrieved` (pool đi qua `RerankDocuments`) mới là một lượt E2/E3 hoàn chỉnh, và chỉ khi đó `executed=true`.
+
+| `outcome` | Ý nghĩa |
+|---|---|
+| `retrieved` | Pool được dựng và đi qua stage rerank (FAST bỏ qua reranker, QUALITY gọi reranker) |
+| `retrieval_empty` | Retrieval chạy nhưng không khớp gì; kết quả "không tìm thấy" hợp lệ, vẫn tính trong mẫu số |
+| `answer_cache` | Trả từ answer cache, không retrieval |
+| `memory_tree` | Memory Tree trả lời trước, không dùng pool hybrid |
+| `not_run` | Dừng trước retrieval (lỗi, huỷ, scope) |
+
+`fallback_reason` tách quyết định khỏi điều thực sự xảy ra, để cache hit, pool rỗng hay lỗi reranker không bao giờ bị đếm là FAST:
 
 | Tình huống | `selected_route` | `fallback_reason` |
 |---|---|---|
@@ -68,7 +78,9 @@ Trường cố định: `request_id`, `selected_route`, `decision_reason`, `poli
 | Reranker ném lỗi | QUALITY | `reranker_exception` |
 | Reranker là identity / không tải được | QUALITY | `reranker_unavailable` |
 | Trả từ answer cache | giữ quyết định | `answer_cache_hit` |
-| Không chạy retrieval (Memory Tree, rỗng…) | giữ quyết định | `retrieval_not_run` |
+| Pool rỗng (không khớp) | giữ quyết định | `retrieval_empty` |
+| Memory Tree trả lời trước | giữ quyết định | `memory_tree_short_circuit` |
+| Dừng trước retrieval | giữ quyết định | `retrieval_not_run` |
 
 `/api/config/status` có thêm `adaptive_retrieval.enabled` và `policy_version` (chỉ cờ và tên, không bí mật).
 
@@ -84,5 +96,7 @@ Phần còn thiếu thuộc ADP-02 (DOT Anh): concurrent thật, auth bật vớ
 - Arm A = Fixed E2, arm B = Fixed E3, arm C = Adaptive, cùng input khóa, runner, scorer `unique-credit-original-ranks-v2`, K=6, CPU và phiên chạy của #349.
 - Arm C gọi `choose_profile(question, source_count=None)` từ đúng file ở commit của PR này; ghi SHA-256 file đó vào `benchmark_manifest.json`. QUALITY → rerank pool E2 bằng reranker E3; FAST → giữ thứ tự E2. Chạy C như một arm riêng để đo latency thật; ghép từ dòng E2/E3 từng câu chỉ dùng để đối chiếu.
 - Chỉ xem 78 câu dev khi chỉnh luật. Nếu đổi luật thì tăng `POLICY_VERSION`, commit, rồi khóa SHA trước khi chạy 150 câu test.
+- Giữ đủ mọi câu trong mẫu số của cả ba arm, kể cả câu không khớp, lỗi hay fallback; ghi số câu theo từng `outcome` thay vì bỏ câu. Không câu nào bị loại âm thầm.
+- So latency giữa ba arm với **cùng chính sách cache**: chạy benchmark không có answer cache (runner #349 không dùng answer cache). Ảnh hưởng của answer cache trong production (QUALITY đọc cache khi gate tắt, FAST không) báo riêng, không trộn vào so sánh E2/E3/Adaptive.
 - 150 câu test đã được dùng ở #349 nên kết quả là **exploratory, AI-labelled, không blind, 0 người duyệt**, không phải R7 chính thức.
 - Số liệu offline BGE của #349 không so với cấu hình production (FPT `Vietnamese_Embedding`, rerank FPT).

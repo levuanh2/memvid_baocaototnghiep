@@ -70,6 +70,7 @@ def test_fast_skips_reranker_on_same_pool(monkeypatch):
     assert (t["selected_route"], t["decision_reason"]) == ("FAST", "single_source_lookup")
     assert (t["rerank_requested"], t["rerank_applied"], t["rerank_status"]) == (False, False, "skipped")
     assert t["fallback_reason"] is None and t["cache_hit"] is False and t["executed"] is True
+    assert t["outcome"] == "retrieved"
     assert (t["candidate_count"], t["final_top_k"]) == (5, 2)
     assert out["payload"]["answer"] == "generated answer"
 
@@ -126,6 +127,7 @@ def test_quality_cache_hit_is_not_counted_as_fast(monkeypatch):
     t = out["retrieval_trace"]
     assert t["selected_route"] == "QUALITY" and t["cache_hit"] is True
     assert t["fallback_reason"] == "answer_cache_hit" and t["executed"] is False
+    assert t["outcome"] == "answer_cache"
     assert t["rerank_applied"] is False
 
 
@@ -183,3 +185,20 @@ def test_routes_hold_with_evidence_gate_on(monkeypatch):
     assert (fast["selected_route"], fast["rerank_status"]) == ("FAST", "skipped")
     assert (quality["selected_route"], quality["rerank_applied"]) == ("QUALITY", True)
     assert cache == {}                        # gate on: no legacy answer cache at all
+
+
+def test_empty_pool_is_a_kept_no_match_in_both_profiles(monkeypatch):
+    """ADP-PD-001: retrieval that finds nothing is timed but never a completed E2/E3 run.
+    The request stays in the denominator with its own outcome, for FAST and QUALITY."""
+    _env(monkeypatch)
+    calls = _spy(monkeypatch)
+    g, cache = build(retriever_chunks=[])
+    for i, (q, route) in enumerate(((FAST_Q, "FAST"), (QUALITY_Q, "QUALITY"))):
+        out = run(g, user_state(q, "u1", "doc"), thread_id=f"e{i}")
+        t = out["retrieval_trace"]
+        assert t["selected_route"] == route
+        assert (t["outcome"], t["executed"], t["fallback_reason"]) == ("retrieval_empty", False, "retrieval_empty")
+        assert (t["rerank_applied"], t["rerank_status"], t["final_top_k"]) == (False, None, None)
+        assert t["retrieval_latency_ms"] is not None and t["rerank_latency_ms"] is None
+        assert out["payload"]["answer"]          # the existing "not found" answer, unchanged
+    assert calls == [] and cache == {}

@@ -124,24 +124,47 @@ def choose_profile(
 
 TRACE_FIELDS = (
     "request_id", "selected_route", "decision_reason", "policy_version", "intent",
-    "source_count", "rerank_requested", "rerank_applied", "rerank_status",
+    "source_count", "outcome", "rerank_requested", "rerank_applied", "rerank_status",
     "fallback_reason", "candidate_count", "final_top_k", "cache_hit",
     "retrieval_latency_ms", "rerank_latency_ms", "total_latency_ms",
     "rerank_backend", "embedding_backend", "executed",
 )
 
+# What actually happened to the request, separate from the route that was chosen.
+# Only RETRIEVED means the chosen E2/E3 path ran to the end of the rerank stage.
+RETRIEVED = "retrieved"              # pool built and passed through RerankDocuments
+RETRIEVAL_EMPTY = "retrieval_empty"  # retrieval ran and matched nothing (legitimate no-match)
+ANSWER_CACHE = "answer_cache"        # answered from the answer cache, no retrieval
+MEMORY_TREE = "memory_tree"          # Memory Tree short-circuit, hybrid pool not used
+NOT_RUN = "not_run"                  # stopped before retrieval (error, cancel, scope stop)
+OUTCOMES = (RETRIEVED, RETRIEVAL_EMPTY, ANSWER_CACHE, MEMORY_TREE, NOT_RUN)
 
-def fallback_reason(*, rerank_requested: bool, rerank_status: str | None,
-                    cache_hit: bool, executed: bool) -> str | None:
+
+def outcome_of(*, runtime_path: str | None, rerank_stage_ran: bool) -> str:
+    """Classify the request from graph facts. A cache hit, an empty pool or a Memory
+    Tree answer is never counted as a completed FAST or QUALITY retrieval."""
+    if runtime_path == "cache":
+        return ANSWER_CACHE
+    if runtime_path == "retrieval_empty":
+        return RETRIEVAL_EMPTY
+    if runtime_path == "memory_tree":
+        return MEMORY_TREE
+    if rerank_stage_ran:
+        return RETRIEVED
+    return NOT_RUN
+
+
+def fallback_reason(*, rerank_requested: bool, rerank_status: str | None, outcome: str) -> str | None:
     """Why the requested profile did not run as asked. None when it did.
 
     A cache hit or a reranker failure is never reported as a FAST decision: the
     decision stays as chosen and this field says what happened instead.
     """
-    if cache_hit:
-        return "answer_cache_hit"
-    if not executed:
-        return "retrieval_not_run"
+    if outcome not in OUTCOMES:
+        raise ValueError("unknown outcome")
+    if outcome != RETRIEVED:
+        return {ANSWER_CACHE: "answer_cache_hit", RETRIEVAL_EMPTY: "retrieval_empty",
+                MEMORY_TREE: "memory_tree_short_circuit"}.get(outcome, "retrieval_not_run")
     if not rerank_requested:
         return None
     if rerank_status == "applied":
@@ -154,13 +177,15 @@ def fallback_reason(*, rerank_requested: bool, rerank_status: str | None,
 
 
 def build_trace(decision: dict | None, *, request_id: str | None, rerank_status: str | None,
-                candidate_count: int | None, final_top_k: int | None, cache_hit: bool,
-                executed: bool, stage_ms: dict | None, total_ms: float | None,
+                candidate_count: int | None, final_top_k: int | None, outcome: str,
+                stage_ms: dict | None, total_ms: float | None,
                 rerank_backend: str | None, embedding_backend: str | None) -> dict:
     """Return only the fixed fields above. No text, ids of chunks or user data."""
     d = decision or {}
     requested = bool(d.get("rerank_requested"))
     stage_ms = stage_ms or {}
+    executed = outcome == RETRIEVED
+    status = rerank_status if executed else None
 
     def ms(key: str) -> float | None:
         v = stage_ms.get(key)
@@ -173,20 +198,21 @@ def build_trace(decision: dict | None, *, request_id: str | None, rerank_status:
         "policy_version": d.get("policy_version"),
         "intent": d.get("intent"),
         "source_count": d.get("source_count"),
+        "outcome": outcome,
         "rerank_requested": requested,
-        "rerank_applied": rerank_status == "applied",
-        "rerank_status": rerank_status,
-        "fallback_reason": fallback_reason(rerank_requested=requested, rerank_status=rerank_status,
-                                           cache_hit=cache_hit, executed=executed),
+        "rerank_applied": status == "applied",
+        "rerank_status": status,
+        "fallback_reason": fallback_reason(rerank_requested=requested, rerank_status=status,
+                                           outcome=outcome),
         "candidate_count": candidate_count,
-        "final_top_k": final_top_k,
-        "cache_hit": bool(cache_hit),
+        "final_top_k": final_top_k if executed else None,
+        "cache_hit": outcome == ANSWER_CACHE,
         "retrieval_latency_ms": ms("RetrieveFAISS"),
         "rerank_latency_ms": ms("RerankDocuments"),
         "total_latency_ms": round(float(total_ms), 2) if isinstance(total_ms, (int, float)) else None,
         "rerank_backend": rerank_backend,
         "embedding_backend": embedding_backend,
-        "executed": bool(executed),
+        "executed": executed,
     }
     assert tuple(trace) == TRACE_FIELDS
     return trace

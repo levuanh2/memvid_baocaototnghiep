@@ -457,14 +457,16 @@ def build_query_graph(
         stage = state.get("retrieval_stage_ms") or {}
         started = decision.get("started_monotonic")
         total = (time.monotonic() - started) * 1000.0 if isinstance(started, (int, float)) else None
-        cache_hit = state.get("runtime_path") == "cache"
-        executed = "RetrieveFAISS" in stage
+        # Timing alone is not execution: an empty pool is timed in RetrieveFAISS but stops
+        # before rerank and generation (ADP-PD-001). Only a pass through RerankDocuments
+        # counts as a completed FAST/QUALITY retrieval.
+        outcome = _adaptive.outcome_of(runtime_path=state.get("runtime_path"),
+                                       rerank_stage_ran="RerankDocuments" in stage)
         trace = _adaptive.build_trace(
             {k: v for k, v in decision.items() if k != "started_monotonic"},
-            request_id=state.get("job_id"), rerank_status=state.get("rerank_status") if executed else None,
-            candidate_count=stage.get("candidate_count"),
-            final_top_k=stage.get("final_top_k", stage.get("candidate_count")),
-            cache_hit=cache_hit, executed=executed, stage_ms=stage, total_ms=total,
+            request_id=state.get("job_id"), rerank_status=state.get("rerank_status"),
+            candidate_count=stage.get("candidate_count"), final_top_k=stage.get("final_top_k"),
+            outcome=outcome, stage_ms=stage, total_ms=total,
             rerank_backend=_s.rerank_backend,
             embedding_backend=(os.getenv("EMBEDDING_MODEL_NAME") or os.getenv("EMBEDDING_MODEL") or None),
         )

@@ -61,29 +61,59 @@ def test_same_input_same_decision():
     assert len({ap.choose_profile(q, source_count=1) for _ in range(20)}) == 1
 
 
-@pytest.mark.parametrize("requested, status, cache_hit, executed, expected", [
-    (False, "skipped", False, True, None),
-    (True, "applied", False, True, None),
-    (True, "fallback", False, True, "reranker_error_or_timeout"),
-    (True, "failed", False, True, "reranker_exception"),
-    (True, "skipped", False, True, "reranker_unavailable"),
-    (True, None, True, False, "answer_cache_hit"),
-    (False, None, True, False, "answer_cache_hit"),
-    (True, None, False, False, "retrieval_not_run"),
+@pytest.mark.parametrize("path, rerank_ran, expected", [
+    (None, True, ap.RETRIEVED),
+    ("cache", False, ap.ANSWER_CACHE),
+    ("retrieval_empty", False, ap.RETRIEVAL_EMPTY),   # timed retrieval, no rerank: not a run
+    ("memory_tree", False, ap.MEMORY_TREE),
+    (None, False, ap.NOT_RUN),
+    ("invalid_scope", False, ap.NOT_RUN),
 ])
-def test_fallback_reason_never_turns_quality_into_fast(requested, status, cache_hit, executed, expected):
+def test_outcome_only_counts_a_completed_rerank_stage(path, rerank_ran, expected):
+    assert ap.outcome_of(runtime_path=path, rerank_stage_ran=rerank_ran) == expected
+
+
+@pytest.mark.parametrize("requested, status, outcome, expected", [
+    (False, "skipped", ap.RETRIEVED, None),
+    (True, "applied", ap.RETRIEVED, None),
+    (True, "fallback", ap.RETRIEVED, "reranker_error_or_timeout"),
+    (True, "failed", ap.RETRIEVED, "reranker_exception"),
+    (True, "skipped", ap.RETRIEVED, "reranker_unavailable"),
+    (True, None, ap.ANSWER_CACHE, "answer_cache_hit"),
+    (False, None, ap.ANSWER_CACHE, "answer_cache_hit"),
+    (False, None, ap.RETRIEVAL_EMPTY, "retrieval_empty"),
+    (True, None, ap.RETRIEVAL_EMPTY, "retrieval_empty"),
+    (False, None, ap.MEMORY_TREE, "memory_tree_short_circuit"),
+    (True, None, ap.NOT_RUN, "retrieval_not_run"),
+])
+def test_fallback_reason_never_turns_quality_into_fast(requested, status, outcome, expected):
     assert ap.fallback_reason(rerank_requested=requested, rerank_status=status,
-                              cache_hit=cache_hit, executed=executed) == expected
+                              outcome=outcome) == expected
+
+
+def test_unknown_outcome_is_rejected():
+    with pytest.raises(ValueError):
+        ap.fallback_reason(rerank_requested=False, rerank_status=None, outcome="fast")
 
 
 def test_trace_has_fixed_fields_and_no_text():
     question = "Định nghĩa đạo hàm là gì?"
     d = ap.choose_profile(question, source_count=1).to_dict()
     t = ap.build_trace(d, request_id="job-1", rerank_status="skipped", candidate_count=20,
-                       final_top_k=6, cache_hit=False, executed=True,
+                       final_top_k=6, outcome=ap.RETRIEVED,
                        stage_ms={"RetrieveFAISS": 12.345, "RerankDocuments": 0.1},
                        total_ms=40.0, rerank_backend="local", embedding_backend=None)
     assert tuple(t) == ap.TRACE_FIELDS
     assert t["selected_route"] == ap.FAST and t["rerank_applied"] is False
+    assert (t["outcome"], t["executed"], t["fallback_reason"]) == (ap.RETRIEVED, True, None)
     assert t["retrieval_latency_ms"] == 12.35
     assert question not in repr(t) and "đạo hàm" not in repr(t)
+
+
+def test_empty_pool_trace_is_not_a_completed_fast_run():
+    d = ap.choose_profile("Định nghĩa đạo hàm là gì?", source_count=1).to_dict()
+    t = ap.build_trace(d, request_id="j", rerank_status=None, candidate_count=0, final_top_k=None,
+                       outcome=ap.RETRIEVAL_EMPTY, stage_ms={"RetrieveFAISS": 3.0}, total_ms=5.0,
+                       rerank_backend="local", embedding_backend=None)
+    assert t["selected_route"] == ap.FAST
+    assert (t["executed"], t["fallback_reason"], t["final_top_k"]) == (False, "retrieval_empty", None)
