@@ -722,6 +722,100 @@ def test_retention_keeps_an_unfinished_marker_until_recovery_finishes(http_uploa
     assert h.jobs.get_job(sid)["error_code"] == "send_lost"
 
 
+def _cold_start(h, monkeypatch, live, queue_on=True):
+    """A restarted web process: no process memory, startup reconcile, then the
+    first maintenance sweep. The generic document reconcile is a fake that, like
+    the real one, sets every processing document outside `bo_qua` to error."""
+    from app.domains.documents import repository as _docs
+
+    def docs_reconcile(bo_qua=None):
+        skip = set(bo_qua or ())
+        hit = [d for d, v in h.docs.state.items() if v == "processing" and d not in skip]
+        for d in hit:
+            h.docs.state[d] = "error"
+        return hit
+    monkeypatch.setattr(_docs, "reconcile_interrupted_documents", docs_reconcile)
+    monkeypatch.setattr(h.q, "queue_enabled", lambda: queue_on)
+    monkeypatch.setattr(h.q, "_live_job_ids", lambda: set(live))
+    lifecycle._reset_for_tests()
+    accepted_before = list(h.b.accepted)
+    rec = h.q.reconcile_interrupted()
+    out = _recover(h)
+    assert h.b.accepted == accepted_before            # nothing re-sent
+    assert lifecycle.outstanding()["threads"] == 0     # nothing run locally
+    return rec, out
+
+
+def _reservation(monkeypatch, rid):
+    import app.domains.usage as usage
+    releases, state = [], {rid: "reserved"}
+
+    def release(r, **kw):
+        if state.get(r) != "reserved":
+            return False
+        state[r] = "released"
+        releases.append(r)
+        return True
+    monkeypatch.setattr(usage, "release_reservation", release)
+    monkeypatch.setattr(usage, "get_reservation", lambda r, **kw: {"status": state.get(r)})
+    return releases, state
+
+
+@pytest.mark.parametrize("queue_on", [True, False])
+def test_restart_before_first_sweep_keeps_send_recovery(http_upload, monkeypatch, queue_on):
+    """SEND-RECOVERY-PD-001: a persisted unknown send, broker absent, process
+    restarts before any sweep. Startup must hand the row to the same durable
+    finalization, so job, document and reservation end in one disposition."""
+    h = http_upload
+    releases, state = _reservation(monkeypatch, "r-cold")
+    sid = _lost_upload(h)
+    h.jobs.update_job(sid, usage_reservation_id="r-cold")
+    rec, out = _cold_start(h, monkeypatch, live=set(), queue_on=queue_on)
+    assert rec["send_lost"] == [sid]
+    assert out["lost_final"] == [sid]
+    job = h.jobs.get_job(sid)
+    assert (job["status"], job["error_code"]) == ("interrupted", "send_lost")
+    assert h.docs.state[sid] == "error"
+    assert releases == ["r-cold"] and state["r-cold"] == "released"
+    again = _recover(h)
+    assert again["lost_final"] == [] and releases == ["r-cold"]
+
+
+def test_restart_with_the_broker_holding_the_job_leaves_it_to_the_worker(
+        http_upload, monkeypatch):
+    h = http_upload
+    releases, state = _reservation(monkeypatch, "r-held")
+    h.b.accept_then_error = TimeoutError("reply lost")
+    h.b.fetch_error = TimeoutError("broker unreachable")
+    r = h.post()
+    assert r.status_code == 202
+    sid = r.get_json()["id"]
+    h.jobs.update_job(sid, usage_reservation_id="r-held")
+    rec, out = _cold_start(h, monkeypatch, live={sid})
+    assert rec["send_lost"] == [] and rec["interrupted"] == []
+    assert out["broker_has_it"] == [sid] and out["claimed"] == []
+    job = h.jobs.get_job(sid)
+    assert job["status"] == "pending" and job["error_code"] is None
+    assert h.docs.state[sid] == "processing" and releases == []
+    assert h.b.accepted == [sid]
+
+
+def test_stuck_sweep_leaves_a_send_of_unknown_outcome_to_recovery(jobs_db):
+    import sqlite3
+    js = jobs_db
+    js.create_job("uncertain", "ingest", status="processing")
+    assert js.mark_send_uncertain("uncertain") == "send_uncertain"
+    js.create_job("plain", "ingest", status="processing")      # control
+    db = sqlite3.connect(str(js.db_path()))
+    db.execute("UPDATE jobs SET updated_at='2000-01-01T00:00:00+00:00'")
+    db.commit()
+    db.close()
+    assert js.sweep_stuck_jobs(stuck_after_seconds=60) == 1
+    assert js.get_job("plain")["status"] == "interrupted"
+    row = js.get_job("uncertain")
+    assert (row["status"], row["error_code"]) == ("processing", "send_uncertain")
+
+
 def test_terminal_job_winner_is_not_overwritten(http_upload):
     """The worker finished the job before the sweep: the claim loses, the
     document is not touched."""

@@ -658,7 +658,8 @@ def sweep_stuck_jobs(stuck_after_seconds: Optional[int] = None) -> int:
     """Job running/processing không heartbeat (updated_at — mọi update_job/append_token
     đều chạm) quá ngưỡng (default env JOB_STUCK_AFTER_SECONDS=900) → 'interrupted'.
     Pending KHÔNG bị đụng (job queue có thể chờ lâu hợp lệ — reconcile_interrupted
-    lo orphan pending lúc startup). Idempotent; executor còn sống ghi done/error
+    lo orphan pending lúc startup). Job gắn `send_uncertain` thuộc về send recovery,
+    không bị quét ở đây. Idempotent; executor còn sống ghi done/error
     sau đó vẫn thắng (update_job ghi đè). <= 0 → tắt."""
     secs = stuck_after_seconds if stuck_after_seconds is not None else _env_int("JOB_STUCK_AFTER_SECONDS", 900)
     if secs <= 0:
@@ -673,6 +674,7 @@ def sweep_stuck_jobs(stuck_after_seconds: Optional[int] = None) -> int:
                     """
                     UPDATE jobs SET status='interrupted', current_node='StuckSweep', updated_at=?
                     WHERE status IN ('running','processing') AND updated_at < ?
+                    AND (error_code IS NULL OR error_code != 'send_uncertain')
                     """,
                     (_now(), cutoff),
                 )

@@ -340,13 +340,16 @@ def reconcile_interrupted() -> dict:
     """
     from app.domains.jobs import jobs_store
     if not queue_enabled():
+        lost = _claim_lost_sends_at_startup(jobs_store, live=None)
         jobs_store.mark_interrupted_jobs()
         tai_lieu = _don_tai_lieu_ket()
-        _qlog("reconcile_mark_all", mode="disabled", tai_lieu=len(tai_lieu))
-        return {"mode": "mark_all", "documents": tai_lieu}
+        _qlog("reconcile_mark_all", mode="disabled", tai_lieu=len(tai_lieu),
+              send_lost=len(lost))
+        return {"mode": "mark_all", "documents": tai_lieu, "send_lost": lost}
     live = _live_job_ids()
     if live is None:
         return {"mode": "skipped"}  # RQ down -> don't corrupt live state
+    lost = _claim_lost_sends_at_startup(jobs_store, live=live)
     active = jobs_store.list_active_jobs()
     stale = [jid for (jid, _t) in active if jid not in live]
     for jid in stale:
@@ -358,9 +361,37 @@ def reconcile_interrupted() -> dict:
     # tài liệu KHÔNG được đụng tới: một worker đang chạy dở không bị web hạ xuống lỗi.
     tai_lieu = _don_tai_lieu_ket(bo_qua=live)
     _qlog("reconcile_registry_aware", live=len(live), active=len(active),
-          interrupted=len(stale), tai_lieu=len(tai_lieu))
+          interrupted=len(stale), tai_lieu=len(tai_lieu), send_lost=len(lost))
     return {"mode": "registry", "interrupted": stale, "live_count": len(live),
-            "documents": tai_lieu}
+            "documents": tai_lieu, "send_lost": lost}
+
+
+def _claim_lost_sends_at_startup(jobs_store, live: "set[str] | None") -> list:
+    """Sends of unknown outcome keep their own recovery across a restart.
+
+    A row tagged ``send_uncertain`` that startup would mark interrupted (absent
+    from the RQ registries, or every active row when the queue is off) is moved
+    by ``claim_send_lost`` instead of the generic update. It then carries the
+    ``send_lost_finalizing`` marker, so the maintenance sweep finishes it
+    (document and usage reservation) the same way as a sweep that found the
+    send lost during service. A row the broker still holds is left untouched.
+    Nothing is re-sent. Never raises: startup must not be blocked.
+    """
+    try:
+        rows = jobs_store.list_send_uncertain_jobs()
+    except Exception as exc:  # noqa: BLE001
+        _qlog("reconcile_send_uncertain_failed", err=str(exc)[:80])
+        return []
+    lost = []
+    for job_id, _job_type, _updated in rows:
+        if live is not None and job_id in live:
+            continue
+        try:
+            if jobs_store.claim_send_lost(job_id):
+                lost.append(job_id)
+        except Exception as exc:  # noqa: BLE001
+            _qlog("reconcile_send_lost_claim_failed", job_id=job_id, err=str(exc)[:80])
+    return lost
 
 
 def _don_tai_lieu_ket(bo_qua: "set[str] | None" = None) -> list:
