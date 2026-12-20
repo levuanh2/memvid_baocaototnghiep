@@ -234,6 +234,55 @@ def list_send_uncertain_jobs() -> list[tuple[str, str, str]]:
             conn.close()
 
 
+def list_send_lost_finalizing() -> list[tuple[str, str, Optional[str]]]:
+    """Lost sends whose job was claimed but whose finalization is not confirmed:
+    [(job_id, job_type, usage_reservation_id)]."""
+    init_db()
+    with _lock:
+        conn = get_conn()
+        try:
+            return [tuple(r) for r in conn.execute(
+                "SELECT job_id, job_type, usage_reservation_id FROM jobs "
+                "WHERE error_code='send_lost_finalizing'").fetchall()]
+        finally:
+            conn.close()
+
+
+def claim_send_lost(job_id: str) -> bool:
+    """Atomically take a lost send's job from active to interrupted, marked
+    `send_lost_finalizing`. True only for the one caller whose update won; a job
+    that a worker (or another sweeper) already moved on is left alone."""
+    init_db()
+    with _lock:
+        conn = get_conn()
+        try:
+            cur = conn.execute(
+                "UPDATE jobs SET status='interrupted', error_code='send_lost_finalizing', "
+                "current_node='SendLost', updated_at=? WHERE job_id=? "
+                "AND status IN ('pending','running','processing') "
+                "AND (error_code IS NULL OR error_code='send_uncertain')",
+                (_now(), job_id))
+            conn.commit()
+            return cur.rowcount == 1
+        finally:
+            conn.close()
+
+
+def complete_send_lost(job_id: str) -> bool:
+    """Finalization confirmed (document and reservation settled): close the marker."""
+    init_db()
+    with _lock:
+        conn = get_conn()
+        try:
+            cur = conn.execute(
+                "UPDATE jobs SET error_code='send_lost', updated_at=? "
+                "WHERE job_id=? AND error_code='send_lost_finalizing'", (_now(), job_id))
+            conn.commit()
+            return cur.rowcount == 1
+        finally:
+            conn.close()
+
+
 def clear_send_uncertain(job_id: str) -> None:
     """Recovery found the job at the broker: drop the hand-off tag."""
     init_db()

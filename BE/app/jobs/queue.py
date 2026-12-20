@@ -151,25 +151,59 @@ def _job_exists(job_id: str) -> bool:
 SEND_RECOVERY_GRACE_SEC = int(os.environ.get("SEND_RECOVERY_GRACE_SEC", "60"))
 
 
-def recover_uncertain_sends(on_lost=None, grace_s: float | None = None,
+def recover_uncertain_sends(finalize=None, grace_s: float | None = None,
                             now_monotonic=None, now_utc=None) -> dict:
     """Settle broker sends whose outcome was unknown, without a restart.
 
     Candidates: sends this process recorded (handed off or not), and active job
     rows tagged ``send_uncertain`` by any process. Once a candidate is older than
     the grace period, the broker is asked whether it holds the job:
-    - yes -> RQ owns it; the tag is cleared and nothing else changes;
-    - no  -> the send was lost; the job is marked interrupted
-             (``error_code=send_lost``, only if still active) and ``on_lost``
-             gives its document a terminal state. It is never re-sent here.
-    If the broker cannot be reached, nothing is changed and the next sweep
-    tries again.
+
+    - yes -> RQ owns it; the tag is cleared and nothing else changes.
+    - no  -> the send was lost. Two durable steps, so a crash or a failed write
+      between them is retried by the next sweep instead of being forgotten:
+        1. claim: the job row moves active -> interrupted with
+           ``error_code=send_lost_finalizing``, by one conditional update. Only
+           the winner goes on; a job a worker (or another sweeper) already moved
+           on is left alone.
+        2. finalize(job_id, kind, reservation_id): settles the document (only if
+           still processing) and the usage reservation; it raises if it cannot.
+           On success the marker becomes ``send_lost``. On failure it stays
+           ``send_lost_finalizing`` and every later sweep retries step 2.
+      A send with no job row has no claim step; it stays in this process's
+      record until finalize succeeds.
+    - broker unreachable -> nothing changes; the next sweep tries again.
+    Nothing is ever re-sent here.
     """
     import time as _time
     grace = SEND_RECOVERY_GRACE_SEC if grace_s is None else grace_s
     mono = _time.monotonic() if now_monotonic is None else now_monotonic
     now = datetime.now(timezone.utc) if now_utc is None else now_utc
     from app.domains.jobs import jobs_store
+    out = {"checked": 0, "broker_has_it": [], "claimed": [], "lost_final": [],
+           "finalize_pending": [], "not_claimed": [], "skipped": False}
+
+    def _finalize(job_id, kind, reservation_id, *, has_row):
+        try:
+            if finalize is not None:
+                finalize(job_id, kind, reservation_id)
+        except Exception:  # noqa: BLE001 — retried by the next sweep
+            out["finalize_pending"].append(job_id)
+            return
+        if has_row and not jobs_store.complete_send_lost(job_id):
+            out["finalize_pending"].append(job_id)
+            return
+        out["lost_final"].append(job_id)
+        _lifecycle.resolve_send(job_id)
+
+    # Step 2 retries first: claimed earlier (by any process), not yet finalized.
+    try:
+        finalizing = jobs_store.list_send_lost_finalizing()
+    except Exception:  # noqa: BLE001
+        finalizing = []
+    for job_id, job_type, reservation_id in finalizing:
+        _finalize(job_id, job_type, reservation_id, has_row=True)
+
     cands: dict = {}
     for job_id, since, kind, _handed in _lifecycle.pending_sends():
         if mono - since >= grace:
@@ -185,8 +219,10 @@ def recover_uncertain_sends(on_lost=None, grace_s: float | None = None,
             age = grace
         if age >= grace:
             cands.setdefault(job_id, job_type)
-    out = {"checked": 0, "broker_has_it": [], "lost": [], "skipped": False}
+    done_already = {j for j, _t, _r in finalizing}
     for job_id, kind in cands.items():
+        if job_id in done_already:
+            continue
         try:
             held = _job_exists(job_id)
         except Exception:  # noqa: BLE001 — broker unreachable: decide nothing
@@ -196,17 +232,24 @@ def recover_uncertain_sends(on_lost=None, grace_s: float | None = None,
         if held:
             jobs_store.clear_send_uncertain(job_id)
             out["broker_has_it"].append(job_id)
-        else:
-            jobs_store.mark_interrupted_if_active(job_id, "send_lost")
-            if on_lost is not None:
-                try:
-                    on_lost(job_id, kind)
-                except Exception:  # noqa: BLE001
-                    pass
-            out["lost"].append(job_id)
-        _lifecycle.resolve_send(job_id)
-    if out["lost"] or out["broker_has_it"]:
-        _qlog("send_recovery", lost=len(out["lost"]), broker_has_it=len(out["broker_has_it"]))
+            _lifecycle.resolve_send(job_id)
+            continue
+        row = jobs_store.get_job(job_id)
+        if row is None:
+            _finalize(job_id, kind, None, has_row=False)
+            continue
+        if not jobs_store.claim_send_lost(job_id):
+            out["not_claimed"].append(job_id)   # someone else moved it on
+            if (jobs_store.get_job(job_id) or {}).get("status") not in (
+                    "pending", "running", "processing"):
+                _lifecycle.resolve_send(job_id)
+            continue
+        out["claimed"].append(job_id)
+        _finalize(job_id, kind or row.get("job_type"), row.get("usage_reservation_id"),
+                  has_row=True)
+    if out["claimed"] or out["broker_has_it"] or out["finalize_pending"]:
+        _qlog("send_recovery", claimed=len(out["claimed"]), final=len(out["lost_final"]),
+              pending=len(out["finalize_pending"]), broker_has_it=len(out["broker_has_it"]))
     return out
 
 

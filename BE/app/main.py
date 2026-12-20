@@ -270,15 +270,28 @@ def _reconcile_jobs_safe():
             pass
 
 
-def _on_send_lost(job_id: str, kind: Optional[str]) -> None:
-    """A broker send that recovery proved lost: give its document one terminal state."""
-    if kind == "ingest" or (kind is None and _jobs_get_job is not None
-                            and ((_jobs_get_job(job_id) or {}).get("job_type") == "ingest")):
-        try:
-            _update_source_status(job_id, "error", progress=0.0,
-                                  error="Hàng đợi không nhận được việc xử lý; hãy tải lại tệp.")
-        except Exception:
-            pass
+SEND_LOST_MESSAGE = "Hàng đợi không nhận được việc xử lý; hãy tải lại tệp."
+
+
+def _finalize_lost_send(job_id: str, kind: Optional[str], reservation_id: Optional[str]) -> None:
+    """Settle what a lost broker send left behind. Raises if any step fails, so
+    send recovery keeps the job marked and retries.
+
+    - ingest document: set to error only if it is still processing (a document
+      a worker already moved on is never overwritten);
+    - usage reservation: released if it is still reserved;
+    - staged input: left in place, as for any failed ingest; the document says
+      to upload again.
+    """
+    if kind == "ingest":
+        from app.domains.documents import repository as _docs
+        _docs.fail_if_processing(job_id, SEND_LOST_MESSAGE)
+    if reservation_id:
+        from app.domains.usage import get_reservation, release_reservation
+        if not release_reservation(str(reservation_id)):
+            state = (get_reservation(str(reservation_id)) or {}).get("status")
+            if state is None or state == "reserved":
+                raise RuntimeError("usage reservation not released")
 
 
 def _recover_uncertain_sends_safe() -> None:
@@ -287,8 +300,8 @@ def _recover_uncertain_sends_safe() -> None:
     Runs with the jobs maintenance sweep (rate-limited). Never raises."""
     try:
         from app.jobs.queue import recover_uncertain_sends
-        out = recover_uncertain_sends(on_lost=_on_send_lost)
-        if out.get("lost") or out.get("broker_has_it"):
+        out = recover_uncertain_sends(finalize=_finalize_lost_send)
+        if out.get("claimed") or out.get("broker_has_it") or out.get("finalize_pending"):
             print(f"send_recovery {out}", flush=True)
     except Exception as exc:  # noqa: BLE001
         print(f"send_recovery_failed err={type(exc).__name__}", flush=True)

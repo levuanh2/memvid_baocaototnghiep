@@ -557,12 +557,37 @@ def test_control_upload_definite_refusal_still_503_and_cleans_up(upload_caller, 
     assert b.accepted == [] and lifecycle.outstanding()["threads"] == 0
 
 
-# ---- HTTP boundary + recovery during normal service (PD-005) ---------------
+# ---- HTTP boundary + recovery during normal service (PD-004/PD-005) --------
+
+class FakeDocs:
+    """Document pipeline states with the same conditional rule as
+    repository.fail_if_processing; writes can be made to fail."""
+
+    def __init__(self):
+        self.state = {}
+        self.writes = []
+        self.fail_next = 0
+
+    def create(self, **kw):
+        self.state[kw["document_id"]] = "processing"
+        return {"filename": kw.get("filename")}
+
+    def fail_if_processing(self, doc_id, error):
+        if self.fail_next:
+            self.fail_next -= 1
+            raise RuntimeError("documents store unavailable")
+        cur = self.state.get(doc_id)
+        if cur != "processing":
+            return cur
+        self.state[doc_id] = "error"
+        self.writes.append(doc_id)
+        return "error"
+
 
 @pytest.fixture()
 def http_upload(tmp_path, monkeypatch, broker):
     """POST /api/documents/upload through the real route and ingest trigger with
-    offline doubles: fake broker, real job store (tmp), recorded documents."""
+    offline doubles: fake broker, real job store (tmp), fake documents store."""
     import importlib
     be = importlib.import_module("app.main")
     from app.domains.documents import repository as _docs
@@ -570,125 +595,272 @@ def http_upload(tmp_path, monkeypatch, broker):
     monkeypatch.setenv("JOBS_DB_PATH", str(tmp_path / "jobs.sqlite"))
     from app.domains.jobs import jobs_store
     jobs_store.init_db()
-    docs, cleaned = [], []
+    fake = FakeDocs()
+    cleaned = []
     monkeypatch.setattr(be, "_trigger_background_ingest", _ORIGINAL_TRIGGER)
     monkeypatch.setattr(be, "INGEST_GRAPH", object())
     monkeypatch.setattr(be, "_jobs_create_job", jobs_store.create_job)
     monkeypatch.setattr(be, "_jobs_update_job", jobs_store.update_job)
     monkeypatch.setattr(be, "_jobs_get_job", jobs_store.get_job)
     monkeypatch.setattr(be, "_reserve_usage_context", lambda *a, **k: None)
-    monkeypatch.setattr(_docs, "create", lambda **kw: {"filename": kw.get("filename")})
+    monkeypatch.setattr(_docs, "create", fake.create)
     monkeypatch.setattr(_docs, "get", lambda *_a, **_k: {})
+    monkeypatch.setattr(_docs, "fail_if_processing", fake.fail_if_processing)
     monkeypatch.setattr(be, "_doc_public", lambda doc_id, row: {"id": doc_id})
     monkeypatch.setattr(be, "_update_source_status",
-                        lambda sid, status, **kw: docs.append((sid, status)))
+                        lambda sid, status, **kw: fake.state.__setitem__(sid, status))
     monkeypatch.setattr(be, "_don_file_tam", lambda sid, path: cleaned.append(path))
     monkeypatch.setattr(be, "INPUT_DIR", str(tmp_path))
     monkeypatch.setattr(be, "_current_user_id", lambda: "u-1")
     monkeypatch.setattr(be, "_require_app_user", lambda: ("u-1", None))
     monkeypatch.setattr(st, "is_configured", lambda: False)
     q, b = broker
-    held = set()
-    monkeypatch.setattr(q, "_job_exists", lambda job_id: job_id in held or job_id in b.accepted)
+    monkeypatch.setattr(q, "_job_exists", lambda job_id: job_id in b.accepted)
 
     def post():
         return be.app.test_client().post(
             "/api/documents/upload",
             data={"file": (io.BytesIO(b"noi dung"), "bai giang.txt")},
             content_type="multipart/form-data")
-    return be, q, b, jobs_store, docs, cleaned, post, held
+
+    class H:
+        pass
+    h = H()
+    h.be, h.q, h.b, h.jobs, h.docs, h.cleaned, h.post, h.tmp = (
+        be, q, b, jobs_store, fake, cleaned, post, tmp_path)
+    return h
 
 
-def _recover(q, be, **kw):
-    return q.recover_uncertain_sends(on_lost=be._on_send_lost, grace_s=0, **kw)
+def _recover(h, **kw):
+    return h.q.recover_uncertain_sends(finalize=h.be._finalize_lost_send, grace_s=0, **kw)
+
+
+def _lost_upload(h):
+    """An upload whose send started, never reached the broker, and whose reply
+    was lost; the broker check is unavailable at send time."""
+    h.b.reject_error = TimeoutError("reply lost")
+    h.b.fetch_error = TimeoutError("broker unreachable")
+    r = h.post()
+    assert r.status_code == 202 and r.get_json()["dispatch_state"] == "pending_recovery"
+    return r.get_json()["id"]
 
 
 def test_http_confirmed_upload_is_201(http_upload):
-    be, q, b, jobs_store, docs, cleaned, post, held = http_upload
-    r = post()
+    h = http_upload
+    r = h.post()
     assert r.status_code == 201 and r.get_json()["dispatch_state"] == "confirmed"
-    assert len(b.accepted) == 1 and docs == [] and cleaned == []
+    assert len(h.b.accepted) == 1 and h.docs.writes == [] and h.cleaned == []
 
 
-def test_http_ambiguous_then_lost_reaches_one_terminal_state(http_upload):
-    """The broker never got it (reply lost, check and handoff... handoff works).
-    The response says so, and the sweep settles it without a restart."""
-    be, q, b, jobs_store, docs, cleaned, post, held = http_upload
-    b.reject_error = TimeoutError("reply lost")      # send started, not accepted
-    b.fetch_error = TimeoutError("broker unreachable")
-    r = post()
-    assert r.status_code == 202 and r.get_json()["dispatch_state"] == "pending_recovery"
-    sid = r.get_json()["id"]
-    assert jobs_store.get_job(sid)["error_code"] == "send_uncertain" and docs == []
-    out = _recover(q, be)
-    assert out["lost"] == [sid]
-    job = jobs_store.get_job(sid)
+def test_http_lost_send_reaches_one_terminal_state(http_upload):
+    h = http_upload
+    sid = _lost_upload(h)
+    assert h.jobs.get_job(sid)["error_code"] == "send_uncertain"
+    assert h.docs.state[sid] == "processing"
+    out = _recover(h)
+    assert out["claimed"] == [sid] and out["lost_final"] == [sid]
+    job = h.jobs.get_job(sid)
     assert (job["status"], job["error_code"]) == ("interrupted", "send_lost")
-    assert docs == [(sid, "error")] and b.accepted == [] and lifecycle.outstanding()["threads"] == 0
-    again = _recover(q, be)                          # one final disposition, no second write
-    assert again["lost"] == [] and docs == [(sid, "error")]
+    assert h.docs.state[sid] == "error" and h.docs.writes == [sid]
+    assert h.b.accepted == [] and lifecycle.outstanding()["threads"] == 0
+    again = _recover(h)                               # nothing more to do
+    assert again["claimed"] == [] and again["lost_final"] == [] and h.docs.writes == [sid]
     assert lifecycle.pending_sends() == []
 
 
-def test_http_ambiguous_but_broker_has_it_is_left_to_the_worker(http_upload):
-    be, q, b, jobs_store, docs, cleaned, post, held = http_upload
-    b.accept_then_error = TimeoutError("reply lost")
-    b.fetch_error = TimeoutError("broker unreachable")
-    r = post()
+def test_failed_document_write_is_retried_until_both_states_agree(http_upload):
+    """PD-005: the job is claimed but the document write fails. The marker stays
+    'finalizing' and the next sweep finishes it; nothing reports it as done early."""
+    h = http_upload
+    sid = _lost_upload(h)
+    h.docs.fail_next = 1
+    first = _recover(h)
+    assert first["claimed"] == [sid] and first["finalize_pending"] == [sid]
+    assert first["lost_final"] == []
+    job = h.jobs.get_job(sid)
+    assert (job["status"], job["error_code"]) == ("interrupted", "send_lost_finalizing")
+    assert h.docs.state[sid] == "processing"
+    assert [p[0] for p in lifecycle.pending_sends()] == [sid]      # still open
+    second = _recover(h)
+    assert second["lost_final"] == [sid] and second["claimed"] == []
+    assert h.jobs.get_job(sid)["error_code"] == "send_lost"
+    assert h.docs.state[sid] == "error" and h.docs.writes == [sid]
+    assert lifecycle.pending_sends() == []
+
+
+def test_finalizing_marker_survives_a_new_process(http_upload):
+    """The retry does not depend on this process's memory."""
+    h = http_upload
+    sid = _lost_upload(h)
+    h.docs.fail_next = 1
+    _recover(h)
+    lifecycle._reset_for_tests()                      # a restarted worker
+    out = _recover(h)
+    assert out["lost_final"] == [sid] and h.docs.state[sid] == "error"
+
+
+def test_terminal_job_winner_is_not_overwritten(http_upload):
+    """The worker finished the job before the sweep: the claim loses, the
+    document is not touched."""
+    h = http_upload
+    sid = _lost_upload(h)
+    h.jobs.update_job(sid, status="done")
+    h.docs.state[sid] = "ready"
+    out = _recover(h)
+    assert out["not_claimed"] == [sid] and out["claimed"] == []
+    assert h.jobs.get_job(sid)["status"] == "done"
+    assert h.docs.state[sid] == "ready" and h.docs.writes == []
+    assert lifecycle.pending_sends() == []
+
+
+def test_document_moved_on_is_not_overwritten(http_upload):
+    h = http_upload
+    sid = _lost_upload(h)
+    h.docs.state[sid] = "ready"                       # another writer finished it
+    out = _recover(h)
+    assert out["lost_final"] == [sid]
+    assert h.docs.state[sid] == "ready" and h.docs.writes == []
+
+
+def test_competing_sweeps_claim_once(http_upload, monkeypatch):
+    h = http_upload
+    sid = _lost_upload(h)
+    gate = threading.Barrier(2)
+
+    def exists(job_id):
+        gate.wait(5)                                  # both sweeps decide together
+        return False
+    monkeypatch.setattr(h.q, "_job_exists", exists)
+    outs = []
+    sweeps = [threading.Thread(target=lambda: outs.append(_recover(h))) for _ in range(2)]
+    for t in sweeps:
+        t.start()
+    for t in sweeps:
+        t.join(10)
+    claimed = [j for o in outs for j in o["claimed"]]
+    assert claimed == [sid]
+    assert sorted(j for o in outs for j in o["not_claimed"]) == [sid]
+    assert h.docs.writes == [sid] and h.jobs.get_job(sid)["error_code"] == "send_lost"
+
+
+def test_reservation_released_once_and_input_kept(http_upload, monkeypatch):
+    h = http_upload
+    import app.domains.usage as usage
+    releases, state = [], {"r-1": "reserved"}
+
+    def release(rid, **kw):
+        if state.get(rid) != "reserved":
+            return False
+        state[rid] = "released"
+        releases.append(rid)
+        return True
+    monkeypatch.setattr(usage, "release_reservation", release)
+    monkeypatch.setattr(usage, "get_reservation", lambda rid, **kw: {"status": state.get(rid)})
+    sid = _lost_upload(h)
+    h.jobs.update_job(sid, usage_reservation_id="r-1")
+    staged = [p for p in h.tmp.iterdir() if p.is_file() and p.suffix == ".txt"]
+    _recover(h)
+    _recover(h)
+    assert releases == ["r-1"] and state["r-1"] == "released"
+    assert staged and all(p.exists() for p in staged) and h.cleaned == []
+
+
+def test_reservation_release_failure_keeps_it_retryable(http_upload, monkeypatch):
+    h = http_upload
+    import app.domains.usage as usage
+    calls = {"n": 0}
+
+    def release(rid, **kw):
+        calls["n"] += 1
+        return calls["n"] > 1
+    monkeypatch.setattr(usage, "release_reservation", release)
+    monkeypatch.setattr(usage, "get_reservation", lambda rid, **kw: {"status": "reserved"})
+    sid = _lost_upload(h)
+    h.jobs.update_job(sid, usage_reservation_id="r-2")
+    first = _recover(h)
+    assert first["finalize_pending"] == [sid]
+    assert h.jobs.get_job(sid)["error_code"] == "send_lost_finalizing"
+    second = _recover(h)
+    assert second["lost_final"] == [sid] and h.jobs.get_job(sid)["error_code"] == "send_lost"
+
+
+def test_http_broker_has_it_is_left_to_the_worker(http_upload):
+    h = http_upload
+    h.b.accept_then_error = TimeoutError("reply lost")
+    h.b.fetch_error = TimeoutError("broker unreachable")
+    r = h.post()
     assert r.status_code == 202 and r.get_json()["dispatch_state"] == "pending_recovery"
     sid = r.get_json()["id"]
-    out = _recover(q, be)
-    assert out["broker_has_it"] == [sid] and out["lost"] == []
-    job = jobs_store.get_job(sid)
+    out = _recover(h)
+    assert out["broker_has_it"] == [sid] and out["claimed"] == []
+    job = h.jobs.get_job(sid)
     assert job["status"] == "pending" and job["error_code"] is None
-    assert docs == [] and cleaned == [] and b.accepted == [sid]
+    assert h.docs.writes == [] and h.cleaned == [] and h.b.accepted == [sid]
 
 
 def test_http_unknown_outcome_is_settled_from_the_process_record(http_upload, monkeypatch):
-    """No row could be tagged: the response says unknown; the sweep still settles it."""
-    be, q, b, jobs_store, docs, cleaned, post, held = http_upload
-    monkeypatch.setattr(be, "_jobs_create_job", lambda *a, **k: None)   # no job row
-    b.reject_error = TimeoutError("reply lost")
-    b.fetch_error = TimeoutError("broker unreachable")
-    r = post()
+    h = http_upload
+    monkeypatch.setattr(h.be, "_jobs_create_job", lambda *a, **k: None)   # no job row
+    h.b.reject_error = TimeoutError("reply lost")
+    h.b.fetch_error = TimeoutError("broker unreachable")
+    r = h.post()
     assert r.status_code == 202 and r.get_json()["dispatch_state"] == "unknown"
     sid = r.get_json()["id"]
+    receipt = lifecycle.drain(0.0)
+    assert receipt["send_unresolved"] == 1 and receipt["all_accounted"] is False
+    h.docs.fail_next = 1
+    first = _recover(h)
+    assert first["finalize_pending"] == [sid]
     assert [p[0] for p in lifecycle.pending_sends()] == [sid]
-    receipt_before = lifecycle.drain(0.0)
-    assert receipt_before["send_unresolved"] == 1 and receipt_before["all_accounted"] is False
-    out = _recover(q, be)
-    assert out["lost"] == [sid] and docs == [(sid, "error")]
+    second = _recover(h)
+    assert second["lost_final"] == [sid] and h.docs.state[sid] == "error"
     assert lifecycle.pending_sends() == []
 
 
 def test_recovery_with_broker_unreachable_changes_nothing(http_upload, monkeypatch):
-    be, q, b, jobs_store, docs, cleaned, post, held = http_upload
-    b.reject_error = TimeoutError("reply lost")
-    b.fetch_error = TimeoutError("broker unreachable")
-    sid = post().get_json()["id"]
-    monkeypatch.setattr(q, "_job_exists", lambda job_id: (_ for _ in ()).throw(
+    h = http_upload
+    sid = _lost_upload(h)
+    monkeypatch.setattr(h.q, "_job_exists", lambda job_id: (_ for _ in ()).throw(
         TimeoutError("broker down")))
-    out = _recover(q, be)
-    assert out["skipped"] is True and out["lost"] == [] and docs == []
-    assert jobs_store.get_job(sid)["error_code"] == "send_uncertain"
+    out = _recover(h)
+    assert out["skipped"] is True and out["claimed"] == [] and h.docs.writes == []
+    assert h.jobs.get_job(sid)["error_code"] == "send_uncertain"
 
 
 def test_recovery_waits_for_the_grace_period(http_upload):
-    be, q, b, jobs_store, docs, cleaned, post, held = http_upload
-    b.reject_error = TimeoutError("reply lost")
-    b.fetch_error = TimeoutError("broker unreachable")
-    post()
-    out = q.recover_uncertain_sends(on_lost=be._on_send_lost, grace_s=3600)
-    assert out["checked"] == 0 and docs == []
+    h = http_upload
+    _lost_upload(h)
+    out = h.q.recover_uncertain_sends(finalize=h.be._finalize_lost_send, grace_s=3600)
+    assert out["checked"] == 0 and h.docs.writes == []
 
 
 def test_http_definite_refusal_is_503_and_cleans_up(http_upload):
-    be, q, b, jobs_store, docs, cleaned, post, held = http_upload
-    b.connection.error = ConnectionRefusedError(111, "Connection refused")
-    r = post()
+    h = http_upload
+    h.b.connection.error = ConnectionRefusedError(111, "Connection refused")
+    r = h.post()
     assert r.status_code == 503
-    assert docs and docs[0][1] == "error" and len(cleaned) == 1
-    assert b.accepted == [] and lifecycle.pending_sends() == []
+    assert list(h.docs.state.values()) == ["error"] and len(h.cleaned) == 1
+    assert h.b.accepted == [] and lifecycle.pending_sends() == []
+
+
+def test_fail_if_processing_on_the_real_documents_store():
+    """Row-locked conditional write on the real repository (needs the test DB)."""
+    import uuid as _uuid
+    from app.domains.documents import repository as _docs
+    try:
+        a, b = str(_uuid.uuid4()), str(_uuid.uuid4())
+        _docs.create(document_id=a, filename="a.txt", file_type="txt", file_path="/x/a",
+                     user_id=None)
+    except Exception as exc:  # noqa: BLE001
+        pytest.skip(f"documents database not available: {type(exc).__name__}")
+    _docs.create(document_id=b, filename="b.txt", file_type="txt", file_path="/x/b",
+                 user_id=None)
+    _docs.update_status(b, "ready", progress=1.0)
+    assert _docs.fail_if_processing(a, "lost") == "error"
+    assert _docs.fail_if_processing(a, "lost") == "error"      # idempotent
+    assert _docs.fail_if_processing(b, "lost") == "ready"      # winner kept
+    assert (_docs.get(b) or {}).get("status") != "failed"
+    assert _docs.fail_if_processing(str(_uuid.uuid4()), "lost") is None
 
 
 # ---- stored disposition (real job store) -----------------------------------
