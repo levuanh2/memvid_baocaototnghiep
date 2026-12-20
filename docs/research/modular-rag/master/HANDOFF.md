@@ -1,5 +1,21 @@
 # Handoff: StudyMap Adaptive Modular RAG
 
+## Bàn giao hiện hành · 20/12/2026, 18:28 ICT
+
+**Claude Duet lead**, DOT Business giữ implementation được giao; Personal Dot review độc lập. [Quyết định điều phối](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#issuecomment-7885032420). Integration `261cae80113f46e0c5419900fea1bb750e8bcf50` gồm #339/#344/#346; `main` `dd3427e120c80552851236fbe23e99a039761371`. Chưa release hoặc triển khai.
+
+| Hạng mục | Phạm vi xác nhận |
+|---|---|
+| #348 upload-only | `bdd12439` trên `dd3427e`, CI 12 job xanh, 2 Docker skip; Draft. Chưa có bằng chứng image/rollback riêng. |
+| #349 pilot | [E0–E7](https://github.com/levuanh2/memvid_baocaototnghiep/pull/349#issuecomment-7884410706); 1.5B, nhãn AI, E7 chỉ PRE_REVIEW, 7B ngoài phạm vi. |
+| #350 candidate | `3379e4d7`, CI exact xanh trong phạm vi cấu hình; không chứng minh Guided worker, admission trước traffic hay rollback. |
+| #351 drain | `5cde1faa` tại review DRAIN-PD-004; chưa có kết luận release. |
+| #334 / #337 | #334 `cfe3cda` đã có CI exact; chờ review đúng head. #337 `c79ba92f` có CI và advisory sync; phạm vi result coverage đã ghi riêng, RG-11 chưa đóng. |
+
+Lead ghi định hướng cho candidate: auth bắt buộc, HITL tắt, evidence gate bật cùng #337, ưu tiên phương án forward-only với RG-07. Đây là tiêu chí chuẩn bị, không phải đã bật cấu hình hay owner duyệt phát hành. Không dùng image `dd3427e` như rollback hợp lệ khi chưa có chứng minh tương thích. Không main/deploy/EC2/paid API/GPU. Xem [queue](TASK-QUEUE.md) và [khung quyết định M5](M5-RELEASE-PACKET.md).
+
+### Hồ sơ lịch sử: bàn giao 18/12 giữ nguyên bên dưới
+
 ## Final Delivery Sprint · handoff hiện hành (18/12/2026, 22:32 ICT)
 
 Deadline **19/12/2026 23:59 ICT**. DOT Business giữ lead, Master SPEC, adaptive core/adapters, integration và exact candidate. Personal Dot giữ independent review; không tự duyệt hoặc tự merge.

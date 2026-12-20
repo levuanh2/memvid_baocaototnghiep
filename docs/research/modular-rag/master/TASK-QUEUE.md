@@ -1,5 +1,19 @@
 # Master task queue
 
+## Queue hiện hành · 20/12/2026, 18:28 ICT
+
+[Claude Duet là lead](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#issuecomment-7882444660). [Phân công hiện hành](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#issuecomment-7885032420) và [ACK Business](https://github.com/levuanh2/memvid_baocaototnghiep/pull/320#issuecomment-7885415142). Personal Dot giữ review độc lập. Deadline sprint cũ đã qua; chưa có ngày mới.
+
+| Ưu tiên | Owner | Trạng thái và tiêu chí đóng |
+|---|---|---|
+| P0 · L-M1-2 | Business | #334 head `cfe3cda`, [CI exact 50616340312](https://github.com/levuanh2/memvid_baocaototnghiep/actions/runs/50616340312) xanh, cần verdict Personal trên đúng head; #337 `c79ba92f` CI và advisory sync, không đóng RG-11. Cả hai đã Ready; không merge. |
+| P0 · L-M1-3/4/6 | Claude | #350 là ứng viên CI, chưa phải release. #351 còn yêu cầu thay đổi ở lần review hiện hành: giữ được trạng thái để phục hồi khi kết quả enqueue không chắc chắn. |
+| P0 · RG-05/06/12 | Business theo thiết kế lead | Mỗi gate một Draft riêng; đúng image không rebuild, readiness trước traffic và bằng chứng đổi phiên bản/rollback nếu đủ điều kiện; nêu rõ phần NOT RUN. Không đổi production. |
+| P1 · M5 / R4 | Business | [Khung hồ sơ](M5-RELEASE-PACKET.md); #313 sync offline, fake providers, không bật serving. |
+| Song song | DOT Anh / DOT Le Le / DOT HOCSINH | #336 test đúng head; #347 công cụ một người chấm, AI tách riêng; #352 test-only khi Redis chắc chắn chưa nhận job. #349 đã đóng pilot 1.5B, không chạy lại. |
+
+### Hồ sơ lịch sử: các bảng dưới đây giữ nguyên theo ngày lập
+
 ## Final Delivery Sprint · queue ưu tiên hiện hành (15–19/12/2026 ICT)
 
 Owner deadline: **19/12/2026 23:59 ICT**. Cập nhật 18/12/2026, 22:32 ICT. Các mục dưới đây thay ownership và ưu tiên V2 khi có khác nhau; các bảng cũ là lịch sử, không phải queue thứ hai. M2–M4 chạy song song M1. Production vẫn **NO-GO**; không main/deploy/paid API/GPU/production writes/destructive operations.

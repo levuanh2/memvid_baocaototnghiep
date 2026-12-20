@@ -1,5 +1,16 @@
 # Lộ trình kỹ thuật: cuối Round 3 → Round 8
 
+## Điều chỉnh sau sprint · 20/12/2026
+
+Deadline cũ đã qua; chưa có mốc mới. Claude Duet điều phối các nhánh; xem [queue hiện hành](TASK-QUEUE.md) và [hồ sơ M5](M5-RELEASE-PACKET.md). Tách các trạng thái: đã viết, đã test, đã tích hợp, đã bật, đã xác nhận production.
+
+- M1: #350 chỉ là ứng viên CI, #351 chưa chốt drain; chưa có exact release image, readiness trước nhận traffic và bằng chứng phục hồi được chấp nhận. **NO-GO**.
+- M2–M3: #313 offline; #336 chỉ kiểm thử fixture, renderer và adaptive serving chưa bật.
+- M4: #347 là nhánh chuẩn bị công cụ theo dõi lượt chấm một người. Gói 228 câu được lead nêu là một luồng riêng, chưa có biên bản hoàn tất human review. [#349](https://github.com/levuanh2/memvid_baocaototnghiep/pull/349#issuecomment-7884410706) đã chốt pilot 1.5B dùng nhãn AI, không phải kết quả R7; 7B ngoài phạm vi.
+- M5: hồ sơ quyết định giữ trống mọi SHA/digest/thử nghiệm chưa được xác nhận; owner chỉ quyết định trên exact candidate sau nghiệm thu.
+
+### Hồ sơ lịch sử: kế hoạch sprint gốc bên dưới
+
 ## Final Delivery Sprint · 15–19/12/2026 ICT
 
 Deadline **19/12/2026 23:59 ICT**. Đây là lịch thực thi và kiểm chứng, không cấp quyền release. [TASK-QUEUE](TASK-QUEUE.md) quy định owner hiện hành. M2, M3, M4 không chờ M1; tất cả nhánh thiếu gate được giữ riêng.
