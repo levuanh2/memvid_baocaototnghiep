@@ -405,6 +405,33 @@ def update_status(document_id: str, status: str, progress: Optional[float] = Non
     invalidate_cache()
 
 
+def fail_if_processing(document_id: str, error: str) -> Optional[str]:
+    """Set a document to `error` ONLY if its pipeline is still `processing`.
+
+    Row-locked, so a worker that finished first (or any other writer that moved
+    the document on) is never overwritten. Returns the pipeline status stored
+    afterwards, or None when there is no such document. Errors propagate: the
+    caller must know whether the write happened (L-M1-6 send recovery).
+    """
+    with session_scope() as s:
+        d = s.execute(select(Document).where(Document.id == str(document_id))
+                      .with_for_update()).scalar_one_or_none()
+        if d is None:
+            return None
+        meta = dict(d.metadata_json or {})
+        if meta.get("ingest_status") != "processing":
+            return meta.get("ingest_status")
+        meta["ingest_status"] = "error"
+        meta["progress"] = 0.0
+        meta.pop("substatus", None)
+        meta.pop("capabilities", None)
+        d.metadata_json = meta
+        d.status = _STATUS_TO_DB.get("error", "failed")
+        d.error_message = error
+    invalidate_cache()
+    return "error"
+
+
 LY_DO_GIAN_DOAN = (
     "Tiến trình xử lý dừng giữa chừng trước khi ingest xong (container khởi động lại). "
     "Tài liệu chưa được lập chỉ mục — hãy tải lên lại."
