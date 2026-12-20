@@ -29,9 +29,12 @@ sends, until one deadline measured from ``begin_drain()``. Its receipt puts
 every item outstanding at close into exactly one bucket and keeps what could
 not be accounted separate from what was recorded:
 
-- threads: ``finished`` (a finished thread whose job is still active is marked
-  ``interrupted``, ``error_code=drain_finished_active``, and counted in
-  ``finished_left_active``; unrecorded ones break ``all_accounted``) /
+- threads: ``finished`` (a thread that finished after ``begin_drain()``, before or
+  after the close snapshot, whose job is still active is marked ``interrupted``,
+  ``error_code=drain_finished_active``, and counted in ``finished_left_active``;
+  if the store cannot be read the conditional mark is still tried, and a job
+  that cannot be recorded counts as unrecorded and makes ``all_accounted``
+  false) /
   ``cut_recorded`` (job marked ``interrupted`` only if
   still active, status read back) / ``cut_unrecorded`` (no job id, or the store
   write failed);
@@ -88,6 +91,10 @@ class _State:
     unresolved: list = field(default_factory=list)     # job ids of unresolved sends, any time
     handed_off_total: int = 0
     refused: list = field(default_factory=list)   # [job_id, stored_status], after close only
+    # Jobs whose thread finished after begin_drain(): checked by drain() like the
+    # snapshot's finished items. Bounded: only items outstanding at begin_drain or
+    # dispatched by requests admitted before it.
+    retired_while_draining: list = field(default_factory=list)
     dispatched_total: int = 0
     completed_total: int = 0
     drained: bool = False
@@ -227,6 +234,8 @@ def start_background(target: Callable[..., Any], args: Iterable[Any] = (),
                 st, item = holder  # the state this item was registered in
                 st.threads.discard(item)
                 st.completed_total += 1
+                if st.phase == DRAINING and item.job_id:
+                    st.retired_while_draining.append(item.job_id)
                 _cond.notify_all()
 
     with _cond:
@@ -322,19 +331,22 @@ def drain(budget_seconds: float, *, clock: Callable[[], float] = time.monotonic)
                 cut_status[item.job_id] = f"store_failed:{type(exc).__name__}"
     # A thread that finished can still leave its job active (it raised before the
     # job's own terminal write). Record that now instead of reporting it as done.
+    with _cond:
+        retired = list(_s.retired_while_draining)
+    to_check = list(dict.fromkeys(retired + [i.job_id for i in finished if i.job_id]))
     left_active: dict = {}
-    for item in finished:
-        if not item.job_id:
-            continue
+    for job_id in to_check:
         try:
-            stored = read_job(item.job_id)
+            stored = read_job(job_id)
         except Exception as exc:  # noqa: BLE001
             stored = f"store_failed:{type(exc).__name__}"
+        # Unreadable store: try the conditional mark anyway; if that fails too the
+        # job counts as unrecorded and all_accounted is false.
         if stored in _ACTIVE or str(stored).startswith("store_failed"):
             try:
-                left_active[item.job_id] = mark_job(item.job_id, "drain_finished_active")
+                left_active[job_id] = mark_job(job_id, "drain_finished_active")
             except Exception as exc:  # noqa: BLE001
-                left_active[item.job_id] = f"store_failed:{type(exc).__name__}"
+                left_active[job_id] = f"store_failed:{type(exc).__name__}"
     left_active_unrecorded = [j for j, v in left_active.items() if v not in _RECORDED]
     cut_recorded = [j for j, v in cut_status.items() if v in _RECORDED]
     cut_unrecorded = ([j for j, v in cut_status.items() if v not in _RECORDED]
