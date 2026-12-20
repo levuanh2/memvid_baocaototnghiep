@@ -8,8 +8,8 @@ fail-open — a broken queue never blocks work (falls back to a thread).
 from __future__ import annotations
 
 import os
-import threading
 from datetime import datetime, timezone
+from app import lifecycle as _lifecycle
 
 # Active queues. Step 1: ingest. Step 2: + summary. Step 3: + mindmap.
 # Step 4: + rebuild (rebuild-index) + memory (memory-tree build).
@@ -76,7 +76,7 @@ def enqueue_job(func, args=(), queue: str = "ingest", job_id: str | None = None,
     """
     args = tuple(args)
     if not queue_enabled():
-        threading.Thread(target=func, args=args, daemon=True).start()
+        _lifecycle.start_background(func, args, name=f"bg-{queue}")
         _qlog("enqueue_thread", queue=queue, mode="disabled", job_id=job_id)
         return {"mode": "thread"}
     try:
@@ -91,7 +91,7 @@ def enqueue_job(func, args=(), queue: str = "ingest", job_id: str | None = None,
             raise EnqueueFailed(f"không đẩy được việc vào hàng đợi {queue}: "
                                 f"{type(exc).__name__}") from None
         _qlog("enqueue_failed_fallback_thread", queue=queue, job_id=job_id, err=str(exc)[:80])
-        threading.Thread(target=func, args=args, daemon=True).start()
+        _lifecycle.start_background(func, args, name=f"bg-{queue}")
         return {"mode": "thread_fallback", "error": str(exc)[:120]}
 
 
