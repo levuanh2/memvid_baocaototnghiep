@@ -699,6 +699,29 @@ def test_finalizing_marker_survives_a_new_process(http_upload):
     assert out["lost_final"] == [sid] and h.docs.state[sid] == "error"
 
 
+def test_retention_keeps_an_unfinished_marker_until_recovery_finishes(http_upload):
+    """PD-005 delta: an aged 'finalizing' row survives retention; an aged settled
+    row does not; the sweep then finishes the retained one."""
+    import sqlite3
+    h = http_upload
+    sid = _lost_upload(h)
+    h.docs.fail_next = 1
+    _recover(h)                                       # claimed, finalize failed
+    h.jobs.create_job("settled", "ingest", status="pending")
+    assert h.jobs.claim_send_lost("settled") and h.jobs.complete_send_lost("settled")
+    db = sqlite3.connect(str(h.jobs.db_path()))
+    db.execute("UPDATE jobs SET updated_at='2000-01-01T00:00:00+00:00'")
+    db.commit()
+    db.close()
+    assert h.jobs.cleanup_terminal_jobs(retention_days=1) == 1
+    assert h.jobs.get_job("settled") is None
+    assert h.jobs.get_job(sid)["error_code"] == "send_lost_finalizing"
+    lifecycle._reset_for_tests()                      # and no process memory either
+    out = _recover(h)
+    assert out["lost_final"] == [sid] and h.docs.state[sid] == "error"
+    assert h.jobs.get_job(sid)["error_code"] == "send_lost"
+
+
 def test_terminal_job_winner_is_not_overwritten(http_upload):
     """The worker finished the job before the sweep: the claim loses, the
     document is not touched."""

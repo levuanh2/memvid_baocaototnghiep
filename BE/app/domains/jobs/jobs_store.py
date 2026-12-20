@@ -616,8 +616,12 @@ def cleanup_terminal_jobs(retention_days: Optional[int] = None) -> int:
             conn = get_conn()
             try:
                 ph = ",".join("?" * len(TERMINAL_STATUSES))
+                # A lost broker send whose finalization has not committed keeps
+                # its row (and checkpoint): the marker is its only retry record
+                # (L-M1-6 send recovery). It ages out once it becomes send_lost.
                 cur = conn.execute(
-                    f"SELECT job_id FROM jobs WHERE status IN ({ph}) AND updated_at < ?",
+                    f"SELECT job_id FROM jobs WHERE status IN ({ph}) AND updated_at < ? "
+                    "AND (error_code IS NULL OR error_code != 'send_lost_finalizing')",
                     (*TERMINAL_STATUSES, cutoff),
                 )
                 ids = [row[0] for row in cur.fetchall()]
