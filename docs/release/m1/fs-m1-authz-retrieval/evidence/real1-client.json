@@ -1,0 +1,310 @@
+{
+ "calls": [
+  {
+   "method": "POST",
+   "path": "/auth/register",
+   "as": "u1",
+   "status": 201
+  },
+  {
+   "method": "POST",
+   "path": "/auth/register",
+   "as": "u2",
+   "status": 201
+  },
+  {
+   "method": "POST",
+   "path": "/api/documents/upload",
+   "as": "u1",
+   "status": 201
+  },
+  {
+   "method": "GET",
+   "path": "/sources/5fdc2baa-2b4f-4b46-8f38-93c286e9cea0/status",
+   "as": "u1",
+   "status": 200
+  },
+  {
+   "method": "GET",
+   "path": "/sources/5fdc2baa-2b4f-4b46-8f38-93c286e9cea0/status",
+   "as": "u1",
+   "status": 200
+  },
+  {
+   "method": "GET",
+   "path": "/sources/5fdc2baa-2b4f-4b46-8f38-93c286e9cea0/status",
+   "as": "u1",
+   "status": 200
+  },
+  {
+   "method": "GET",
+   "path": "/sources/5fdc2baa-2b4f-4b46-8f38-93c286e9cea0/status",
+   "as": "u1",
+   "status": 200
+  },
+  {
+   "method": "GET",
+   "path": "/sources/5fdc2baa-2b4f-4b46-8f38-93c286e9cea0/status",
+   "as": "u1",
+   "status": 200
+  },
+  {
+   "method": "GET",
+   "path": "/sources/5fdc2baa-2b4f-4b46-8f38-93c286e9cea0/status",
+   "as": "u1",
+   "status": 200
+  },
+  {
+   "method": "GET",
+   "path": "/sources/5fdc2baa-2b4f-4b46-8f38-93c286e9cea0/status",
+   "as": "u1",
+   "status": 200
+  },
+  {
+   "method": "GET",
+   "path": "/sources/5fdc2baa-2b4f-4b46-8f38-93c286e9cea0/status",
+   "as": "u1",
+   "status": 200
+  },
+  {
+   "method": "GET",
+   "path": "/sources/5fdc2baa-2b4f-4b46-8f38-93c286e9cea0/status",
+   "as": "u1",
+   "status": 200
+  },
+  {
+   "method": "GET",
+   "path": "/sources/5fdc2baa-2b4f-4b46-8f38-93c286e9cea0/status",
+   "as": "u1",
+   "status": 200
+  },
+  {
+   "method": "GET",
+   "path": "/sources/5fdc2baa-2b4f-4b46-8f38-93c286e9cea0/status",
+   "as": "u1",
+   "status": 200
+  },
+  {
+   "method": "GET",
+   "path": "/sources/5fdc2baa-2b4f-4b46-8f38-93c286e9cea0/status",
+   "as": "u1",
+   "status": 200
+  },
+  {
+   "method": "GET",
+   "path": "/sources/5fdc2baa-2b4f-4b46-8f38-93c286e9cea0/status",
+   "as": "u1",
+   "status": 200
+  },
+  {
+   "method": "GET",
+   "path": "/api/jobs/5fdc2baa-2b4f-4b46-8f38-93c286e9cea0",
+   "as": "u1",
+   "status": 200
+  },
+  {
+   "method": "GET",
+   "path": "/api/documents/5fdc2baa-2b4f-4b46-8f38-93c286e9cea0",
+   "as": "u1",
+   "status": 200
+  },
+  {
+   "method": "POST",
+   "path": "/api/documents/upload",
+   "as": "u2",
+   "status": 201
+  },
+  {
+   "method": "GET",
+   "path": "/sources/2d49becb-2b2f-42b2-acdd-a15c8d890221/status",
+   "as": "u2",
+   "status": 200
+  },
+  {
+   "method": "GET",
+   "path": "/sources/2d49becb-2b2f-42b2-acdd-a15c8d890221/status",
+   "as": "u2",
+   "status": 200
+  },
+  {
+   "method": "GET",
+   "path": "/api/jobs/2d49becb-2b2f-42b2-acdd-a15c8d890221",
+   "as": "u2",
+   "status": 200
+  },
+  {
+   "method": "GET",
+   "path": "/api/documents/2d49becb-2b2f-42b2-acdd-a15c8d890221",
+   "as": "u2",
+   "status": 200
+  },
+  {
+   "method": "POST",
+   "path": "/api/documents/5fdc2baa-2b4f-4b46-8f38-93c286e9cea0/search",
+   "as": "u1",
+   "status": 200
+  },
+  {
+   "method": "POST",
+   "path": "/api/search",
+   "as": "u1",
+   "status": 200
+  },
+  {
+   "method": "POST",
+   "path": "/api/search",
+   "as": "u1",
+   "status": 200
+  },
+  {
+   "method": "POST",
+   "path": "/api/search",
+   "as": "u2",
+   "status": 200
+  },
+  {
+   "method": "POST",
+   "path": "/api/documents/2d49becb-2b2f-42b2-acdd-a15c8d890221/search",
+   "as": "u1",
+   "status": 404
+  },
+  {
+   "method": "POST",
+   "path": "/api/documents/5fdc2baa-2b4f-4b46-8f38-93c286e9cea0/search",
+   "as": "anon",
+   "status": 401
+  },
+  {
+   "method": "POST",
+   "path": "/api/search",
+   "as": "anon",
+   "status": 401
+  },
+  {
+   "method": "POST",
+   "path": "/api/documents/5fdc2baa-2b4f-4b46-8f38-93c286e9cea0/search",
+   "as": "badtoken",
+   "status": 401
+  },
+  {
+   "method": "POST",
+   "path": "/api/search",
+   "as": "badtoken",
+   "status": 401
+  }
+ ],
+ "register": [
+  201,
+  201
+ ],
+ "tokens_distinct": true,
+ "d1": {
+  "upload_http": 201,
+  "document_id": "5fdc2baa-2b4f-4b46-8f38-93c286e9cea0",
+  "upload_error": null,
+  "status_trace": [
+   "processing",
+   "error"
+  ],
+  "status_final": {
+   "status": "error",
+   "error": "All AI providers failed \u2014 ollama: ConnectionError",
+   "chunk_query": null,
+   "stage": null
+  },
+  "job": {
+   "status": "error",
+   "error": "All AI providers failed \u2014 ollama: ConnectionError",
+   "current_node": null
+  },
+  "document": {
+   "http": 200,
+   "status": "failed",
+   "source_stem": "velmora-notes_txt"
+  }
+ },
+ "d2": {
+  "upload_http": 201,
+  "document_id": "2d49becb-2b2f-42b2-acdd-a15c8d890221",
+  "upload_error": null,
+  "status_trace": [
+   "processing",
+   "error"
+  ],
+  "status_final": {
+   "status": "error",
+   "error": "All AI providers failed \u2014 ollama: ConnectionError",
+   "chunk_query": null,
+   "stage": null
+  },
+  "job": {
+   "status": "error",
+   "error": "All AI providers failed \u2014 ollama: ConnectionError",
+   "current_node": null
+  },
+  "document": {
+   "http": 200,
+   "status": "failed",
+   "source_stem": "quandrel-notes_txt"
+  }
+ },
+ "cases": {
+  "c1_owner_doc_search": {
+   "http": 200,
+   "hits": [
+    {
+     "document_id": "5fdc2baa-2b4f-4b46-8f38-93c286e9cea0",
+     "chunk_id": "e853d2c8-e396-45ac-b490-0c9406f6da77",
+     "chunk_index": 0,
+     "has_text": true
+    }
+   ]
+  },
+  "c2_owner_global_search": {
+   "http": 200,
+   "hits": [
+    {
+     "document_id": "5fdc2baa-2b4f-4b46-8f38-93c286e9cea0",
+     "chunk_id": "e853d2c8-e396-45ac-b490-0c9406f6da77",
+     "chunk_index": 0,
+     "has_text": true
+    }
+   ]
+  },
+  "c3_owner_searches_other_phrase": {
+   "http": 200,
+   "hits": [
+    {
+     "document_id": "5fdc2baa-2b4f-4b46-8f38-93c286e9cea0",
+     "chunk_id": "e853d2c8-e396-45ac-b490-0c9406f6da77",
+     "chunk_index": 0,
+     "has_text": true
+    }
+   ]
+  },
+  "c3b_other_owner_global_search": {
+   "http": 200,
+   "hits": [
+    {
+     "document_id": "2d49becb-2b2f-42b2-acdd-a15c8d890221",
+     "chunk_id": "91b2168e-dae4-4b3e-8cf9-501020b385ad",
+     "chunk_index": 0,
+     "has_text": true
+    }
+   ]
+  },
+  "c4_other_users_doc": {
+   "http": 404,
+   "hits": []
+  },
+  "c5_anonymous": {
+   "doc_search": 401,
+   "global_search": 401
+  },
+  "c5b_invalid_token": {
+   "doc_search": 401,
+   "global_search": 401
+  }
+ },
+ "tokens_for_verify": null
+}

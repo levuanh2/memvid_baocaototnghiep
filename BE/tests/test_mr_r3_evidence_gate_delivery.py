@@ -16,6 +16,7 @@ from __future__ import annotations
 import copy
 import json
 import time
+from unittest.mock import Mock
 
 import pytest
 
@@ -52,8 +53,36 @@ def _known_data_version(monkeypatch):
     monkeypatch.setattr(llm_cache, "data_version", lambda scope="public": "idx#e1")
 
 
+def _wait_for_query_workers(workers):
+    deadline = time.monotonic() + 10.0
+    for worker in workers:
+        if worker.ident is not None:
+            worker.join(timeout=max(0.0, deadline - time.monotonic()))
+    pending = [worker.name for worker in workers if worker.is_alive()]
+    if pending:
+        pytest.fail(f"Query workers still running after 10 seconds: {', '.join(pending)}")
+
+
 @pytest.fixture
-def history(monkeypatch):
+def query_workers(monkeypatch):
+    import app.main as be
+
+    workers = []
+    thread_type = be.threading.Thread
+
+    def make_thread(*args, **kwargs):
+        worker = thread_type(*args, **kwargs)
+        workers.append(worker)
+        return worker
+
+    # Capture only threads constructed by app.main during this test.
+    monkeypatch.setattr(be, "threading", Mock(wraps=be.threading, Thread=make_thread))
+    yield workers
+    _wait_for_query_workers(workers)
+
+
+@pytest.fixture
+def history(monkeypatch, query_workers):
     import app.main as be
     from app.domains.jobs import sessions_store
     rec = []
@@ -159,6 +188,44 @@ def _post(client, monkeypatch, answer, **env):
     return r.get_json()["job_id"], cache
 
 
+def test_owner_poll_serializes_checked_order_without_locator_carrier(client, monkeypatch):
+    import app.main as be
+    from app.domains.auth import tokens, users_store
+    from shared.interfaces.rag import AuthorizedScope
+
+    owner = "fixture-owner"
+    stem = "fixture"
+    user = {"user_id": owner, "token_version": 1}
+    monkeypatch.setenv("AUTH_PROTECT_APP_APIS", "1")
+    monkeypatch.setenv("RAG_EVIDENCE_GATE", "1")
+    monkeypatch.setenv("USE_SQLITE_JOBS", "0")
+    monkeypatch.setattr(users_store, "get_by_id", {owner: user}.get)
+    monkeypatch.setattr(be, "_load_source_registry", lambda: {"doc": {"user_id": owner, "source_stem": stem}})
+    monkeypatch.setattr(be, "_all_document_stem_owners", lambda stems: {stem: {owner}})
+    scope = AuthorizedScope.from_authorized(owner, [stem], all_sources=False, auth_protected=True)
+    state = {"authorized_scope": scope.to_dict(), "cache_scope": owner,
+             "retrieved_chunks": ["[Nguồn: fixture, đoạn 5]\nMột.", "[Nguồn: fixture, đoạn 9]\nHai."],
+             "retrieved_chunk_ids": [5, 9], "retrieved_stems": [stem, stem],
+             "retrieved_sources": [stem], "index_version_at_retrieval": "idx#e1"}
+    raw = {"answer": "Hai nguồn (Nguồn: fixture, đoạn 9) (Nguồn: fixture, đoạn 5)."}
+    result = be._publish_query_answer(raw, state, user_id=owner)
+    job_id = "fixture-owner-checked-order"
+    monkeypatch.setitem(be.query_jobs, job_id, {"status": "done", "user_id": owner, "result": result})
+    response = client.get(f"/query-status/{job_id}", headers={
+        "Authorization": f"Bearer {tokens.make_token(user)}",
+    })
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["status"] == "done"
+    assert body["result"]["status"] == 200
+    payload = body["result"]["payload"]
+    assert payload["evidence_status"] == eg.VERIFIED_PROVENANCE
+    assert payload["answer_render_mode"] == "checked_plaintext_v2"
+    assert payload["answer"] == "Hai nguồn."
+    assert payload["answer_citations"] == [{"stem": stem, "chunk_id": "9"}, {"stem": stem, "chunk_id": "5"}]
+    assert "answer_citation_locators" not in payload
+
+
 @pytest.mark.parametrize("name", ["md_cite_link", "bold_label", "unknown_id_bare"])
 def test_query_status_and_sse_never_carry_a_fake_citation(client, monkeypatch, history, name):
     import app.main as be
@@ -219,13 +286,21 @@ def test_hitl_edit_with_a_fake_citation_is_rechecked(client, monkeypatch, histor
     assert cache == {} and history == []
 
 
-def test_hitl_edit_with_a_valid_citation_is_published(client, monkeypatch, history):
+def test_hitl_edit_with_a_valid_citation_is_published(client, monkeypatch, history, query_workers):
     jid, _, data = _hitl(client, monkeypatch)
     assert data["status"] == "interrupted", data
     done = _resume(client, jid, {"action": "edit", "answer": "Đã sửa (Nguồn: doc_a, đoạn 5)."})
     assert done["result"]["payload"]["answer"] == "Đã sửa."
     assert done["result"]["payload"]["answer_citations"] == OK_CITES
     assert done["result"]["payload"]["evidence_status"] == eg.VERIFIED_PROVENANCE
+    # The query and resume requests each start a worker. Both must finish
+    # before inspecting the history for this synthetic edit.
+    assert len(query_workers) == 2
+    assert all(worker.ident is not None for worker in query_workers)
+    _wait_for_query_workers(query_workers)
+    messages, turn = history
+    assert messages == [{"role": "user", "content": Q}, {"role": "assistant", "content": "Đã sửa."}]
+    assert turn[1:] == (Q, "Đã sửa.")
 
 
 def test_hitl_edit_with_an_in_scope_chip_link_is_withheld(client, monkeypatch, history):
