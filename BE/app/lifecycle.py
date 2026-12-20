@@ -32,11 +32,18 @@ not be accounted separate from what was recorded:
 - threads: ``finished`` / ``cut_recorded`` (job marked ``interrupted`` only if
   still active, status read back) / ``cut_unrecorded`` (no job id, or the store
   write failed);
-- broker sends: ``sent`` / ``failed`` (definitely not accepted) /
-  ``uncertain`` (timeout or connection loss after the send started, or still in
-  flight at the deadline). An uncertain send is NOT retried here, so restart
-  cannot duplicate it; the startup reconcile in queue mode resolves it against
-  the RQ registries (kept if RQ has it, marked interrupted otherwise);
+- broker sends: ``sent`` / ``failed`` (definitely not accepted: the error
+  came before anything reached the broker) / ``handed_off`` / ``unresolved``.
+  A send whose outcome is unknown (timeout or connection loss after the
+  attempt started, a server-side error, or still open at the deadline) is
+  never re-run locally, in any phase, so it cannot run twice. It is first
+  checked against the broker; if the broker has it, it counts as sent.
+  Otherwise it is handed off for recovery: the job row is tagged
+  ``send_uncertain`` and the startup reconcile in queue mode resolves it
+  against the RQ registries (kept if RQ has it, marked interrupted
+  otherwise). Only a send that could be neither verified nor handed off is
+  ``unresolved``. Unresolved sends are retained from the moment they happen,
+  before or after the drain snapshot, until drain reports them;
 - ``refused`` / ``refused_unrecorded``; ``requests_unfinished``.
 
 ``all_accounted`` is true only when every bucket outside ``finished``,
@@ -53,7 +60,7 @@ from typing import Any, Callable, Iterable, Optional
 
 OPEN, DRAINING, CLOSED = "open", "draining", "closed"
 _RECORDED = frozenset({"interrupted", "done", "error", "cancelled", "failed"})
-SENT, FAILED, UNCERTAIN = "sent", "failed", "uncertain"
+SENT, FAILED, UNCERTAIN, HANDED_OFF = "sent", "failed", "uncertain", "handed_off"
 
 
 class DispatchRefused(RuntimeError):
@@ -74,6 +81,8 @@ class _State:
     threads: set = field(default_factory=set)     # outstanding _Item only
     sends: dict = field(default_factory=dict)     # token -> job_id, outstanding only
     send_outcomes: dict = field(default_factory=dict)  # token -> outcome, sends open at close
+    unresolved: list = field(default_factory=list)     # job ids of unresolved sends, any time
+    handed_off_total: int = 0
     refused: list = field(default_factory=list)   # [job_id, stored_status], after close only
     dispatched_total: int = 0
     completed_total: int = 0
@@ -90,8 +99,24 @@ def _default_mark(job_id: str, error_code: str) -> Optional[str]:
     return jobs_store.mark_interrupted_if_active(job_id, error_code)
 
 
-# Seam: how a job's disposition is written and read back (tests replace it).
+def _default_handoff(job_id: str) -> Optional[str]:
+    from app.domains.jobs import jobs_store
+    return jobs_store.mark_send_uncertain(job_id)
+
+
+# Seams: how a job's disposition is written and read back (tests replace them).
 mark_job: Callable[[str, str], Optional[str]] = _default_mark
+handoff_job: Callable[[str], Optional[str]] = _default_handoff
+
+
+def hand_off(job_id: Optional[str]) -> bool:
+    """Durably hand an uncertain send to recovery. True only on read-back."""
+    if not job_id:
+        return False
+    try:
+        return handoff_job(job_id) == "send_uncertain"
+    except Exception:  # noqa: BLE001 — shutdown/dispatch path must not raise
+        return False
 
 
 def under_gunicorn() -> bool:
@@ -187,9 +212,9 @@ def start_background(target: Callable[..., Any], args: Iterable[Any] = (),
             target(*args)
         finally:
             with _cond:
-                if holder:
-                    _s.threads.discard(holder[0])
-                _s.completed_total += 1
+                st, item = holder  # the state this item was registered in
+                st.threads.discard(item)
+                st.completed_total += 1
                 _cond.notify_all()
 
     with _cond:
@@ -197,7 +222,7 @@ def start_background(target: Callable[..., Any], args: Iterable[Any] = (),
             t = threading.Thread(target=_run, daemon=True,
                                  name=name or getattr(target, "__name__", "bg"))
             item = _Item(t, job_id)
-            holder.append(item)
+            holder.extend((_s, item))
             _s.threads.add(item)
             _s.dispatched_total += 1
             t.start()
@@ -223,10 +248,18 @@ def begin_send(job_id: Optional[str]) -> int:
 
 
 def end_send(token: int, outcome: str) -> None:
-    """Record a broker send's outcome: SENT, FAILED or UNCERTAIN."""
+    """Record a broker send's outcome: SENT, FAILED, HANDED_OFF or UNCERTAIN.
+
+    UNCERTAIN here means neither verified nor handed off: it is retained in
+    the unresolved list whatever the phase, so drain always reports it.
+    """
     with _cond:
         job_id = _s.sends.pop(token, None)
         _s.completed_total += 1
+        if outcome == UNCERTAIN:
+            _s.unresolved.append(job_id or "-")
+        elif outcome == HANDED_OFF:
+            _s.handed_off_total += 1
         late = token in _s.send_outcomes and _s.send_outcomes[token] is None
         if token in _s.send_outcomes:
             _s.send_outcomes[token] = outcome
@@ -235,16 +268,29 @@ def end_send(token: int, outcome: str) -> None:
         print(f"lifecycle late_send job={job_id or '-'} outcome={outcome}", flush=True)
 
 
+def _chain(exc: BaseException):
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        yield exc
+        exc = exc.__cause__ or exc.__context__
+
+
 def classify_send_error(exc: BaseException) -> str:
-    """FAILED when the broker certainly did not get the job; UNCERTAIN when the
-    send may have reached it (timeouts, connection loss mid-command)."""
-    names = {c.__name__ for c in type(exc).__mro__}
-    if names & {"TimeoutError", "ConnectionError", "BrokenPipeError",
-                "ConnectionResetError", "OSError"}:
-        return UNCERTAIN
-    if any("Timeout" in n or "Connection" in n for n in names):
-        return UNCERTAIN
-    return FAILED
+    """FAILED only when nothing can have reached the broker; UNCERTAIN otherwise.
+
+    Definitely unsent: the connection could not be established (refused, name
+    resolution, redis-py's "Error N connecting to host:port"). Everything that
+    may have happened after bytes left the client is UNCERTAIN: timeouts,
+    resets, broken pipes, server-side errors and anything unclassified.
+    """
+    for e in _chain(exc):
+        names = {c.__name__ for c in type(e).__mro__}
+        if names & {"ConnectionRefusedError", "gaierror"}:
+            return FAILED
+        if "connecting to" in str(e) and names & {"ConnectionError"}:
+            return FAILED
+    return UNCERTAIN
 
 
 # ---- drain ------------------------------------------------------------------
@@ -278,6 +324,8 @@ def drain(budget_seconds: float, *, clock: Callable[[], float] = time.monotonic)
         finished = [i for i in threads if not i.thread.is_alive()]
         cut = [i for i in threads if i.thread.is_alive()]
         outcomes = {t: _s.send_outcomes[t] for t in send_jobs}
+        # Sends still open at the deadline: hand them off now (outside the lock).
+        still_open = [t for t, o in outcomes.items() if o is None]
     cut_status: dict = {}
     for item in cut:
         if item.job_id:
@@ -288,11 +336,18 @@ def drain(budget_seconds: float, *, clock: Callable[[], float] = time.monotonic)
     cut_recorded = [j for j, v in cut_status.items() if v in _RECORDED]
     cut_unrecorded = ([j for j, v in cut_status.items() if v not in _RECORDED]
                       + ["-"] * sum(1 for i in cut if not i.job_id))
-    sends_uncertain = [send_jobs[t] or "-" for t, o in outcomes.items()
-                       if o in (UNCERTAIN, None)]
+    handed_at_cutoff = 0
+    for t in still_open:
+        if hand_off(send_jobs[t]):
+            handed_at_cutoff += 1
+        else:
+            with _cond:
+                _s.unresolved.append(send_jobs[t] or "-")
     with _cond:
         refused = [list(r) for r in _s.refused]
         totals = (_s.dispatched_total, _s.completed_total)
+        sends_unresolved = list(_s.unresolved)
+        handed_off = _s.handed_off_total + handed_at_cutoff
     refused_unrecorded = [r[0] or "-" for r in refused if r[0] and r[1] not in _RECORDED]
     receipt = {
         "waited_s": round(max(0.0, clock() - started), 3),
@@ -303,18 +358,20 @@ def drain(budget_seconds: float, *, clock: Callable[[], float] = time.monotonic)
         "sends_at_close": len(send_jobs),
         "sent": sum(1 for o in outcomes.values() if o == SENT),
         "send_failed": sum(1 for o in outcomes.values() if o == FAILED),
-        "send_uncertain": len(sends_uncertain),
+        "send_open_at_deadline": len(still_open),
+        "send_handed_off": handed_off,
+        "send_unresolved": len(sends_unresolved),
         "refused": len(refused),
         "refused_unrecorded": len(refused_unrecorded),
         "requests_unfinished": requests_unfinished,
         "dispatched_total": totals[0],
-        "all_accounted": not (cut_unrecorded or sends_uncertain or refused_unrecorded
+        "all_accounted": not (cut_unrecorded or sends_unresolved or refused_unrecorded
                               or requests_unfinished),
     }
     print("lifecycle drain_done " + " ".join(f"{k}={v}" for k, v in receipt.items()),
           flush=True)
     receipt.update(cut_status=cut_status, cut_unrecorded_ids=cut_unrecorded,
-                   send_uncertain_ids=sends_uncertain,
+                   send_unresolved_ids=sends_unresolved,
                    refused_unrecorded_ids=refused_unrecorded)
     return receipt
 
@@ -325,7 +382,8 @@ def refused_dispositions() -> list:
 
 
 def _reset_for_tests() -> None:
-    global _s, mark_job
+    global _s, mark_job, handoff_job
     with _cond:
         _s = _State()
     mark_job = _default_mark
+    handoff_job = _default_handoff

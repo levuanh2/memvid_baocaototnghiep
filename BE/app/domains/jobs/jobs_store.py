@@ -195,6 +195,32 @@ def mark_interrupted_if_active(job_id: str, error_code: str = "drain_cut") -> Op
     return row[0] if row else None
 
 
+def mark_send_uncertain(job_id: str) -> Optional[str]:
+    """Hand an uncertain broker send to recovery: tag the still-active job row
+    with error_code='send_uncertain' (status unchanged) and read it back.
+
+    The broker may or may not hold the job, so it is neither re-run nor marked
+    failed here; the startup reconcile in queue mode keeps it if RQ has it and
+    marks it interrupted otherwise. Returns the stored error_code, or None when
+    there is no active row to tag (the hand-off did not happen).
+    """
+    init_db()
+    with _lock:
+        conn = get_conn()
+        try:
+            conn.execute(
+                "UPDATE jobs SET error_code='send_uncertain', updated_at=? "
+                "WHERE job_id=? AND status IN ('pending','running','processing')",
+                (_now(), job_id))
+            conn.commit()
+            row = conn.execute(
+                "SELECT error_code FROM jobs WHERE job_id=? "
+                "AND status IN ('pending','running','processing')", (job_id,)).fetchone()
+        finally:
+            conn.close()
+    return row[0] if row else None
+
+
 def get_job(job_id: str) -> Optional[dict]:
     init_db()
     with _lock:

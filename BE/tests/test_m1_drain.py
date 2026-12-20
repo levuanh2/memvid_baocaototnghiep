@@ -255,8 +255,25 @@ def test_unfinished_request_is_not_accounted(store):
 # ---- broker sends across the cutoff (isolated fixtures) --------------------
 
 @pytest.fixture()
+def handoffs():
+    """Fake recovery hand-off: records each call; succeeds unless told not to."""
+    class Calls(list):
+        pass
+    calls = Calls()
+    state = {"ok": True}
+
+    def handoff(job_id):
+        calls.append(job_id)
+        return "send_uncertain" if state["ok"] else None
+    lifecycle.handoff_job = handoff
+    calls.state = state
+    return calls
+
+
+@pytest.fixture()
 def broker(monkeypatch):
-    """Fake RQ queue whose enqueue can be held, failed or timed out."""
+    """Fake RQ queue. enqueue can be held, can accept then lose the reply, or
+    fail before anything is sent; fetch_job reports what it accepted."""
     from app.jobs import queue as q
 
     class Broker:
@@ -264,7 +281,9 @@ def broker(monkeypatch):
             self.entered = threading.Event()
             self.release = threading.Event()
             self.release.set()
-            self.error = None
+            self.accept_then_error = None   # accept the job, then raise this
+            self.error = None               # raise this without accepting
+            self.fetch_error = None
             self.accepted = []
 
         def enqueue(self, func, *args, **kwargs):
@@ -273,13 +292,46 @@ def broker(monkeypatch):
             if self.error is not None:
                 raise self.error
             self.accepted.append(kwargs.get("job_id"))
+            if self.accept_then_error is not None:
+                raise self.accept_then_error
+
+        def fetch_job(self, job_id):
+            if self.fetch_error is not None:
+                raise self.fetch_error
+            return object() if job_id in self.accepted else None
     b = Broker()
     monkeypatch.setattr(q, "queue_enabled", lambda: True)
     monkeypatch.setattr(q, "get_queue", lambda name: b)
     return q, b
 
 
-def test_send_in_flight_at_drain_finishes_and_is_counted_sent(store, broker):
+class RedisConnectionError(Exception):
+    """Stands in for redis.exceptions.ConnectionError (not a builtin subclass)."""
+
+
+RedisConnectionError.__name__ = "ConnectionError"
+
+
+def _hold_admitted_and_drain(budget=5.0):
+    """Begin a drain while one admitted request is still in flight, so the
+    drain snapshot has NOT been taken yet. Returns (release, join)."""
+    assert lifecycle.admit_request()
+    receipts = []
+    drainer = threading.Thread(target=lambda: receipts.append(lifecycle.drain(budget)))
+    drainer.start()
+    for _ in range(200):
+        if lifecycle.phase() == lifecycle.DRAINING:
+            break
+        time.sleep(0.01)
+
+    def finish():
+        lifecycle.release_request()
+        drainer.join(10)
+        return receipts[0]
+    return finish
+
+
+def test_send_in_flight_at_drain_finishes_and_is_counted_sent(store, broker, handoffs):
     q, b = broker
     b.release.clear()
     lifecycle.begin_drain()
@@ -295,82 +347,152 @@ def test_send_in_flight_at_drain_finishes_and_is_counted_sent(store, broker):
     sender.join(5)
     drainer.join(5)
     r = receipts[0]
-    assert (r["sends_at_close"], r["sent"], r["send_uncertain"]) == (1, 1, 0)
-    assert r["all_accounted"] is True and b.accepted == ["s1"]
+    assert (r["sends_at_close"], r["sent"], r["send_unresolved"]) == (1, 1, 0)
+    assert r["all_accounted"] is True and b.accepted == ["s1"] and handoffs == []
 
 
-def test_send_still_in_flight_at_deadline_is_uncertain_and_not_retried(store, broker, capsys):
+def test_send_open_at_deadline_is_handed_off_and_not_retried(store, broker, handoffs, capsys):
     q, b = broker
     b.release.clear()
     lifecycle.begin_drain()
     results = []
-
-    def send():
-        try:
-            results.append(q.enqueue_job(lambda: None, (), job_id="s2"))
-        except Exception as exc:  # noqa: BLE001
-            results.append(exc)
-    sender = threading.Thread(target=send)
+    sender = threading.Thread(target=lambda: results.append(
+        q.enqueue_job(lambda: None, (), job_id="s2")))
     sender.start()
     assert b.entered.wait(5)
-    receipt = lifecycle.drain(0.3)
-    assert receipt["send_uncertain"] == 1 and receipt["send_uncertain_ids"] == ["s2"]
-    assert receipt["all_accounted"] is False
-    assert store == []                          # not marked: RQ may hold it
+    r = lifecycle.drain(0.3)
+    assert r["send_open_at_deadline"] == 1 and r["send_handed_off"] == 1
+    assert r["send_unresolved"] == 0 and r["all_accounted"] is True
+    assert handoffs == ["s2"] and store == []   # tagged for recovery, not marked failed
     b.release.set()                             # the broker acknowledges late
     sender.join(5)
     assert results == [{"mode": "rq"}] and b.accepted == ["s2"]
     assert "late_send job=s2 outcome=sent" in capsys.readouterr().out
-    assert lifecycle.outstanding()["threads"] == 0  # no fallback thread started
+    assert lifecycle.outstanding()["threads"] == 0
 
 
-def test_send_timeout_while_draining_is_uncertain_without_fallback(store, broker):
+def test_send_open_at_deadline_that_cannot_be_handed_off_is_unresolved(store, broker, handoffs):
     q, b = broker
+    handoffs.state["ok"] = False
     b.release.clear()
-    b.error = TimeoutError("broker ack timed out")
     lifecycle.begin_drain()
-    errors = []
-
-    def send():
-        try:
-            q.enqueue_job(lambda: None, (), job_id="s3")
-        except q.EnqueueFailed as exc:
-            errors.append(exc)
-    sender = threading.Thread(target=send)
+    sender = threading.Thread(target=lambda: q.enqueue_job(lambda: None, (), job_id="s3"))
     sender.start()
     assert b.entered.wait(5)
-    receipts = []
-    drainer = threading.Thread(target=lambda: receipts.append(lifecycle.drain(5.0)))
-    drainer.start()
-    time.sleep(0.1)
+    r = lifecycle.drain(0.3)
+    assert r["send_unresolved"] == 1 and r["send_unresolved_ids"] == ["s3"]
+    assert r["all_accounted"] is False
     b.release.set()
     sender.join(5)
-    drainer.join(5)
-    r = receipts[0]
-    assert len(errors) == 1                      # surfaced, not run locally as well
-    assert (r["sent"], r["send_failed"], r["send_uncertain"]) == (0, 0, 1)
-    assert r["threads_at_close"] == 0 and r["all_accounted"] is False
 
 
-def test_send_definite_failure_falls_back_to_a_tracked_thread(store, broker):
+@pytest.mark.parametrize("lost_reply", [TimeoutError("ack lost"), ConnectionResetError("reset")])
+def test_accepted_then_reply_lost_before_snapshot_verified_no_duplicate(
+        store, broker, handoffs, lost_reply):
+    """PD-003: the broker accepts the job, the reply is lost, and all of it
+    happens before the drain snapshot. The broker check finds the job."""
     q, b = broker
-    b.error = ValueError("cannot serialise")
-    ran = threading.Event()
-    lifecycle.begin_drain()
-    assert q.enqueue_job(ran.set, (), job_id="s4")["mode"] == "thread_fallback"
+    b.accept_then_error = lost_reply
+    finish = _hold_admitted_and_drain()
+    out = q.enqueue_job(lambda: None, (), job_id="a1")     # inside the admitted request
+    r = finish()
+    assert out == {"mode": "rq", "verified_after_error": True}
+    assert b.accepted == ["a1"] and lifecycle.outstanding()["threads"] == 0
+    assert r["threads_at_close"] == 0 and r["send_unresolved"] == 0
+    assert r["all_accounted"] is True and handoffs == []
+
+
+def test_accepted_then_reply_lost_unverifiable_is_handed_off(store, broker, handoffs):
+    q, b = broker
+    b.accept_then_error = TimeoutError("ack lost")
+    b.fetch_error = TimeoutError("broker unreachable")
+    finish = _hold_admitted_and_drain()
+    with pytest.raises(q.EnqueueFailed):
+        q.enqueue_job(lambda: None, (), job_id="a2")
+    r = finish()
+    assert b.accepted == ["a2"] and lifecycle.outstanding()["threads"] == 0
+    assert handoffs == ["a2"] and r["send_handed_off"] == 1
+    assert r["send_unresolved"] == 0 and r["all_accounted"] is True
+
+
+def test_accepted_then_reply_lost_before_snapshot_stays_in_receipt(store, broker, handoffs):
+    """PD-003 ordering: the uncertain send ends BEFORE the snapshot, cannot be
+    verified or handed off, and still appears in the receipt as unresolved."""
+    q, b = broker
+    b.accept_then_error = TimeoutError("ack lost")
+    b.fetch_error = TimeoutError("broker unreachable")
+    handoffs.state["ok"] = False
+    finish = _hold_admitted_and_drain()
+    with pytest.raises(q.EnqueueFailed):
+        q.enqueue_job(lambda: None, (), job_id="a3")
+    r = finish()
+    assert r["sends_at_close"] == 0                 # it ended before the snapshot
+    assert r["send_unresolved"] == 1 and r["send_unresolved_ids"] == ["a3"]
+    assert r["all_accounted"] is False
+    assert b.accepted == ["a3"] and lifecycle.outstanding()["threads"] == 0
+
+
+def test_uncertain_send_while_open_does_not_fall_back(store, broker, handoffs):
+    """PD-003: the no-duplicate rule holds outside drain too."""
+    q, b = broker
+    b.accept_then_error = TimeoutError("ack lost")
+    b.fetch_error = TimeoutError("broker unreachable")
+    with pytest.raises(q.EnqueueFailed):
+        q.enqueue_job(lambda: None, (), job_id="o1")
+    assert lifecycle.phase() == lifecycle.OPEN
+    assert b.accepted == ["o1"] and lifecycle.outstanding()["threads"] == 0
+    assert handoffs == ["o1"]
+
+
+@pytest.mark.parametrize("draining", [False, True])
+@pytest.mark.parametrize("refusal", [
+    ConnectionRefusedError(111, "Connection refused"),
+    RedisConnectionError("Error 111 connecting to localhost:6379. Connection refused."),
+])
+def test_definite_non_acceptance_falls_back_once(store, broker, handoffs, refusal, draining):
+    """Positive control: nothing reached the broker, so the local fallback runs."""
+    q, b = broker
+    b.error = refusal
+    ran = []
+    if draining:
+        lifecycle.begin_drain()
+    out = q.enqueue_job(lambda: ran.append(1), (), job_id="f1")
+    assert out["mode"] == "thread_fallback"
     receipt = lifecycle.drain(5.0)
-    assert ran.is_set()
-    assert receipt["all_accounted"] is True and receipt["send_uncertain"] == 0
+    assert ran == [1] and b.accepted == [] and handoffs == []
+    assert receipt["send_unresolved"] == 0 and receipt["all_accounted"] is True
+
+
+@pytest.mark.parametrize("draining", [False, True])
+def test_queue_unavailable_before_the_send_falls_back(store, handoffs, monkeypatch, draining):
+    """Positive control: get_queue fails, so no send was attempted."""
+    from app.jobs import queue as q
+    monkeypatch.setattr(q, "queue_enabled", lambda: True)
+    monkeypatch.setattr(q, "get_queue", lambda name: (_ for _ in ()).throw(RuntimeError("redis down")))
+    ran = []
+    if draining:
+        lifecycle.begin_drain()
+    assert q.enqueue_job(lambda: ran.append(1), (), job_id="g1")["mode"] == "thread_fallback"
+    receipt = lifecycle.drain(5.0)
+    assert ran == [1] and handoffs == [] and receipt["all_accounted"] is True
 
 
 def test_classify_send_error():
-    class RedisTimeout(Exception):
-        pass
-    RedisTimeout.__name__ = "TimeoutError"
     assert lifecycle.classify_send_error(TimeoutError()) == lifecycle.UNCERTAIN
     assert lifecycle.classify_send_error(ConnectionResetError()) == lifecycle.UNCERTAIN
-    assert lifecycle.classify_send_error(RedisTimeout()) == lifecycle.UNCERTAIN
-    assert lifecycle.classify_send_error(ValueError()) == lifecycle.FAILED
+    assert lifecycle.classify_send_error(ValueError()) == lifecycle.UNCERTAIN  # unclassified
+    assert lifecycle.classify_send_error(ConnectionRefusedError()) == lifecycle.FAILED
+    assert lifecycle.classify_send_error(
+        RedisConnectionError("Error 111 connecting to h:6379. Connection refused.")) == lifecycle.FAILED
+    assert lifecycle.classify_send_error(
+        RedisConnectionError("Connection closed by server.")) == lifecycle.UNCERTAIN
+    try:
+        try:
+            raise ConnectionRefusedError()
+        except ConnectionRefusedError as inner:
+            raise RedisConnectionError("wrapped") from inner
+    except RedisConnectionError as outer:
+        assert lifecycle.classify_send_error(outer) == lifecycle.FAILED
 
 
 # ---- stored disposition (real job store) -----------------------------------
@@ -391,6 +513,16 @@ def test_mark_is_conditional_and_read_back(jobs_db):
     assert jobs_db.mark_interrupted_if_active("fin", "drain_cut") == "done"   # no overwrite
     assert jobs_db.mark_interrupted_if_active("missing", "drain_cut") is None
     assert jobs_db.get_job("run")["error_code"] == "drain_cut"
+
+
+def test_handoff_tags_the_active_row_and_reads_it_back(jobs_db):
+    jobs_db.create_job("u1", "ingest", status="pending")
+    jobs_db.create_job("u2", "ingest", status="done")
+    assert jobs_db.mark_send_uncertain("u1") == "send_uncertain"
+    assert jobs_db.get_job("u1")["status"] == "pending"      # status unchanged
+    assert jobs_db.mark_send_uncertain("u2") is None         # finished: nothing to hand off
+    assert jobs_db.mark_send_uncertain("missing") is None
+    assert lifecycle.hand_off("u1") is True and lifecycle.hand_off("missing") is False
 
 
 def test_cut_and_refused_jobs_are_not_picked_up_again(jobs_db):
