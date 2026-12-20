@@ -195,6 +195,24 @@ def mark_interrupted_if_active(job_id: str, error_code: str = "drain_cut") -> Op
     return row[0] if row else None
 
 
+def mark_reconciled(job_id: str) -> bool:
+    """Startup reconcile of ONE orphaned job: active -> interrupted, unless the row
+    is tagged `send_uncertain` (send recovery owns it, L-M1-6). True if written."""
+    init_db()
+    with _lock:
+        conn = get_conn()
+        try:
+            cur = conn.execute(
+                "UPDATE jobs SET status='interrupted', current_node='Reconciled', updated_at=? "
+                "WHERE job_id=? AND status IN ('pending','running','processing') "
+                "AND (error_code IS NULL OR error_code != 'send_uncertain')",
+                (_now(), job_id))
+            conn.commit()
+            return cur.rowcount == 1
+        finally:
+            conn.close()
+
+
 def mark_send_uncertain(job_id: str) -> Optional[str]:
     """Hand an uncertain broker send to recovery: tag the still-active job row
     with error_code='send_uncertain' (status unchanged) and read it back.
@@ -219,6 +237,81 @@ def mark_send_uncertain(job_id: str) -> Optional[str]:
         finally:
             conn.close()
     return row[0] if row else None
+
+
+def list_send_uncertain_jobs() -> list[tuple[str, str, str]]:
+    """Active jobs handed to send recovery: [(job_id, job_type, updated_at)]."""
+    init_db()
+    with _lock:
+        conn = get_conn()
+        try:
+            return [tuple(r) for r in conn.execute(
+                "SELECT job_id, job_type, updated_at FROM jobs WHERE error_code='send_uncertain' "
+                "AND status IN ('pending','running','processing')").fetchall()]
+        finally:
+            conn.close()
+
+
+def list_send_lost_finalizing() -> list[tuple[str, str, Optional[str]]]:
+    """Lost sends whose job was claimed but whose finalization is not confirmed:
+    [(job_id, job_type, usage_reservation_id)]."""
+    init_db()
+    with _lock:
+        conn = get_conn()
+        try:
+            return [tuple(r) for r in conn.execute(
+                "SELECT job_id, job_type, usage_reservation_id FROM jobs "
+                "WHERE error_code='send_lost_finalizing'").fetchall()]
+        finally:
+            conn.close()
+
+
+def claim_send_lost(job_id: str) -> bool:
+    """Atomically take a lost send's job from active to interrupted, marked
+    `send_lost_finalizing`. True only for the one caller whose update won; a job
+    that a worker (or another sweeper) already moved on is left alone."""
+    init_db()
+    with _lock:
+        conn = get_conn()
+        try:
+            cur = conn.execute(
+                "UPDATE jobs SET status='interrupted', error_code='send_lost_finalizing', "
+                "current_node='SendLost', updated_at=? WHERE job_id=? "
+                "AND status IN ('pending','running','processing') "
+                "AND (error_code IS NULL OR error_code='send_uncertain')",
+                (_now(), job_id))
+            conn.commit()
+            return cur.rowcount == 1
+        finally:
+            conn.close()
+
+
+def complete_send_lost(job_id: str) -> bool:
+    """Finalization confirmed (document and reservation settled): close the marker."""
+    init_db()
+    with _lock:
+        conn = get_conn()
+        try:
+            cur = conn.execute(
+                "UPDATE jobs SET error_code='send_lost', updated_at=? "
+                "WHERE job_id=? AND error_code='send_lost_finalizing'", (_now(), job_id))
+            conn.commit()
+            return cur.rowcount == 1
+        finally:
+            conn.close()
+
+
+def clear_send_uncertain(job_id: str) -> None:
+    """Recovery found the job at the broker: drop the hand-off tag."""
+    init_db()
+    with _lock:
+        conn = get_conn()
+        try:
+            conn.execute("UPDATE jobs SET error_code=NULL, updated_at=? "
+                         "WHERE job_id=? AND error_code='send_uncertain'", (_now(), job_id))
+            conn.commit()
+        finally:
+            conn.close()
 
 
 def get_job(job_id: str) -> Optional[dict]:
@@ -462,6 +555,7 @@ def mark_interrupted_jobs() -> None:
     Khi process bị kill, mark các job đang running/pending sang interrupted.
     (Single-process behaviour. Trong queue mode dùng reconcile_interrupted() ở
     app/jobs/queue.py để KHÔNG mark nhầm job worker còn sống.)
+    Job gắn `send_uncertain` không bị ghi ở đây: send recovery giữ nó (L-M1-6).
     """
     init_db()
     with _lock:
@@ -472,6 +566,7 @@ def mark_interrupted_jobs() -> None:
                 UPDATE jobs
                 SET status='interrupted', updated_at=?
                 WHERE status IN ('pending','running','processing')
+                AND (error_code IS NULL OR error_code != 'send_uncertain')
                 """,
                 (_now(),),
             )
@@ -541,8 +636,12 @@ def cleanup_terminal_jobs(retention_days: Optional[int] = None) -> int:
             conn = get_conn()
             try:
                 ph = ",".join("?" * len(TERMINAL_STATUSES))
+                # A lost broker send whose finalization has not committed keeps
+                # its row (and checkpoint): the marker is its only retry record
+                # (L-M1-6 send recovery). It ages out once it becomes send_lost.
                 cur = conn.execute(
-                    f"SELECT job_id FROM jobs WHERE status IN ({ph}) AND updated_at < ?",
+                    f"SELECT job_id FROM jobs WHERE status IN ({ph}) AND updated_at < ? "
+                    "AND (error_code IS NULL OR error_code != 'send_lost_finalizing')",
                     (*TERMINAL_STATUSES, cutoff),
                 )
                 ids = [row[0] for row in cur.fetchall()]
@@ -579,7 +678,8 @@ def sweep_stuck_jobs(stuck_after_seconds: Optional[int] = None) -> int:
     """Job running/processing không heartbeat (updated_at — mọi update_job/append_token
     đều chạm) quá ngưỡng (default env JOB_STUCK_AFTER_SECONDS=900) → 'interrupted'.
     Pending KHÔNG bị đụng (job queue có thể chờ lâu hợp lệ — reconcile_interrupted
-    lo orphan pending lúc startup). Idempotent; executor còn sống ghi done/error
+    lo orphan pending lúc startup). Job gắn `send_uncertain` thuộc về send recovery,
+    không bị quét ở đây. Idempotent; executor còn sống ghi done/error
     sau đó vẫn thắng (update_job ghi đè). <= 0 → tắt."""
     secs = stuck_after_seconds if stuck_after_seconds is not None else _env_int("JOB_STUCK_AFTER_SECONDS", 900)
     if secs <= 0:
@@ -594,6 +694,7 @@ def sweep_stuck_jobs(stuck_after_seconds: Optional[int] = None) -> int:
                     """
                     UPDATE jobs SET status='interrupted', current_node='StuckSweep', updated_at=?
                     WHERE status IN ('running','processing') AND updated_at < ?
+                    AND (error_code IS NULL OR error_code != 'send_uncertain')
                     """,
                     (_now(), cutoff),
                 )
