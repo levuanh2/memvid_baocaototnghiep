@@ -29,7 +29,10 @@ sends, until one deadline measured from ``begin_drain()``. Its receipt puts
 every item outstanding at close into exactly one bucket and keeps what could
 not be accounted separate from what was recorded:
 
-- threads: ``finished`` / ``cut_recorded`` (job marked ``interrupted`` only if
+- threads: ``finished`` (a finished thread whose job is still active is marked
+  ``interrupted``, ``error_code=drain_finished_active``, and counted in
+  ``finished_left_active``; unrecorded ones break ``all_accounted``) /
+  ``cut_recorded`` (job marked ``interrupted`` only if
   still active, status read back) / ``cut_unrecorded`` (no job id, or the store
   write failed);
 - broker sends: ``sent`` / ``failed`` (definitely not accepted: the queue
@@ -106,9 +109,17 @@ def _default_handoff(job_id: str) -> Optional[str]:
     return jobs_store.mark_send_uncertain(job_id)
 
 
+def _default_read(job_id: str) -> Optional[str]:
+    from app.domains.jobs import jobs_store
+    row = jobs_store.get_job(job_id)
+    return (row or {}).get("status")
+
+
 # Seams: how a job's disposition is written and read back (tests replace them).
 mark_job: Callable[[str, str], Optional[str]] = _default_mark
 handoff_job: Callable[[str], Optional[str]] = _default_handoff
+read_job: Callable[[str], Optional[str]] = _default_read
+_ACTIVE = frozenset({"pending", "running", "processing"})
 
 
 def hand_off(job_id: Optional[str]) -> bool:
@@ -312,6 +323,22 @@ def drain(budget_seconds: float, *, clock: Callable[[], float] = time.monotonic)
                 cut_status[item.job_id] = mark_job(item.job_id, "drain_cut")
             except Exception as exc:  # noqa: BLE001
                 cut_status[item.job_id] = f"store_failed:{type(exc).__name__}"
+    # A thread that finished can still leave its job active (it raised before the
+    # job's own terminal write). Record that now instead of reporting it as done.
+    left_active: dict = {}
+    for item in finished:
+        if not item.job_id:
+            continue
+        try:
+            stored = read_job(item.job_id)
+        except Exception as exc:  # noqa: BLE001
+            stored = f"store_failed:{type(exc).__name__}"
+        if stored in _ACTIVE or str(stored).startswith("store_failed"):
+            try:
+                left_active[item.job_id] = mark_job(item.job_id, "drain_finished_active")
+            except Exception as exc:  # noqa: BLE001
+                left_active[item.job_id] = f"store_failed:{type(exc).__name__}"
+    left_active_unrecorded = [j for j, v in left_active.items() if v not in _RECORDED]
     cut_recorded = [j for j, v in cut_status.items() if v in _RECORDED]
     cut_unrecorded = ([j for j, v in cut_status.items() if v not in _RECORDED]
                       + ["-"] * sum(1 for i in cut if not i.job_id))
@@ -332,6 +359,8 @@ def drain(budget_seconds: float, *, clock: Callable[[], float] = time.monotonic)
         "waited_s": round(max(0.0, clock() - started), 3),
         "threads_at_close": len(threads),
         "finished": len(finished),
+        "finished_left_active": len(left_active),
+        "finished_left_active_unrecorded": len(left_active_unrecorded),
         "cut_recorded": len(cut_recorded),
         "cut_unrecorded": len(cut_unrecorded),
         "sends_at_close": len(send_jobs),
@@ -345,11 +374,12 @@ def drain(budget_seconds: float, *, clock: Callable[[], float] = time.monotonic)
         "requests_unfinished": requests_unfinished,
         "dispatched_total": totals[0],
         "all_accounted": not (cut_unrecorded or sends_unresolved or refused_unrecorded
-                              or requests_unfinished),
+                              or requests_unfinished or left_active_unrecorded),
     }
     print("lifecycle drain_done " + " ".join(f"{k}={v}" for k, v in receipt.items()),
           flush=True)
     receipt.update(cut_status=cut_status, cut_unrecorded_ids=cut_unrecorded,
+                   finished_left_active_status=left_active,
                    send_unresolved_ids=sends_unresolved,
                    refused_unrecorded_ids=refused_unrecorded)
     return receipt
@@ -378,8 +408,9 @@ def refused_dispositions() -> list:
 
 
 def _reset_for_tests() -> None:
-    global _s, mark_job, handoff_job
+    global _s, mark_job, handoff_job, read_job
     with _cond:
         _s = _State()
     mark_job = _default_mark
     handoff_job = _default_handoff
+    read_job = _default_read

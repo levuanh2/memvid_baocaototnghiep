@@ -13,8 +13,15 @@ pick it up from the working directory by default.
   interrupted (only if still active) and reads the stored status back. The
   startup reconcile in app.main stays the recovery for anything untracked.
 
-Not registered as `worker_exit`: gunicorn also calls that hook in the master
-when it reaps a worker, and the master never imports the app.
+The drain runs from `worker_exit`, which gunicorn calls in the worker process
+(the `finally` of spawn_worker) before the interpreter starts shutting down.
+An `atexit` drain is too late for real work: by then Python has stopped
+thread pools (`concurrent.futures` refuses new work after interpreter
+shutdown begins), so a job that still had to submit to a pool, as LangGraph
+does, failed during the drain (found by the L-M1-4 rehearsal on 2026-12-20).
+gunicorn also calls `worker_exit` in the master when it reaps a worker; the
+pid check keeps the drain to the worker. The `atexit` registration stays as a
+fallback; `lifecycle.drain` runs once per process.
 """
 import os
 
@@ -41,3 +48,10 @@ def post_worker_init(worker):
         lifecycle.drain(lifecycle.drain_budget_seconds())
 
     atexit.register(_drain_on_exit)
+
+
+def worker_exit(server, worker):
+    if os.getpid() != worker.pid:      # the master reaping a worker
+        return
+    from app import lifecycle
+    lifecycle.drain(lifecycle.drain_budget_seconds())
