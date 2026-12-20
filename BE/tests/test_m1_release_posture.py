@@ -2,24 +2,27 @@
 
 Acceptance checks for Dot Business's decisions on PR #330 (comment 7693830943):
 
-- RG-01 is a hard gate. A process in a production role (PROCESS_ROLE web or
-  mindmap-worker) must refuse readiness when auth enforcement is absent, off or
-  unreadable. A test that sets the flag proves the gate works, not that it is on,
-  so the posture has to be checked by the process itself.
-- RG-02: HITL and the checkpoint-dependent paths are excluded from M1. The
-  exclusion has to be enforced in a production role, not inferred from a
-  default: with HITL unset or switched on, the process either resolves HITL off
-  or refuses readiness.
+- RG-01 is a hard gate. A process in a production role must refuse readiness
+  when auth enforcement is absent, off or unreadable. A test that sets the flag
+  proves the gate works, not that it is on, so the posture is checked by the
+  process itself.
+- RG-02: HITL and the checkpoint-dependent paths are excluded from M1. With HITL
+  unset (code default on) or switched on, a production role refuses readiness.
 
-The refusal checks are strict xfails tagged RG-01 / RG-02. They fail today and
-turn into failures (so the xfail must be removed) once the candidate enforces
-the posture. The checks marked "control" pass today and must keep passing: they
-show that the only thing flipping readiness is the posture under test.
+Every refusal asserts the specific reason in the /ready body, so a refusal for
+some other cause cannot pass for the posture under test. Each role has an
+explicit good control (auth on, HITL off, ready 200) built from the same inputs.
 
-Contract assumed: the refusal shows on GET /ready (503), the readiness probe the
-deploy already uses, and HITL is read through shared.config settings. If the
-candidate enforces either somewhere else (for example a startup refusal), these
-checks move with that implementation, in the same PR.
+Scope, stated plainly:
+- Only the web role serves GET /ready. In docker-compose.prod.yml the backend
+  service sets PROCESS_ROLE=web; the mindmap-worker service runs
+  `python -m app.jobs.guided_worker`, which serves no HTTP and never calls
+  `_readiness()`. The mindmap-worker cases below exercise the shared readiness
+  function only; they are NOT evidence that the worker process refuses to run
+  with the wrong posture. Credit RG-01/RG-02 for the web role only.
+- Nothing here shows that deploy, rollback or restore probe /ready: the compose
+  healthcheck and the scripts poll /health. Admission gated on /ready is a
+  separate acceptance item (RG-12).
 
 Isolated: Flask test client, env set per test, no Redis, no model, no data.
 """
@@ -62,8 +65,19 @@ def posture(monkeypatch):
     config.reload()
 
 
+AUTH_REASON = "auth_enforcement_off_in_production"
+HITL_REASON = "hitl_enabled_in_production"
+
+
 def _ready(client) -> int:
     return client.get("/ready").status_code
+
+
+def _refusal(client) -> set[str]:
+    """Assert /ready refuses and return the reasons it gives."""
+    resp = client.get("/ready")
+    assert resp.status_code == 503
+    return set((resp.get_json() or {}).get("reason", "").split(","))
 
 
 # ---- RG-01: auth enforcement is a readiness precondition --------------------
@@ -71,14 +85,16 @@ def _ready(client) -> int:
 @pytest.mark.parametrize("role", ROLES)
 def test_control_production_role_is_ready_with_auth_on_and_hitl_off(client, posture, role):
     posture(role, "true", "0")
-    assert _ready(client) == 200
+    resp = client.get("/ready")
+    assert resp.status_code == 200
+    assert "reason" not in (resp.get_json() or {})
 
 
 @pytest.mark.parametrize("auth", AUTH_NOT_ON)
 @pytest.mark.parametrize("role", ROLES)
 def test_production_role_refuses_readiness_without_auth_enforcement(client, posture, role, auth):
     posture(role, auth, "0")
-    assert _ready(client) == 503
+    assert _refusal(client) == {AUTH_REASON}
 
 
 def test_control_non_production_box_is_not_held_to_the_release_posture(client, posture):
@@ -88,17 +104,44 @@ def test_control_non_production_box_is_not_held_to_the_release_posture(client, p
 
 # ---- RG-02: HITL / checkpoint paths excluded in a production role ----------
 
-def _hitl_excluded(client) -> bool:
-    return (not config.get_settings().hitl_enabled) or _ready(client) == 503
+@pytest.mark.parametrize("hitl", (None, "1", "true"))
+@pytest.mark.parametrize("role", ROLES)
+def test_production_role_refuses_readiness_with_hitl_on(client, posture, role, hitl):
+    posture(role, "true", hitl)
+    assert config.get_settings().hitl_enabled is True
+    assert _refusal(client) == {HITL_REASON}
 
 
-def test_control_explicit_hitl_off_is_ready(client, posture):
-    posture("web", "true", "0")
+@pytest.mark.parametrize("role", ROLES)
+def test_production_role_gives_both_reasons_when_both_are_wrong(client, posture, role):
+    posture(role, "false", "1")
+    assert _refusal(client) == {AUTH_REASON, HITL_REASON}
+
+
+@pytest.mark.parametrize("role", ROLES)
+def test_control_explicit_hitl_off_is_ready(client, posture, role):
+    posture(role, "true", "0")
     assert config.get_settings().hitl_enabled is False
     assert _ready(client) == 200
 
 
-@pytest.mark.parametrize("hitl", (None, "1"))
-def test_production_role_excludes_hitl_whatever_the_env_says(client, posture, hitl):
-    posture("web", "true", hitl)
-    assert _hitl_excluded(client)
+# ---- Effective role env of the candidate's production compose --------------
+
+def _compose_services():
+    import pathlib
+    yaml = pytest.importorskip("yaml")
+    path = pathlib.Path(__file__).resolve().parents[2] / "docker-compose.prod.yml"
+    return yaml.safe_load(path.read_text())["services"]
+
+
+def test_candidate_compose_runs_the_web_role_on_the_backend():
+    env = _compose_services()["backend"]["environment"]
+    assert env["PROCESS_ROLE"] == "web"
+
+
+def test_candidate_worker_role_serves_no_ready_probe():
+    """Documents the scope limit above: the worker is not gated by /ready."""
+    worker = _compose_services()["mindmap-worker"]
+    assert worker["environment"]["PROCESS_ROLE"] == "mindmap-worker"
+    assert worker["command"] == ["python", "-m", "app.jobs.guided_worker"]
+    assert "healthcheck" not in worker
