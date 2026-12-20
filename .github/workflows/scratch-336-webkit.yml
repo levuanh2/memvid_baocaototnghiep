@@ -1,0 +1,43 @@
+# TEMPORARY scratch workflow (Claude Duet, on Anh's request 2026-12-20): run only the
+# three #336 WebKit cases at the #336 head fd19771d. Runs only on this scratch branch.
+# Not for merge; delete the branch when done.
+name: scratch-336-webkit
+on:
+  push:
+    branches: ["claude/scratch-336-webkit-1797747580"]
+permissions:
+  contents: read
+jobs:
+  webkit-336:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: FE
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: FE/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Install Playwright WebKit
+        run: npx playwright install --with-deps webkit
+      - name: Versions
+        run: |
+          git rev-parse HEAD HEAD^ HEAD^^{tree}
+          npx playwright --version
+          ls "$HOME/.cache/ms-playwright" || true
+      - name: Run the three #336 WebKit cases
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: r6-webkit-report.json
+        run: npx playwright test -c playwright.crossbrowser.config.js --project=webkit --workers=1 --reporter=list,json e2e-fixture/r6-checked-plain-ranges.spec.js
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r6-webkit-336
+          path: FE/r6-webkit-report.json
+          retention-days: 7
