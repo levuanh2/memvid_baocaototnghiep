@@ -72,4 +72,8 @@ EXPOSE 8080
 
 # Mặc định chạy monolith (Flask). docker-compose override `command:` cho
 # llm-gateway (python -m services.llm_gateway.server) và mindmap-service.
-CMD ["sh", "-c", "gunicorn -w 1 -k gthread --threads ${GUNICORN_THREADS:-4} -b 0.0.0.0:${PORT:-8080} --timeout ${GUNICORN_TIMEOUT:-300} app.main:app"]
+# `exec` so gunicorn, not sh, is PID 1 and receives docker stop's SIGTERM
+# (L-M1-6: with plain `sh -c` the signal never reached gunicorn and every stop
+# ended in SIGKILL). Drain hooks live in gunicorn.conf.py; keep compose's
+# stop_grace_period above GUNICORN_GRACEFUL_TIMEOUT.
+CMD ["sh", "-c", "exec gunicorn -c gunicorn.conf.py -w 1 -k gthread --threads ${GUNICORN_THREADS:-4} -b 0.0.0.0:${PORT:-8080} --timeout ${GUNICORN_TIMEOUT:-300} --graceful-timeout ${GUNICORN_GRACEFUL_TIMEOUT:-30} app.main:app"]

@@ -41,10 +41,11 @@ import sys
 from collections import OrderedDict
 from datetime import datetime, timezone
 from typing import List, Dict, Optional, Tuple, Any
-from flask import Flask, request, jsonify, Response, stream_with_context
+from flask import Flask, request, jsonify, Response, stream_with_context, g as _flask_g
 from flask_cors import CORS
 
 from app.log_privacy import QUERY_FAILURE_MESSAGE, exception_kind
+from app import lifecycle as _lifecycle
 from app.domains.ingest.ingest_utils import extract_text, split_text
 from app.domains.vectorstore.store import (
     append_to_index,
@@ -84,6 +85,41 @@ from app.domains.memory.tree import (
     _normalize_video_stem,
 )
 app = Flask(__name__)
+
+
+_DRAIN_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def _draining_response():
+    resp = jsonify({"error": "draining", "message": "Server is restarting; retry shortly."})
+    resp.status_code = 503
+    resp.headers["Retry-After"] = "30"
+    return resp
+
+
+@app.before_request
+def _admit_or_refuse_while_draining():
+    """L-M1-6 admission boundary. A state-changing request is admitted (and
+    counted until teardown) or refused with 503; drain() waits for admitted
+    requests before it closes dispatch. Reads are not counted and keep working
+    so clients can collect results of jobs that finish during the drain."""
+    if request.method in _DRAIN_SAFE_METHODS:
+        return None
+    if not _lifecycle.admit_request():
+        return _draining_response()
+    _flask_g._lifecycle_admitted = True
+    return None
+
+
+@app.teardown_request
+def _release_admission(_exc=None):
+    if _flask_g.pop("_lifecycle_admitted", False):
+        _lifecycle.release_request()
+
+
+@app.errorhandler(_lifecycle.DispatchRefused)
+def _dispatch_refused(_exc):
+    return _draining_response()
 
 # Chặn upload quá khổ NGAY Ở TẦNG WSGI: không có mốc này Flask nhận không giới
 # hạn, file vài GB vẫn ghi hết vào đĩa rồi mới nghẹn ở bước sau. Werkzeug ném
@@ -234,6 +270,43 @@ def _reconcile_jobs_safe():
             pass
 
 
+SEND_LOST_MESSAGE = "Hàng đợi không nhận được việc xử lý; hãy tải lại tệp."
+
+
+def _finalize_lost_send(job_id: str, kind: Optional[str], reservation_id: Optional[str]) -> None:
+    """Settle what a lost broker send left behind. Raises if any step fails, so
+    send recovery keeps the job marked and retries.
+
+    - ingest document: set to error only if it is still processing (a document
+      a worker already moved on is never overwritten);
+    - usage reservation: released if it is still reserved;
+    - staged input: left in place, as for any failed ingest; the document says
+      to upload again.
+    """
+    if kind == "ingest":
+        from app.domains.documents import repository as _docs
+        _docs.fail_if_processing(job_id, SEND_LOST_MESSAGE)
+    if reservation_id:
+        from app.domains.usage import get_reservation, release_reservation
+        if not release_reservation(str(reservation_id)):
+            state = (get_reservation(str(reservation_id)) or {}).get("status")
+            if state is None or state == "reserved":
+                raise RuntimeError("usage reservation not released")
+
+
+def _recover_uncertain_sends_safe() -> None:
+    """L-M1-6: settle broker sends whose outcome was unknown, during normal service.
+
+    Runs with the jobs maintenance sweep (rate-limited). Never raises."""
+    try:
+        from app.jobs.queue import recover_uncertain_sends
+        out = recover_uncertain_sends(finalize=_finalize_lost_send)
+        if out.get("claimed") or out.get("broker_has_it") or out.get("finalize_pending"):
+            print(f"send_recovery {out}", flush=True)
+    except Exception as exc:  # noqa: BLE001
+        print(f"send_recovery_failed err={type(exc).__name__}", flush=True)
+
+
 _jobs_maintenance_last = 0.0
 _jobs_maintenance_lock = threading.Lock()
 
@@ -273,6 +346,7 @@ def _run_jobs_maintenance(force: bool = False) -> None:
         # forever — see .playbook/known-issues.md's Section 7 audit entry.
         from app.domains.jobs import export_jobs as _export_jobs
         exported_files_pruned = _export_jobs.cleanup_terminal_export_files()
+        _recover_uncertain_sends_safe()
         if swept or pruned or logs or exported_files_pruned:
             print(f"jobs_maintenance swept={swept} pruned={pruned} logs={logs} export_files_pruned={exported_files_pruned}", flush=True)
     except Exception:
@@ -292,15 +366,21 @@ def _run_jobs_maintenance(force: bool = False) -> None:
 
 
 def _handle_sigterm(*_args):
-    # best-effort: mark orphaned jobs interrupted (queue-aware) để tránh trạng thái mồ côi
+    """Direct-run (not gunicorn) stop: drain tracked background work, then exit.
+
+    Under gunicorn this is NOT installed (see BE/gunicorn.conf.py and
+    app/lifecycle.py): replacing the worker's handler bypassed gunicorn's
+    graceful shutdown and cut running jobs about a second after SIGTERM.
+    """
     try:
-        _reconcile_jobs_safe()
+        _lifecycle.drain(_lifecycle.drain_budget_seconds())
     finally:
         sys.exit(0)
 
 
-signal.signal(signal.SIGTERM, _handle_sigterm)
-signal.signal(signal.SIGINT, _handle_sigterm)
+if not _lifecycle.under_gunicorn():
+    signal.signal(signal.SIGTERM, _handle_sigterm)
+    signal.signal(signal.SIGINT, _handle_sigterm)
 
 # Lightweight in-memory query cache (phù hợp offline, giảm gọi Ollama)
 QUERY_CACHE_MAX_SIZE = int(os.environ.get("QUERY_CACHE_MAX_SIZE", "200"))
@@ -1018,6 +1098,8 @@ def _readiness() -> tuple[bool, dict]:
         from shared.config import get_settings as _gs
         if _gs().hitl_enabled:
             reasons.append("hitl_enabled_in_production")
+    if _lifecycle.is_draining():
+        reasons.append("draining")
     ready = not reasons
     detail = {
         "status": "ready" if ready else "not_ready",
@@ -2745,6 +2827,7 @@ def _trigger_background_ingest(
         _don_file_tam(source_id, file_path)
         raise IngestQueueRequired(str(exc)) from None
     print(f"🚀 [Background] ingest source={source_id} mode={res.get('mode')}")
+    return res
 
 
 # -------------------------
@@ -2995,7 +3078,7 @@ def _ingest_uploaded_file_reserved(
         for release in reversed(releases):
             release()
 
-    _trigger_background_ingest(
+    dispatch = _trigger_background_ingest(
         source_id,
         save_path,
         filename,
@@ -3008,7 +3091,31 @@ def _ingest_uploaded_file_reserved(
         'status': 'processing',
         'progress': 0.0,
         'can_query': False,
+        'dispatch_state': _dispatch_state(dispatch),
     }
+
+
+def _dispatch_state(res) -> str:
+    """L-M1-6: how sure we are that the ingest work was dispatched.
+
+    confirmed         the job is in RQ or runs in this process
+    pending_recovery  the broker reply was lost; the job row is tagged for the
+                      recovery sweep, which settles it (RQ has it, or it is
+                      marked failed) without a restart
+    unknown           the reply was lost and the tag could not be written; the
+                      recovery sweep still settles it from this process's record
+    """
+    mode = (res or {}).get("mode")
+    if mode == "rq_pending":
+        return "pending_recovery"
+    if mode == "rq_unknown":
+        return "unknown"
+    return "confirmed"
+
+
+def _upload_status_code(info: dict, confirmed: int) -> int:
+    """An upload whose dispatch is not confirmed answers 202, not a plain success."""
+    return confirmed if info.get("dispatch_state", "confirmed") == "confirmed" else 202
 
 
 def _xoa_object_upload_hong(key: str) -> None:
@@ -3069,7 +3176,8 @@ def upload_file():
     if not file or not (file.filename or "").strip():
         return jsonify({'error': 'Missing file'}), 400
     try:
-        return jsonify(_ingest_uploaded_file(file))
+        info = _ingest_uploaded_file(file)
+        return jsonify(info), _upload_status_code(info, 200)
     except Exception as exc:
         from app.domains.usage import QuotaExceeded
         if isinstance(exc, QuotaExceeded):
@@ -3359,7 +3467,9 @@ def api_documents_upload():
         raise
     from app.domains.documents import repository as _docs
     row = _docs.get(info['source_id']) or {}
-    return jsonify(_doc_public(info['source_id'], row)), 201
+    body = _doc_public(info['source_id'], row)
+    body['dispatch_state'] = info.get('dispatch_state', 'confirmed')
+    return jsonify(body), _upload_status_code(info, 201)
 
 
 @app.get('/api/documents')
@@ -5468,12 +5578,24 @@ def query():
                 holds_admission = False
                 _query_semaphore.release()
 
-    thread = threading.Thread(
-        target=process_query_job,
-        args=(job_id, q, selected_sources, use_memory_tree, f_category, f_language),
-        daemon=True
-    )
-    thread.start()
+    try:
+        _lifecycle.start_background(
+            process_query_job,
+            (job_id, q, selected_sources, use_memory_tree, f_category, f_language),
+            name="query-job", job_id=job_id,
+        )
+    except _lifecycle.DispatchRefused:
+        # Only past the drain deadline: the job row is already marked
+        # interrupted by the lifecycle; release what this request holds.
+        _query_semaphore.release()
+        with query_jobs_lock:
+            if job_id in query_jobs:
+                query_jobs[job_id]["status"] = "interrupted"
+        try:
+            _finish_usage_context(usage_context, status="released", job_id=job_id)
+        except Exception:
+            pass
+        return _draining_response()
 
     # Return immediately (no blocking)
     return jsonify({"job_id": job_id, "status": "pending", "session_id": session_id}), 202
@@ -5633,7 +5755,7 @@ def query_resume(job_id: str):
         finally:
             _query_semaphore.release()
 
-    threading.Thread(target=resume_job, daemon=True).start()
+    _lifecycle.start_background(resume_job, name="query-resume", job_id=job_id)
     return jsonify({"job_id": job_id, "status": "running"}), 202
 
 
