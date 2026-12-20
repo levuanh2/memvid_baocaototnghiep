@@ -75,29 +75,43 @@ def enqueue_job(func, args=(), queue: str = "ingest", job_id: str | None = None,
     chọn có chủ đích (máy dev, demo), không phải một lượt dự phòng sau khi hỏng.
     """
     args = tuple(args)
-    # L-M1-6: one dispatch boundary for both paths. Once the process has closed
-    # for drain, nothing is started here or sent to RQ; the refusal is recorded
-    # on the job (interrupted / drain_refused) and DispatchRefused propagates
-    # (the web app answers it with 503).
-    _lifecycle.check_dispatch(job_id)
+    # L-M1-6: both paths go through the lifecycle boundary. A thread is started
+    # (and tracked) only while the process is not closed for drain; a broker
+    # send is opened with begin_send, so drain waits for it and accounts its
+    # outcome (sent / failed / uncertain). Once closed, both refuse, record the
+    # job as interrupted (drain_refused) and raise DispatchRefused (503).
     if not queue_enabled():
         _lifecycle.start_background(func, args, name=f"bg-{queue}", job_id=job_id)
         _qlog("enqueue_thread", queue=queue, mode="disabled", job_id=job_id)
         return {"mode": "thread"}
+    token = _lifecycle.begin_send(job_id)
+    outcome = _lifecycle.UNCERTAIN
     try:
         q = get_queue(queue)
         q.enqueue(func, *args, job_timeout=_job_timeout(), job_id=job_id,
                   result_ttl=3600, failure_ttl=86400)
+        outcome = _lifecycle.SENT
         _qlog("enqueue_rq", queue=queue, job_id=job_id)
         return {"mode": "rq"}
     except Exception as exc:  # noqa: BLE001 — never let a broken queue block work
+        outcome = _lifecycle.classify_send_error(exc)
         if fail_closed:
             _qlog("enqueue_failed_fail_closed", queue=queue, job_id=job_id, err=str(exc)[:80])
             raise EnqueueFailed(f"không đẩy được việc vào hàng đợi {queue}: "
                                 f"{type(exc).__name__}") from None
+        if outcome == _lifecycle.UNCERTAIN and _lifecycle.is_draining():
+            # The broker may already hold this job. Running it here as well could
+            # duplicate it; leave it to the startup reconcile, which checks the
+            # RQ registries.
+            _qlog("enqueue_uncertain_no_fallback", queue=queue, job_id=job_id,
+                  err=str(exc)[:80])
+            raise EnqueueFailed(f"gửi việc vào hàng đợi {queue} không rõ kết quả khi "
+                                f"đang dừng: {type(exc).__name__}") from None
         _qlog("enqueue_failed_fallback_thread", queue=queue, job_id=job_id, err=str(exc)[:80])
         _lifecycle.start_background(func, args, name=f"bg-{queue}", job_id=job_id)
         return {"mode": "thread_fallback", "error": str(exc)[:120]}
+    finally:
+        _lifecycle.end_send(token, outcome)
 
 
 def queue_stats() -> dict:

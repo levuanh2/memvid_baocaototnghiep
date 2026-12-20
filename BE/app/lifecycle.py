@@ -8,8 +8,9 @@ daemon threads that died with the process.
 The contract (one boundary, three phases, under one lock):
 
 ``open``      Requests that may create work (state-changing methods) are
-              admitted with ``admit_request()``; background work is dispatched
-              with ``start_background()`` / ``check_dispatch()``.
+              admitted with ``admit_request()``. Work is dispatched with
+              ``start_background()`` (a thread in this process) or between
+              ``begin_send()`` and ``end_send()`` (a send to the RQ broker).
 ``draining``  Set by ``begin_drain()`` (SIGTERM). New requests are refused at
               ``admit_request()`` (the web app answers 503 + Retry-After).
               Requests admitted BEFORE the switch are still in flight and may
@@ -19,20 +20,31 @@ The contract (one boundary, three phases, under one lock):
               with a job id is written to the job store as ``interrupted``
               (``error_code=drain_refused``) and read back.
 
-``drain()`` waits for admitted requests, then for tracked background work,
-until one deadline measured from ``begin_drain()``. Every dispatched item ends
-in exactly one bucket of the receipt: ``finished``, ``cut`` (still running at
-the deadline; its job is marked ``interrupted`` only if still active, and the
-stored status is read back) or ``refused``. RQ sends go through the same
-boundary (``check_dispatch``); once sent, RQ holds the job durably and the web
-process does not count it as its own.
+Only OUTSTANDING work is tracked: a thread or a broker send leaves the registry
+when it completes, so tracking and shutdown cost depend on what is in flight,
+not on how long the worker has run. Lifetime totals are plain counters.
 
-Under gunicorn (``BE/gunicorn.conf.py``) the worker keeps gunicorn's own SIGTERM
-handling; ``post_worker_init`` wraps it to call ``begin_drain()`` and registers
-``drain()`` at worker exit, inside the master's ``graceful_timeout``.
+``drain()`` waits for admitted requests, then for outstanding threads and
+sends, until one deadline measured from ``begin_drain()``. Its receipt puts
+every item outstanding at close into exactly one bucket and keeps what could
+not be accounted separate from what was recorded:
+
+- threads: ``finished`` / ``cut_recorded`` (job marked ``interrupted`` only if
+  still active, status read back) / ``cut_unrecorded`` (no job id, or the store
+  write failed);
+- broker sends: ``sent`` / ``failed`` (definitely not accepted) /
+  ``uncertain`` (timeout or connection loss after the send started, or still in
+  flight at the deadline). An uncertain send is NOT retried here, so restart
+  cannot duplicate it; the startup reconcile in queue mode resolves it against
+  the RQ registries (kept if RQ has it, marked interrupted otherwise);
+- ``refused`` / ``refused_unrecorded``; ``requests_unfinished``.
+
+``all_accounted`` is true only when every bucket outside ``finished``,
+``cut_recorded``, ``sent``, ``failed`` and recorded refusals is empty.
 """
 from __future__ import annotations
 
+import itertools
 import os
 import threading
 import time
@@ -40,14 +52,15 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Optional
 
 OPEN, DRAINING, CLOSED = "open", "draining", "closed"
-_TERMINAL_OR_RECORDED = frozenset({"interrupted", "done", "error", "cancelled", "failed"})
+_RECORDED = frozenset({"interrupted", "done", "error", "cancelled", "failed"})
+SENT, FAILED, UNCERTAIN = "sent", "failed", "uncertain"
 
 
 class DispatchRefused(RuntimeError):
     """Raised when work is dispatched after the process closed for drain."""
 
 
-@dataclass
+@dataclass(eq=False)
 class _Item:
     thread: threading.Thread
     job_id: Optional[str]
@@ -57,14 +70,19 @@ class _Item:
 class _State:
     phase: str = OPEN
     drain_started_at: Optional[float] = None
-    admitted: int = 0                            # state-changing requests in flight
-    items: list = field(default_factory=list)    # every dispatched _Item
-    refused: list = field(default_factory=list)  # [job_id, stored_status]
+    admitted: int = 0                             # state-changing requests in flight
+    threads: set = field(default_factory=set)     # outstanding _Item only
+    sends: dict = field(default_factory=dict)     # token -> job_id, outstanding only
+    send_outcomes: dict = field(default_factory=dict)  # token -> outcome, sends open at close
+    refused: list = field(default_factory=list)   # [job_id, stored_status], after close only
+    dispatched_total: int = 0
+    completed_total: int = 0
     drained: bool = False
 
 
 _cond = threading.Condition()
 _s = _State()
+_tokens = itertools.count(1)
 
 
 def _default_mark(job_id: str, error_code: str) -> Optional[str]:
@@ -104,16 +122,22 @@ def is_draining() -> bool:
     return phase() != OPEN
 
 
+def outstanding() -> dict:
+    with _cond:
+        return {"threads": len(_s.threads), "sends": len(_s.sends),
+                "admitted": _s.admitted, "dispatched_total": _s.dispatched_total,
+                "completed_total": _s.completed_total}
+
+
 def begin_drain() -> None:
     with _cond:
         if _s.phase != OPEN:
             return
         _s.phase = DRAINING
         _s.drain_started_at = time.monotonic()
-        running = sum(1 for i in _s.items if i.thread.is_alive())
-        admitted = _s.admitted
+        counts = (_s.admitted, len(_s.threads), len(_s.sends))
         _cond.notify_all()
-    print(f"lifecycle drain_begin admitted_requests={admitted} running={running}", flush=True)
+    print("lifecycle drain_begin admitted_requests=%d threads=%d sends=%d" % counts, flush=True)
 
 
 # ---- the admission boundary -------------------------------------------------
@@ -133,33 +157,18 @@ def release_request() -> None:
         _cond.notify_all()
 
 
-def _store_refusal(job_id: Optional[str]) -> Optional[str]:
-    if not job_id:
-        return None
-    try:
-        return mark_job(job_id, "drain_refused")
-    except Exception as exc:  # noqa: BLE001 — shutdown path must not raise
-        return f"store_failed:{type(exc).__name__}"
-
-
 def _refuse(job_id: Optional[str]) -> None:
-    """Record a refusal (caller has released the lock) and raise."""
-    stored = _store_refusal(job_id)
+    """Record a refusal (lock NOT held) and raise."""
+    stored: Optional[str] = None
+    if job_id:
+        try:
+            stored = mark_job(job_id, "drain_refused")
+        except Exception as exc:  # noqa: BLE001 — shutdown path must not raise
+            stored = f"store_failed:{type(exc).__name__}"
     with _cond:
         _s.refused.append([job_id, stored])
         _cond.notify_all()
     raise DispatchRefused(f"process closed for drain; job {job_id or '-'} refused")
-
-
-def check_dispatch(job_id: Optional[str] = None) -> None:
-    """The dispatch boundary for work that does not run in this process (RQ).
-
-    Raises DispatchRefused once closed, after recording the refusal.
-    """
-    with _cond:
-        closed = _s.phase == CLOSED
-    if closed:
-        _refuse(job_id)
 
 
 def start_background(target: Callable[..., Any], args: Iterable[Any] = (),
@@ -168,40 +177,81 @@ def start_background(target: Callable[..., Any], args: Iterable[Any] = (),
 
     The phase check, registration and start happen under the lock that
     ``drain()`` holds to close and to take its snapshot, so an item is either
-    in the snapshot or refused; there is no state in between.
+    in the snapshot or refused. The item leaves the registry when it finishes.
     """
     args = tuple(args)
+    holder: list = []
 
     def _run() -> None:
         try:
             target(*args)
         finally:
             with _cond:
+                if holder:
+                    _s.threads.discard(holder[0])
+                _s.completed_total += 1
                 _cond.notify_all()
 
     with _cond:
         if _s.phase != CLOSED:
             t = threading.Thread(target=_run, daemon=True,
                                  name=name or getattr(target, "__name__", "bg"))
-            _s.items.append(_Item(t, job_id))
+            item = _Item(t, job_id)
+            holder.append(item)
+            _s.threads.add(item)
+            _s.dispatched_total += 1
             t.start()
             return t
     _refuse(job_id)
     raise AssertionError("unreachable")  # pragma: no cover
 
 
-def active_count() -> int:
+def begin_send(job_id: Optional[str]) -> int:
+    """Open a broker send under the boundary; refuse once closed.
+
+    Returns a token for ``end_send``. While the send is outstanding, drain
+    waits for it (within the deadline) and accounts it.
+    """
     with _cond:
-        return sum(1 for i in _s.items if i.thread.is_alive())
+        if _s.phase != CLOSED:
+            token = next(_tokens)
+            _s.sends[token] = job_id
+            _s.dispatched_total += 1
+            return token
+    _refuse(job_id)
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+def end_send(token: int, outcome: str) -> None:
+    """Record a broker send's outcome: SENT, FAILED or UNCERTAIN."""
+    with _cond:
+        job_id = _s.sends.pop(token, None)
+        _s.completed_total += 1
+        late = token in _s.send_outcomes and _s.send_outcomes[token] is None
+        if token in _s.send_outcomes:
+            _s.send_outcomes[token] = outcome
+        _cond.notify_all()
+    if late:
+        print(f"lifecycle late_send job={job_id or '-'} outcome={outcome}", flush=True)
+
+
+def classify_send_error(exc: BaseException) -> str:
+    """FAILED when the broker certainly did not get the job; UNCERTAIN when the
+    send may have reached it (timeouts, connection loss mid-command)."""
+    names = {c.__name__ for c in type(exc).__mro__}
+    if names & {"TimeoutError", "ConnectionError", "BrokenPipeError",
+                "ConnectionResetError", "OSError"}:
+        return UNCERTAIN
+    if any("Timeout" in n or "Connection" in n for n in names):
+        return UNCERTAIN
+    return FAILED
 
 
 # ---- drain ------------------------------------------------------------------
 
 def drain(budget_seconds: float, *, clock: Callable[[], float] = time.monotonic) -> dict:
-    """Close admission, wait for admitted requests and tracked work, account.
+    """Close admission, wait for admitted requests and outstanding work, account.
 
-    Returns a receipt. ``persisted_ok`` is true only when every cut or refused
-    job with an id reads back from the store as interrupted or terminal.
     Runs once per process; later calls return ``{"skipped": True}``.
     """
     begin_drain()
@@ -217,36 +267,55 @@ def drain(budget_seconds: float, *, clock: Callable[[], float] = time.monotonic)
         requests_unfinished = _s.admitted
         # 2. Close and snapshot under the same lock: nothing dispatches after this.
         _s.phase = CLOSED
-        snapshot = list(_s.items)
-        # 3. Tracked work finishes, within the same deadline.
-        while any(i.thread.is_alive() for i in snapshot) and clock() < deadline:
+        threads = list(_s.threads)
+        send_jobs = dict(_s.sends)
+        for token in send_jobs:
+            _s.send_outcomes[token] = None
+        # 3. Outstanding threads and sends finish, within the same deadline.
+        while ((any(i.thread.is_alive() for i in threads) or any(
+                _s.send_outcomes[t] is None for t in send_jobs)) and clock() < deadline):
             _cond.wait(min(0.5, max(0.0, deadline - clock())))
-        finished = [i for i in snapshot if not i.thread.is_alive()]
-        cut = [i for i in snapshot if i.thread.is_alive()]
-    cut_status = {}
+        finished = [i for i in threads if not i.thread.is_alive()]
+        cut = [i for i in threads if i.thread.is_alive()]
+        outcomes = {t: _s.send_outcomes[t] for t in send_jobs}
+    cut_status: dict = {}
     for item in cut:
         if item.job_id:
             try:
                 cut_status[item.job_id] = mark_job(item.job_id, "drain_cut")
             except Exception as exc:  # noqa: BLE001
                 cut_status[item.job_id] = f"store_failed:{type(exc).__name__}"
+    cut_recorded = [j for j, v in cut_status.items() if v in _RECORDED]
+    cut_unrecorded = ([j for j, v in cut_status.items() if v not in _RECORDED]
+                      + ["-"] * sum(1 for i in cut if not i.job_id))
+    sends_uncertain = [send_jobs[t] or "-" for t, o in outcomes.items()
+                       if o in (UNCERTAIN, None)]
     with _cond:
         refused = [list(r) for r in _s.refused]
-    persisted_ok = (all(v in _TERMINAL_OR_RECORDED for v in cut_status.values())
-                    and all(r[1] in _TERMINAL_OR_RECORDED for r in refused if r[0]))
+        totals = (_s.dispatched_total, _s.completed_total)
+    refused_unrecorded = [r[0] or "-" for r in refused if r[0] and r[1] not in _RECORDED]
     receipt = {
         "waited_s": round(max(0.0, clock() - started), 3),
-        "dispatched": len(snapshot),
+        "threads_at_close": len(threads),
         "finished": len(finished),
-        "cut": len(cut),
-        "cut_without_job_id": sum(1 for i in cut if not i.job_id),
+        "cut_recorded": len(cut_recorded),
+        "cut_unrecorded": len(cut_unrecorded),
+        "sends_at_close": len(send_jobs),
+        "sent": sum(1 for o in outcomes.values() if o == SENT),
+        "send_failed": sum(1 for o in outcomes.values() if o == FAILED),
+        "send_uncertain": len(sends_uncertain),
         "refused": len(refused),
+        "refused_unrecorded": len(refused_unrecorded),
         "requests_unfinished": requests_unfinished,
-        "persisted_ok": persisted_ok,
-        "cut_status": cut_status,
+        "dispatched_total": totals[0],
+        "all_accounted": not (cut_unrecorded or sends_uncertain or refused_unrecorded
+                              or requests_unfinished),
     }
-    print("lifecycle drain_done " + " ".join(
-        f"{k}={v}" for k, v in receipt.items() if k != "cut_status"), flush=True)
+    print("lifecycle drain_done " + " ".join(f"{k}={v}" for k, v in receipt.items()),
+          flush=True)
+    receipt.update(cut_status=cut_status, cut_unrecorded_ids=cut_unrecorded,
+                   send_uncertain_ids=sends_uncertain,
+                   refused_unrecorded_ids=refused_unrecorded)
     return receipt
 
 

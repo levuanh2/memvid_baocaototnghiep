@@ -55,8 +55,8 @@ def test_drain_waits_for_a_job_that_finishes_within_budget(store):
     lifecycle.start_background(lambda: (time.sleep(0.3), done.set()), job_id="j1")
     receipt = lifecycle.drain(5.0)
     assert done.is_set()
-    assert (receipt["dispatched"], receipt["finished"], receipt["cut"]) == (1, 1, 0)
-    assert receipt["persisted_ok"] is True and store == []
+    assert (receipt["threads_at_close"], receipt["finished"], receipt["cut_recorded"]) == (1, 1, 0)
+    assert receipt["all_accounted"] is True and store == []
 
 
 def test_drain_cuts_a_job_past_budget_and_records_it(store):
@@ -65,9 +65,9 @@ def test_drain_cuts_a_job_past_budget_and_records_it(store):
     t0 = time.monotonic()
     receipt = lifecycle.drain(0.3)
     assert time.monotonic() - t0 < 2.0
-    assert (receipt["finished"], receipt["cut"]) == (0, 1)
+    assert (receipt["finished"], receipt["cut_recorded"], receipt["cut_unrecorded"]) == (0, 1, 0)
     assert store == [("j1", "drain_cut")]
-    assert receipt["cut_status"] == {"j1": "interrupted"} and receipt["persisted_ok"] is True
+    assert receipt["cut_status"] == {"j1": "interrupted"} and receipt["all_accounted"] is True
     stop.set()
 
 
@@ -79,7 +79,7 @@ def test_drain_budget_counts_from_begin_drain(store):
     t0 = time.monotonic()
     receipt = lifecycle.drain(0.5)
     assert time.monotonic() - t0 < 0.4
-    assert receipt["cut"] == 1
+    assert receipt["cut_recorded"] == 1
     stop.set()
 
 
@@ -101,8 +101,9 @@ def test_admitted_request_that_dispatches_during_drain_is_waited_for(store):
     lifecycle.release_request()
     drainer.join(5)
     assert done.is_set()
-    assert receipts[0]["dispatched"] == 1 and receipts[0]["finished"] == 1
+    assert receipts[0]["threads_at_close"] == 1 and receipts[0]["finished"] == 1
     assert receipts[0]["refused"] == 0 and receipts[0]["requests_unfinished"] == 0
+    assert receipts[0]["all_accounted"] is True
 
 
 def test_dispatch_after_close_is_refused_and_recorded(store):
@@ -111,15 +112,15 @@ def test_dispatch_after_close_is_refused_and_recorded(store):
     with pytest.raises(lifecycle.DispatchRefused):
         lifecycle.start_background(lambda: None, job_id="j2")
     with pytest.raises(lifecycle.DispatchRefused):
-        lifecycle.check_dispatch("j3")  # the RQ path's boundary
+        lifecycle.begin_send("j3")  # the RQ path's boundary
     assert store == [("j2", "drain_refused"), ("j3", "drain_refused")]
     assert lifecycle.refused_dispositions() == [("j2", "interrupted"), ("j3", "interrupted")]
 
 
 def test_control_dispatch_is_allowed_while_draining_and_open(store):
-    lifecycle.check_dispatch("a")
+    lifecycle.end_send(lifecycle.begin_send("a"), lifecycle.SENT)
     lifecycle.begin_drain()
-    lifecycle.check_dispatch("b")
+    lifecycle.end_send(lifecycle.begin_send("b"), lifecycle.SENT)
     assert store == []
 
 
@@ -148,7 +149,7 @@ def test_registration_and_start_cannot_interleave_with_close(store, monkeypatch)
     go.set()
     dispatcher.join(5)
     drainer.join(5)
-    assert receipts[0]["dispatched"] == 1 and receipts[0]["finished"] == 1
+    assert receipts[0]["threads_at_close"] == 1 and receipts[0]["finished"] == 1
     assert receipts[0]["refused"] == 0
 
 
@@ -182,8 +183,9 @@ def test_every_dispatch_ends_in_exactly_one_bucket_under_contention(store):
     for w in workers:
         w.join(5)
     assert attempts == len(started) + len(refused)
-    assert receipt["dispatched"] == len(started)
-    assert receipt["finished"] + receipt["cut"] == receipt["dispatched"]
+    assert receipt["dispatched_total"] == len(started)
+    assert (receipt["finished"] + receipt["cut_recorded"] + receipt["cut_unrecorded"]
+            == receipt["threads_at_close"])
     assert len(lifecycle.refused_dispositions()) == len(refused)
     assert {j for j, _ in store if _ == "drain_refused"} == set(refused)
 
@@ -196,7 +198,7 @@ def test_store_failure_is_not_reported_as_persisted():
     lifecycle.start_background(lambda: stop.wait(10), job_id="j1")
     receipt = lifecycle.drain(0.1)
     assert receipt["cut_status"] == {"j1": "store_failed:RuntimeError"}
-    assert receipt["persisted_ok"] is False
+    assert receipt["cut_unrecorded"] == 1 and receipt["all_accounted"] is False
     stop.set()
 
 
@@ -211,6 +213,164 @@ def test_drain_budget_follows_graceful_timeout(monkeypatch):
     assert lifecycle.drain_budget_seconds() == 27.0
     monkeypatch.setenv("GUNICORN_GRACEFUL_TIMEOUT", "2")
     assert lifecycle.drain_budget_seconds() == 0.0
+
+
+def test_tracking_is_bounded_by_outstanding_work_not_uptime(store):
+    """Synthetic churn: many short jobs over the worker's life leave nothing behind."""
+    for _ in range(3000):
+        lifecycle.start_background(lambda: None)
+    for _ in range(500):
+        if lifecycle.outstanding()["threads"] == 0:
+            break
+        time.sleep(0.01)
+    counts = lifecycle.outstanding()
+    assert counts["threads"] == 0 and len(lifecycle._s.threads) == 0
+    assert counts["dispatched_total"] == counts["completed_total"] == 3000
+    for _ in range(2000):
+        lifecycle.end_send(lifecycle.begin_send("s"), lifecycle.SENT)
+    assert len(lifecycle._s.sends) == 0 and len(lifecycle._s.send_outcomes) == 0
+    stop = threading.Event()
+    lifecycle.start_background(lambda: stop.wait(10), job_id="live")
+    receipt = lifecycle.drain(0.1)
+    assert receipt["threads_at_close"] == 1 and receipt["sends_at_close"] == 0
+    stop.set()
+
+
+def test_cut_without_job_id_is_not_accounted(store):
+    stop = threading.Event()
+    lifecycle.start_background(lambda: stop.wait(10))
+    receipt = lifecycle.drain(0.1)
+    assert receipt["cut_recorded"] == 0 and receipt["cut_unrecorded"] == 1
+    assert receipt["all_accounted"] is False
+    stop.set()
+
+
+def test_unfinished_request_is_not_accounted(store):
+    assert lifecycle.admit_request()  # a handler stuck past the deadline
+    receipt = lifecycle.drain(0.2)
+    assert receipt["requests_unfinished"] == 1 and receipt["all_accounted"] is False
+    lifecycle.release_request()
+
+
+# ---- broker sends across the cutoff (isolated fixtures) --------------------
+
+@pytest.fixture()
+def broker(monkeypatch):
+    """Fake RQ queue whose enqueue can be held, failed or timed out."""
+    from app.jobs import queue as q
+
+    class Broker:
+        def __init__(self):
+            self.entered = threading.Event()
+            self.release = threading.Event()
+            self.release.set()
+            self.error = None
+            self.accepted = []
+
+        def enqueue(self, func, *args, **kwargs):
+            self.entered.set()
+            self.release.wait(10)
+            if self.error is not None:
+                raise self.error
+            self.accepted.append(kwargs.get("job_id"))
+    b = Broker()
+    monkeypatch.setattr(q, "queue_enabled", lambda: True)
+    monkeypatch.setattr(q, "get_queue", lambda name: b)
+    return q, b
+
+
+def test_send_in_flight_at_drain_finishes_and_is_counted_sent(store, broker):
+    q, b = broker
+    b.release.clear()
+    lifecycle.begin_drain()
+    sender = threading.Thread(target=lambda: q.enqueue_job(lambda: None, (), job_id="s1"))
+    sender.start()
+    assert b.entered.wait(5)
+    receipts = []
+    drainer = threading.Thread(target=lambda: receipts.append(lifecycle.drain(5.0)))
+    drainer.start()
+    time.sleep(0.2)
+    assert receipts == []                       # drain waits for the open send
+    b.release.set()
+    sender.join(5)
+    drainer.join(5)
+    r = receipts[0]
+    assert (r["sends_at_close"], r["sent"], r["send_uncertain"]) == (1, 1, 0)
+    assert r["all_accounted"] is True and b.accepted == ["s1"]
+
+
+def test_send_still_in_flight_at_deadline_is_uncertain_and_not_retried(store, broker, capsys):
+    q, b = broker
+    b.release.clear()
+    lifecycle.begin_drain()
+    results = []
+
+    def send():
+        try:
+            results.append(q.enqueue_job(lambda: None, (), job_id="s2"))
+        except Exception as exc:  # noqa: BLE001
+            results.append(exc)
+    sender = threading.Thread(target=send)
+    sender.start()
+    assert b.entered.wait(5)
+    receipt = lifecycle.drain(0.3)
+    assert receipt["send_uncertain"] == 1 and receipt["send_uncertain_ids"] == ["s2"]
+    assert receipt["all_accounted"] is False
+    assert store == []                          # not marked: RQ may hold it
+    b.release.set()                             # the broker acknowledges late
+    sender.join(5)
+    assert results == [{"mode": "rq"}] and b.accepted == ["s2"]
+    assert "late_send job=s2 outcome=sent" in capsys.readouterr().out
+    assert lifecycle.outstanding()["threads"] == 0  # no fallback thread started
+
+
+def test_send_timeout_while_draining_is_uncertain_without_fallback(store, broker):
+    q, b = broker
+    b.release.clear()
+    b.error = TimeoutError("broker ack timed out")
+    lifecycle.begin_drain()
+    errors = []
+
+    def send():
+        try:
+            q.enqueue_job(lambda: None, (), job_id="s3")
+        except q.EnqueueFailed as exc:
+            errors.append(exc)
+    sender = threading.Thread(target=send)
+    sender.start()
+    assert b.entered.wait(5)
+    receipts = []
+    drainer = threading.Thread(target=lambda: receipts.append(lifecycle.drain(5.0)))
+    drainer.start()
+    time.sleep(0.1)
+    b.release.set()
+    sender.join(5)
+    drainer.join(5)
+    r = receipts[0]
+    assert len(errors) == 1                      # surfaced, not run locally as well
+    assert (r["sent"], r["send_failed"], r["send_uncertain"]) == (0, 0, 1)
+    assert r["threads_at_close"] == 0 and r["all_accounted"] is False
+
+
+def test_send_definite_failure_falls_back_to_a_tracked_thread(store, broker):
+    q, b = broker
+    b.error = ValueError("cannot serialise")
+    ran = threading.Event()
+    lifecycle.begin_drain()
+    assert q.enqueue_job(ran.set, (), job_id="s4")["mode"] == "thread_fallback"
+    receipt = lifecycle.drain(5.0)
+    assert ran.is_set()
+    assert receipt["all_accounted"] is True and receipt["send_uncertain"] == 0
+
+
+def test_classify_send_error():
+    class RedisTimeout(Exception):
+        pass
+    RedisTimeout.__name__ = "TimeoutError"
+    assert lifecycle.classify_send_error(TimeoutError()) == lifecycle.UNCERTAIN
+    assert lifecycle.classify_send_error(ConnectionResetError()) == lifecycle.UNCERTAIN
+    assert lifecycle.classify_send_error(RedisTimeout()) == lifecycle.UNCERTAIN
+    assert lifecycle.classify_send_error(ValueError()) == lifecycle.FAILED
 
 
 # ---- stored disposition (real job store) -----------------------------------
@@ -241,7 +401,7 @@ def test_cut_and_refused_jobs_are_not_picked_up_again(jobs_db):
     receipt = lifecycle.drain(0.1)
     with pytest.raises(lifecycle.DispatchRefused):
         lifecycle.start_background(lambda: None, job_id="ref")
-    assert receipt["cut_status"] == {"cut": "interrupted"} and receipt["persisted_ok"]
+    assert receipt["cut_status"] == {"cut": "interrupted"} and receipt["all_accounted"]
     active = {jid for jid, _t in jobs_db.list_active_jobs()}
     assert not active & {"cut", "ref"}
     assert jobs_db.get_job("ref")["status"] == "interrupted"
@@ -275,7 +435,7 @@ def test_enqueue_job_thread_path_is_tracked(store, monkeypatch):
     ran = threading.Event()
     assert q.enqueue_job(ran.set, (), queue="ingest", job_id="t1")["mode"] == "thread"
     receipt = lifecycle.drain(2.0)
-    assert ran.is_set() and receipt["dispatched"] == 1 and receipt["finished"] == 1
+    assert ran.is_set() and receipt["dispatched_total"] == 1 and receipt["all_accounted"]
 
 
 # ---- web app while draining -----------------------------------------------
@@ -431,7 +591,7 @@ def test_gunicorn_sigterm_waits_for_a_running_job(tmp_path):
     assert status == "done", log[-3000:]
     assert 3.0 <= elapsed < 30, (elapsed, log[-3000:])
     assert code == 0
-    assert "drain_done" in log and "cut=0" in log and "persisted_ok=True" in log
+    assert "drain_done" in log and "finished=1" in log and "all_accounted=True" in log
 
 
 @pytest.mark.timeout(240)
@@ -439,4 +599,4 @@ def test_gunicorn_sigterm_records_a_job_cut_by_the_budget(tmp_path):
     status, elapsed, code, log = _run_gunicorn_and_stop(tmp_path, job_secs=60, graceful=6)
     assert status == "interrupted", log[-3000:]
     assert elapsed < 6 + 5, (elapsed, log[-3000:])
-    assert "cut=1" in log and "persisted_ok=True" in log, log[-3000:]
+    assert "cut_recorded=1" in log and "all_accounted=True" in log, log[-3000:]
