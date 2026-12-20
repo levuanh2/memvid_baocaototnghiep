@@ -16,6 +16,8 @@ jobs:
         working-directory: FE
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -27,7 +29,8 @@ jobs:
         run: npx playwright install --with-deps webkit
       - name: Versions
         run: |
-          git rev-parse HEAD HEAD^ HEAD^^{tree}
+          git rev-parse HEAD
+          git log -1 --format='parent %P'
           npx playwright --version
           ls "$HOME/.cache/ms-playwright" || true
       - name: Run the three #336 WebKit cases
