@@ -75,13 +75,13 @@ def test_metered_document_memory_summary(client, monkeypatch, tmp_path, document
     monkeypatch.setattr(store, "META_PATH", str(tmp_path / "index.json"))
     for name in ("MEMORY_TREES_PATH", "MEMORY_INDEX_PATH", "MEMORY_INDEX_META_PATH"):
         monkeypatch.setattr(tree, name, tmp_path / getattr(tree, name).name)
-    monkeypatch.setattr(tree, "_DIM_BY_IDENTITY", {})
     calls = []
     def encode(texts, **kwargs):
         return np.tile(np.array([1, 0], dtype="float32"), (len(texts), 1))
 
     def memory_encode(texts, **kwargs):
-        calls.append("memory-embed")
+        # Pinned main probes the model directly, without an identity cache.
+        calls.append("memory-dimension-probe" if texts == ["dimension_check"] else "memory-embed")
         return encode(texts)
 
     monkeypatch.setattr(store, "_skip_faiss_in_ci", lambda: False)
@@ -160,7 +160,7 @@ def test_metered_document_memory_summary(client, monkeypatch, tmp_path, document
         assert not tree.MEMORY_TREES_PATH.exists()
     elif case.startswith("summary-"):
         assert store.search_index("fixture query", k=1) == ["Synthetic study material"]
-        assert calls == ["memory-embed", "upload:memory:lesson_txt:document-summary"]
+        assert calls == ["memory-dimension-probe", "upload:memory:lesson_txt:document-summary"]
         usage_event, = usage.list_events(owner)
         assert usage_event["attempt_id"] == calls[-1] and usage_event["status"] == "overage"
         assert usage.get_summary(owner)["used"] == 2
@@ -183,4 +183,5 @@ def test_metered_document_memory_summary(client, monkeypatch, tmp_path, document
         assert visible["capabilities"]["memory_query"] is True
         assert tree._load_memory_trees()[0]["status"] == "completed"
         assert tree.MEMORY_INDEX_PATH.exists()
+        assert "memory-dimension-probe" in calls and "memory-embed" in calls
         assert usage.get_reservation(reservation["id"])["status"] == "committed"
