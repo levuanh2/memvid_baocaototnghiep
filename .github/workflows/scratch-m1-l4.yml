@@ -1,5 +1,5 @@
 # TEMPORARY scratch workflow (Claude Duet, Anh's yes on 2026-12-20 19:41Z): L-M1-4 rehearsal
-# on ONE image built once from candidate #350 (tree = claude/m1-candidate 9ca7180e + this file
+# on ONE image built once from candidate #350 (tree = claude/m1-candidate 0af7c58f + this file
 # and scratch/m1l4/). Fake providers, synthetic users, throwaway databases, internal Docker
 # networks with no egress. Not for merge; not release evidence on its own; delete the branch.
 name: scratch-m1-l4
@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 env:
-  CANDIDATE_SHA: 9ca7180e0992110c0830ce3dec6c825018ffeb88
+  CANDIDATE_SHA: 0af7c58fee00f6aa1414db02ad245ec38ef696d3
   POSTGRES_REF: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
 jobs:
   l4:
