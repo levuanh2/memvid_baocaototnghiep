@@ -1,0 +1,42 @@
+# TEMPORARY scratch workflow (Claude Duet, Anh's request 2026-12-20): in-image
+# docker stop check for #351 (tree = claude/m1-drain f33c6f66 + this file and
+# scratch/). Runs only on this scratch branch. Not for merge; delete the branch.
+name: scratch-drain-sigterm
+on:
+  push:
+    branches: ["claude/scratch-drain-sigterm-1797753053"]
+permissions:
+  contents: read
+jobs:
+  drain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build backend image (same command as CI Docker Build Test)
+        run: docker build -t memvid-backend -f BE/Dockerfile ./BE
+      - name: Image CMD
+        run: docker inspect memvid-backend --format 'Cmd={{json .Config.Cmd}}'
+      - name: Stop checks
+        run: |
+          set -u
+          ENVS="-e SKIP_MODEL_LOAD=1 -e MEMVID_DISABLE_LC_DEFAULTS=1 -e PORT=8080 -e JOBS_DB_PATH=/probe-db/jobs.sqlite"
+          mkdir -p /tmp/probe-db && chmod 777 /tmp/probe-db
+          wait_health() { for i in $(seq 1 180); do docker exec $1 curl -fsS -o /dev/null http://localhost:8080/health 2>/dev/null && return 0; sleep 1; done; return 1; }
+          report() {
+            name=$1; s=$2; e=$3
+            echo "== $name: docker stop took $(echo "$e - $s" | bc) s; exit code $(docker inspect $name --format '{{.State.ExitCode}}')"
+            docker logs $name 2>&1 | grep -E 'Handling signal|lifecycle|Worker exiting|Shutting down' | tail -8 || true
+          }
+          # 1. Image CMD as shipped, no job.
+          docker run -d --name shipped $ENVS -v /tmp/probe-db:/probe-db memvid-backend >/dev/null
+          wait_health shipped; echo "PID1 comm: $(docker exec shipped cat /proc/1/comm)"
+          s=$(date +%s.%N); docker stop -t 45 shipped >/dev/null; e=$(date +%s.%N); report shipped $s $e; docker rm shipped >/dev/null
+          # 2. Same CMD string with the probe app; one 8 s job running at stop.
+          CMD=$(docker inspect memvid-backend --format '{{index .Config.Cmd 2}}' | sed 's/app.main:app/drain_probe_app:app/')
+          docker run -d --name withjob $ENVS -e PYTHONPATH=/probe -v /tmp/probe-db:/probe-db -v $PWD/scratch:/probe:ro memvid-backend sh -c "$CMD" >/dev/null
+          wait_health withjob; echo "PID1 comm: $(docker exec withjob cat /proc/1/comm)"
+          jid=$(docker exec withjob curl -fsS "http://localhost:8080/__drain_probe/start?secs=8"); sleep 1
+          s=$(date +%s.%N); docker stop -t 45 withjob >/dev/null; e=$(date +%s.%N); report withjob $s $e
+          echo "job $jid status: $(docker run --rm --entrypoint python -v /tmp/probe-db:/probe-db memvid-backend -c "import sqlite3;print(sqlite3.connect('/probe-db/jobs.sqlite').execute('select status from jobs where job_id=?',('$jid',)).fetchone())")"
+          docker rm withjob >/dev/null
