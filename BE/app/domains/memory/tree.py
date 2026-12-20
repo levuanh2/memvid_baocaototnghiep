@@ -9,6 +9,7 @@ from typing import List, Dict, Any, Optional, Tuple
 
 import faiss
 import numpy as np
+from app.domains.usage.accounting import require_ingest_reservation
 from app.clients.llm_factory import ask_ai, get_embedding_model
 from app.domains.vectorstore.store import MODEL_NAME
 from app.domains.vectorstore.embedding_utils import normalize_embeddings_array, safe_stack_vectors
@@ -454,12 +455,14 @@ def build_memory_tree_for_sources(source_stems: List[str], *, usage_context=None
             doc_text, level="document", usage_context=usage_context,
             usage_attempt_id=f"upload:memory:{stem}:document-summary",
         )
+        require_ingest_reservation(usage_context)
         doc_emb = _embed(doc_summary)
 
         doc_intent = _classify_intent_type(
             doc_summary, f"Tài liệu: {stem}", usage_context=usage_context,
             usage_attempt_id=f"upload:memory:{stem}:document-intent",
         )
+        require_ingest_reservation(usage_context)
         
         doc_node = MemoryNode(
             memory_id=doc_id,
@@ -514,10 +517,12 @@ def build_memory_tree_for_sources(source_stems: List[str], *, usage_context=None
         # Hàm worker để tóm tắt
         def _summarize_section(item):
             idx, spec, sec_chunks, sec_text, sec_title = item
+            require_ingest_reservation(usage_context)
             sec_summary = _llm_summarize_for_memory(
                 sec_text, level="section", usage_context=usage_context,
                 usage_attempt_id=f"upload:memory:{stem}:section-{idx}:summary",
             )
+            require_ingest_reservation(usage_context)
             return (idx, spec, sec_chunks, sec_summary, sec_title)
 
         max_workers = so_worker_tom_tat()
@@ -544,6 +549,7 @@ def build_memory_tree_for_sources(source_stems: List[str], *, usage_context=None
                 sec_summary, sec_title, usage_context=usage_context,
                 usage_attempt_id=f"upload:memory:{stem}:section-{idx}:intent",
             )
+            require_ingest_reservation(usage_context)
             
             sec_node = MemoryNode(
                 memory_id=sec_id,
