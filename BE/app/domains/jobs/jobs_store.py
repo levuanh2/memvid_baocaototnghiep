@@ -195,6 +195,24 @@ def mark_interrupted_if_active(job_id: str, error_code: str = "drain_cut") -> Op
     return row[0] if row else None
 
 
+def mark_reconciled(job_id: str) -> bool:
+    """Startup reconcile of ONE orphaned job: active -> interrupted, unless the row
+    is tagged `send_uncertain` (send recovery owns it, L-M1-6). True if written."""
+    init_db()
+    with _lock:
+        conn = get_conn()
+        try:
+            cur = conn.execute(
+                "UPDATE jobs SET status='interrupted', current_node='Reconciled', updated_at=? "
+                "WHERE job_id=? AND status IN ('pending','running','processing') "
+                "AND (error_code IS NULL OR error_code != 'send_uncertain')",
+                (_now(), job_id))
+            conn.commit()
+            return cur.rowcount == 1
+        finally:
+            conn.close()
+
+
 def mark_send_uncertain(job_id: str) -> Optional[str]:
     """Hand an uncertain broker send to recovery: tag the still-active job row
     with error_code='send_uncertain' (status unchanged) and read it back.
@@ -537,6 +555,7 @@ def mark_interrupted_jobs() -> None:
     Khi process bị kill, mark các job đang running/pending sang interrupted.
     (Single-process behaviour. Trong queue mode dùng reconcile_interrupted() ở
     app/jobs/queue.py để KHÔNG mark nhầm job worker còn sống.)
+    Job gắn `send_uncertain` không bị ghi ở đây: send recovery giữ nó (L-M1-6).
     """
     init_db()
     with _lock:
@@ -547,6 +566,7 @@ def mark_interrupted_jobs() -> None:
                 UPDATE jobs
                 SET status='interrupted', updated_at=?
                 WHERE status IN ('pending','running','processing')
+                AND (error_code IS NULL OR error_code != 'send_uncertain')
                 """,
                 (_now(),),
             )

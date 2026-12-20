@@ -341,29 +341,47 @@ def reconcile_interrupted() -> dict:
     from app.domains.jobs import jobs_store
     if not queue_enabled():
         lost = _claim_lost_sends_at_startup(jobs_store, live=None)
-        jobs_store.mark_interrupted_jobs()
-        tai_lieu = _don_tai_lieu_ket()
+        jobs_store.mark_interrupted_jobs()      # skips rows still tagged send_uncertain
+        keep = _still_uncertain(jobs_store)
+        tai_lieu = _don_tai_lieu_ket(bo_qua=keep) if keep is not None else []
         _qlog("reconcile_mark_all", mode="disabled", tai_lieu=len(tai_lieu),
-              send_lost=len(lost))
-        return {"mode": "mark_all", "documents": tai_lieu, "send_lost": lost}
+              send_lost=len(lost), documents_skipped=keep is None)
+        return {"mode": "mark_all", "documents": tai_lieu, "send_lost": lost,
+                "documents_skipped": keep is None}
     live = _live_job_ids()
     if live is None:
         return {"mode": "skipped"}  # RQ down -> don't corrupt live state
     lost = _claim_lost_sends_at_startup(jobs_store, live=live)
     active = jobs_store.list_active_jobs()
     stale = [jid for (jid, _t) in active if jid not in live]
+    interrupted = []
     for jid in stale:
         try:
-            jobs_store.update_job(jid, status="interrupted", current_node="Reconciled")
+            if jobs_store.mark_reconciled(jid):   # never a row tagged send_uncertain
+                interrupted.append(jid)
         except Exception:
             pass
     # `job_id == source_id` cho ingest, nên tập job còn sống dùng thẳng được làm tập
     # tài liệu KHÔNG được đụng tới: một worker đang chạy dở không bị web hạ xuống lỗi.
-    tai_lieu = _don_tai_lieu_ket(bo_qua=live)
+    # Tài liệu của job còn gắn send_uncertain cũng để cho send recovery; không đọc
+    # được tập đó thì không hạ tài liệu nào (fail closed).
+    keep = _still_uncertain(jobs_store)
+    tai_lieu = _don_tai_lieu_ket(bo_qua=set(live) | keep) if keep is not None else []
     _qlog("reconcile_registry_aware", live=len(live), active=len(active),
-          interrupted=len(stale), tai_lieu=len(tai_lieu), send_lost=len(lost))
-    return {"mode": "registry", "interrupted": stale, "live_count": len(live),
-            "documents": tai_lieu, "send_lost": lost}
+          interrupted=len(interrupted), tai_lieu=len(tai_lieu), send_lost=len(lost),
+          documents_skipped=keep is None)
+    return {"mode": "registry", "interrupted": interrupted, "live_count": len(live),
+            "documents": tai_lieu, "send_lost": lost, "documents_skipped": keep is None}
+
+
+def _still_uncertain(jobs_store) -> "set[str] | None":
+    """Job ids still tagged send_uncertain after the startup claims, or None if
+    they cannot be read (then startup leaves documents alone)."""
+    try:
+        return {r[0] for r in jobs_store.list_send_uncertain_jobs()}
+    except Exception as exc:  # noqa: BLE001
+        _qlog("reconcile_send_uncertain_unreadable", err=str(exc)[:80])
+        return None
 
 
 def _claim_lost_sends_at_startup(jobs_store, live: "set[str] | None") -> list:
@@ -375,7 +393,9 @@ def _claim_lost_sends_at_startup(jobs_store, live: "set[str] | None") -> list:
     ``send_lost_finalizing`` marker, so the maintenance sweep finishes it
     (document and usage reservation) the same way as a sweep that found the
     send lost during service. A row the broker still holds is left untouched.
-    Nothing is re-sent. Never raises: startup must not be blocked.
+    Nothing is re-sent. Never raises: startup must not be blocked. This pass is
+    best-effort; the generic writes below exclude rows still tagged
+    send_uncertain themselves, so a failed claim leaves the row to the sweep.
     """
     try:
         rows = jobs_store.list_send_uncertain_jobs()

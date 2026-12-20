@@ -781,6 +781,74 @@ def test_restart_before_first_sweep_keeps_send_recovery(http_upload, monkeypatch
     assert again["lost_final"] == [] and releases == ["r-cold"]
 
 
+@pytest.mark.parametrize("queue_on", [True, False])
+@pytest.mark.parametrize("failure", ["listing", "claim"])
+def test_restart_with_a_failed_specialized_claim_fails_closed(
+        http_upload, monkeypatch, queue_on, failure):
+    """SEND-RECOVERY-PD-001 delta: the startup pre-pass is best-effort. If listing
+    the tagged rows or one claim fails, the generic writes must still leave the
+    tagged row (and its document) to send recovery, and the next maintenance
+    sweep finishes it once, without a re-send."""
+    h = http_upload
+    releases, state = _reservation(monkeypatch, "r-fail")
+    sid = _lost_upload(h)
+    h.jobs.update_job(sid, usage_reservation_id="r-fail")
+    real_list, real_claim = h.jobs.list_send_uncertain_jobs, h.jobs.claim_send_lost
+    startup = {"on": True}
+
+    def flaky_list():
+        if startup["on"] and failure == "listing":
+            raise OSError("db busy")
+        return real_list()
+
+    def flaky_claim(job_id):
+        if startup["on"] and failure == "claim":
+            raise OSError("db busy")
+        return real_claim(job_id)
+    monkeypatch.setattr(h.jobs, "list_send_uncertain_jobs", flaky_list)
+    monkeypatch.setattr(h.jobs, "claim_send_lost", flaky_claim)
+    from app.domains.documents import repository as _docs
+
+    def docs_reconcile(bo_qua=None):
+        skip = set(bo_qua or ())
+        hit = [d for d, v in h.docs.state.items() if v == "processing" and d not in skip]
+        for d in hit:
+            h.docs.state[d] = "error"
+        return hit
+    monkeypatch.setattr(_docs, "reconcile_interrupted_documents", docs_reconcile)
+    monkeypatch.setattr(h.q, "queue_enabled", lambda: queue_on)
+    monkeypatch.setattr(h.q, "_live_job_ids", lambda: set())
+    lifecycle._reset_for_tests()
+    rec = h.q.reconcile_interrupted()
+    assert rec["send_lost"] == []
+    job = h.jobs.get_job(sid)
+    assert (job["status"], job["error_code"]) == ("pending", "send_uncertain")
+    assert h.docs.state[sid] == "processing" and releases == []
+    assert rec.get("interrupted", []) == []
+    startup["on"] = False                               # the store recovers
+    out = _recover(h)
+    assert out["claimed"] == [sid] and out["lost_final"] == [sid]
+    job = h.jobs.get_job(sid)
+    assert (job["status"], job["error_code"]) == ("interrupted", "send_lost")
+    assert h.docs.state[sid] == "error" and releases == ["r-fail"]
+    assert h.b.accepted == [] and lifecycle.outstanding()["threads"] == 0
+    assert _recover(h)["lost_final"] == [] and releases == ["r-fail"]
+
+
+def test_generic_startup_writes_skip_tagged_rows(jobs_db):
+    js = jobs_db
+    js.create_job("tagged", "ingest", status="pending")
+    assert js.mark_send_uncertain("tagged") == "send_uncertain"
+    js.create_job("plain", "ingest", status="pending")
+    js.mark_interrupted_jobs()
+    assert js.get_job("plain")["status"] == "interrupted"
+    assert js.get_job("tagged")["status"] == "pending"
+    js.create_job("plain2", "ingest", status="running")
+    assert js.mark_reconciled("plain2") is True
+    assert js.mark_reconciled("tagged") is False
+    assert js.get_job("tagged")["error_code"] == "send_uncertain"
+
+
 def test_restart_with_the_broker_holding_the_job_leaves_it_to_the_worker(
         http_upload, monkeypatch):
     h = http_upload
