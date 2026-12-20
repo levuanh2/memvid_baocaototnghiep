@@ -1,5 +1,5 @@
 # TEMPORARY scratch workflow (Claude Duet, Anh's yes on 2026-12-20 19:41Z): L-M1-4 rehearsal
-# on ONE image built once from candidate #350 (tree = claude/m1-candidate 873b6ab6 + this file
+# on ONE image built once from candidate #350 (tree = claude/m1-candidate 9ca7180e + this file
 # and scratch/m1l4/). Fake providers, synthetic users, throwaway databases, internal Docker
 # networks with no egress. Not for merge; not release evidence on its own; delete the branch.
 name: scratch-m1-l4
@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 env:
-  CANDIDATE_SHA: 873b6ab6f6653e2c0db4910e3714aeb2d642b310
+  CANDIDATE_SHA: 9ca7180e0992110c0830ce3dec6c825018ffeb88
   POSTGRES_REF: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
 jobs:
   l4:
@@ -18,12 +18,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
       - name: Bind to the candidate tree
         run: |
           set -euo pipefail
-          [ "$(git rev-parse HEAD^)" = "$CANDIDATE_SHA" ] || { echo "::error::parent is not the candidate"; exit 1; }
+          [ "$(git rev-parse HEAD^2)" = "$CANDIDATE_SHA" ] || { echo "::error::parent is not the candidate"; exit 1; }
           git diff --name-only "$CANDIDATE_SHA" HEAD | tee /tmp/added.txt
           ! grep -v -E '^(\.github/workflows/scratch-m1-l4\.yml|scratch/m1l4/)' /tmp/added.txt || { echo "::error::tree differs from the candidate outside scratch files"; exit 1; }
           echo "candidate tree: $(git rev-parse "$CANDIDATE_SHA^{tree}")"

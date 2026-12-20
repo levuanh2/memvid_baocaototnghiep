@@ -74,13 +74,26 @@ if mode == "admission":
             out["eligible_at"] = time.time(); break
         time.sleep(0.5)
 elif mode == "during_drain":
-    rc, rt, _ = get("/ready")
-    r = js(rt) or {}
-    out["ready"] = {"status": rc, "reasons": [x for x in str(r.get("reason") or "").split(",") if x]}
-    pc, pt, ph = get("/auth/register", method="POST", body={"email": "late@example.invalid", "password": "x" * 12})
-    out["post"] = {"status": pc, "retry_after": ph.get("Retry-After") or ph.get("retry-after")}
-    gc, _, _ = get("/health")
-    out["read"] = {"status": gc}
+    # Started just before SIGTERM; samples until the process is gone or a draining
+    # answer for all three probes was seen.
+    end = time.time() + cfg.get("window", 8)
+    seen = {}
+    while time.time() < end and len(seen) < 3:
+        rc, rt, _ = get("/ready")
+        if rc is None:
+            if out.get("started"): break
+            time.sleep(0.02); continue
+        out["started"] = True
+        reasons = [x for x in str((js(rt) or {}).get("reason") or "").split(",") if x]
+        if "draining" in reasons and "ready" not in seen:
+            seen["ready"] = {"status": rc, "reasons": reasons, "t": time.time()}
+        if "ready" in seen and "post" not in seen:
+            pc, pt, ph = get("/auth/register", method="POST", body={"email": "late@example.invalid", "password": "x" * 12})
+            seen["post"] = {"status": pc, "retry_after": ph.get("Retry-After") or ph.get("retry-after")}
+            gc, _, _ = get("/health")
+            seen["read"] = {"status": gc}
+        time.sleep(0.02)
+    out.update({k: seen.get(k, {"status": None}) for k in ("ready", "post", "read")})
 print(json.dumps(out))
 '''
 
@@ -214,10 +227,18 @@ def main() -> None:
         rep["upload"] = {k: up.get(k) for k in ("register", "upload")}
         chk["upload_accepted_confirmed"] = (up.get("upload") or {}).get("status") in (200, 201) and \
             (up.get("upload") or {}).get("dispatch_state") == "confirmed" and bool(up.get("sid"))
+        import subprocess as _sp
+        probe = _sp.Popen(["docker", "run", "--rm", "-i", "--network", net, "--entrypoint", "python",
+                           a.candidate_ref, "-I", "-c", PROBE], stdin=_sp.PIPE, stdout=_sp.PIPE,
+                          stderr=_sp.PIPE, text=True)
+        probe.stdin.write(json.dumps({"host": "backend", "mode": "during_drain", "window": 10}))
+        probe.stdin.close()
+        time.sleep(1.5)                     # the probe container is up and sampling
         t0 = time.time()
         docker("kill", "--signal", "TERM", web1)
-        time.sleep(0.3)
-        dd = pyin(a.candidate_ref, net, PROBE, {"host": "backend", "mode": "during_drain"})
+        pout, perr = probe.communicate(timeout=60)
+        dd = json.loads(pout.strip().splitlines()[-1]) if pout.strip() else {"ready": {"status": None},
+             "post": {"status": None}, "read": {"status": None}, "probe_error": perr[-300:]}
         rep["during_drain"] = dd
         exit_code = None
         for _ in range(450):
@@ -231,6 +252,7 @@ def main() -> None:
         receipt = [l for l in lines if l.startswith("lifecycle drain_done")]
         rep["drain"]["receipt"] = receipt[-1] if receipt else None
         rep["drain"]["begin"] = [l for l in lines if l.startswith("lifecycle drain_begin")][-1:] or None
+        rep["drain"]["web1_tail"] = [l[:240] for l in lines if any(k in l for k in ("Traceback", "Error", "lifecycle", "Worker exiting", "Handling signal"))][-15:]
         if dd["ready"]["status"] is not None:      # process still up when probed
             chk["ready_503_draining_during_drain"] = dd["ready"]["status"] == 503 and "draining" in dd["ready"]["reasons"]
             chk["post_503_retry_after_during_drain"] = dd["post"]["status"] == 503 and bool(dd["post"]["retry_after"])
@@ -251,8 +273,11 @@ def main() -> None:
         ar = pyin(a.candidate_ref, net, CLIENT, {"host": "backend", "step": "after_restart", "sid": up["sid"],
                                                  "tok_a": up["tok_a"], "tok_b": up["tok_b"], "timeout": 120})
         rep["after_restart"] = ar
-        chk["document_terminal_after_restart"] = (ar["source"] or {}).get("status") in ("ready", "index_ready", "error")
-        chk["job_terminal_after_restart"] = (ar["job"] or {}).get("status") in ("done", "error", "cancelled", "interrupted")
+        # The upload was accepted before SIGTERM and the drain had budget left, so it must
+        # have finished: document ready, job done. A cut job would show in the receipt.
+        chk["accepted_document_ready_after_restart"] = (ar["source"] or {}).get("status") in ("ready", "index_ready")
+        chk["accepted_job_done_after_restart"] = (ar["job"] or {}).get("status") == "done"
+        chk["receipt_finished_left_active_zero"] = bool(receipt) and "finished_left_active=0" in receipt[-1]
         chk["owner_reads_200_other_refused"] = ar["owner_doc"] == 200 and ar["other_doc"] in (403, 404) and ar["anon_doc"] == 401
         # 4. Guided worker stop
         wk_env = role_env("mindmap-worker", "thread", a.app_commit)
