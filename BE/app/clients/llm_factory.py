@@ -1029,7 +1029,7 @@ class FptEmbeddings(_LCEmbeddings):
                 f"FPT embeddings thiếu/lệch `index`: {sorted(theo_idx)[:10]}")
         if usage_context is not None and usage_attempt_id and isinstance(body.get("usage"), dict):
             from app.domains.usage import commit_reservation, normalize_provider_usage
-            commit_reservation(
+            event = commit_reservation(
                 usage_context.reservation_id,
                 attempt_id=usage_attempt_id,
                 close_reservation=False,
@@ -1037,6 +1037,9 @@ class FptEmbeddings(_LCEmbeddings):
                 usage_source="provider", status="committed",
                 **normalize_provider_usage(body["usage"], kind="embedding"),
             )
+            if event["status"] == "overage":
+                from app.domains.usage.accounting import INGEST_QUOTA_ERROR
+                raise ValueError(INGEST_QUOTA_ERROR)
         return [theo_idx[i] for i in range(len(texts))]
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
