@@ -1010,6 +1010,14 @@ def _readiness() -> tuple[bool, dict]:
     from app.domains.jobs.guided_store import _production_role
     if _production_role() and os.environ.get("SKIP_MODEL_LOAD") == "1":
         reasons.append("skip_model_load_in_production")
+    # M1 release posture (RG-01, RG-02): a process that serves real traffic must
+    # enforce auth and must not run the HITL/checkpoint paths excluded from M1.
+    if os.getenv("PROCESS_ROLE", "").strip().lower() in {"web", "mindmap-worker"}:
+        if not _auth_protect_enabled():
+            reasons.append("auth_enforcement_off_in_production")
+        from shared.config import get_settings as _gs
+        if _gs().hitl_enabled:
+            reasons.append("hitl_enabled_in_production")
     ready = not reasons
     detail = {
         "status": "ready" if ready else "not_ready",
