@@ -221,6 +221,32 @@ def mark_send_uncertain(job_id: str) -> Optional[str]:
     return row[0] if row else None
 
 
+def list_send_uncertain_jobs() -> list[tuple[str, str, str]]:
+    """Active jobs handed to send recovery: [(job_id, job_type, updated_at)]."""
+    init_db()
+    with _lock:
+        conn = get_conn()
+        try:
+            return [tuple(r) for r in conn.execute(
+                "SELECT job_id, job_type, updated_at FROM jobs WHERE error_code='send_uncertain' "
+                "AND status IN ('pending','running','processing')").fetchall()]
+        finally:
+            conn.close()
+
+
+def clear_send_uncertain(job_id: str) -> None:
+    """Recovery found the job at the broker: drop the hand-off tag."""
+    init_db()
+    with _lock:
+        conn = get_conn()
+        try:
+            conn.execute("UPDATE jobs SET error_code=NULL, updated_at=? "
+                         "WHERE job_id=? AND error_code='send_uncertain'", (_now(), job_id))
+            conn.commit()
+        finally:
+            conn.close()
+
+
 def get_job(job_id: str) -> Optional[dict]:
     init_db()
     with _lock:

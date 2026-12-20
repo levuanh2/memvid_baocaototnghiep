@@ -131,7 +131,7 @@ def enqueue_job(func, args=(), queue: str = "ingest", job_id: str | None = None,
             return {"mode": "rq_pending", "handed_off": True}
         return {"mode": "rq_unknown", "handed_off": False}
     finally:
-        _lifecycle.end_send(token, outcome)
+        _lifecycle.end_send(token, outcome, kind=queue)
 
 
 def _preflight(q) -> None:
@@ -139,6 +139,75 @@ def _preflight(q) -> None:
     conn = getattr(q, "connection", None)
     if conn is not None:
         conn.ping()
+
+
+def _job_exists(job_id: str) -> bool:
+    """Does the broker still hold this job (queued, running, deferred, or kept
+    after it finished or failed)? Raises when the broker cannot be reached."""
+    from rq.job import Job
+    return bool(Job.exists(job_id, connection=_conn()))
+
+
+SEND_RECOVERY_GRACE_SEC = int(os.environ.get("SEND_RECOVERY_GRACE_SEC", "60"))
+
+
+def recover_uncertain_sends(on_lost=None, grace_s: float | None = None,
+                            now_monotonic=None, now_utc=None) -> dict:
+    """Settle broker sends whose outcome was unknown, without a restart.
+
+    Candidates: sends this process recorded (handed off or not), and active job
+    rows tagged ``send_uncertain`` by any process. Once a candidate is older than
+    the grace period, the broker is asked whether it holds the job:
+    - yes -> RQ owns it; the tag is cleared and nothing else changes;
+    - no  -> the send was lost; the job is marked interrupted
+             (``error_code=send_lost``, only if still active) and ``on_lost``
+             gives its document a terminal state. It is never re-sent here.
+    If the broker cannot be reached, nothing is changed and the next sweep
+    tries again.
+    """
+    import time as _time
+    grace = SEND_RECOVERY_GRACE_SEC if grace_s is None else grace_s
+    mono = _time.monotonic() if now_monotonic is None else now_monotonic
+    now = datetime.now(timezone.utc) if now_utc is None else now_utc
+    from app.domains.jobs import jobs_store
+    cands: dict = {}
+    for job_id, since, kind, _handed in _lifecycle.pending_sends():
+        if mono - since >= grace:
+            cands[job_id] = kind
+    try:
+        rows = jobs_store.list_send_uncertain_jobs()
+    except Exception:  # noqa: BLE001
+        rows = []
+    for job_id, job_type, updated_at in rows:
+        try:
+            age = (now - datetime.fromisoformat(updated_at)).total_seconds()
+        except Exception:  # noqa: BLE001
+            age = grace
+        if age >= grace:
+            cands.setdefault(job_id, job_type)
+    out = {"checked": 0, "broker_has_it": [], "lost": [], "skipped": False}
+    for job_id, kind in cands.items():
+        try:
+            held = _job_exists(job_id)
+        except Exception:  # noqa: BLE001 — broker unreachable: decide nothing
+            out["skipped"] = True
+            break
+        out["checked"] += 1
+        if held:
+            jobs_store.clear_send_uncertain(job_id)
+            out["broker_has_it"].append(job_id)
+        else:
+            jobs_store.mark_interrupted_if_active(job_id, "send_lost")
+            if on_lost is not None:
+                try:
+                    on_lost(job_id, kind)
+                except Exception:  # noqa: BLE001
+                    pass
+            out["lost"].append(job_id)
+        _lifecycle.resolve_send(job_id)
+    if out["lost"] or out["broker_has_it"]:
+        _qlog("send_recovery", lost=len(out["lost"]), broker_has_it=len(out["broker_has_it"]))
+    return out
 
 
 def _resolve_uncertain_send(q, job_id: str | None) -> str:

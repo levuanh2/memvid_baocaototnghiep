@@ -270,6 +270,30 @@ def _reconcile_jobs_safe():
             pass
 
 
+def _on_send_lost(job_id: str, kind: Optional[str]) -> None:
+    """A broker send that recovery proved lost: give its document one terminal state."""
+    if kind == "ingest" or (kind is None and _jobs_get_job is not None
+                            and ((_jobs_get_job(job_id) or {}).get("job_type") == "ingest")):
+        try:
+            _update_source_status(job_id, "error", progress=0.0,
+                                  error="Hàng đợi không nhận được việc xử lý; hãy tải lại tệp.")
+        except Exception:
+            pass
+
+
+def _recover_uncertain_sends_safe() -> None:
+    """L-M1-6: settle broker sends whose outcome was unknown, during normal service.
+
+    Runs with the jobs maintenance sweep (rate-limited). Never raises."""
+    try:
+        from app.jobs.queue import recover_uncertain_sends
+        out = recover_uncertain_sends(on_lost=_on_send_lost)
+        if out.get("lost") or out.get("broker_has_it"):
+            print(f"send_recovery {out}", flush=True)
+    except Exception as exc:  # noqa: BLE001
+        print(f"send_recovery_failed err={type(exc).__name__}", flush=True)
+
+
 _jobs_maintenance_last = 0.0
 _jobs_maintenance_lock = threading.Lock()
 
@@ -309,6 +333,7 @@ def _run_jobs_maintenance(force: bool = False) -> None:
         # forever — see .playbook/known-issues.md's Section 7 audit entry.
         from app.domains.jobs import export_jobs as _export_jobs
         exported_files_pruned = _export_jobs.cleanup_terminal_export_files()
+        _recover_uncertain_sends_safe()
         if swept or pruned or logs or exported_files_pruned:
             print(f"jobs_maintenance swept={swept} pruned={pruned} logs={logs} export_files_pruned={exported_files_pruned}", flush=True)
     except Exception:
@@ -2779,6 +2804,7 @@ def _trigger_background_ingest(
         _don_file_tam(source_id, file_path)
         raise IngestQueueRequired(str(exc)) from None
     print(f"🚀 [Background] ingest source={source_id} mode={res.get('mode')}")
+    return res
 
 
 # -------------------------
@@ -3029,7 +3055,7 @@ def _ingest_uploaded_file_reserved(
         for release in reversed(releases):
             release()
 
-    _trigger_background_ingest(
+    dispatch = _trigger_background_ingest(
         source_id,
         save_path,
         filename,
@@ -3042,7 +3068,31 @@ def _ingest_uploaded_file_reserved(
         'status': 'processing',
         'progress': 0.0,
         'can_query': False,
+        'dispatch_state': _dispatch_state(dispatch),
     }
+
+
+def _dispatch_state(res) -> str:
+    """L-M1-6: how sure we are that the ingest work was dispatched.
+
+    confirmed         the job is in RQ or runs in this process
+    pending_recovery  the broker reply was lost; the job row is tagged for the
+                      recovery sweep, which settles it (RQ has it, or it is
+                      marked failed) without a restart
+    unknown           the reply was lost and the tag could not be written; the
+                      recovery sweep still settles it from this process's record
+    """
+    mode = (res or {}).get("mode")
+    if mode == "rq_pending":
+        return "pending_recovery"
+    if mode == "rq_unknown":
+        return "unknown"
+    return "confirmed"
+
+
+def _upload_status_code(info: dict, confirmed: int) -> int:
+    """An upload whose dispatch is not confirmed answers 202, not a plain success."""
+    return confirmed if info.get("dispatch_state", "confirmed") == "confirmed" else 202
 
 
 def _xoa_object_upload_hong(key: str) -> None:
@@ -3103,7 +3153,8 @@ def upload_file():
     if not file or not (file.filename or "").strip():
         return jsonify({'error': 'Missing file'}), 400
     try:
-        return jsonify(_ingest_uploaded_file(file))
+        info = _ingest_uploaded_file(file)
+        return jsonify(info), _upload_status_code(info, 200)
     except Exception as exc:
         from app.domains.usage import QuotaExceeded
         if isinstance(exc, QuotaExceeded):
@@ -3393,7 +3444,9 @@ def api_documents_upload():
         raise
     from app.domains.documents import repository as _docs
     row = _docs.get(info['source_id']) or {}
-    return jsonify(_doc_public(info['source_id'], row)), 201
+    body = _doc_public(info['source_id'], row)
+    body['dispatch_state'] = info.get('dispatch_state', 'confirmed')
+    return jsonify(body), _upload_status_code(info, 201)
 
 
 @app.get('/api/documents')

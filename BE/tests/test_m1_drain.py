@@ -11,6 +11,7 @@ and background jobs (daemon threads) were cut and marked interrupted.
 """
 from __future__ import annotations
 
+import io
 import os
 import signal
 import socket
@@ -554,6 +555,140 @@ def test_control_upload_definite_refusal_still_503_and_cleans_up(upload_caller, 
     assert jobs_store.get_job("src-2")["status"] == "error"
     assert docs and docs[0] == ("src-2", "error") and cleaned == [staged]
     assert b.accepted == [] and lifecycle.outstanding()["threads"] == 0
+
+
+# ---- HTTP boundary + recovery during normal service (PD-005) ---------------
+
+@pytest.fixture()
+def http_upload(tmp_path, monkeypatch, broker):
+    """POST /api/documents/upload through the real route and ingest trigger with
+    offline doubles: fake broker, real job store (tmp), recorded documents."""
+    import importlib
+    be = importlib.import_module("app.main")
+    from app.domains.documents import repository as _docs
+    from app.domains.documents import storage as st
+    monkeypatch.setenv("JOBS_DB_PATH", str(tmp_path / "jobs.sqlite"))
+    from app.domains.jobs import jobs_store
+    jobs_store.init_db()
+    docs, cleaned = [], []
+    monkeypatch.setattr(be, "_trigger_background_ingest", _ORIGINAL_TRIGGER)
+    monkeypatch.setattr(be, "INGEST_GRAPH", object())
+    monkeypatch.setattr(be, "_jobs_create_job", jobs_store.create_job)
+    monkeypatch.setattr(be, "_jobs_update_job", jobs_store.update_job)
+    monkeypatch.setattr(be, "_jobs_get_job", jobs_store.get_job)
+    monkeypatch.setattr(be, "_reserve_usage_context", lambda *a, **k: None)
+    monkeypatch.setattr(_docs, "create", lambda **kw: {"filename": kw.get("filename")})
+    monkeypatch.setattr(_docs, "get", lambda *_a, **_k: {})
+    monkeypatch.setattr(be, "_doc_public", lambda doc_id, row: {"id": doc_id})
+    monkeypatch.setattr(be, "_update_source_status",
+                        lambda sid, status, **kw: docs.append((sid, status)))
+    monkeypatch.setattr(be, "_don_file_tam", lambda sid, path: cleaned.append(path))
+    monkeypatch.setattr(be, "INPUT_DIR", str(tmp_path))
+    monkeypatch.setattr(be, "_current_user_id", lambda: "u-1")
+    monkeypatch.setattr(be, "_require_app_user", lambda: ("u-1", None))
+    monkeypatch.setattr(st, "is_configured", lambda: False)
+    q, b = broker
+    held = set()
+    monkeypatch.setattr(q, "_job_exists", lambda job_id: job_id in held or job_id in b.accepted)
+
+    def post():
+        return be.app.test_client().post(
+            "/api/documents/upload",
+            data={"file": (io.BytesIO(b"noi dung"), "bai giang.txt")},
+            content_type="multipart/form-data")
+    return be, q, b, jobs_store, docs, cleaned, post, held
+
+
+def _recover(q, be, **kw):
+    return q.recover_uncertain_sends(on_lost=be._on_send_lost, grace_s=0, **kw)
+
+
+def test_http_confirmed_upload_is_201(http_upload):
+    be, q, b, jobs_store, docs, cleaned, post, held = http_upload
+    r = post()
+    assert r.status_code == 201 and r.get_json()["dispatch_state"] == "confirmed"
+    assert len(b.accepted) == 1 and docs == [] and cleaned == []
+
+
+def test_http_ambiguous_then_lost_reaches_one_terminal_state(http_upload):
+    """The broker never got it (reply lost, check and handoff... handoff works).
+    The response says so, and the sweep settles it without a restart."""
+    be, q, b, jobs_store, docs, cleaned, post, held = http_upload
+    b.reject_error = TimeoutError("reply lost")      # send started, not accepted
+    b.fetch_error = TimeoutError("broker unreachable")
+    r = post()
+    assert r.status_code == 202 and r.get_json()["dispatch_state"] == "pending_recovery"
+    sid = r.get_json()["id"]
+    assert jobs_store.get_job(sid)["error_code"] == "send_uncertain" and docs == []
+    out = _recover(q, be)
+    assert out["lost"] == [sid]
+    job = jobs_store.get_job(sid)
+    assert (job["status"], job["error_code"]) == ("interrupted", "send_lost")
+    assert docs == [(sid, "error")] and b.accepted == [] and lifecycle.outstanding()["threads"] == 0
+    again = _recover(q, be)                          # one final disposition, no second write
+    assert again["lost"] == [] and docs == [(sid, "error")]
+    assert lifecycle.pending_sends() == []
+
+
+def test_http_ambiguous_but_broker_has_it_is_left_to_the_worker(http_upload):
+    be, q, b, jobs_store, docs, cleaned, post, held = http_upload
+    b.accept_then_error = TimeoutError("reply lost")
+    b.fetch_error = TimeoutError("broker unreachable")
+    r = post()
+    assert r.status_code == 202 and r.get_json()["dispatch_state"] == "pending_recovery"
+    sid = r.get_json()["id"]
+    out = _recover(q, be)
+    assert out["broker_has_it"] == [sid] and out["lost"] == []
+    job = jobs_store.get_job(sid)
+    assert job["status"] == "pending" and job["error_code"] is None
+    assert docs == [] and cleaned == [] and b.accepted == [sid]
+
+
+def test_http_unknown_outcome_is_settled_from_the_process_record(http_upload, monkeypatch):
+    """No row could be tagged: the response says unknown; the sweep still settles it."""
+    be, q, b, jobs_store, docs, cleaned, post, held = http_upload
+    monkeypatch.setattr(be, "_jobs_create_job", lambda *a, **k: None)   # no job row
+    b.reject_error = TimeoutError("reply lost")
+    b.fetch_error = TimeoutError("broker unreachable")
+    r = post()
+    assert r.status_code == 202 and r.get_json()["dispatch_state"] == "unknown"
+    sid = r.get_json()["id"]
+    assert [p[0] for p in lifecycle.pending_sends()] == [sid]
+    receipt_before = lifecycle.drain(0.0)
+    assert receipt_before["send_unresolved"] == 1 and receipt_before["all_accounted"] is False
+    out = _recover(q, be)
+    assert out["lost"] == [sid] and docs == [(sid, "error")]
+    assert lifecycle.pending_sends() == []
+
+
+def test_recovery_with_broker_unreachable_changes_nothing(http_upload, monkeypatch):
+    be, q, b, jobs_store, docs, cleaned, post, held = http_upload
+    b.reject_error = TimeoutError("reply lost")
+    b.fetch_error = TimeoutError("broker unreachable")
+    sid = post().get_json()["id"]
+    monkeypatch.setattr(q, "_job_exists", lambda job_id: (_ for _ in ()).throw(
+        TimeoutError("broker down")))
+    out = _recover(q, be)
+    assert out["skipped"] is True and out["lost"] == [] and docs == []
+    assert jobs_store.get_job(sid)["error_code"] == "send_uncertain"
+
+
+def test_recovery_waits_for_the_grace_period(http_upload):
+    be, q, b, jobs_store, docs, cleaned, post, held = http_upload
+    b.reject_error = TimeoutError("reply lost")
+    b.fetch_error = TimeoutError("broker unreachable")
+    post()
+    out = q.recover_uncertain_sends(on_lost=be._on_send_lost, grace_s=3600)
+    assert out["checked"] == 0 and docs == []
+
+
+def test_http_definite_refusal_is_503_and_cleans_up(http_upload):
+    be, q, b, jobs_store, docs, cleaned, post, held = http_upload
+    b.connection.error = ConnectionRefusedError(111, "Connection refused")
+    r = post()
+    assert r.status_code == 503
+    assert docs and docs[0][1] == "error" and len(cleaned) == 1
+    assert b.accepted == [] and lifecycle.pending_sends() == []
 
 
 # ---- stored disposition (real job store) -----------------------------------

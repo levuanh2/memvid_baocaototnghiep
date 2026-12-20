@@ -83,6 +83,7 @@ class _State:
     sends: dict = field(default_factory=dict)     # token -> job_id, outstanding only
     send_outcomes: dict = field(default_factory=dict)  # token -> outcome, sends open at close
     unresolved: list = field(default_factory=list)     # job ids of unresolved sends, any time
+    pending: dict = field(default_factory=dict)        # job_id -> (since, kind, handed_off), until recovered
     handed_off_total: int = 0
     refused: list = field(default_factory=list)   # [job_id, stored_status], after close only
     dispatched_total: int = 0
@@ -248,7 +249,7 @@ def begin_send(job_id: Optional[str]) -> int:
     raise AssertionError("unreachable")  # pragma: no cover
 
 
-def end_send(token: int, outcome: str) -> None:
+def end_send(token: int, outcome: str, kind: Optional[str] = None) -> None:
     """Record a broker send's outcome: SENT, FAILED, HANDED_OFF or UNCERTAIN.
 
     UNCERTAIN here means neither verified nor handed off: it is retained in
@@ -261,6 +262,8 @@ def end_send(token: int, outcome: str) -> None:
             _s.unresolved.append(job_id or "-")
         elif outcome == HANDED_OFF:
             _s.handed_off_total += 1
+        if outcome in (UNCERTAIN, HANDED_OFF) and job_id:
+            _s.pending[job_id] = (time.monotonic(), kind, outcome == HANDED_OFF)
         late = token in _s.send_outcomes and _s.send_outcomes[token] is None
         if token in _s.send_outcomes:
             _s.send_outcomes[token] = outcome
@@ -350,6 +353,23 @@ def drain(budget_seconds: float, *, clock: Callable[[], float] = time.monotonic)
                    send_unresolved_ids=sends_unresolved,
                    refused_unrecorded_ids=refused_unrecorded)
     return receipt
+
+
+def pending_sends() -> list:
+    """Sends of unknown outcome this process still has to settle:
+    [(job_id, since_monotonic, kind, handed_off)]."""
+    with _cond:
+        return [(j, v[0], v[1], v[2]) for j, v in _s.pending.items()]
+
+
+def resolve_send(job_id: str) -> None:
+    """Recovery settled this send (the broker has it, or it was marked lost)."""
+    with _cond:
+        _s.pending.pop(job_id, None)
+        try:
+            _s.unresolved.remove(job_id)
+        except ValueError:
+            pass
 
 
 def refused_dispositions() -> list:
