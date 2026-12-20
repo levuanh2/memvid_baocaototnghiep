@@ -1,0 +1,115 @@
+{
+  "head": "484d01124ae2af205befc3001aa7393fe49d622b",
+  "tree": "4aa2fe042ed1a2af9e882c4ac1296c921e2dc04f",
+  "mode": "local fixture providers; actual compiled query graph",
+  "status": {
+    "0": {
+      "http_status": 200,
+      "adaptive_retrieval": {
+        "enabled": false,
+        "policy_version": "adaptive-e2e3-v1"
+      },
+      "rerank": {
+        "backend": "local",
+        "enabled": true
+      },
+      "skip_model_load": true
+    },
+    "1": {
+      "http_status": 200,
+      "adaptive_retrieval": {
+        "enabled": true,
+        "policy_version": "adaptive-e2e3-v1"
+      },
+      "rerank": {
+        "backend": "local",
+        "enabled": true
+      },
+      "skip_model_load": true
+    }
+  },
+  "requests": [
+    {
+      "arm": "FAST",
+      "question": "Thời hạn mượn sách là bao nhiêu ngày?",
+      "answer": "Thời hạn mượn sách là 7 ngày.",
+      "request": "adp05-local-1",
+      "source": "Thư viện Sao Mai (tài liệu giả)",
+      "source_stem": "thu-vien-sao-mai-fixture",
+      "passages": [
+        [
+          1,
+          "Thời hạn mượn sách là 7 ngày. Được gia hạn một lần khi chưa có người đặt."
+        ],
+        [
+          2,
+          "Phòng học nhóm phải đặt trước ít nhất một ngày. Nếu quá 15 phút không đến thì mất lượt."
+        ]
+      ],
+      "trace": {
+        "request_id": "adp05-local-1",
+        "selected_route": "FAST",
+        "decision_reason": "single_source_lookup",
+        "policy_version": "adaptive-e2e3-v1",
+        "intent": "numerical",
+        "source_count": 1,
+        "outcome": "retrieved",
+        "rerank_requested": false,
+        "rerank_applied": false,
+        "rerank_status": "skipped",
+        "fallback_reason": null,
+        "candidate_count": 2,
+        "final_top_k": 2,
+        "cache_hit": false,
+        "retrieval_latency_ms": 2.3,
+        "rerank_latency_ms": 1.95,
+        "total_latency_ms": 20.13,
+        "rerank_backend": "cross_encoder",
+        "embedding_backend": null,
+        "executed": true
+      },
+      "fixture_reranker_calls": 0
+    },
+    {
+      "arm": "QUALITY",
+      "question": "So sánh quy định gia hạn sách với quy định giữ lượt đặt phòng học nhóm.",
+      "answer": "Thời hạn mượn sách là 7 ngày. Được gia hạn một lần khi chưa có người đặt. Phòng học nhóm phải đặt trước ít nhất một ngày. Nếu quá 15 phút không đến thì mất lượt.",
+      "request": "adp05-local-2",
+      "source": "Thư viện Sao Mai (tài liệu giả)",
+      "source_stem": "thu-vien-sao-mai-fixture",
+      "passages": [
+        [
+          2,
+          "Phòng học nhóm phải đặt trước ít nhất một ngày. Nếu quá 15 phút không đến thì mất lượt."
+        ],
+        [
+          1,
+          "Thời hạn mượn sách là 7 ngày. Được gia hạn một lần khi chưa có người đặt."
+        ]
+      ],
+      "trace": {
+        "request_id": "adp05-local-2",
+        "selected_route": "QUALITY",
+        "decision_reason": "comparison",
+        "policy_version": "adaptive-e2e3-v1",
+        "intent": "comparison",
+        "source_count": 1,
+        "outcome": "retrieved",
+        "rerank_requested": true,
+        "rerank_applied": true,
+        "rerank_status": "applied",
+        "fallback_reason": null,
+        "candidate_count": 2,
+        "final_top_k": 2,
+        "cache_hit": false,
+        "retrieval_latency_ms": 2.1,
+        "rerank_latency_ms": 1.93,
+        "total_latency_ms": 23.39,
+        "rerank_backend": "cross_encoder",
+        "embedding_backend": null,
+        "executed": true
+      },
+      "fixture_reranker_calls": 1
+    }
+  ]
+}
