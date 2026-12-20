@@ -1,5 +1,5 @@
 # TEMPORARY scratch workflow (Claude Duet, Anh's request 2026-12-20): in-image
-# docker stop check for #351 (tree = claude/m1-drain f33c6f66 + this file and
+# docker stop check for #351 (tree = claude/m1-drain e4425b7c + this file and
 # scratch/). Runs only on this scratch branch. Not for merge; delete the branch.
 name: scratch-drain-sigterm
 on:
