@@ -25,6 +25,11 @@ from pathlib import Path
 import pytest
 
 from app import lifecycle
+import app.main as _main_at_collect  # noqa: E402
+
+# conftest's client fixture replaces app.main._trigger_background_ingest and does
+# not restore it; keep the real one from collection time (as test_ingest_isolation).
+_ORIGINAL_TRIGGER = _main_at_collect._trigger_background_ingest
 
 BE_DIR = Path(__file__).resolve().parents[1]
 
@@ -272,25 +277,36 @@ def handoffs():
 
 @pytest.fixture()
 def broker(monkeypatch):
-    """Fake RQ queue. enqueue can be held, can accept then lose the reply, or
-    fail before anything is sent; fetch_job reports what it accepted."""
+    """Fake RQ queue. The pre-flight ping can fail (nothing sent); enqueue can
+    be held, or accept the job and then lose the reply; fetch_job reports what
+    it accepted."""
     from app.jobs import queue as q
+
+    class Conn:
+        def __init__(self):
+            self.error = None
+
+        def ping(self):
+            if self.error is not None:
+                raise self.error
+            return True
 
     class Broker:
         def __init__(self):
+            self.connection = Conn()
             self.entered = threading.Event()
             self.release = threading.Event()
             self.release.set()
             self.accept_then_error = None   # accept the job, then raise this
-            self.error = None               # raise this without accepting
+            self.reject_error = None        # raise this after the send started, without accepting
             self.fetch_error = None
             self.accepted = []
 
         def enqueue(self, func, *args, **kwargs):
             self.entered.set()
             self.release.wait(10)
-            if self.error is not None:
-                raise self.error
+            if self.reject_error is not None:
+                raise self.reject_error
             self.accepted.append(kwargs.get("job_id"))
             if self.accept_then_error is not None:
                 raise self.accept_then_error
@@ -305,16 +321,9 @@ def broker(monkeypatch):
     return q, b
 
 
-class RedisConnectionError(Exception):
-    """Stands in for redis.exceptions.ConnectionError (not a builtin subclass)."""
-
-
-RedisConnectionError.__name__ = "ConnectionError"
-
-
 def _hold_admitted_and_drain(budget=5.0):
     """Begin a drain while one admitted request is still in flight, so the
-    drain snapshot has NOT been taken yet. Returns (release, join)."""
+    drain snapshot has NOT been taken yet. Returns finish() -> receipt."""
     assert lifecycle.admit_request()
     receipts = []
     drainer = threading.Thread(target=lambda: receipts.append(lifecycle.drain(budget)))
@@ -386,15 +395,17 @@ def test_send_open_at_deadline_that_cannot_be_handed_off_is_unresolved(store, br
     sender.join(5)
 
 
-@pytest.mark.parametrize("lost_reply", [TimeoutError("ack lost"), ConnectionResetError("reset")])
-def test_accepted_then_reply_lost_before_snapshot_verified_no_duplicate(
+@pytest.mark.parametrize("lost_reply", [TimeoutError("ack lost"), ConnectionResetError("reset"),
+                                        ConnectionRefusedError(111, "refused"),
+                                        RuntimeError("Error 111 connecting to h:6379.")])
+def test_any_error_after_the_send_started_is_never_read_as_refusal(
         store, broker, handoffs, lost_reply):
-    """PD-003: the broker accepts the job, the reply is lost, and all of it
-    happens before the drain snapshot. The broker check finds the job."""
+    """PD-004: no type, message or nested cause turns a post-send error into
+    'not accepted'. The broker accepted it; the check finds it; no fallback."""
     q, b = broker
     b.accept_then_error = lost_reply
     finish = _hold_admitted_and_drain()
-    out = q.enqueue_job(lambda: None, (), job_id="a1")     # inside the admitted request
+    out = q.enqueue_job(lambda: None, (), job_id="a1")
     r = finish()
     assert out == {"mode": "rq", "verified_after_error": True}
     assert b.accepted == ["a1"] and lifecycle.outstanding()["threads"] == 0
@@ -402,14 +413,25 @@ def test_accepted_then_reply_lost_before_snapshot_verified_no_duplicate(
     assert r["all_accounted"] is True and handoffs == []
 
 
+def test_rejected_after_send_started_unverifiable_is_handed_off_not_retried(store, broker, handoffs):
+    """Even an error that 'looks like' a refusal, once the send started, goes
+    to recovery rather than to a local fallback."""
+    q, b = broker
+    b.reject_error = ConnectionRefusedError(111, "refused")
+    b.fetch_error = TimeoutError("broker unreachable")
+    out = q.enqueue_job(lambda: None, (), job_id="a0")
+    assert out == {"mode": "rq_pending", "handed_off": True}
+    assert handoffs == ["a0"] and lifecycle.outstanding()["threads"] == 0
+
+
 def test_accepted_then_reply_lost_unverifiable_is_handed_off(store, broker, handoffs):
     q, b = broker
     b.accept_then_error = TimeoutError("ack lost")
     b.fetch_error = TimeoutError("broker unreachable")
     finish = _hold_admitted_and_drain()
-    with pytest.raises(q.EnqueueFailed):
-        q.enqueue_job(lambda: None, (), job_id="a2")
+    out = q.enqueue_job(lambda: None, (), job_id="a2")
     r = finish()
+    assert out == {"mode": "rq_pending", "handed_off": True}
     assert b.accepted == ["a2"] and lifecycle.outstanding()["threads"] == 0
     assert handoffs == ["a2"] and r["send_handed_off"] == 1
     assert r["send_unresolved"] == 0 and r["all_accounted"] is True
@@ -423,9 +445,9 @@ def test_accepted_then_reply_lost_before_snapshot_stays_in_receipt(store, broker
     b.fetch_error = TimeoutError("broker unreachable")
     handoffs.state["ok"] = False
     finish = _hold_admitted_and_drain()
-    with pytest.raises(q.EnqueueFailed):
-        q.enqueue_job(lambda: None, (), job_id="a3")
+    out = q.enqueue_job(lambda: None, (), job_id="a3")
     r = finish()
+    assert out == {"mode": "rq_unknown", "handed_off": False}
     assert r["sends_at_close"] == 0                 # it ended before the snapshot
     assert r["send_unresolved"] == 1 and r["send_unresolved_ids"] == ["a3"]
     assert r["all_accounted"] is False
@@ -437,22 +459,17 @@ def test_uncertain_send_while_open_does_not_fall_back(store, broker, handoffs):
     q, b = broker
     b.accept_then_error = TimeoutError("ack lost")
     b.fetch_error = TimeoutError("broker unreachable")
-    with pytest.raises(q.EnqueueFailed):
-        q.enqueue_job(lambda: None, (), job_id="o1")
-    assert lifecycle.phase() == lifecycle.OPEN
+    out = q.enqueue_job(lambda: None, (), job_id="o1")
+    assert out["mode"] == "rq_pending" and lifecycle.phase() == lifecycle.OPEN
     assert b.accepted == ["o1"] and lifecycle.outstanding()["threads"] == 0
     assert handoffs == ["o1"]
 
 
 @pytest.mark.parametrize("draining", [False, True])
-@pytest.mark.parametrize("refusal", [
-    ConnectionRefusedError(111, "Connection refused"),
-    RedisConnectionError("Error 111 connecting to localhost:6379. Connection refused."),
-])
-def test_definite_non_acceptance_falls_back_once(store, broker, handoffs, refusal, draining):
-    """Positive control: nothing reached the broker, so the local fallback runs."""
+def test_preflight_failure_is_definite_and_falls_back_once(store, broker, handoffs, draining):
+    """Positive control: the broker could not be reached, nothing was sent."""
     q, b = broker
-    b.error = refusal
+    b.connection.error = ConnectionRefusedError(111, "Connection refused")
     ran = []
     if draining:
         lifecycle.begin_drain()
@@ -460,7 +477,16 @@ def test_definite_non_acceptance_falls_back_once(store, broker, handoffs, refusa
     assert out["mode"] == "thread_fallback"
     receipt = lifecycle.drain(5.0)
     assert ran == [1] and b.accepted == [] and handoffs == []
+    assert b.entered.is_set() is False             # enqueue was never called
     assert receipt["send_unresolved"] == 0 and receipt["all_accounted"] is True
+
+
+def test_preflight_failure_fail_closed_raises(store, broker, handoffs):
+    q, b = broker
+    b.connection.error = ConnectionRefusedError(111, "Connection refused")
+    with pytest.raises(q.EnqueueFailed):
+        q.enqueue_job(lambda: None, (), job_id="f2", fail_closed=True)
+    assert b.accepted == [] and handoffs == []
 
 
 @pytest.mark.parametrize("draining", [False, True])
@@ -477,22 +503,57 @@ def test_queue_unavailable_before_the_send_falls_back(store, handoffs, monkeypat
     assert ran == [1] and handoffs == [] and receipt["all_accounted"] is True
 
 
-def test_classify_send_error():
-    assert lifecycle.classify_send_error(TimeoutError()) == lifecycle.UNCERTAIN
-    assert lifecycle.classify_send_error(ConnectionResetError()) == lifecycle.UNCERTAIN
-    assert lifecycle.classify_send_error(ValueError()) == lifecycle.UNCERTAIN  # unclassified
-    assert lifecycle.classify_send_error(ConnectionRefusedError()) == lifecycle.FAILED
-    assert lifecycle.classify_send_error(
-        RedisConnectionError("Error 111 connecting to h:6379. Connection refused.")) == lifecycle.FAILED
-    assert lifecycle.classify_send_error(
-        RedisConnectionError("Connection closed by server.")) == lifecycle.UNCERTAIN
-    try:
-        try:
-            raise ConnectionRefusedError()
-        except ConnectionRefusedError as inner:
-            raise RedisConnectionError("wrapped") from inner
-    except RedisConnectionError as outer:
-        assert lifecycle.classify_send_error(outer) == lifecycle.FAILED
+# ---- upload caller: pending recovery vs definite refusal (PD-004) ----------
+
+@pytest.fixture()
+def upload_caller(tmp_path, monkeypatch):
+    """The real ingest trigger in app.main with a real job store; documents and
+    file cleanup recorded."""
+    import importlib
+    be = importlib.import_module("app.main")
+    monkeypatch.setenv("JOBS_DB_PATH", str(tmp_path / "jobs.sqlite"))
+    from app.domains.jobs import jobs_store
+    jobs_store.init_db()
+    trigger = _ORIGINAL_TRIGGER
+    docs, cleaned = [], []
+    monkeypatch.setattr(be, "INGEST_GRAPH", object())
+    monkeypatch.setattr(be, "_jobs_create_job", jobs_store.create_job)
+    monkeypatch.setattr(be, "_jobs_update_job", jobs_store.update_job)
+    monkeypatch.setattr(be, "_current_user_id", lambda: "u-1")
+    monkeypatch.setattr(be, "_update_source_status",
+                        lambda sid, status, **kw: docs.append((sid, status)))
+    monkeypatch.setattr(be, "_don_file_tam", lambda sid, path: cleaned.append(path))
+    staged = tmp_path / "bai.txt"
+    staged.write_text("noi dung")
+    return be, trigger, jobs_store, docs, cleaned, str(staged)
+
+
+def test_upload_survives_an_ambiguous_broker_result(upload_caller, broker):
+    """PD-004: accepted by the broker, reply lost, not verifiable. The caller
+    must keep the job row, the document and the staged input for recovery."""
+    be, trigger, jobs_store, docs, cleaned, staged = upload_caller
+    q, b = broker
+    b.accept_then_error = TimeoutError("ack lost")
+    b.fetch_error = TimeoutError("broker unreachable")
+    trigger("src-1", staged, "bai.txt", None)                 # does not raise
+    job = jobs_store.get_job("src-1")
+    assert job["status"] == "pending" and job["error_code"] == "send_uncertain"
+    assert docs == [] and cleaned == []                       # nothing torn down
+    assert Path(staged).exists()
+    assert b.accepted == ["src-1"] and lifecycle.outstanding()["threads"] == 0
+    active = {jid for jid, _t in jobs_store.list_active_jobs()}
+    assert "src-1" in active                                  # visible to the startup reconcile
+
+
+def test_control_upload_definite_refusal_still_503_and_cleans_up(upload_caller, broker):
+    be, trigger, jobs_store, docs, cleaned, staged = upload_caller
+    q, b = broker
+    b.connection.error = ConnectionRefusedError(111, "Connection refused")
+    with pytest.raises(be.IngestQueueRequired):
+        trigger("src-2", staged, "bai.txt", None)
+    assert jobs_store.get_job("src-2")["status"] == "error"
+    assert docs and docs[0] == ("src-2", "error") and cleaned == [staged]
+    assert b.accepted == [] and lifecycle.outstanding()["threads"] == 0
 
 
 # ---- stored disposition (real job store) -----------------------------------

@@ -32,10 +32,11 @@ not be accounted separate from what was recorded:
 - threads: ``finished`` / ``cut_recorded`` (job marked ``interrupted`` only if
   still active, status read back) / ``cut_unrecorded`` (no job id, or the store
   write failed);
-- broker sends: ``sent`` / ``failed`` (definitely not accepted: the error
-  came before anything reached the broker) / ``handed_off`` / ``unresolved``.
-  A send whose outcome is unknown (timeout or connection loss after the
-  attempt started, a server-side error, or still open at the deadline) is
+- broker sends: ``sent`` / ``failed`` (definitely not accepted: the queue
+  could not be built or the pre-flight ping failed, so nothing was sent) /
+  ``handed_off`` / ``unresolved``. Any error once the send has started is an
+  unknown outcome; it is never read as "not accepted" from its type, message
+  or cause. A send with an unknown outcome (or still open at the deadline) is
   never re-run locally, in any phase, so it cannot run twice. It is first
   checked against the broker; if the broker has it, it counts as sent.
   Otherwise it is handed off for recovery: the job row is tagged
@@ -266,31 +267,6 @@ def end_send(token: int, outcome: str) -> None:
         _cond.notify_all()
     if late:
         print(f"lifecycle late_send job={job_id or '-'} outcome={outcome}", flush=True)
-
-
-def _chain(exc: BaseException):
-    seen = set()
-    while exc is not None and id(exc) not in seen:
-        seen.add(id(exc))
-        yield exc
-        exc = exc.__cause__ or exc.__context__
-
-
-def classify_send_error(exc: BaseException) -> str:
-    """FAILED only when nothing can have reached the broker; UNCERTAIN otherwise.
-
-    Definitely unsent: the connection could not be established (refused, name
-    resolution, redis-py's "Error N connecting to host:port"). Everything that
-    may have happened after bytes left the client is UNCERTAIN: timeouts,
-    resets, broken pipes, server-side errors and anything unclassified.
-    """
-    for e in _chain(exc):
-        names = {c.__name__ for c in type(e).__mro__}
-        if names & {"ConnectionRefusedError", "gaierror"}:
-            return FAILED
-        if "connecting to" in str(e) and names & {"ConnectionError"}:
-            return FAILED
-    return UNCERTAIN
 
 
 # ---- drain ------------------------------------------------------------------

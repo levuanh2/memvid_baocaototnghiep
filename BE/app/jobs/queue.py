@@ -78,8 +78,13 @@ def enqueue_job(func, args=(), queue: str = "ingest", job_id: str | None = None,
     # L-M1-6: both paths go through the lifecycle boundary. A thread is started
     # (and tracked) only while the process is not closed for drain; a broker
     # send is opened with begin_send, so drain waits for it and accounts its
-    # outcome (sent / failed / uncertain). Once closed, both refuse, record the
-    # job as interrupted (drain_refused) and raise DispatchRefused (503).
+    # outcome. Once closed, both refuse, record the job as interrupted
+    # (drain_refused) and raise DispatchRefused (503).
+    #
+    # Caller contract: EnqueueFailed means definitely NOT sent (safe to clean
+    # up). A send whose outcome is unknown returns mode "rq_pending" (handed to
+    # recovery) or "rq_unknown" (could not be handed off) and must be treated
+    # like an accepted job: keep its row, document and input.
     if not queue_enabled():
         _lifecycle.start_background(func, args, name=f"bg-{queue}", job_id=job_id)
         _qlog("enqueue_thread", queue=queue, mode="disabled", job_id=job_id)
@@ -90,15 +95,19 @@ def enqueue_job(func, args=(), queue: str = "ingest", job_id: str | None = None,
     attempted = False
     try:
         q = get_queue(queue)
-        attempted = True  # from here bytes may reach the broker
+        _preflight(q)
+        # From here bytes may reach the broker. No error after this line is read
+        # as "not accepted": not by type, not by message, not by a nested cause.
+        attempted = True
         q.enqueue(func, *args, job_timeout=_job_timeout(), job_id=job_id,
                   result_ttl=3600, failure_ttl=86400)
         outcome = _lifecycle.SENT
         _qlog("enqueue_rq", queue=queue, job_id=job_id)
         return {"mode": "rq"}
     except Exception as exc:  # noqa: BLE001 — never let a broken queue block work
-        if not attempted or _lifecycle.classify_send_error(exc) == _lifecycle.FAILED:
-            # Nothing reached the broker: retrying locally cannot duplicate it.
+        if not attempted:
+            # get_queue or the pre-flight ping failed: nothing was sent, so a
+            # local fallback (or a definite refusal) cannot duplicate it.
             outcome = _lifecycle.FAILED
             if fail_closed:
                 _qlog("enqueue_failed_fail_closed", queue=queue, job_id=job_id, err=str(exc)[:80])
@@ -107,19 +116,29 @@ def enqueue_job(func, args=(), queue: str = "ingest", job_id: str | None = None,
             _qlog("enqueue_failed_fallback_thread", queue=queue, job_id=job_id, err=str(exc)[:80])
             _lifecycle.start_background(func, args, name=f"bg-{queue}", job_id=job_id)
             return {"mode": "thread_fallback", "error": str(exc)[:120]}
-        # The broker may already hold this job. Never run it here as well,
-        # in any phase: check the broker, else hand it to recovery.
+        # The broker may already hold this job. Never run it here as well, and
+        # never report it to the caller as refused: a refused result makes the
+        # caller clean up the job row, the document and the staged input that the
+        # broker's copy (or recovery) still needs.
         outcome = _resolve_uncertain_send(q, job_id)
         if outcome == _lifecycle.SENT:
             _qlog("enqueue_rq_verified_after_error", queue=queue, job_id=job_id,
                   err=str(exc)[:80])
             return {"mode": "rq", "verified_after_error": True}
-        _qlog("enqueue_uncertain_no_fallback", queue=queue, job_id=job_id,
-              outcome=outcome, err=str(exc)[:80])
-        raise EnqueueFailed(f"gửi việc vào hàng đợi {queue} không rõ kết quả: "
-                            f"{type(exc).__name__}") from None
+        _qlog("enqueue_outcome_pending", queue=queue, job_id=job_id, outcome=outcome,
+              err=str(exc)[:80])
+        if outcome == _lifecycle.HANDED_OFF:
+            return {"mode": "rq_pending", "handed_off": True}
+        return {"mode": "rq_unknown", "handed_off": False}
     finally:
         _lifecycle.end_send(token, outcome)
+
+
+def _preflight(q) -> None:
+    """Reach the broker before sending. A failure here means nothing was sent."""
+    conn = getattr(q, "connection", None)
+    if conn is not None:
+        conn.ping()
 
 
 def _resolve_uncertain_send(q, job_id: str | None) -> str:
