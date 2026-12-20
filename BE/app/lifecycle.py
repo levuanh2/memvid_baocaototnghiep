@@ -75,7 +75,8 @@ def begin_drain() -> None:
             return
         _drain_started_at = time.monotonic()
         _draining.set()
-    log.warning("lifecycle drain_begin active_threads=%d", active_count())
+    # print, not log: gunicorn's stdout reaches docker logs either way, and the
+    # root logger may also echo to stdout (seen as a duplicate line in-image).
     print(f"lifecycle drain_begin active_threads={active_count()}", flush=True)
 
 
