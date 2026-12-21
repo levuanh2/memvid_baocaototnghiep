@@ -36,6 +36,7 @@ test("adaptive UI screenshots", async ({ page, request }) => {
 
   // Upload through the real backend API with this user's token (the chat UI is what we capture).
   // One document at a time, so the two ingests never load the embedder in parallel.
+  const docIds = [];
   for (const [i, doc] of DOCS.entries()) {
     const r = await request.post(`${API}/api/documents/upload`, {
       headers,
@@ -43,22 +44,43 @@ test("adaptive UI screenshots", async ({ page, request }) => {
     });
     console.log("upload", path.basename(doc), r.status());
     expect(r.ok()).toBeTruthy();
+    docIds.push((await r.json()).document_id);
     await expect.poll(async () => {
       const body = await (await request.get(`${API}/list-indexed`, { headers })).json();
       return (body.sources || []).filter((s) => /demo_(csdl|mang)/.test(s.filename || "") && s.can_query).length;
     }, { timeout: 10 * 60_000, intervals: [5000] }).toBe(i + 1);
   }
   console.log("token present:", Boolean(token));
-  // Background memory-tree build bumps the index version; give it time to settle.
-  await page.waitForTimeout(90_000);
+  // Attempt 2: can_query turns true at index_ready, before the background memory-tree build
+  // ends; that build changes the data version and attempt 1's first question got
+  // STALE_EVIDENCE. Wait until every document reports its memory tree ready.
+  const treeLog = [];
+  await expect.poll(async () => {
+    const states = [];
+    for (const id of docIds) {
+      const st = await (await request.get(`${API}/sources/${id}/status`, { headers: { ...headers, Connection: "close" } })).json();
+      states.push([st.status, st.substatus]);
+    }
+    treeLog.push({ t: new Date().toISOString(), states });
+    console.log("tree", JSON.stringify(states));
+    return states.every(([status, sub]) => status === "ready" || sub === "memory_tree_ready");
+  }, { timeout: 15 * 60_000, intervals: [10_000] }).toBe(true);
+  save("ingest_wait_log.json", treeLog);
+  await page.waitForTimeout(30_000);
 
   await page.goto("/app");
   await page.getByText(/demo_csdl/i).first().waitFor({ state: "visible", timeout: 30_000 });
   const selectAll = page.locator('input[type="checkbox"]').first();
   if (!(await selectAll.isChecked())) await selectAll.check();
 
-  const fast = await ask(page, request, headers, FAST_Q);
-  save("01_fast_ui_job.json", fast);
+  let fast = await ask(page, request, headers, FAST_Q);
+  const attempts = [fast];
+  if (fast.status?.result?.payload?.evidence_status === "STALE_EVIDENCE") {
+    console.log("FAST attempt 1 STALE_EVIDENCE; asking once more, both attempts are saved");
+    fast = await ask(page, request, headers, FAST_Q);
+    attempts.push(fast);
+  }
+  save("01_fast_ui_job.json", { attempts });
   await banner(page, [...LABEL, `Câu hỏi FAST: "${FAST_Q}" · job ${fast.jobId}`]);
   await page.screenshot({ path: path.join(OUT, "01_FAST_QUERY.png") });
   await page.evaluate(() => document.querySelectorAll("[data-demo-banner]").forEach((e) => e.remove()));

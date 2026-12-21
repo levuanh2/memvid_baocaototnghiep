@@ -165,6 +165,7 @@ jobs:
           cat /tmp/config-gate1.json
           cd ../FE && npx playwright test -c shots/playwright.config.mjs shots/ui.spec.mjs
       - name: Phase 2 — restart with RAG_EVIDENCE_GATE=0, trace screenshots 02 and 04
+        if: false  # attempt 2 retakes 01 and 03 only
         working-directory: BE
         run: |
           kill $(cat /tmp/be.pid); sleep 8
@@ -189,6 +190,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: adaptive-screens
+          name: adaptive-screens-r2
           path: /home/runner/shots
           retention-days: 14
