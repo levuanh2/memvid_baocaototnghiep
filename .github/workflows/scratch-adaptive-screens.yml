@@ -35,6 +35,8 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
           df -h /
+          sudo swapoff -a || true; sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+          free -m
       - uses: actions/setup-python@v5
         with: { python-version: "3.11" }
       - uses: actions/setup-node@v4
@@ -112,6 +114,7 @@ jobs:
           mkdir -p /home/runner/sm-data/memory
           cat > /tmp/app.env <<EOF2
           SKIP_DOTENV=1
+          PYTHONUNBUFFERED=1
           DATA_DIR=/home/runner/sm-data
           PROCESS_ROLE=web
           DATABASE_URL=postgresql+psycopg://postgres:demo-local-only@127.0.0.1:5432/studymap_demo_test
@@ -179,6 +182,7 @@ jobs:
           (cd $SHOT_DIR && sha256sum *.png *.json > SHA256SUMS.txt 2>/dev/null || true)
           git rev-parse HEAD > $SHOT_DIR/logs/commit.txt
           ls -la $SHOT_DIR
+          free -m; sudo dmesg -T | grep -iE "killed process|out of memory" | tail -5 || true
           echo "== backend gate1 log (tail) =="; tail -120 /tmp/be-gate1.log | cut -c1-300 || true
           echo "== backend gate0 log (tail) =="; tail -60 /tmp/be-gate0.log | cut -c1-300 || true
       - uses: actions/upload-artifact@v4

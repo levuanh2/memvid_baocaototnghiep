@@ -35,20 +35,20 @@ test("adaptive UI screenshots", async ({ page, request }) => {
   save("session.json", { token });
 
   // Upload through the real backend API with this user's token (the chat UI is what we capture).
-  for (const doc of DOCS) {
+  // One document at a time, so the two ingests never load the embedder in parallel.
+  for (const [i, doc] of DOCS.entries()) {
     const r = await request.post(`${API}/api/documents/upload`, {
       headers,
       multipart: { file: { name: path.basename(doc), mimeType: "text/markdown", buffer: fs.readFileSync(doc) } },
     });
-    console.log("upload", path.basename(doc), r.status(), (await r.text()).slice(0, 400));
+    console.log("upload", path.basename(doc), r.status());
     expect(r.ok()).toBeTruthy();
+    await expect.poll(async () => {
+      const body = await (await request.get(`${API}/list-indexed`, { headers })).json();
+      return (body.sources || []).filter((s) => /demo_(csdl|mang)/.test(s.filename || "") && s.can_query).length;
+    }, { timeout: 10 * 60_000, intervals: [5000] }).toBe(i + 1);
   }
   console.log("token present:", Boolean(token));
-  await expect.poll(async () => {
-    const body = await (await request.get(`${API}/list-indexed`, { headers })).json();
-    console.log("list-indexed", JSON.stringify((body.sources || []).map((x) => [x.filename, x.status, x.can_query, x.progress])));
-    return (body.sources || []).filter((s) => /demo_(csdl|mang)/.test(s.filename || "") && s.can_query).length;
-  }, { timeout: 10 * 60_000, intervals: [15000] }).toBe(2);
   // Background memory-tree build bumps the index version; give it time to settle.
   await page.waitForTimeout(90_000);
 
