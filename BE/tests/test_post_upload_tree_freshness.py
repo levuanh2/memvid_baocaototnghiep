@@ -18,6 +18,21 @@ _TREE_ONLY_XFAIL = pytest.mark.xfail(
 )
 
 
+@pytest.fixture(autouse=True)
+def isolated_epoch(monkeypatch):
+    from app.domains.cache import llm_cache
+
+    # Keep the real version and local epoch algorithms. A full CI suite may
+    # configure Redis or leave an injected client and process-local counters.
+    monkeypatch.setenv("REDIS_URL", "")
+    monkeypatch.setattr(llm_cache.redis_client, "_injected", False)
+    monkeypatch.setattr(llm_cache, "_local_busy", 0)
+    monkeypatch.setattr(llm_cache, "_local_global_epoch", 0)
+    monkeypatch.setattr(llm_cache, "_local_scope_epochs", {})
+    monkeypatch.setattr(llm_cache, "_redis_bump_pending", False)
+    assert llm_cache.redis_client.get_redis() is None
+
+
 @pytest.mark.parametrize("build_tree", [False, pytest.param(True, marks=_TREE_ONLY_XFAIL)])
 def test_index_ready_chunk_publication(tmp_path, monkeypatch, build_tree):
     from app.domains.cache import llm_cache
@@ -27,7 +42,6 @@ def test_index_ready_chunk_publication(tmp_path, monkeypatch, build_tree):
     monkeypatch.setenv("RAG_EVIDENCE_GATE", "1")
     monkeypatch.setenv("INDEX_DIR", str(tmp_path))
     monkeypatch.setenv("MEMORY_DIR", str(tmp_path))
-    monkeypatch.setenv("REDIS_URL", "")
     (tmp_path / "index.json").write_text('{"chunks":[]}')
     scope = AuthorizedScope.from_authorized("owner", ["fixture"], all_sources=False,
                                             auth_protected=True)
@@ -101,7 +115,8 @@ def test_index_ready_query(client, monkeypatch, tmp_path, query_workers, change,
     jid = response.get_json()["job_id"]
     _wait_for_query_workers(query_workers)
     data = client.get(f"/query-status/{jid}", headers=headers).get_json()
-    assert completed and not cache
+    assert completed == [True], data
+    assert not cache
     if change not in ("epoch", "tree_epoch"):
         assert epoch == llm_cache.read_epoch(owner)
     if change in ("tree_after", "revoke"):
