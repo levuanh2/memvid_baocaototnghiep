@@ -74,7 +74,7 @@ jobs:
           r = json.load(open(sys.argv[1]))
           keep = ("verdict","failures","result","coverage","missing_required","rg11","checks","control_checks",
                   "control_expected_refusal_observed","guided_checks","stopped","candidate_image_id","roles",
-                  "role_image_ids","locked_store","scenarios","ledger","verdicts","controls","trace","fixture_validate","fixture_controls","edge_open","app_not_ready","withdrawal","accepted_job","stop","after_replacement","replacement_ready_edge_stays_withdrawn","one_image","marker_at","health","ready","guided_readiness","observed_images","image_events_since_lock","traffic_after_ready","web_tail","checker_sha256","capture_checks","image_cmd","image_entrypoint","admission","during_drain","drain","restart_admission","after_restart","worker_stop","upload")
+                  "role_image_ids","locked_store","scenarios","ledger","verdicts","controls","trace","fixture_validate","fixture_controls","edge_open","app_not_ready","withdrawal","accepted_job","stop","after_replacement","replacement_ready_edge_stays_withdrawn","one_image","marker_at","web_errors","model_prefetch_exit","health","ready","guided_readiness","observed_images","image_events_since_lock","traffic_after_ready","web_tail","checker_sha256","capture_checks","image_cmd","image_entrypoint","admission","during_drain","drain","restart_admission","after_restart","worker_stop","upload")
           print(json.dumps({k: r[k] for k in keep if k in r}, indent=1, sort_keys=True)[:40000])
           PY
           done

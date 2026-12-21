@@ -155,14 +155,24 @@ def main() -> None:
                   a.candidate_ref, "-m", "alembic", "upgrade", "head"], check=False)
         if mig.returncode:
             raise RuntimeError("migration failed: " + mig.stderr.strip()[-300:])
+        # Real model path, offline: the free MiniLM embedding model is fetched once into a
+        # cache directory by a separate container with egress, then mounted read-only.
+        # Late chunking is off so no other model is needed (a rehearsal setting, not prod).
+        hf = work / "hf"; hf.mkdir()
+        pre = sh(["docker", "run", "--rm", "-v", f"{hf}:/hf", "-e", "HF_HOME=/hf", "--entrypoint", "python",
+                  a.candidate_ref, "-c", "from sentence_transformers import SentenceTransformer as S; "
+                  "S('sentence-transformers/all-MiniLM-L6-v2')"], check=False)
+        rep["model_prefetch_exit"] = pre.returncode
         env = role_env("web", "thread", a.app_commit)
         env.pop("SKIP_MODEL_LOAD", None)
+        env.update({"HF_HOME": "/hf", "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "LATE_CHUNKING": "0",
+                    "EMBEDDING_MODEL_NAME": "sentence-transformers/all-MiniLM-L6-v2"})
         env.update({"READINESS_PRESTOP_DIR": "/run/prestop", "GUNICORN_GRACEFUL_TIMEOUT": "30",
                     "AUTH_SECRET": "m1-l4a-throwaway-" + secrets.token_hex(8)})
 
         def start_web(name):
             return docker("run", "-d", "--name", name, "--network", net, "--network-alias", "backend",
-                          "--tmpfs", "/run/prestop", *vols, *env_args(env), a.candidate_ref)
+                          "--tmpfs", "/run/prestop", "-v", f"{hf}:/hf:ro", *vols, *env_args(env), a.candidate_ref)
         web = start_web(f"{run}_web1"); started.append(web)
         edge = docker("run", "-d", "--name", f"{run}_edge", "--network", net, "--network-alias", "edge",
                       "-v", f"{work / 'edge'}:/edge:ro", "--entrypoint", "python", a.candidate_ref, "-I",
@@ -214,6 +224,7 @@ def main() -> None:
         rep["stop"] = {"seconds_to_exit": round(time.time() - t_term, 2), "exit_code": code,
                        "receipt": receipt[-1] if receipt else None,
                        "begin": [l for l in lines if l.startswith("lifecycle drain_begin")][-1:]}
+        rep["web_errors"] = [l[:240] for l in lines if any(k in l for k in ("Traceback", "Error", "error"))][-12:]
         trace.append(("clean_exit", code == 0 and bool(receipt) and "all_accounted=True" in receipt[-1]))
         web2 = start_web(f"{run}_web2"); started.append(web2)
         time.sleep(1)
