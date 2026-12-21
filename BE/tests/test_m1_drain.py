@@ -1200,7 +1200,7 @@ def test_control_direct_run_keeps_the_app_handler():
 # ---- end to end under gunicorn ---------------------------------------------
 
 _PROBE_APP = textwrap.dedent('''
-    import time, uuid
+    import atexit, sys, time, uuid
     from flask import request
     from app import lifecycle
     from app.main import app
@@ -1221,6 +1221,11 @@ _PROBE_APP = textwrap.dedent('''
             jobs_store.update_job(jid, status="done")
         lifecycle.start_background(work, name="probe-job", job_id=jid)
         return jid
+
+    # atexit runs only after Python has joined every non-daemon thread, so this
+    # line proves the worker left on its own; a SIGKILL from the master (which
+    # gunicorn does not always log) leaves no line.
+    atexit.register(lambda: (sys.stdout.write("probe_clean_exit\\n"), sys.stdout.flush()))
 ''')
 
 
@@ -1230,7 +1235,8 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-def _run_gunicorn_and_stop(tmp_path: Path, job_secs: float, graceful: int, pool: bool = False):
+def _run_gunicorn_and_stop(tmp_path: Path, job_secs: float, graceful: int, pool: bool = False,
+                           lock_store: bool = False):
     gunicorn = Path(sys.executable).with_name("gunicorn")
     if not gunicorn.exists():
         pytest.skip("gunicorn not installed in this environment")
@@ -1264,10 +1270,17 @@ def _run_gunicorn_and_stop(tmp_path: Path, job_secs: float, graceful: int, pool:
         jid = urllib.request.urlopen(f"{base}/__drain_probe/start?secs={job_secs}&pool={int(pool)}",
                                      timeout=5).read().decode()
         time.sleep(0.5)
+        locker = None
+        if lock_store:   # another writer holds the job store's write lock throughout
+            locker = sqlite3.connect(db, timeout=1, isolation_level=None)
+            locker.execute("BEGIN IMMEDIATE")
         t0 = time.monotonic()
         proc.send_signal(signal.SIGTERM)
         proc.wait(timeout=graceful + 30)
         elapsed = time.monotonic() - t0
+        if locker is not None:
+            locker.execute("ROLLBACK")
+            locker.close()
     finally:
         if proc.poll() is None:
             proc.kill()
@@ -1291,6 +1304,7 @@ def test_gunicorn_sigterm_records_a_job_cut_by_the_budget(tmp_path):
     assert status == "interrupted", log[-3000:]
     assert elapsed < 6 + 5, (elapsed, log[-3000:])
     assert "cut_recorded=1" in log and "all_accounted=True" in log, log[-3000:]
+    assert code == 0 and "probe_clean_exit" in log, log[-3000:]
 
 
 @pytest.mark.timeout(240)
@@ -1418,3 +1432,60 @@ def test_thread_finishing_before_drain_is_not_rechecked(store):
     t.join(5)
     r = lifecycle.drain(1.0)
     assert marked == [] and r["finished_left_active"] == 0
+
+
+def test_slow_store_does_not_hold_the_drain_past_its_io_window(store):
+    """Personal Dot 6432630746: dispositions after the deadline are synchronous
+    store calls. A store that hangs must not hold the process past the window."""
+    def slow_mark(jid, code):
+        time.sleep(5)
+        return "interrupted"
+    lifecycle.mark_job = slow_mark
+    gate = threading.Event()
+    lifecycle.start_background(gate.wait, job_id="j-cut")
+    lifecycle.begin_drain()
+    t0 = time.monotonic()
+    r = lifecycle.drain(0.2, io_seconds=0.5)
+    took = time.monotonic() - t0
+    gate.set()
+    assert took < 1.5, took
+    assert r["cut_unrecorded"] == 1 and r["cut_status"] == {"j-cut": "store_timeout"}
+    assert r["settle_timed_out"] is True and r["all_accounted"] is False
+
+
+def test_slow_read_leaves_finished_jobs_unchecked_and_unaccounted(store):
+    lifecycle.read_job = lambda jid: (time.sleep(5), "done")[1]
+    gate = threading.Event()
+    lifecycle.start_background(gate.wait, job_id="j-fin")
+    lifecycle.begin_drain()
+    threading.Timer(0.05, gate.set).start()
+    t0 = time.monotonic()
+    r = lifecycle.drain(1.0, io_seconds=0.3)
+    assert time.monotonic() - t0 < 2.0
+    assert r["finished"] == 1 and r["finished_unchecked"] == 1
+    assert r["finished_left_active_unrecorded"] == 1 and r["all_accounted"] is False
+
+
+def test_fast_store_settles_inside_the_window(store):
+    gate = threading.Event()
+    lifecycle.start_background(gate.wait, job_id="j-cut")
+    lifecycle.begin_drain()
+    r = lifecycle.drain(0.2, io_seconds=0.5)
+    gate.set()
+    assert r["settle_timed_out"] is False and r["cut_recorded"] == 1 and r["all_accounted"] is True
+
+
+@pytest.mark.timeout(240)
+def test_gunicorn_exits_before_the_kill_when_the_job_store_is_locked(tmp_path):
+    """Real SQLite job store, write-locked by another connection for the whole
+    stop: the drain gives up on the dispositions inside its window, reports them
+    unrecorded, and the worker exits on its own before graceful_timeout."""
+    status, elapsed, code, log = _run_gunicorn_and_stop(tmp_path, job_secs=60, graceful=6,
+                                                        lock_store=True)
+    # elapsed also counts the master's own shutdown, so it only gets a loose bound;
+    # the clean-exit line is what shows the worker was not killed.
+    assert code == 0 and "probe_clean_exit" in log, log[-3000:]
+    assert elapsed < 6 + 3, (elapsed, log[-3000:])
+    assert "cut_unrecorded=1" in log and "settle_timed_out=True" in log, log[-3000:]
+    assert "all_accounted=False" in log, log[-3000:]
+    assert status == "running"     # left for the startup reconcile, as reported

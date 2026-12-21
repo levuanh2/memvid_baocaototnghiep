@@ -290,7 +290,69 @@ def main() -> None:
         wst = inspect(wk)["State"]
         rep["worker_stop"] = {"seconds": round(time.time() - t1, 2), "exit_code": wst["ExitCode"]}
         chk["worker_exit_0_within_grace"] = wst["ExitCode"] == 0 and rep["worker_stop"]["seconds"] < 60
-        imgs = {n: inspect(c)["Image"] for n, c in (("web1", web1), ("web2", web2), ("worker", wk))}
+        # 5. stop with the job store locked (Personal Dot 6432630746): a running ingest is
+        # cut at a tiny budget while another process holds jobs.sqlite's write lock. The
+        # worker must leave before graceful_timeout (the master kills at that point, so an
+        # exit before it is the worker's own) and report the cut as unrecorded; after the
+        # lock is gone, a restart must not leave the job active.
+        docker("stop", "-t", "30", web2, check=False)
+        lk_env = dict(web_env); lk_env.update({"GUNICORN_GRACEFUL_TIMEOUT": "5", "DRAIN_MARGIN_SECONDS": "4.8"})
+        web3 = docker("run", "-d", "--name", f"{run}_web3", "--network", net, "--network-alias", "backend",
+                      *vols, *env_args(lk_env), a.candidate_ref); started.append(web3)
+        adm3 = pyin(a.candidate_ref, net, PROBE, {"host": "backend", "mode": "admission", "timeout": 300,
+                                                  "allowed": allowed})
+        if "eligible_at" not in adm3:
+            raise RuntimeError("web3 never became admission-eligible")
+        cfg3 = dict(cfg, email_a=f"owner3-{run}@example.invalid", email_b=f"other3-{run}@example.invalid",
+                    fname=f"m1-l4-locked-{run}.txt")
+        up3 = pyin(a.candidate_ref, net, CLIENT, cfg3)
+        locker = docker("run", "-d", "--name", f"{run}_lock", "--network", "none", *vols, "--entrypoint", "python",
+                        a.candidate_ref, "-I", "-c",
+                        "import sqlite3,time\n"
+                        "c=sqlite3.connect('/app/memory/jobs.sqlite',timeout=30,isolation_level=None)\n"
+                        "c.execute('BEGIN IMMEDIATE'); print('locked',flush=True); time.sleep(900)")
+        started.append(locker)
+        for _ in range(100):
+            if "locked" in sh(["docker", "logs", locker], check=False).stdout:
+                break
+            time.sleep(0.1)
+        rep["locked_store"] = {"lock_held": "locked" in sh(["docker", "logs", locker], check=False).stdout,
+                               "upload": {k: up3.get(k) for k in ("upload",)}}
+        t3 = time.time()
+        docker("kill", "--signal", "TERM", web3)
+        ec3 = None
+        for _ in range(300):
+            st = inspect(web3)["State"]
+            if not st["Running"]:
+                ec3 = st["ExitCode"]; break
+            time.sleep(0.05)
+        secs3 = round(time.time() - t3, 2)
+        l3 = sh(["docker", "logs", web3], check=False)
+        l3 = (l3.stdout + l3.stderr).splitlines()
+        rc3 = [l for l in l3 if l.startswith("lifecycle drain_done")]
+        b3 = [l for l in l3 if l.startswith("lifecycle drain_begin")]
+        rep["locked_store"].update({"seconds_to_exit": secs3, "exit_code": ec3, "graceful_timeout": 5,
+                                    "begin": b3[-1:] or None, "receipt": rc3[-1] if rc3 else None})
+        sh(["docker", "rm", "-f", locker], check=False)
+        web4 = docker("run", "-d", "--name", f"{run}_web4", "--network", net, "--network-alias", "backend",
+                      *vols, *env_args(web_env), a.candidate_ref); started.append(web4)
+        pyin(a.candidate_ref, net, PROBE, {"host": "backend", "mode": "admission", "timeout": 300, "allowed": allowed})
+        ar3 = pyin(a.candidate_ref, net, CLIENT, {"host": "backend", "step": "after_restart", "sid": up3["sid"],
+                                                  "tok_a": up3["tok_a"], "tok_b": up3["tok_b"], "timeout": 45})
+        rep["locked_store"]["after_restart"] = ar3
+        r3 = rc3[-1] if rc3 else ""
+        chk["locked_lock_held_at_sigterm"] = rep["locked_store"]["lock_held"]
+        chk["locked_upload_accepted"] = (up3.get("upload") or {}).get("status") in (200, 201)
+        chk["locked_ingest_running_at_sigterm"] = bool(b3) and "threads=0" not in b3[-1]
+        # drain wait + I/O window end 1 s before graceful_timeout; the kill comes at 5 s
+        chk["locked_exit_0_before_graceful_timeout"] = ec3 == 0 and secs3 < 5 - 0.1
+        chk["locked_receipt_reports_unrecorded"] = bool(r3) and "cut_unrecorded=0" not in r3 \
+            and "all_accounted=False" in r3
+        rep["locked_store"]["settle_timed_out"] = "settle_timed_out=True" in r3
+        chk["locked_job_not_active_after_restart"] = (ar3["job"] or {}).get("status") not in \
+            (None, "queued", "running", "pending", "processing")
+        imgs = {n: inspect(c)["Image"] for n, c in (("web1", web1), ("web2", web2), ("worker", wk),
+                                                    ("web3", web3), ("web4", web4))}
         rep["role_image_ids"] = imgs
         chk["one_image_for_every_role"] = set(imgs.values()) == {cand_id}
         rep["checks"] = chk
