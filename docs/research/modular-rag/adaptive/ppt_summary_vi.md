@@ -58,7 +58,7 @@ Adaptive định tuyến 30 câu FAST và 120 câu QUALITY. Cả 150 câu chạy
 - Đo trên CPU với BGE-M3 và BGE-reranker-v2-m3 offline, khác cấu hình production (embedding Vietnamese_Embedding và reranker qua FPT). Không ghép số giữa hai môi trường.
 - Chỉ đo truy xuất, không đo chất lượng câu trả lời. Độ trễ không gồm nạp model, sinh câu trả lời hay mạng.
 - Review ADP-06 là review tĩnh phần tổng hợp và SHA, không chạy lại model hay đọc dữ liệu từng câu. Tính năng đang tắt, chưa chạy với người dùng thật.
-- Slide 01 và 03 dùng ảnh lượt 2 (máy CI tạm, tài liệu giả, gate bật, chờ cây tóm tắt dựng xong mới hỏi). Ảnh 03 còn ý thêm không có trong tài liệu, nên chỉ minh họa định tuyến QUALITY, không minh chứng độ chính xác. Lượt 1 giữ làm biên nhận: câu FAST hỏi khi cây tóm tắt còn dựng bị trả `STALE_EVIDENCE`, một lỗi chưa sửa trong code.
+- Slide 01 và 03 dùng ảnh lượt 2 (máy CI tạm, tài liệu giả, gate bật, chờ cây tóm tắt dựng xong mới hỏi). Ảnh 03 còn ý thêm không có trong tài liệu, nên chỉ minh họa định tuyến QUALITY, không minh chứng độ chính xác. Lượt 1 giữ làm biên nhận: trước khi chờ, câu FAST bị trả `STALE_EVIDENCE`; sau khi chờ cây tóm tắt dựng xong thì không, theo quan sát trong hai lượt chụp này. Nguyên nhân đang điều tra riêng ở #320.
 
 ## 8. Lời thuyết trình (30–45 giây)
 
