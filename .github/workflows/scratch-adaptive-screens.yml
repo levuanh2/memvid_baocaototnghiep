@@ -63,6 +63,11 @@ jobs:
           echo "$BGE_M3_BIN_SHA256  $(readlink -f $HF_HOME/hub/models--BAAI--bge-m3/snapshots/$BGE_M3_REV/pytorch_model.bin)" | sha256sum -c
           echo "$RERANK_ST_SHA256  $(readlink -f $HF_HOME/hub/models--BAAI--bge-reranker-v2-m3/snapshots/$RERANK_REV/model.safetensors)" | sha256sum -c
           echo "$QWEN_GGUF_SHA256  /home/runner/gguf/qwen2.5-1.5b-instruct-q4_k_m.gguf" | sha256sum -c
+          # HF_HUB_OFFLINE resolves the default ref; point it at the pinned snapshots.
+          mkdir -p $HF_HOME/hub/models--BAAI--bge-m3/refs $HF_HOME/hub/models--BAAI--bge-reranker-v2-m3/refs
+          printf %s "$BGE_M3_REV" > $HF_HOME/hub/models--BAAI--bge-m3/refs/main
+          printf %s "$RERANK_REV" > $HF_HOME/hub/models--BAAI--bge-reranker-v2-m3/refs/main
+          HF_HUB_OFFLINE=1 python -c "from transformers import AutoTokenizer as T; T.from_pretrained('BAAI/bge-m3'); T.from_pretrained('BAAI/bge-reranker-v2-m3'); print('offline load ok')"
       - name: Ollama v0.13.5 (hash checked) + local model
         run: |
           set -euo pipefail
