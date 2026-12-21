@@ -1100,6 +1100,9 @@ def _readiness() -> tuple[bool, dict]:
             reasons.append("hitl_enabled_in_production")
     if _lifecycle.is_draining():
         reasons.append("draining")
+    _prestop = _lifecycle.prestop_reason()
+    if _prestop:
+        reasons.append(_prestop)
     ready = not reasons
     detail = {
         "status": "ready" if ready else "not_ready",
