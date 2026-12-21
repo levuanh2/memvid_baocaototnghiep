@@ -67,6 +67,7 @@ from __future__ import annotations
 
 import itertools
 import os
+import stat
 import threading
 import time
 from dataclasses import dataclass, field
@@ -181,6 +182,52 @@ def drain_io_seconds() -> float:
     minus the headroom kept for the process to exit before the master's SIGKILL."""
     margin = _env_seconds("DRAIN_MARGIN_SECONDS", DEFAULT_DRAIN_MARGIN)
     return max(0.0, margin - _env_seconds("DRAIN_EXIT_HEADROOM_SECONDS", DEFAULT_EXIT_HEADROOM))
+
+
+PRESTOP_MARKER = "pre_stop"
+
+
+def prestop_reason() -> Optional[str]:
+    """Readiness reason from the opt-in pre-stop marker (L-M1-5a).
+
+    ``READINESS_PRESTOP_DIR`` names a fixed per-instance runtime directory that
+    only the lifecycle controller writes (for example a container tmpfs, via
+    ``docker exec … touch``). Requests never choose a path or a value. When the
+    variable is unset this returns ``None`` and readiness is unchanged.
+
+    - marker present: ``pre_stop``. The app keeps serving; the controller waits
+      for ingress to stop routing to this instance before it sends SIGTERM.
+    - directory missing, a symlink, not a directory or not readable, or the
+      marker cannot be checked or is not a regular file (a symlink, a
+      directory…): ``pre_stop_unobservable``. Nothing is followed. An enabled
+      probe that cannot see its marker reports not ready rather than passing.
+    - The directory must be a per-instance mount that only the controller can
+      write; the app cannot verify that, so it is a deployment prerequisite.
+    - a marker left from an earlier run (a shared, non-tmpfs directory) keeps a
+      new instance not ready until the controller removes it: startup never
+      clears it, so a restart cannot reopen by accident.
+
+    It only adds a reason; it never removes another, and /health ignores it.
+    It is not admission control: requests that still arrive are served.
+    """
+    d = (os.environ.get("READINESS_PRESTOP_DIR") or "").strip()
+    if not d:
+        return None
+    # lstat, not stat: no symlink is followed, for the directory or the marker.
+    try:
+        if not stat.S_ISDIR(os.lstat(d).st_mode) or not os.access(d, os.R_OK | os.X_OK):
+            return "pre_stop_unobservable"
+    except OSError:
+        return "pre_stop_unobservable"
+    try:
+        mode = os.lstat(os.path.join(d, PRESTOP_MARKER)).st_mode
+    except FileNotFoundError:
+        return None                      # valid directory, no marker: ready as before
+    except OSError:
+        return "pre_stop_unobservable"
+    # Only a regular file is a marker; any other entry (symlink, directory, fifo…)
+    # under that name fails closed rather than being read as absent.
+    return "pre_stop" if stat.S_ISREG(mode) else "pre_stop_unobservable"
 
 
 def phase() -> str:
