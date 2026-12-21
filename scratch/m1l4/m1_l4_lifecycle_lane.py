@@ -296,7 +296,7 @@ def main() -> None:
         # exit before it is the worker's own) and report the cut as unrecorded; after the
         # lock is gone, a restart must not leave the job active.
         docker("stop", "-t", "30", web2, check=False)
-        lk_env = dict(web_env); lk_env.update({"GUNICORN_GRACEFUL_TIMEOUT": "5", "DRAIN_MARGIN_SECONDS": "4.8"})
+        lk_env = dict(web_env); lk_env.update({"GUNICORN_GRACEFUL_TIMEOUT": "5", "DRAIN_MARGIN_SECONDS": "4.5"})
         web3 = docker("run", "-d", "--name", f"{run}_web3", "--network", net, "--network-alias", "backend",
                       *vols, *env_args(lk_env), a.candidate_ref); started.append(web3)
         adm3 = pyin(a.candidate_ref, net, PROBE, {"host": "backend", "mode": "admission", "timeout": 300,
@@ -344,7 +344,7 @@ def main() -> None:
         chk["locked_lock_held_at_sigterm"] = rep["locked_store"]["lock_held"]
         chk["locked_upload_accepted"] = (up3.get("upload") or {}).get("status") in (200, 201)
         chk["locked_ingest_running_at_sigterm"] = bool(b3) and "threads=0" not in b3[-1]
-        # drain wait + I/O window end 1 s before graceful_timeout; the kill comes at 5 s
+        # wait 0.5 s + store window 2.5 s, then 2 s headroom; the master kills at 5 s
         chk["locked_exit_0_before_graceful_timeout"] = ec3 == 0 and secs3 < 5 - 0.1
         chk["locked_receipt_reports_unrecorded"] = bool(r3) and "cut_unrecorded=0" not in r3 \
             and "all_accounted=False" in r3
