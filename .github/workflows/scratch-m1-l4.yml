@@ -47,6 +47,8 @@ jobs:
         run: python3 -I scratch/m1l4/m1_upload_executor_rehearsal.py --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" --app-commit "$CANDIDATE_SHA" --queue-mode rq-no-consumer --workdir "$RUNNER_TEMP/m1/rqnc" --out "$RUNNER_TEMP/m1/rq-no-consumer.json" || true
       - name: Lane lifecycle (admission before traffic, drain, restart, worker stop)
         run: python3 -I scratch/m1l4/m1_l4_lifecycle_lane.py --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" --app-commit "$CANDIDATE_SHA" --workdir "$RUNNER_TEMP/m1/life" --out "$RUNNER_TEMP/m1/lifecycle.json" || true
+      - name: Lane restore on the exact candidate image (RG-12 cases, no wrapper)
+        run: python3 -I scratch/m1l4/m1_l4_restore_lane.py --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" --app-commit "$CANDIDATE_SHA" --workdir "$RUNNER_TEMP/m1/restore" --out "$RUNNER_TEMP/m1/restore.json" || true
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -60,15 +62,15 @@ jobs:
         if: always()
         run: |
           cd "$RUNNER_TEMP/m1"
-          for f in thread rq rq-no-consumer lifecycle reader-gate-on; do
+          for f in restore thread rq rq-no-consumer lifecycle reader-gate-on; do
             echo "=== $f"; [ -f "$f.json" ] || { echo "missing"; continue; }
             python3 - "$f.json" <<'PY'
           import json, sys
           r = json.load(open(sys.argv[1]))
           keep = ("verdict","failures","result","coverage","missing_required","rg11","checks","control_checks",
                   "control_expected_refusal_observed","guided_checks","stopped","candidate_image_id","roles",
-                  "role_image_ids","locked_store","admission","during_drain","drain","restart_admission","after_restart","worker_stop","upload")
-          print(json.dumps({k: r[k] for k in keep if k in r}, indent=1, sort_keys=True)[:12000])
+                  "role_image_ids","locked_store","scenarios","ledger","capture_checks","image_cmd","image_entrypoint","admission","during_drain","drain","restart_admission","after_restart","worker_stop","upload")
+          print(json.dumps({k: r[k] for k in keep if k in r}, indent=1, sort_keys=True)[:40000])
           PY
           done
       - uses: actions/upload-artifact@v4
