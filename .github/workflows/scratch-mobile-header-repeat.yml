@@ -1,0 +1,36 @@
+# SCRATCH ONLY: measure the mobile-header flake with and without the wait fix.
+name: scratch-mobile-header-repeat
+on:
+  push:
+    branches: ["claude/scratch-mobile-header-repeat-*"]
+permissions:
+  contents: read
+jobs:
+  repeat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [fixed, base]
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Use base spec for control
+        if: matrix.variant == 'base'
+        run: git checkout 261cae80113f46e0c5419900fea1bb750e8bcf50 -- FE/e2e-fixture/mobile-header.spec.js
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - working-directory: FE
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Repeat the hit-test cases 30 times, no retries
+        working-directory: FE
+        run: |
+          npx playwright test -c playwright.fixture.config.js --project=chromium --workers=1 --retries=0 \
+            --repeat-each=30 -g "hit their own centre|tab centres hit only the tab" e2e-fixture/mobile-header.spec.js \
+            --reporter=list > /tmp/out.txt 2>&1 || true
+          grep -cE "^\s+✓" /tmp/out.txt | sed 's/^/passed lines: /'
+          grep -E "^\s+✘" /tmp/out.txt || echo "no failures"
+          tail -8 /tmp/out.txt
