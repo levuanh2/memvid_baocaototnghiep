@@ -1,5 +1,5 @@
 # TEMPORARY scratch workflow (Claude Duet, Anh's yes on 2026-12-20 19:41Z): L-M1-4 rehearsal
-# on ONE image built once from candidate #350 (tree = claude/m1-candidate f26598ed + this file
+# on ONE image built once from candidate #350 (tree = claude/m1-prestop 2e1d8af2 + this file
 # and scratch/m1l4/). Fake providers, synthetic users, throwaway databases, internal Docker
 # networks with no egress. Not for merge; not release evidence on its own; delete the branch.
 name: scratch-m1-l4
@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 env:
-  CANDIDATE_SHA: f26598edfb356a695e0f2f897936049b612ad23b
+  CANDIDATE_SHA: 2e1d8af2438c42689eb49803f6076447747db2ba
   POSTGRES_REF: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
 jobs:
   l4:
@@ -50,6 +50,8 @@ jobs:
         run: python3 -I scratch/m1l4/m1_upload_executor_rehearsal.py --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" --app-commit "$CANDIDATE_SHA" --queue-mode rq-no-consumer --workdir "$RUNNER_TEMP/m1/rqnc" --out "$RUNNER_TEMP/m1/rq-no-consumer.json" || true
       - name: Lane lifecycle (admission before traffic, drain, restart, worker stop)
         run: python3 -I scratch/m1l4/m1_l4_lifecycle_lane.py --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" --app-commit "$CANDIDATE_SHA" --workdir "$RUNNER_TEMP/m1/life" --out "$RUNNER_TEMP/m1/lifecycle.json" || true
+      - name: Lane 5a withdrawal before SIGTERM (marker-enabled candidate, scratch edge)
+        run: python3 -I scratch/m1l4/m1_l4_5a_lane.py --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" --app-commit "$CANDIDATE_SHA" --workdir "$RUNNER_TEMP/m1/5a" --out "$RUNNER_TEMP/m1/5a.json" || true
       - name: Lane restore on the exact candidate image (RG-12 cases, no wrapper)
         run: python3 -I scratch/m1l4/m1_l4_restore_lane.py --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" --app-commit "$CANDIDATE_SHA" --workdir "$RUNNER_TEMP/m1/restore" --out "$RUNNER_TEMP/m1/restore.json" || true
       - uses: actions/setup-python@v5
@@ -65,14 +67,14 @@ jobs:
         if: always()
         run: |
           cd "$RUNNER_TEMP/m1"
-          for f in 5b restore thread rq rq-no-consumer lifecycle reader-gate-on; do
+          for f in 5a 5b restore thread rq rq-no-consumer lifecycle reader-gate-on; do
             echo "=== $f"; [ -f "$f.json" ] || { echo "missing"; continue; }
             python3 - "$f.json" <<'PY'
           import json, sys
           r = json.load(open(sys.argv[1]))
           keep = ("verdict","failures","result","coverage","missing_required","rg11","checks","control_checks",
                   "control_expected_refusal_observed","guided_checks","stopped","candidate_image_id","roles",
-                  "role_image_ids","locked_store","scenarios","ledger","verdicts","controls","trace","health","ready","guided_readiness","observed_images","image_events_since_lock","traffic_after_ready","web_tail","checker_sha256","capture_checks","image_cmd","image_entrypoint","admission","during_drain","drain","restart_admission","after_restart","worker_stop","upload")
+                  "role_image_ids","locked_store","scenarios","ledger","verdicts","controls","trace","fixture_validate","fixture_controls","edge_open","app_not_ready","withdrawal","accepted_job","stop","after_replacement","replacement_ready_edge_stays_withdrawn","one_image","marker_at","health","ready","guided_readiness","observed_images","image_events_since_lock","traffic_after_ready","web_tail","checker_sha256","capture_checks","image_cmd","image_entrypoint","admission","during_drain","drain","restart_admission","after_restart","worker_stop","upload")
           print(json.dumps({k: r[k] for k in keep if k in r}, indent=1, sort_keys=True)[:40000])
           PY
           done
