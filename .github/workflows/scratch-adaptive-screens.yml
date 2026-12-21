@@ -1,0 +1,182 @@
+# SCRATCH ONLY. Real local-stack screenshots for Adaptive E2/E3 defense evidence.
+# Fake demo documents, free local models, throwaway Postgres. No secrets, no deploy.
+name: scratch-adaptive-screens
+on:
+  push:
+    branches: ["claude/scratch-adaptive-screens-*"]
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: demo-local-only
+          POSTGRES_DB: studymap_demo_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      OLLAMA_TGZ_SHA256: 41fb93ff8be35e4d2d22bafd1c42b487efb15b766076d976766bd1ee4db3f8e2
+      QWEN_GGUF_SHA256: 6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e
+      QWEN_REV: dd26da440ef0330c47919d1ecae0966d24022222
+      BGE_M3_REV: 5617a9f61b028005a4858fdac845db406aefb181
+      BGE_M3_BIN_SHA256: b5e0ce3470abf5ef3831aa1bd5553b486803e83251590ab7ff35a117cf6aad38
+      RERANK_REV: 953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e
+      RERANK_ST_SHA256: d9e3e081faff1eefb84019509b2f5558fd74c1a05a2c7db22f74174fcedb5286
+      HF_HOME: /home/runner/hf
+      SHOT_DIR: /home/runner/shots
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h /
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: Install BE deps (torch 2.10 CPU so pinned bge-m3 .bin loads with weights_only)
+        working-directory: BE
+        run: |
+          sed 's/^torch==2.5.1+cpu/torch==2.10.*/' requirements.txt > /tmp/req-demo.txt
+          python -m pip install -q -r /tmp/req-demo.txt
+          python -m pip list | grep -iE '^(torch|transformers|sentence-transformers) '
+      - name: Models (pinned revisions, hashes checked)
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          from huggingface_hub import hf_hub_download, snapshot_download
+          c = os.environ["HF_HOME"] + "/hub"
+          snapshot_download("BAAI/bge-m3", revision=os.environ["BGE_M3_REV"], cache_dir=c,
+              allow_patterns=["*.json", "sentencepiece.bpe.model", "1_Pooling/*", "pytorch_model.bin"])
+          snapshot_download("BAAI/bge-reranker-v2-m3", revision=os.environ["RERANK_REV"], cache_dir=c,
+              allow_patterns=["*.json", "sentencepiece.bpe.model", "model.safetensors"])
+          p = hf_hub_download("Qwen/Qwen2.5-1.5B-Instruct-GGUF", "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+              revision=os.environ["QWEN_REV"], local_dir="/home/runner/gguf")
+          print(p)
+          PY
+          echo "$BGE_M3_BIN_SHA256  $(readlink -f $HF_HOME/hub/models--BAAI--bge-m3/snapshots/$BGE_M3_REV/pytorch_model.bin)" | sha256sum -c
+          echo "$RERANK_ST_SHA256  $(readlink -f $HF_HOME/hub/models--BAAI--bge-reranker-v2-m3/snapshots/$RERANK_REV/model.safetensors)" | sha256sum -c
+          echo "$QWEN_GGUF_SHA256  /home/runner/gguf/qwen2.5-1.5b-instruct-q4_k_m.gguf" | sha256sum -c
+      - name: Ollama v0.13.5 (hash checked) + local model
+        run: |
+          set -euo pipefail
+          curl -sSL -o /tmp/ollama.tgz https://github.com/ollama/ollama/releases/download/v0.13.5/ollama-linux-amd64.tgz
+          echo "$OLLAMA_TGZ_SHA256  /tmp/ollama.tgz" | sha256sum -c
+          mkdir -p /home/runner/ollama && tar -xzf /tmp/ollama.tgz -C /home/runner/ollama && rm /tmp/ollama.tgz
+          cat > /tmp/Modelfile <<'MF'
+          FROM /home/runner/gguf/qwen2.5-1.5b-instruct-q4_k_m.gguf
+          TEMPLATE """{{- if .System }}<|im_start|>system
+          {{ .System }}<|im_end|>
+          {{ end }}{{- range .Messages }}<|im_start|>{{ .Role }}
+          {{ .Content }}<|im_end|>
+          {{ end }}<|im_start|>assistant
+          """
+          PARAMETER stop <|im_end|>
+          PARAMETER stop <|im_start|>
+          PARAMETER num_ctx 4096
+          MF
+          sed -i 's/^          //' /tmp/Modelfile
+          OLLAMA_MODELS=/home/runner/ollama/models nohup /home/runner/ollama/bin/ollama serve > /tmp/ollama.log 2>&1 &
+          sleep 5
+          /home/runner/ollama/bin/ollama create qwen2.5:1.5b-demo -f /tmp/Modelfile
+          curl -s http://127.0.0.1:11434/api/generate -d '{"model":"qwen2.5:1.5b-demo","prompt":"2+2?","stream":false,"options":{"num_predict":8}}' | head -c 200
+      - name: Migrate throwaway DB
+        working-directory: BE
+        env:
+          TEST_DATABASE_URL: postgresql+psycopg://postgres:demo-local-only@127.0.0.1:5432/studymap_demo_test
+          SKIP_DOTENV: "1"
+        run: python -m alembic upgrade head
+      - name: FE build + browser
+        working-directory: FE
+        env:
+          VITE_API_URL: http://127.0.0.1:8080
+        run: |
+          npm ci
+          npx vite build
+          npx playwright install --with-deps chromium
+          nohup npx vite preview --host 127.0.0.1 --port 4173 --strictPort > /tmp/fe.log 2>&1 &
+          mkdir -p shots && cp -r ../scratch/adaptive-screens/* shots/
+      - name: Write backend env
+        run: |
+          mkdir -p /home/runner/sm-data/memory
+          cat > /tmp/app.env <<EOF2
+          SKIP_DOTENV=1
+          DATA_DIR=/home/runner/sm-data
+          PROCESS_ROLE=web
+          DATABASE_URL=postgresql+psycopg://postgres:demo-local-only@127.0.0.1:5432/studymap_demo_test
+          AUTH_SECRET=demo-$(openssl rand -hex 12)
+          AUTH_PROTECT_APP_APIS=false
+          HITL_ENABLED=0
+          QUEUE_ENABLED=false
+          JOBS_DB_PATH=/home/runner/sm-data/memory/jobs.sqlite
+          LOG_DB_PATH=/home/runner/sm-data/memory/logs.sqlite
+          CONVERSATIONS_DB_PATH=/home/runner/sm-data/memory/conversations.sqlite
+          USERS_DB_PATH=/home/runner/sm-data/memory/users.sqlite
+          OLLAMA_HOST=http://127.0.0.1:11434
+          SLM_MODEL=qwen2.5:1.5b-demo
+          SLM_MODEL_CHAT=qwen2.5:1.5b-demo
+          SLM_MODEL_SUMMARY=qwen2.5:1.5b-demo
+          SLM_MODEL_INTENT=qwen2.5:1.5b-demo
+          MINDMAP_MODEL=qwen2.5:1.5b-demo
+          OLLAMA_REASONING=0
+          HF_HOME=/home/runner/hf
+          HF_HUB_OFFLINE=1
+          EMBEDDING_MODEL_NAME=BAAI/bge-m3
+          EVAL_ALLOW_BIN_WEIGHTS=1
+          LATE_CHUNKING=0
+          RERANK_ENABLED=1
+          RERANK_BACKEND=cross_encoder
+          RERANK_MODEL=BAAI/bge-reranker-v2-m3
+          RERANK_CANDIDATE_K=20
+          RERANK_TOP_N=0
+          RERANK_TIMEOUT_SEC=60
+          HYBRID_TOP_K=6
+          NLI_ENABLED=0
+          CRAG_ENABLED=0
+          SUPERVISOR_ENABLED=0
+          INCLUDE_CHUNK_SOURCE_TAGS=1
+          ENABLE_QUERY_CITATION_PROMPT=1
+          ADAPTIVE_RETRIEVAL_ENABLED=1
+          ADAPTIVE_TRACE_PAYLOAD=1
+          EOF2
+          sed -i 's/^          //' /tmp/app.env
+          grep -v AUTH_SECRET /tmp/app.env
+      - name: Phase 1 — backend with RAG_EVIDENCE_GATE=1, UI screenshots 01 and 03
+        working-directory: BE
+        run: |
+          set -a; . /tmp/app.env; set +a; export RAG_EVIDENCE_GATE=1
+          nohup gunicorn -w 1 -k gthread --threads 4 -b 127.0.0.1:8080 --timeout 600 app.main:app > /tmp/be-gate1.log 2>&1 &
+          echo $! > /tmp/be.pid
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8080/api/config/status > /tmp/config-gate1.json && break; sleep 3; done
+          cat /tmp/config-gate1.json
+          cd ../FE && npx playwright test -c shots/playwright.config.mjs shots/ui.spec.mjs
+      - name: Phase 2 — restart with RAG_EVIDENCE_GATE=0, trace screenshots 02 and 04
+        working-directory: BE
+        run: |
+          kill $(cat /tmp/be.pid); sleep 8
+          set -a; . /tmp/app.env; set +a; export RAG_EVIDENCE_GATE=0
+          nohup gunicorn -w 1 -k gthread --threads 4 -b 127.0.0.1:8080 --timeout 600 app.main:app > /tmp/be-gate0.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8080/api/config/status > /tmp/config-gate0.json && break; sleep 3; done
+          cd ../FE && npx playwright test -c shots/playwright.config.mjs shots/trace.spec.mjs
+      - name: Collect
+        if: always()
+        run: |
+          mkdir -p $SHOT_DIR/logs
+          rm -f $SHOT_DIR/session.json
+          cp /tmp/be-gate1.log /tmp/be-gate0.log /tmp/fe.log /tmp/ollama.log /tmp/config-gate*.json $SHOT_DIR/logs/ 2>/dev/null || true
+          grep -v AUTH_SECRET /tmp/app.env > $SHOT_DIR/logs/app.env.redacted || true
+          (cd $SHOT_DIR && sha256sum *.png *.json > SHA256SUMS.txt 2>/dev/null || true)
+          git rev-parse HEAD > $SHOT_DIR/logs/commit.txt
+          ls -la $SHOT_DIR
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: adaptive-screens
+          path: /home/runner/shots
+          retention-days: 14
