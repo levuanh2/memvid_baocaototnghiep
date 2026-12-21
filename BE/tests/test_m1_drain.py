@@ -217,9 +217,22 @@ def test_drain_runs_once(store):
 def test_drain_budget_follows_graceful_timeout(monkeypatch):
     monkeypatch.setenv("GUNICORN_GRACEFUL_TIMEOUT", "30")
     monkeypatch.delenv("DRAIN_MARGIN_SECONDS", raising=False)
-    assert lifecycle.drain_budget_seconds() == 27.0
+    monkeypatch.delenv("DRAIN_EXIT_HEADROOM_SECONDS", raising=False)
+    assert lifecycle.drain_budget_seconds() == 25.0
     monkeypatch.setenv("GUNICORN_GRACEFUL_TIMEOUT", "2")
     assert lifecycle.drain_budget_seconds() == 0.0
+
+
+def test_store_writes_and_exit_headroom_fit_inside_the_margin(monkeypatch):
+    """L-M1-4 locked-store run: with one second left after the store window the
+    candidate image's shutdown (about one second) met the master's kill. The
+    default keeps two seconds for the exit."""
+    monkeypatch.delenv("DRAIN_MARGIN_SECONDS", raising=False)
+    monkeypatch.delenv("DRAIN_EXIT_HEADROOM_SECONDS", raising=False)
+    assert lifecycle.drain_io_seconds() == 3.0
+    assert lifecycle.drain_budget_seconds() + lifecycle.drain_io_seconds() <= 30 - 2
+    monkeypatch.setenv("DRAIN_MARGIN_SECONDS", "1")
+    assert lifecycle.drain_io_seconds() == 0.0
 
 
 def test_tracking_is_bounded_by_outstanding_work_not_uptime(store):

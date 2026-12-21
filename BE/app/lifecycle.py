@@ -54,7 +54,7 @@ not be accounted separate from what was recorded:
 - ``refused`` / ``refused_unrecorded``; ``requests_unfinished``.
 
 Job-store reads and writes after the wait deadline run in one helper thread
-bounded by ``drain_io_seconds()`` (``DRAIN_MARGIN_SECONDS`` minus one second),
+bounded by ``drain_io_seconds()`` (``DRAIN_MARGIN_SECONDS`` minus ``DRAIN_EXIT_HEADROOM_SECONDS``),
 so a slow or locked store cannot hold the process past the master's SIGKILL.
 What is not settled in that window counts as ``store_timeout`` (unrecorded),
 ``finished_unchecked`` and ``settle_timed_out`` say so, and the startup
@@ -151,29 +151,33 @@ def under_gunicorn() -> bool:
     return os.environ.get("MEMVID_UNDER_GUNICORN", "").strip() == "1"
 
 
+def _env_seconds(name: str, default: float) -> float:
+    try:
+        return float(os.environ.get(name, str(default)))
+    except ValueError:
+        return default
+
+
+# The master SIGKILLs the worker graceful_timeout seconds after its SIGTERM. The
+# last DRAIN_MARGIN_SECONDS of that are kept from the wait: first the drain's
+# job-store writes, then DRAIN_EXIT_HEADROOM_SECONDS for the process to leave.
+# L-M1-4 measured about one second from the drain receipt to process exit in the
+# candidate image, so the headroom is two.
+DEFAULT_DRAIN_MARGIN = 5.0
+DEFAULT_EXIT_HEADROOM = 2.0
+
+
 def drain_budget_seconds() -> float:
-    """``graceful_timeout`` minus a margin: the master SIGKILLs the worker
-    ``graceful_timeout`` seconds after its SIGTERM."""
-    try:
-        graceful = float(os.environ.get("GUNICORN_GRACEFUL_TIMEOUT", "30"))
-    except ValueError:
-        graceful = 30.0
-    try:
-        margin = float(os.environ.get("DRAIN_MARGIN_SECONDS", "3"))
-    except ValueError:
-        margin = 3.0
-    return max(0.0, graceful - margin)
+    """``graceful_timeout`` minus the margin."""
+    graceful = _env_seconds("GUNICORN_GRACEFUL_TIMEOUT", 30.0)
+    return max(0.0, graceful - _env_seconds("DRAIN_MARGIN_SECONDS", DEFAULT_DRAIN_MARGIN))
 
 
 def drain_io_seconds() -> float:
-    """Time left for the drain's job-store writes after the wait deadline: the
-    margin minus one second kept for the process to exit before the master's
-    SIGKILL."""
-    try:
-        margin = float(os.environ.get("DRAIN_MARGIN_SECONDS", "3"))
-    except ValueError:
-        margin = 3.0
-    return max(0.0, margin - 1.0)
+    """Time for the drain's job-store writes after the wait deadline: the margin
+    minus the headroom kept for the process to exit before the master's SIGKILL."""
+    margin = _env_seconds("DRAIN_MARGIN_SECONDS", DEFAULT_DRAIN_MARGIN)
+    return max(0.0, margin - _env_seconds("DRAIN_EXIT_HEADROOM_SECONDS", DEFAULT_EXIT_HEADROOM))
 
 
 def phase() -> str:
