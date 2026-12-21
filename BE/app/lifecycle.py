@@ -197,9 +197,12 @@ def prestop_reason() -> Optional[str]:
 
     - marker present: ``pre_stop``. The app keeps serving; the controller waits
       for ingress to stop routing to this instance before it sends SIGTERM.
-    - directory missing, not a directory, or the marker cannot be checked:
-      ``pre_stop_unobservable``. An enabled probe that cannot see its marker
-      reports not ready rather than passing.
+    - directory missing, a symlink, not a directory or not readable, or the
+      marker cannot be checked or is not a regular file (a symlink, a
+      directory…): ``pre_stop_unobservable``. Nothing is followed. An enabled
+      probe that cannot see its marker reports not ready rather than passing.
+    - The directory must be a per-instance mount that only the controller can
+      write; the app cannot verify that, so it is a deployment prerequisite.
     - a marker left from an earlier run (a shared, non-tmpfs directory) keeps a
       new instance not ready until the controller removes it: startup never
       clears it, so a restart cannot reopen by accident.
@@ -210,22 +213,21 @@ def prestop_reason() -> Optional[str]:
     d = (os.environ.get("READINESS_PRESTOP_DIR") or "").strip()
     if not d:
         return None
+    # lstat, not stat: no symlink is followed, for the directory or the marker.
     try:
-        if not stat.S_ISDIR(os.stat(d).st_mode):
+        if not stat.S_ISDIR(os.lstat(d).st_mode) or not os.access(d, os.R_OK | os.X_OK):
             return "pre_stop_unobservable"
-        os.stat(os.path.join(d, PRESTOP_MARKER))
-    except FileNotFoundError:
-        return None if _dir_ok(d) else "pre_stop_unobservable"
     except OSError:
         return "pre_stop_unobservable"
-    return "pre_stop"
-
-
-def _dir_ok(d: str) -> bool:
     try:
-        return stat.S_ISDIR(os.stat(d).st_mode) and os.access(d, os.R_OK | os.X_OK)
+        mode = os.lstat(os.path.join(d, PRESTOP_MARKER)).st_mode
+    except FileNotFoundError:
+        return None                      # valid directory, no marker: ready as before
     except OSError:
-        return False
+        return "pre_stop_unobservable"
+    # Only a regular file is a marker; any other entry (symlink, directory, fifo…)
+    # under that name fails closed rather than being read as absent.
+    return "pre_stop" if stat.S_ISREG(mode) else "pre_stop_unobservable"
 
 
 def phase() -> str:

@@ -76,13 +76,13 @@ def test_enabled_marker_that_cannot_be_observed_is_not_ready(ready_app, monkeypa
 
 def test_marker_check_error_is_not_ready(ready_app, monkeypatch, tmp_path):
     monkeypatch.setenv("READINESS_PRESTOP_DIR", str(tmp_path))
-    real = os.stat
+    real = os.lstat
 
     def flaky(path, *a, **k):
         if str(path).endswith(lifecycle.PRESTOP_MARKER):
             raise PermissionError("denied")
         return real(path, *a, **k)
-    monkeypatch.setattr(lifecycle.os, "stat", flaky)
+    monkeypatch.setattr(lifecycle.os, "lstat", flaky)
     assert lifecycle.prestop_reason() == "pre_stop_unobservable"
 
 
@@ -108,3 +108,26 @@ def test_marker_and_draining_are_both_reported(ready_app, monkeypatch, tmp_path)
         assert {"pre_stop", "draining"} <= set(reasons)
     finally:
         lifecycle._reset_for_tests()
+
+
+@pytest.mark.parametrize("kind", ["symlink_to_file", "dangling_symlink", "directory"])
+def test_marker_entry_that_is_not_a_regular_file_fails_closed(ready_app, monkeypatch, tmp_path, kind):
+    """Personal Dot 6446728059: probe without following indirections and fail closed on an
+    invalid entry, rather than reading it as a missing marker."""
+    monkeypatch.setenv("READINESS_PRESTOP_DIR", str(tmp_path))
+    m = tmp_path / lifecycle.PRESTOP_MARKER
+    if kind == "symlink_to_file":
+        target = tmp_path / "elsewhere"; target.touch(); m.symlink_to(target)
+    elif kind == "dangling_symlink":
+        m.symlink_to(tmp_path / "nothing-here")
+    else:
+        m.mkdir()
+    assert lifecycle.prestop_reason() == "pre_stop_unobservable"
+    assert ready_app.get("/ready").status_code == 503
+
+
+def test_symlinked_directory_is_not_followed(ready_app, monkeypatch, tmp_path):
+    real = tmp_path / "real"; real.mkdir()
+    link = tmp_path / "link"; link.symlink_to(real)
+    monkeypatch.setenv("READINESS_PRESTOP_DIR", str(link))
+    assert lifecycle.prestop_reason() == "pre_stop_unobservable"
