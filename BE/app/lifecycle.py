@@ -167,6 +167,9 @@ DEFAULT_DRAIN_MARGIN = 5.0
 DEFAULT_EXIT_HEADROOM = 2.0
 
 
+_last_settler: Optional[threading.Thread] = None   # for tests: the last drain's store helper
+
+
 def drain_budget_seconds() -> float:
     """``graceful_timeout`` minus the margin."""
     graceful = _env_seconds("GUNICORN_GRACEFUL_TIMEOUT", 30.0)
@@ -359,19 +362,39 @@ def drain(budget_seconds: float, *, io_seconds: Optional[float] = None,
     io_deadline = deadline + io_s
     io_lock = threading.Lock()
     io = {"cut": {}, "checked": {}, "left": {}, "handed": {}, "done": False}
+    # DRAIN-PD-007: the receipt is taken at the cutoff, so the helper must not start
+    # a store operation after it. ``stop`` is set and the snapshot taken under the
+    # same lock the helper holds while it checks ``stop`` and claims the next
+    # operation. An operation already in flight at the cutoff may still finish; its
+    # result is dropped, the receipt has already counted that job as unrecorded, and
+    # the startup reconcile owns it (the marks are conditional on an active status,
+    # so a late mark that lands only does what the reconcile would do).
+    stop = threading.Event()
+
+    def _may_start() -> bool:
+        with io_lock:
+            return not stop.is_set()
+
+    def _put(key, k, v) -> None:
+        with io_lock:
+            if not stop.is_set():
+                io[key][k] = v
 
     def _settle() -> None:
         for item in cut:
             if item.job_id:
+                if not _may_start():
+                    return
                 try:
                     v = mark_job(item.job_id, "drain_cut")
                 except Exception as exc:  # noqa: BLE001
                     v = f"store_failed:{type(exc).__name__}"
-                with io_lock:
-                    io["cut"][item.job_id] = v
+                _put("cut", item.job_id, v)
         # A thread that finished can still leave its job active (it raised before
         # the job's own terminal write). Record that now instead of reporting done.
         for job_id in to_check:
+            if not _may_start():
+                return
             try:
                 stored = read_job(job_id)
             except Exception as exc:  # noqa: BLE001
@@ -379,25 +402,29 @@ def drain(budget_seconds: float, *, io_seconds: Optional[float] = None,
             # Unreadable store: try the conditional mark anyway; if that fails too
             # the job counts as unrecorded and all_accounted is false.
             if stored in _ACTIVE or str(stored).startswith("store_failed"):
+                if not _may_start():
+                    return
                 try:
                     v = mark_job(job_id, "drain_finished_active")
                 except Exception as exc:  # noqa: BLE001
                     v = f"store_failed:{type(exc).__name__}"
-                with io_lock:
-                    io["left"][job_id] = v
-            with io_lock:
-                io["checked"][job_id] = True
+                _put("left", job_id, v)
+            _put("checked", job_id, True)
         for t in still_open:
-            ok = hand_off(send_jobs[t])
-            with io_lock:
-                io["handed"][t] = ok
+            if not _may_start():
+                return
+            _put("handed", t, hand_off(send_jobs[t]))
         with io_lock:
-            io["done"] = True
+            if not stop.is_set():
+                io["done"] = True
 
+    global _last_settler
     settler = threading.Thread(target=_settle, daemon=True, name="drain-settle")
+    _last_settler = settler
     settler.start()
     settler.join(max(0.0, io_deadline - clock()))
     with io_lock:
+        stop.set()
         cut_status = dict(io["cut"])
         left_active = dict(io["left"])
         checked = set(io["checked"])
