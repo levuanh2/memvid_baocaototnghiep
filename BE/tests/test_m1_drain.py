@@ -1010,3 +1010,44 @@ def test_gunicorn_exits_before_the_kill_when_the_job_store_is_locked(tmp_path):
     assert "cut_unrecorded=1" in log and "settle_timed_out=True" in log, log[-3000:]
     assert "all_accounted=False" in log, log[-3000:]
     assert status == "running"     # left for the startup reconcile, as reported
+
+
+def test_no_new_store_operation_starts_after_the_cutoff(store):
+    """DRAIN-PD-007: the first disposition blocks past the I/O cutoff; the receipt
+    fails closed, and once the first returns the helper starts no second one."""
+    release, entered = threading.Event(), threading.Event()
+    calls = []
+
+    def blocking_mark(jid, code):
+        calls.append(jid)
+        entered.set()
+        release.wait(10)
+        return "interrupted"
+    lifecycle.mark_job = blocking_mark
+    gates = [threading.Event(), threading.Event()]
+    lifecycle.start_background(gates[0].wait, job_id="j-first")
+    lifecycle.start_background(gates[1].wait, job_id="j-second")
+    lifecycle.begin_drain()
+    r = lifecycle.drain(0.1, io_seconds=0.3)
+    assert entered.is_set() and len(calls) == 1
+    assert r["cut_unrecorded"] == 2 and r["settle_timed_out"] is True and r["all_accounted"] is False
+    assert set(r["cut_status"].values()) == {"store_timeout"}
+    release.set()
+    lifecycle._last_settler.join(5)
+    assert not lifecycle._last_settler.is_alive()
+    assert len(calls) == 1, calls          # no second operation after the cutoff
+    for g in gates:
+        g.set()
+
+
+def test_late_result_does_not_change_the_receipt(store):
+    release = threading.Event()
+    lifecycle.mark_job = lambda jid, code: (release.wait(10), "interrupted")[1]
+    gate = threading.Event()
+    lifecycle.start_background(gate.wait, job_id="j-late")
+    lifecycle.begin_drain()
+    r = lifecycle.drain(0.1, io_seconds=0.2)
+    release.set()
+    lifecycle._last_settler.join(5)
+    assert r["cut_status"] == {"j-late": "store_timeout"} and r["cut_recorded"] == 0
+    gate.set()
