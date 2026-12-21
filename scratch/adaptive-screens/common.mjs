@@ -22,8 +22,16 @@ export function load(name) {
 export async function pollJob(request, headers, jobId, timeoutMs = 10 * 60_000) {
   const end = Date.now() + timeoutMs;
   for (;;) {
-    const r = await request.get(`${API}/query-status/${jobId}`, { headers });
-    const body = await r.json();
+    // gunicorn closes idle keep-alive sockets after 2 s; never reuse one (socket hang up).
+    let body;
+    try {
+      const r = await request.get(`${API}/query-status/${jobId}`, { headers: { ...headers, Connection: "close" } });
+      body = await r.json();
+    } catch (err) {
+      console.log("poll retry after", String(err).slice(0, 120));
+      await new Promise((res) => setTimeout(res, 1000));
+      continue;
+    }
     if (!["running", "queued", "pending", "processing"].includes(body.status)) return body;
     if (Date.now() > end) throw new Error(`job ${jobId} still ${body.status}`);
     await new Promise((res) => setTimeout(res, 2000));
@@ -31,7 +39,7 @@ export async function pollJob(request, headers, jobId, timeoutMs = 10 * 60_000) 
 }
 
 export async function timeline(request, headers, jobId) {
-  const r = await request.get(`${API}/jobs/${jobId}/timeline`, { headers });
+  const r = await request.get(`${API}/jobs/${jobId}/timeline`, { headers: { ...headers, Connection: "close" } });
   return r.json();
 }
 

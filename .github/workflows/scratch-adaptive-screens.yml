@@ -182,6 +182,7 @@ jobs:
           (cd $SHOT_DIR && sha256sum *.png *.json > SHA256SUMS.txt 2>/dev/null || true)
           git rev-parse HEAD > $SHOT_DIR/logs/commit.txt
           ls -la $SHOT_DIR
+          sleep 5; ps aux | grep -E "[g]unicorn" | cut -c1-150 || true
           free -m; sudo dmesg -T | grep -iE "killed process|out of memory" | tail -5 || true
           echo "== backend gate1 log (tail) =="; tail -120 /tmp/be-gate1.log | cut -c1-300 || true
           echo "== backend gate0 log (tail) =="; tail -60 /tmp/be-gate0.log | cut -c1-300 || true
