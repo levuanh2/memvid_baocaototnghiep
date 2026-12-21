@@ -93,13 +93,13 @@ end = time.time() + 60
 while True:
     s, b = get("/ready")
     try:
-        reasons = json.loads(b).get("reasons") or []
+        reasons = [x for x in str(json.loads(b).get("reason") or "").split(",") if x]
     except Exception:
         reasons = None
-    if s == 200 or (reasons is not None and set(reasons) <= set(cfg["allowed"])) or time.time() > end:
+    if s == 200 or (reasons and set(reasons) <= set(cfg["allowed"])) or time.time() > end:
         break
     time.sleep(1)
-out["ready"] = {"status": s, "reasons": reasons}
+out["ready"] = {"status": s, "reasons": reasons, "body": b[:300]}
 s, b = get("/api/documents", cfg["token"])
 out["read"] = {"status": s, "a": cfg["a"] in b, "b": cfg["b"] in b}
 s, _ = get("/api/documents")
@@ -254,8 +254,9 @@ class Lane:
         chk["sessions_on_target"] = all(v == [target["name"]] for v in per.values())
         chk["health_revision_is_candidate"] = (rd.get("health") or {}).get("revision") == self.a.app_commit
         reasons = (rd.get("ready") or {}).get("reasons")
+        # /ready joins its reasons in "reason"; a 503 must name only the fake-provider reason
         chk["ready_only_fake_provider_reason"] = (rd.get("ready") or {}).get("status") == 200 or \
-            (reasons is not None and set(reasons) <= {FAKE_PROVIDER_REASON})
+            (bool(reasons) and set(reasons) <= {FAKE_PROVIDER_REASON})
         chk["authenticated_read_ok"] = (rd.get("read") or {}).get("status") == 200
         chk["a_present"] = bool((rd.get("read") or {}).get("a"))
         chk["b_absent"] = chk["authenticated_read_ok"] and not (rd.get("read") or {}).get("b")
