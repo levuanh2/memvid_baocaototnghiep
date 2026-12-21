@@ -103,7 +103,29 @@ elif op == "wait_job":
         except Exception: js = None
         if (js or {}).get("status") in ("done", "error", "cancelled", "interrupted"): break
         time.sleep(0.5)
-    out["job"] = {"status": (js or {}).get("status")}
+    out["job"] = {"status": (js or {}).get("status"), "error_code": (js or {}).get("error_code")}
+    s, _, b = get("backend", "/sources/" + cfg["sid"] + "/status")
+    try: out["source"] = {"http": s, "status": json.loads(b).get("status")}
+    except Exception: out["source"] = {"http": s, "status": None}
+elif op == "boundary":
+    end = time.time() + cfg["timeout"]; ok = False; js = None; st = {}
+    while time.time() < end:
+        c = http.client.HTTPConnection("llm", 11434, timeout=5)
+        try:
+            c.request("GET", "/__stub/stats"); st = json.loads(c.getresponse().read())
+        except Exception:
+            st = {}
+        finally:
+            c.close()
+        s, _, b = get("backend", "/api/jobs/" + cfg["sid"])
+        try: js = json.loads(b)
+        except Exception: js = None
+        if st.get("calls", 0) >= 1 and (js or {}).get("status") in ("queued", "running", "processing", "pending"):
+            ok = True; break
+        if (js or {}).get("status") in ("done", "error", "cancelled", "interrupted"):
+            break
+        time.sleep(0.2)
+    out.update({"ok": ok, "stub": st, "job_status": (js or {}).get("status"), "t": time.time()})
 elif op == "edge_stats":
     s, _, b = get("edge", "/__edge/stats"); out["stats"] = json.loads(b)
     s, _, b = get("edge", "/api/documents"); out["probe"] = s
@@ -124,6 +146,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     for k in ("--candidate-ref", "--postgres-ref", "--app-commit", "--workdir", "--out"):
         ap.add_argument(k, required=True)
+    ap.add_argument("--llm-stub", action="store_true",
+                    help="success case: an isolated Ollama-compatible test provider on the network")
     a = ap.parse_args()
     work = Path(a.workdir).resolve(); work.mkdir(parents=False)
     run = "m1l4a" + secrets.token_hex(4); net = f"{run}_app"
@@ -132,6 +156,7 @@ def main() -> None:
            "not_a_claim_about": ["release", "production ingress", "operation approval"],
            "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
            "app_commit": a.app_commit, "candidate_image_id": cand_id,
+           "case": "success_with_isolated_test_provider" if a.llm_stub else "provider_failure_control",
            "fixture_sha256": __import__("hashlib").sha256((HERE / "chk" / "withdrawal_fixture.py").read_bytes()).hexdigest()}
     fails, started, trace = [], [], []
     data = work / "data"
@@ -167,6 +192,13 @@ def main() -> None:
         env.pop("SKIP_MODEL_LOAD", None)
         env.update({"HF_HOME": "/hf", "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "LATE_CHUNKING": "0",
                     "EMBEDDING_MODEL_NAME": "sentence-transformers/all-MiniLM-L6-v2"})
+        if a.llm_stub:
+            (work / "llm").mkdir()
+            (work / "llm" / "stub.py").write_text((HERE / "m1_l4_llm_stub.py").read_text())
+            stub = docker("run", "-d", "--name", f"{run}_llm", "--network", net, "--network-alias", "llm",
+                          "-v", f"{work / 'llm'}:/llm:ro", "--entrypoint", "python", a.candidate_ref, "-I",
+                          "/llm/stub.py"); started.append(stub)
+            env["OLLAMA_HOST"] = "http://llm:11434"
         env.update({"READINESS_PRESTOP_DIR": "/run/prestop", "GUNICORN_GRACEFUL_TIMEOUT": "30",
                     "AUTH_SECRET": "m1-l4a-throwaway-" + secrets.token_hex(8)})
 
@@ -184,10 +216,16 @@ def main() -> None:
         trace.append(("baseline_forwarded", base_ok))
         cfg = {"host": "edge", "step": "upload", "email_a": f"owner-{run}@example.invalid",
                "email_b": f"other-{run}@example.invalid", "pw": "l4a-" + secrets.token_hex(6),
-               "fname": f"m1-l4a-{run}.txt", "text": ("Synthetic withdrawal document. " * 6000) + f"Marker {run}."}
+               "fname": f"m1-l4a-{run}.txt", "text": ("Synthetic withdrawal document. " * (1500 if a.llm_stub else 6000)) + f"Marker {run}."}
         up = pyin(a.candidate_ref, net, life.CLIENT, cfg)
         rep["upload"] = {k: up.get(k) for k in ("register", "upload", "accepted_at")}
         accepted = (up.get("upload") or {}).get("status") in (200, 201) and bool(up.get("sid"))
+        if a.llm_stub:
+            # observable boundary: the accepted ingest has reached the provider and its job is active
+            bnd = pyin(a.candidate_ref, net, OBS, {"op": "boundary", "sid": up.get("sid") or "-",
+                                                   "tok": up.get("tok_a"), "timeout": 120})
+            rep["boundary"] = bnd
+            accepted = accepted and bnd.get("ok")
         t_marker = time.time()
         docker("exec", web, "touch", "/run/prestop/pre_stop")
         o2 = pyin(a.candidate_ref, net, OBS, {"op": "wait_app_not_ready", "timeout": 20})
@@ -205,10 +243,11 @@ def main() -> None:
         if not withdrawn:
             rep["sigterm_skipped"] = "withdrawal not confirmed; ingress kept closed"
             raise RuntimeError("withdrawal not confirmed")
-        o4 = pyin(a.candidate_ref, net, OBS, {"op": "wait_job", "sid": up.get("sid") or "-", "timeout": 120,
+        o4 = pyin(a.candidate_ref, net, OBS, {"op": "wait_job", "sid": up.get("sid") or "-", "timeout": 300,
                                               "tok": up.get("tok_a")})
         rep["accepted_job"] = o4
-        trace.append(("existing_request_finished", accepted and o4["job"]["status"] == "done"))
+        trace.append(("existing_request_finished", accepted and o4["job"]["status"] == "done"
+                      and o4["source"]["status"] in ("ready", "index_ready")))
         t_term = time.time()
         docker("kill", "--signal", "TERM", web)
         trace.append(("sigterm", True))
