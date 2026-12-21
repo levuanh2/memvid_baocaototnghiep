@@ -53,6 +53,13 @@ not be accounted separate from what was recorded:
   before or after the drain snapshot, until drain reports them;
 - ``refused`` / ``refused_unrecorded``; ``requests_unfinished``.
 
+Job-store reads and writes after the wait deadline run in one helper thread
+bounded by ``drain_io_seconds()`` (``DRAIN_MARGIN_SECONDS`` minus one second),
+so a slow or locked store cannot hold the process past the master's SIGKILL.
+What is not settled in that window counts as ``store_timeout`` (unrecorded),
+``finished_unchecked`` and ``settle_timed_out`` say so, and the startup
+reconcile is the recovery for those jobs.
+
 ``all_accounted`` is true only when every bucket outside ``finished``,
 ``cut_recorded``, ``sent``, ``failed`` and recorded refusals is empty.
 """
@@ -156,6 +163,17 @@ def drain_budget_seconds() -> float:
     except ValueError:
         margin = 3.0
     return max(0.0, graceful - margin)
+
+
+def drain_io_seconds() -> float:
+    """Time left for the drain's job-store writes after the wait deadline: the
+    margin minus one second kept for the process to exit before the master's
+    SIGKILL."""
+    try:
+        margin = float(os.environ.get("DRAIN_MARGIN_SECONDS", "3"))
+    except ValueError:
+        margin = 3.0
+    return max(0.0, margin - 1.0)
 
 
 def phase() -> str:
@@ -294,7 +312,8 @@ def end_send(token: int, outcome: str, kind: Optional[str] = None) -> None:
 
 # ---- drain ------------------------------------------------------------------
 
-def drain(budget_seconds: float, *, clock: Callable[[], float] = time.monotonic) -> dict:
+def drain(budget_seconds: float, *, io_seconds: Optional[float] = None,
+          clock: Callable[[], float] = time.monotonic) -> dict:
     """Close admission, wait for admitted requests and outstanding work, account.
 
     Runs once per process; later calls return ``{"skipped": True}``.
@@ -325,38 +344,74 @@ def drain(budget_seconds: float, *, clock: Callable[[], float] = time.monotonic)
         outcomes = {t: _s.send_outcomes[t] for t in send_jobs}
         # Sends still open at the deadline: hand them off now (outside the lock).
         still_open = [t for t, o in outcomes.items() if o is None]
-    cut_status: dict = {}
-    for item in cut:
-        if item.job_id:
-            try:
-                cut_status[item.job_id] = mark_job(item.job_id, "drain_cut")
-            except Exception as exc:  # noqa: BLE001
-                cut_status[item.job_id] = f"store_failed:{type(exc).__name__}"
-    # A thread that finished can still leave its job active (it raised before the
-    # job's own terminal write). Record that now instead of reporting it as done.
+    # 4. Dispositions: job-store reads and writes. They are synchronous and a slow
+    # or locked store can wait on a connection or a lock, so they run in one helper
+    # thread bounded by io_deadline (the margin left before the master's SIGKILL).
+    # Anything not settled by then is counted as unrecorded, never as done.
     with _cond:
         retired = list(_s.retired_while_draining)
     to_check = list(dict.fromkeys(retired + [i.job_id for i in finished if i.job_id]))
-    left_active: dict = {}
-    for job_id in to_check:
-        try:
-            stored = read_job(job_id)
-        except Exception as exc:  # noqa: BLE001
-            stored = f"store_failed:{type(exc).__name__}"
-        # Unreadable store: try the conditional mark anyway; if that fails too the
-        # job counts as unrecorded and all_accounted is false.
-        if stored in _ACTIVE or str(stored).startswith("store_failed"):
+    io_s = drain_io_seconds() if io_seconds is None else max(0.0, io_seconds)
+    io_deadline = deadline + io_s
+    io_lock = threading.Lock()
+    io = {"cut": {}, "checked": {}, "left": {}, "handed": {}, "done": False}
+
+    def _settle() -> None:
+        for item in cut:
+            if item.job_id:
+                try:
+                    v = mark_job(item.job_id, "drain_cut")
+                except Exception as exc:  # noqa: BLE001
+                    v = f"store_failed:{type(exc).__name__}"
+                with io_lock:
+                    io["cut"][item.job_id] = v
+        # A thread that finished can still leave its job active (it raised before
+        # the job's own terminal write). Record that now instead of reporting done.
+        for job_id in to_check:
             try:
-                left_active[job_id] = mark_job(job_id, "drain_finished_active")
+                stored = read_job(job_id)
             except Exception as exc:  # noqa: BLE001
-                left_active[job_id] = f"store_failed:{type(exc).__name__}"
+                stored = f"store_failed:{type(exc).__name__}"
+            # Unreadable store: try the conditional mark anyway; if that fails too
+            # the job counts as unrecorded and all_accounted is false.
+            if stored in _ACTIVE or str(stored).startswith("store_failed"):
+                try:
+                    v = mark_job(job_id, "drain_finished_active")
+                except Exception as exc:  # noqa: BLE001
+                    v = f"store_failed:{type(exc).__name__}"
+                with io_lock:
+                    io["left"][job_id] = v
+            with io_lock:
+                io["checked"][job_id] = True
+        for t in still_open:
+            ok = hand_off(send_jobs[t])
+            with io_lock:
+                io["handed"][t] = ok
+        with io_lock:
+            io["done"] = True
+
+    settler = threading.Thread(target=_settle, daemon=True, name="drain-settle")
+    settler.start()
+    settler.join(max(0.0, io_deadline - clock()))
+    with io_lock:
+        cut_status = dict(io["cut"])
+        left_active = dict(io["left"])
+        checked = set(io["checked"])
+        handed = dict(io["handed"])
+        settled = io["done"]
+    for item in cut:
+        if item.job_id and item.job_id not in cut_status:
+            cut_status[item.job_id] = "store_timeout"
+    unchecked = [j for j in to_check if j not in checked]
+    for j in unchecked:
+        left_active.setdefault(j, "store_timeout")
     left_active_unrecorded = [j for j, v in left_active.items() if v not in _RECORDED]
     cut_recorded = [j for j, v in cut_status.items() if v in _RECORDED]
     cut_unrecorded = ([j for j, v in cut_status.items() if v not in _RECORDED]
                       + ["-"] * sum(1 for i in cut if not i.job_id))
     handed_at_cutoff = 0
     for t in still_open:
-        if hand_off(send_jobs[t]):
+        if handed.get(t):
             handed_at_cutoff += 1
         else:
             with _cond:
@@ -373,6 +428,7 @@ def drain(budget_seconds: float, *, clock: Callable[[], float] = time.monotonic)
         "finished": len(finished),
         "finished_left_active": len(left_active),
         "finished_left_active_unrecorded": len(left_active_unrecorded),
+        "finished_unchecked": len(unchecked),
         "cut_recorded": len(cut_recorded),
         "cut_unrecorded": len(cut_unrecorded),
         "sends_at_close": len(send_jobs),
@@ -381,6 +437,7 @@ def drain(budget_seconds: float, *, clock: Callable[[], float] = time.monotonic)
         "send_open_at_deadline": len(still_open),
         "send_handed_off": handed_off,
         "send_unresolved": len(sends_unresolved),
+        "settle_timed_out": not settled,
         "refused": len(refused),
         "refused_unrecorded": len(refused_unrecorded),
         "requests_unfinished": requests_unfinished,
