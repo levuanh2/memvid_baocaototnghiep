@@ -2,6 +2,7 @@
 import { expect, test } from "@playwright/test";
 import { API, DOCS, FAST_Q, OUT, QUALITY_Q, banner, pollJob, save, timeline } from "./common.mjs";
 import path from "node:path";
+import fs from "node:fs";
 
 const LABEL = [
   "LOCAL DEMO · tài liệu giả · máy CI tạm, không phải production",
@@ -33,11 +34,13 @@ test("adaptive UI screenshots", async ({ page, request }) => {
   const headers = token ? { Authorization: `Bearer ${token}` } : {};
   save("session.json", { token });
 
-  await page.goto("/app/study");
+  // Upload through the real backend API with this user's token (the chat UI is what we capture).
   for (const doc of DOCS) {
-    const up = page.waitForResponse((r) => r.url().includes("/api/documents/upload") && r.request().method() === "POST", { timeout: 60_000 });
-    await page.locator('input[type="file"]').first().setInputFiles(doc);
-    expect((await up).ok()).toBeTruthy();
+    const r = await request.post(`${API}/api/documents/upload`, {
+      headers,
+      multipart: { file: { name: path.basename(doc), mimeType: "text/markdown", buffer: fs.readFileSync(doc) } },
+    });
+    expect(r.ok()).toBeTruthy();
   }
   await expect.poll(async () => {
     const body = await (await request.get(`${API}/list-indexed`, { headers })).json();
