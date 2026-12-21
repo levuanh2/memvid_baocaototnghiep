@@ -58,7 +58,7 @@ Adaptive định tuyến 30 câu FAST và 120 câu QUALITY. Cả 150 câu chạy
 - Đo trên CPU với BGE-M3 và BGE-reranker-v2-m3 offline, khác cấu hình production (embedding Vietnamese_Embedding và reranker qua FPT). Không ghép số giữa hai môi trường.
 - Chỉ đo truy xuất, không đo chất lượng câu trả lời. Độ trễ không gồm nạp model, sinh câu trả lời hay mạng.
 - Review ADP-06 là review tĩnh phần tổng hợp và SHA, không chạy lại model hay đọc dữ liệu từng câu. Tính năng đang tắt, chưa chạy với người dùng thật.
-- Ảnh giao diện StudyMap thật cho FAST/QUALITY chưa chụp; hiện chỉ có bằng chứng graph với provider giả ([#359](https://github.com/levuanh2/memvid_baocaototnghiep/pull/359)).
+- Ảnh giao diện lượt 1 (máy CI tạm, tài liệu giả, gate bật) chưa có câu trả lời FAST thành công: ảnh 01 là câu bị từ chối `STALE_EVIDENCE`. Ảnh 03 có câu trả lời qua kiểm nguồn nhưng sai một ý về độ trễ TCP/UDP, nên không dùng làm ví dụ về độ chính xác.
 
 ## 8. Lời thuyết trình (30–45 giây)
 
@@ -81,6 +81,7 @@ Adaptive định tuyến 30 câu FAST và 120 câu QUALITY. Cả 150 câu chạy
 
 | Hình | Trạng thái | Link |
 |---|---|---|
-| 01_FAST_QUERY, 02_FAST_TRACE, 03_QUALITY_QUERY, 04_QUALITY_TRACE | Ảnh giao diện StudyMap thật **chưa chụp**. Có bằng chứng graph với provider giả, ghi rõ không phải ảnh sản phẩm | [#359](https://github.com/levuanh2/memvid_baocaototnghiep/pull/359) |
+| 01_FAST_QUERY, 03_QUALITY_QUERY | Giao diện thật, máy CI tạm, tài liệu giả, `RAG_EVIDENCE_GATE=1` (lượt 1). Chú thích: 01 là câu bị từ chối vì chỉ mục đổi giữa lúc hỏi, không phải câu trả lời FAST; 03 chỉ minh họa luồng QUALITY, không minh họa độ chính xác | [01](defense_evidence/01_FAST_QUERY.png), [03](defense_evidence/03_QUALITY_QUERY.png) |
+| 02_FAST_TRACE, 04_QUALITY_TRACE | Trang vết của hai request khác, `RAG_EVIDENCE_GATE=0`. Chú thích: dữ liệu giả, số ms không phải độ trễ sản phẩm | [02](defense_evidence/02_FAST_TRACE.png), [04](defense_evidence/04_QUALITY_TRACE.png) |
 | 05_ADAPTIVE_ARCHITECTURE.svg | Có | [defense_evidence/05_ADAPTIVE_ARCHITECTURE.svg](defense_evidence/05_ADAPTIVE_ARCHITECTURE.svg) |
 | 06_RECALL_COMPARISON, 07_LATENCY_COMPARISON, 08_ROUTING_DISTRIBUTION | DOT Le Le đã dựng từ CSV (ADP-04); chú thích Hình 07 và 08 đã theo đính chính ở `3dd21811` | [06](https://github.com/levuanh2/memvid_baocaototnghiep/blob/3dd21811db54a3171fb15376395c340fda7f3eef/tools/studymap_ai150/adaptive-e2e3-v1/06_recall.svg), [07](https://github.com/levuanh2/memvid_baocaototnghiep/blob/3dd21811db54a3171fb15376395c340fda7f3eef/tools/studymap_ai150/adaptive-e2e3-v1/07_latency.svg), [08](https://github.com/levuanh2/memvid_baocaototnghiep/blob/3dd21811db54a3171fb15376395c340fda7f3eef/tools/studymap_ai150/adaptive-e2e3-v1/08_routing.svg), [báo cáo](https://github.com/levuanh2/memvid_baocaototnghiep/blob/3dd21811db54a3171fb15376395c340fda7f3eef/tools/studymap_ai150/adaptive-e2e3-v1/adaptive_report_vi.md) |
