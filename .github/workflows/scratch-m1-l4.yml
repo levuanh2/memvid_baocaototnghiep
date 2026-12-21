@@ -39,6 +39,9 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq redis-server redis-tools >/dev/null
           sudo systemctl stop redis-server || true
           mkdir -p "$RUNNER_TEMP/m1"
+          echo "LOCKED_AT=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Lane 5b exact image, no rebuild, readiness before traffic (thread topology)
+        run: python3 -I scratch/m1l4/m1_l4_5b_lane.py --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" --app-commit "$CANDIDATE_SHA" --locked-at "$LOCKED_AT" --workdir "$RUNNER_TEMP/m1/5b" --out "$RUNNER_TEMP/m1/5b.json" || true
       - name: Lane thread (upload executor, web thread)
         run: python3 -I scratch/m1l4/m1_upload_executor_rehearsal.py --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" --app-commit "$CANDIDATE_SHA" --queue-mode thread --workdir "$RUNNER_TEMP/m1/thread" --out "$RUNNER_TEMP/m1/thread.json" || true
       - name: Lane rq (upload executor, RQ consumer from the same image)
@@ -62,14 +65,14 @@ jobs:
         if: always()
         run: |
           cd "$RUNNER_TEMP/m1"
-          for f in restore thread rq rq-no-consumer lifecycle reader-gate-on; do
+          for f in 5b restore thread rq rq-no-consumer lifecycle reader-gate-on; do
             echo "=== $f"; [ -f "$f.json" ] || { echo "missing"; continue; }
             python3 - "$f.json" <<'PY'
           import json, sys
           r = json.load(open(sys.argv[1]))
           keep = ("verdict","failures","result","coverage","missing_required","rg11","checks","control_checks",
                   "control_expected_refusal_observed","guided_checks","stopped","candidate_image_id","roles",
-                  "role_image_ids","locked_store","scenarios","ledger","capture_checks","image_cmd","image_entrypoint","admission","during_drain","drain","restart_admission","after_restart","worker_stop","upload")
+                  "role_image_ids","locked_store","scenarios","ledger","verdicts","controls","trace","health","ready","guided_readiness","observed_images","image_events_since_lock","traffic_after_ready","web_tail","checker_sha256","capture_checks","image_cmd","image_entrypoint","admission","during_drain","drain","restart_admission","after_restart","worker_stop","upload")
           print(json.dumps({k: r[k] for k in keep if k in r}, indent=1, sort_keys=True)[:40000])
           PY
           done
