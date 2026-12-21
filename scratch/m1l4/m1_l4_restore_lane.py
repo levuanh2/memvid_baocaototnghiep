@@ -308,7 +308,7 @@ def main() -> None:
         time.sleep(2)
         lane.q(MAINT_DB, f"CREATE DATABASE {SOURCE_DB}")
         mig = sh(["docker", "run", "--rm", "--network", net, "-e", "SKIP_DOTENV=1",
-                  "-e", f"DATABASE_URL=postgresql://postgres@db:5432/{SOURCE_DB}", "--entrypoint", "python",
+                  "-e", f"TEST_DATABASE_URL=postgresql://postgres@db:5432/{SOURCE_DB}", "--entrypoint", "python",
                   a.candidate_ref, "-m", "alembic", "upgrade", "head"], check=False)
         rep["source_migrated_by_candidate"] = mig.returncode == 0
         if mig.returncode:
