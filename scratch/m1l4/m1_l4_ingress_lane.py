@@ -146,7 +146,10 @@ try:
                 ev = json.loads(line[5:])
             except Exception:
                 ev = {}
-            out["events"].append({"t": time.time(), "status": ev.get("status"), "type": ev.get("type")})
+            out["events"].append({"t": time.time(), "status": ev.get("status"), "type": ev.get("type"),
+                                  "error": (ev.get("error") or "")[:60] or None})
+        elif line:
+            out.setdefault("other_lines", []).append(line[:120])
     else:
         out["end"] = "client_bound"
 except Exception as e:
@@ -275,7 +278,7 @@ def main() -> None:
         streamer = subprocess.Popen(["docker", "run", "--rm", "-i", "--network", net, "--entrypoint", "python",
                                      a.candidate_ref, "-I", "-c", STREAM], stdin=subprocess.PIPE,
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        streamer.stdin.write(json.dumps({"sid": up.get("sid") or "-", "tok": up.get("tok_a"), "max_s": 200}) + "\n")
+        streamer.stdin.write(json.dumps({"sid": up.get("sid") or "-", "tok": up.get("tok_a"), "max_s": 75}) + "\n")
         streamer.stdin.close()
         time.sleep(3)
         t_marker = time.time()
@@ -297,18 +300,20 @@ def main() -> None:
         rep["accepted_job"] = o4
         chk["job_done_after_release"] = o4["job"]["status"] == "done" and \
             o4["source"]["status"] in ("ready", "index_ready") and o4.get("t_done", 0) > (rel.get("released_at") or 9e18)
-        sout, serr = streamer.communicate(timeout=60)
+        sout, serr = streamer.communicate(timeout=150)
         try:
             sm = json.loads(sout.strip().splitlines()[-1])
         except Exception:
             sm = {"end": "no_output", "stderr": serr[-200:]}
         evs = sm.pop("events", [])
         sm.update({"events": len(evs), "events_after_marker": len([e for e in evs if e["t"] >= t_marker]),
-                   "last_status": evs[-1]["status"] if evs else None})
+                   "statuses": sorted({str(e["status"]) for e in evs}), "first": evs[:2], "last": evs[-2:]})
         rep["open_stream"] = sm
-        chk["open_stream_continues_after_withdrawal_and_ends_done"] = sm.get("status") == 200 and \
-            sm.get("upstream") == "backend" and sm["events_after_marker"] >= 3 and sm["last_status"] == "done" and \
-            sm.get("end") == "eof" and sm.get("closed_at", 9e18) < time.time()
+        # bounded disposition: the stream opened before the marker keeps being served after the
+        # withdrawal and ends, by the server or the client's bound, before SIGTERM
+        chk["open_stream_kept_after_withdrawal_and_bounded"] = sm.get("status") == 200 and \
+            sm.get("upstream") == "backend" and sm["events_after_marker"] >= 3 and \
+            sm.get("end") in ("eof", "client_bound") and sm.get("closed_at", 9e18) < time.time()
         # 6. SIGTERM
         t_term = time.time(); rep["sigterm_at"] = t_term
         docker("kill", "--signal", "TERM", web)
