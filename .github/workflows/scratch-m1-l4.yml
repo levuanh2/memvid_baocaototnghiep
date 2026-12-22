@@ -40,6 +40,11 @@ jobs:
           sudo systemctl stop redis-server || true
           mkdir -p "$RUNNER_TEMP/m1"
           echo "LOCKED_AT=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Lane ingress (Caddy in front of the candidate, withdrawal, stop, owner reopen)
+        run: |
+          docker pull -q caddy:2.8.4-alpine
+          docker image inspect caddy:2.8.4-alpine --format 'caddy {{json .RepoDigests}} {{.Id}}'
+          python3 -I scratch/m1l4/m1_l4_ingress_lane.py --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" --caddy-ref caddy:2.8.4-alpine --app-commit "$CANDIDATE_SHA" --workdir "$RUNNER_TEMP/m1/ingress" --out "$RUNNER_TEMP/m1/ingress.json" || true
       - name: Lane 5b exact image, no rebuild, readiness before traffic (thread topology)
         run: python3 -I scratch/m1l4/m1_l4_5b_lane.py --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" --app-commit "$CANDIDATE_SHA" --locked-at "$LOCKED_AT" --workdir "$RUNNER_TEMP/m1/5b" --out "$RUNNER_TEMP/m1/5b.json" || true
       - name: Lane thread (upload executor, web thread)
@@ -71,14 +76,14 @@ jobs:
         if: always()
         run: |
           cd "$RUNNER_TEMP/m1"
-          for f in 5c 5a-success 5a 5b restore thread rq rq-no-consumer lifecycle reader-gate-on; do
+          for f in ingress 5c 5a-success 5a 5b restore thread rq rq-no-consumer lifecycle reader-gate-on; do
             echo "=== $f"; [ -f "$f.json" ] || { echo "missing"; continue; }
             python3 - "$f.json" <<'PY'
           import json, sys
           r = json.load(open(sys.argv[1]))
           keep = ("verdict","failures","result","coverage","missing_required","rg11","checks","control_checks",
                   "control_expected_refusal_observed","guided_checks","stopped","candidate_image_id","roles",
-                  "role_image_ids","locked_store","scenarios","ledger","verdicts","controls","trace","fixture_validate","fixture_controls","edge_open","app_not_ready","withdrawal","accepted_job","stop","after_replacement","replacement_ready_edge_stays_withdrawn","one_image","marker_at","web_errors","model_prefetch_exit","boundary","case","abort_before_traffic","abort_after_admission","provider_log","replacement_log_tail","job_after_withdrawal","active_after_withdrawal","provider_release","held_call_answered_after_release","sigterm_at","pg_dump_diff","replacement_started_at","health","ready","guided_readiness","observed_images","image_events_since_lock","traffic_after_ready","web_tail","checker_sha256","capture_checks","image_cmd","image_entrypoint","admission","during_drain","drain","restart_admission","after_restart","worker_stop","upload","after_sigterm_connections","new_connection_failure_kinds","during_drain_note","held_calls_final","during_drain_observed","new_connections_answered_after_sigterm","answered_after_sigterm_reasons")
+                  "role_image_ids","locked_store","scenarios","ledger","verdicts","controls","trace","fixture_validate","fixture_controls","edge_open","app_not_ready","withdrawal","accepted_job","stop","after_replacement","replacement_ready_edge_stays_withdrawn","one_image","marker_at","web_errors","model_prefetch_exit","boundary","case","abort_before_traffic","abort_after_admission","provider_log","replacement_log_tail","job_after_withdrawal","active_after_withdrawal","provider_release","held_call_answered_after_release","sigterm_at","pg_dump_diff","replacement_started_at","health","ready","guided_readiness","observed_images","image_events_since_lock","traffic_after_ready","web_tail","checker_sha256","capture_checks","image_cmd","image_entrypoint","admission","during_drain","drain","restart_admission","after_restart","worker_stop","upload","after_sigterm_connections","new_connection_failure_kinds","during_drain_note","held_calls_final","during_drain_observed","new_connections_answered_after_sigterm","answered_after_sigterm_reasons","before_backend","admitted","watch","replacement_ready_direct","after_reopen","caddy_repo_digests","job_after_withdrawal")
           print(json.dumps({k: r[k] for k in keep if k in r}, indent=1, sort_keys=True)[:40000])
           PY
           done
