@@ -289,8 +289,9 @@ def main() -> None:
         chk["keepalive_connection_survives_stop"] = bool(closed_keep) and all(ing503(s) for s in closed_keep) and \
             any(s["t"] > t_term for s in closed_keep)
         chk["sigterm_window_sampled"] = W["sigterm_window_new"] >= 20
-        chk["stays_closed_on_ready_replacement_until_owner"] = W["replacement_window_new"] >= 20 and \
-            all(s["t"] < t_reopen for s in closed if s["t"] >= t_repl_seen)
+        # nothing is forwarded from the withdrawal until the owner removes the marker
+        chk["stays_closed_on_replacement_until_owner"] = W["replacement_window_new"] >= 20 and \
+            not [s for s in new + keep if withdrawn_at and withdrawn_at <= s["t"] < t_reopen and fwd(s)]
         chk["reopened_within_1s_of_owner"] = reopened_at is not None and W["reopen_delay_s"] < 1.0 and \
             rep["after_reopen"].get("status") == 200
         rep["one_image"] = {inspect(c)["Image"] for c in (web, web2)} == {cand_id}
