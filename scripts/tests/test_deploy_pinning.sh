@@ -950,6 +950,8 @@ printf '# ARCHIVE_CONTRACT_VERSION = 1 (comment only)\nARCHIVE_CONTRACT_VERSION 
 git -C "$SOURCE" add -A
 git -C "$SOURCE" commit -m "keyword only" >/dev/null
 E_SHA="$(git -C "$SOURCE" rev-parse HEAD)"
+# A recorded artifact, so only the archive marker can refuse it.
+seed_receipt "$E_SHA"
 printf 'ARCHIVE_CONTRACT_VERSION = 1\n' >"$SOURCE/BE/shared/archive_contract.py"
 printf 'archive\n' >"$SOURCE/revision.txt"
 git -C "$SOURCE" add -A
@@ -962,6 +964,7 @@ reset_controls
 TEST_PREFLIGHT_OUTPUT="archive_schema=1 history_topics=3 guard=1"
 expect_status 1 base_env env MEMVID_BREAK_GLASS=1 bash "$SERVER/scripts/rollback.sh" "$E_SHA"
 refused_before_checkout
+grep -q "predates the review-topic archive" "$OUTPUT" || { cat "$OUTPUT" >&2; fail "keyword-only target refused for another reason than the archive marker"; }
 reset_controls
 TEST_PREFLIGHT_OUTPUT="archive_schema=1 history_topics=3 guard=0"
 expect_status 1 base_env env MEMVID_BREAK_GLASS=1 bash "$SERVER/scripts/rollback.sh" "$D_SHA"
