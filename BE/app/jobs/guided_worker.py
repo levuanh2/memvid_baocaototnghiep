@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import signal
+import socket
 import threading
 import time
 import uuid
@@ -127,7 +128,9 @@ def main_loop() -> None:
     if not guided_store.use_postgres():
         raise SystemExit("Guided worker requires PostgreSQL durable store")
     stop = threading.Event()
-    worker_id = f"mindmap-worker:{uuid.uuid4().hex[:12]}"
+    # The host name (a container's short id) is part of the id so the M1 deploy controller can
+    # tell this process's heartbeat from any other worker's (scripts/_lib.sh reopen_traffic).
+    worker_id = f"mindmap-worker:{socket.gethostname()[:12]}:{uuid.uuid4().hex[:12]}"
 
     def _stop(*_args):
         stop.set()

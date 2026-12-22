@@ -65,7 +65,9 @@ with fake data; it is not evidence about the real Cloudflare/EC2 path.
   (RELEASE_DAY_CHECKLIST.md step 2).
 - Every deploy uses the image built once from the CI-verified commit, by digest; `deploy.sh`
   refuses it unless its `org.opencontainers.image.revision` label is that commit, and refuses to
-  build on the host unless break glass is set.
+  build on the host unless break glass is set. Open point: that digest is built by `deploy.yml`
+  after CI from the same commit and Dockerfile as the scratch lanes, not promoted from them; the
+  lanes qualify the recipe and the commit, not the byte-identical artifact.
 - Record: the ledger records the commit; `/opt/memvid/deploy-receipts.log` records the commit,
   the digest and the image ID that web and worker run. A rollback uses that recorded digest.
 
@@ -73,7 +75,9 @@ with fake data; it is not evidence about the real Cloudflare/EC2 path.
 
 | Situation | What the controller does | Owner decision |
 |-----------|--------------------------|----------------|
-| Ingress not seen closed in 10 s, no answer, an unidentified 503, ingress not running, unknown ports | Stops before anything changes; old roles keep serving | Investigate the ingress; nothing to undo |
+| Unknown topology (a failed query, an interrupted handover, a stopped ingress, unclear ports) | Refuses before anything changes | Investigate; nothing to undo |
+| Marker set but the ingress not seen closed in 10 s (still open, no answer, an unidentified 503) | INCIDENT: marker present, old roles still running, nothing stopped or migrated | Check the ingress; remove the incident file, then `restart.sh` |
+| Old roles not stopped by a graceful exit (still running, or killed) | HOLD (INCIDENT on the first cutover); nothing migrated | Investigate the role; `restart.sh` |
 | Legacy topology without `MEMVID_INGRESS_FIRST_CUTOVER=1` | Refuses before anything changes | Authorize the first cutover for this release |
 | Backup gate refuses | Stops before withdrawal; nothing changed | Fix the backup and rerun |
 | Migration or schema verification fails | HOLD: marker set, old roles already stopped, ingress 503 | Fix forward; no downgrade |

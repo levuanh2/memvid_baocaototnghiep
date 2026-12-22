@@ -219,5 +219,6 @@ if [ "$BREAK_GLASS" = "1" ]; then
 else
   ledger_record "$LEDGER_FILE" "$APP_BUILD_SHA" deploy
 fi
+controller_done
 log "deploy complete; recorded $APP_BUILD_SHA in $LEDGER_FILE"
 compose ps || log "WARNING: deploy succeeded, but compose ps diagnostics failed"

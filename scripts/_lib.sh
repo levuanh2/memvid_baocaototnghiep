@@ -208,13 +208,13 @@ ledger_record() { # ledger_record <ledger-file> <sha> <action>
 # observation is a HOLD or an INCIDENT, never an activation.
 PRESTOP_MARKER="$DATA_DIR/prestop/pre_stop"
 INCIDENT_FILE="$DATA_DIR/prestop/incident"
-CUTOVER_FILE="$DATA_DIR/prestop/ingress_owns_8080"
+CUTOVER_FILE="${MEMVID_CUTOVER_FILE:-$DATA_DIR/prestop/ingress_owns_8080}"
 RECEIPTS_FILE="${MEMVID_DEPLOY_RECEIPTS:-/opt/memvid/deploy-receipts.log}"
 INGRESS_URL="${MEMVID_INGRESS_URL:-http://127.0.0.1:8080}"
 INGRESS_CONTAINER=memvid_ingress
 BACKEND_CONTAINER=memvid_backend
 WORKER_CONTAINER=memvid_mindmap_worker
-CONTROLLED=0      # 1 once this run has set the marker or stopped a role: failures must HOLD
+CONTROLLED=0      # 1 from the marker until every record of the run is written: failures HOLD
 FIRST_CUTOVER=0   # 1 when this run moves 8080 from the legacy backend to the ingress
 
 # What answers on 8080: forwarded (200 with the ingress's X-Upstream), closed (the ingress's own
@@ -239,26 +239,67 @@ ingress_probe() {
   fi
 }
 
-running() { [ "$(docker inspect --format '{{.State.Status}}' "$1" 2>/dev/null || true)" = running ]; }
-publishes_8080() { [ -n "$(docker port "$1" 8080/tcp 2>/dev/null || true)" ]; }
+# A container's state: running, stopped, absent or unknown. A failed query is never "absent".
+cstate() {
+  local out
+  if out="$(docker inspect --format '{{.State.Status}}' "$1" 2>/dev/null)"; then
+    [ "$out" = running ] && printf 'running\n' || printf 'stopped\n'
+    return
+  fi
+  if out="$(docker ps -a -q --filter "name=^/$1\$" 2>/dev/null)"; then
+    [ -z "$out" ] && printf 'absent\n' || printf 'unknown\n'
+    return
+  fi
+  printf 'unknown\n'
+}
+running() { [ "$(cstate "$1")" = running ]; }
+# Whether a container publishes 8080 on the host: yes, no or unknown.
+publishes_8080() {
+  local out
+  out="$(docker inspect --format '{{json .HostConfig.PortBindings}}' "$1" 2>/dev/null)" \
+    || { printf 'unknown\n'; return; }
+  case "$out" in *'"8080/tcp"'*) printf 'yes\n' ;; *) printf 'no\n' ;; esac
+}
 
-# Who owns 8080, from the containers (not from what answers): ingress (the ingress container
-# runs and publishes it), ingress-down (8080 was handed to the ingress before, which is not
-# running now), legacy (no ingress, the backend publishes 8080), down (no ingress, no backend,
-# never handed over), unknown (Docker does not answer, or anything else).
+# Who owns 8080, from a complete observation of the containers (not from what answers):
+#   ingress       the ingress runs and publishes 8080
+#   ingress-down  8080 was handed to the ingress before (handover file), the ingress is not running
+#   legacy        no ingress container, no handover, the backend runs and publishes 8080
+#   down          no ingress container, no handover, no backend or worker running
+#   unknown       anything else: Docker or a container query does not answer, an ingress container
+#                 exists without the handover file (an interrupted first cutover), ports unclear.
 ingress_topology() {
-  # A Docker daemon that does not answer is not "nothing running": refuse it as unknown.
+  local i b w
   docker info >/dev/null 2>&1 || { printf 'unknown\n'; return; }
-  if running "$INGRESS_CONTAINER"; then
-    publishes_8080 "$INGRESS_CONTAINER" && { printf 'ingress\n'; return; }
-    printf 'unknown\n'; return
-  fi
+  i="$(cstate "$INGRESS_CONTAINER")"; b="$(cstate "$BACKEND_CONTAINER")"; w="$(cstate "$WORKER_CONTAINER")"
+  case "$i$b$w" in *unknown*) printf 'unknown\n'; return ;; esac
+  case "$i" in
+    running) [ "$(publishes_8080 "$INGRESS_CONTAINER")" = yes ] && printf 'ingress\n' || printf 'unknown\n'; return ;;
+    stopped) [ -e "$CUTOVER_FILE" ] && printf 'ingress-down\n' || printf 'unknown\n'; return ;;
+  esac
   [ -e "$CUTOVER_FILE" ] && { printf 'ingress-down\n'; return; }
-  if running "$BACKEND_CONTAINER"; then
-    publishes_8080 "$BACKEND_CONTAINER" && { printf 'legacy\n'; return; }
-    printf 'unknown\n'; return
+  if [ "$b" = running ]; then
+    [ "$(publishes_8080 "$BACKEND_CONTAINER")" = yes ] && printf 'legacy\n' || printf 'unknown\n'
+    return
   fi
+  [ "$w" = running ] && { printf 'unknown\n'; return; }
   printf 'down\n'
+}
+
+# After `compose stop`: each old role must be gone or stopped by its own graceful exit (code 0).
+# A forced kill (137) or a role still running is not a drained role.
+roles_stopped_cleanly() {
+  local c st code
+  for c in "$BACKEND_CONTAINER" "$WORKER_CONTAINER"; do
+    st="$(cstate "$c")"
+    case "$st" in
+      absent) ;;
+      stopped)
+        code="$(docker inspect --format '{{.State.ExitCode}}' "$c" 2>/dev/null || printf 'unknown')"
+        [ "$code" = 0 ] || { log "$c stopped with exit code $code, not a graceful drain"; return 1; } ;;
+      *) log "$c is $st after stop"; return 1 ;;
+    esac
+  done
 }
 
 wait_probe() { # wait_probe <state> <seconds>: 0 once the probe reads <state>
@@ -294,8 +335,10 @@ hold_after_failure() {
     else
       record_incident "failure after controlled change; HOLD not confirmed (last probe: ${PROBE_LAST:-none})"
     fi
-  elif [ "$FIRST_CUTOVER" = 1 ]; then
-    log "first cutover stopped: the legacy backend is stopped, the ingress is not running; marker present. Rerun the authorized first cutover or deploy a fix"
+  elif [ "$FIRST_CUTOVER" = 1 ] && [ "$(cstate "$INGRESS_CONTAINER")" = absent ] \
+      && ! running "$BACKEND_CONTAINER" && ! running "$WORKER_CONTAINER" \
+      && [ "$(cstate "$BACKEND_CONTAINER")" != unknown ] && [ "$(cstate "$WORKER_CONTAINER")" != unknown ]; then
+    log "first cutover stopped: old roles seen stopped, no ingress container; marker present. Rerun the authorized first cutover or deploy a fix"
   else
     record_incident "failure after controlled change; ingress not running"
   fi
@@ -341,6 +384,7 @@ withdraw_before_mutation() {
   esac
   log "stopping the old roles before any migration (graceful, stop_grace_period)"
   compose stop backend mindmap-worker
+  roles_stopped_cleanly || die "old roles not seen stopped by a graceful exit; nothing migrated"
   if [ "$FIRST_CUTOVER" = 1 ]; then
     wait_probe unreachable "${MEMVID_PORT_RELEASE_TIMEOUT_SEC:-30}" || die "8080 still answers after the legacy backend stopped (last: ${PROBE_LAST:-none})"
   fi
@@ -350,10 +394,12 @@ withdraw_before_mutation() {
 # publication first, and the ingress is started only once nothing publishes 8080.
 activate_replacement() {
   if [ "$FIRST_CUTOVER" = 1 ]; then
+    local owners
     compose up -d --no-deps backend mindmap-worker
-    publishes_8080 "$BACKEND_CONTAINER" && die "the replacement backend still publishes 8080; ingress not started"
-    [ -z "$(docker ps -q --filter publish=8080 2>/dev/null || true)" ] \
-      || die "something still publishes 8080; ingress not started"
+    [ "$(publishes_8080 "$BACKEND_CONTAINER")" = no ] \
+      || die "the replacement backend publishes 8080 (or its ports are unknown); ingress not started"
+    owners="$(docker ps -q --filter publish=8080 2>/dev/null)" || die "cannot list who publishes 8080; ingress not started"
+    [ -z "$owners" ] || die "something still publishes 8080; ingress not started"
     compose up -d --no-deps ingress
   fi
   compose up -d
@@ -364,7 +410,7 @@ activate_replacement() {
 # not count), the web reads /ready 503 with pre_stop as its only reason and /health 200 on this
 # commit. Then the marker goes and the ingress must be seen forwarding, or the HOLD returns.
 reopen_traffic() {
-  local timeout="${MEMVID_REOPEN_TIMEOUT_SEC:-300}" end want_img b_img w_img w_start probe
+  local timeout="${MEMVID_REOPEN_TIMEOUT_SEC:-300}" end want_img b_img w_img w_start w_id probe
   want_img="$(docker image inspect "$BACKEND_IMAGE" --format '{{.Id}}' 2>/dev/null || true)"
   [ -n "$want_img" ] || die "selected image $BACKEND_IMAGE not present; HOLD kept"
   end=$(( $(date +%s) + timeout ))
@@ -373,6 +419,7 @@ reopen_traffic() {
     w_img="$(docker inspect --format '{{.Image}}' "$WORKER_CONTAINER" 2>/dev/null || true)"
     w_start="$(docker inspect --format '{{.State.StartedAt}}' "$WORKER_CONTAINER" 2>/dev/null || true)"
     w_start="${w_start%%.*}"; w_start="${w_start%Z}"
+    w_id="$(docker inspect --format '{{.Id}}' "$WORKER_CONTAINER" 2>/dev/null || true)"; w_id="${w_id:0:12}"
     probe="$(compose exec -T backend python -I -c '
 import json, sys, urllib.request, urllib.error
 from datetime import datetime
@@ -391,12 +438,15 @@ try:
     started = datetime.fromisoformat(sys.argv[1] + "+00:00")
     with guided_store._get_engine().connect() as c:
         fresh = c.execute(text("SELECT max(heartbeat_at) > GREATEST(:s, NOW() - make_interval(secs => 15)) "
-                               "FROM guided_mindmap_worker_heartbeats"), {"s": started}).scalar()
+                               "FROM guided_mindmap_worker_heartbeats WHERE worker_id LIKE :w"),
+                          {"s": started, "w": "mindmap-worker:" + sys.argv[2] + ":%"}).scalar()
+    if len(sys.argv[2]) != 12:
+        fresh = False
     hb = "1" if fresh else "0"
 except Exception as exc:
     hb = "error:" + type(exc).__name__
 rc, rb = get("/ready"); hc, hb_ = get("/health")
-print(rc, rb.get("reason") or "-", hc, hb_.get("revision") or "-", "heartbeat=" + hb)' "$w_start" 2>/dev/null || true)"
+print(rc, rb.get("reason") or "-", hc, hb_.get("revision") or "-", "heartbeat=" + hb)' "$w_start" "$w_id" 2>/dev/null || true)"
     if running "$BACKEND_CONTAINER" && running "$WORKER_CONTAINER" \
         && [ "$b_img" = "$want_img" ] && [ "$w_img" = "$want_img" ] \
         && [ "$probe" = "503 pre_stop 200 $APP_BUILD_SHA heartbeat=1" ]; then
@@ -409,24 +459,36 @@ print(rc, rb.get("reason") or "-", hc, hb_.get("revision") or "-", "heartbeat=" 
   log "reopen receipts met: web and worker running $want_img, fresh worker heartbeat, web on $APP_BUILD_SHA held only by the marker"
   rm -f "$PRESTOP_MARKER"
   if wait_probe forwarded "${MEMVID_FORWARD_TIMEOUT_SEC:-10}"; then
-    CONTROLLED=0
-    [ "$FIRST_CUTOVER" = 1 ] && { date -u '+%Y-%m-%dT%H:%M:%SZ' >"$CUTOVER_FILE"; log "8080 now belongs to the ingress (recorded in $CUTOVER_FILE)"; }
     log "ingress forwarding to the replacement again"
+    # Still armed (CONTROLLED=1): a failure to write any record from here re-closes to a HOLD.
+    if [ "$FIRST_CUTOVER" = 1 ]; then
+      date -u '+%Y-%m-%dT%H:%M:%SZ' >"$CUTOVER_FILE" || die "could not record the handover in $CUTOVER_FILE; returning to HOLD"
+      log "8080 now belongs to the ingress (recorded in $CUTOVER_FILE)"
+    fi
     return 0
   fi
   die "marker removed but the ingress is not forwarding (last: ${PROBE_LAST:-none}); returning to HOLD"
 }
 
 record_receipt() { # record_receipt <action>: what is running, for the owner and for rollback
-  mkdir -p "$(dirname "$RECEIPTS_FILE")"
+  local img
+  img="$(docker inspect --format '{{.Image}}' "$BACKEND_CONTAINER" 2>/dev/null)" || die "cannot read the running image; returning to HOLD"
+  mkdir -p "$(dirname "$RECEIPTS_FILE")" 2>/dev/null || true
   printf '%s %s %s ref=%s image=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$APP_BUILD_SHA" "$1" \
-    "${MEMVID_BACKEND_IMAGE:-local-build}" "$(docker image inspect "$BACKEND_IMAGE" --format '{{.Id}}' 2>/dev/null || echo unknown)" \
-    >>"$RECEIPTS_FILE"
+    "${MEMVID_BACKEND_IMAGE:-local-build}" "$img" >>"$RECEIPTS_FILE" \
+    || die "could not write the receipt to $RECEIPTS_FILE; returning to HOLD"
 }
 
-receipt_ref_for() { # the registry ref last recorded as running for <sha>, or nothing
+# Every record written: from here a failure no longer means traffic must be re-closed.
+controller_done() { CONTROLLED=0; }
+
+last_receipt() { # the last receipt line, or nothing
+  [ -f "$RECEIPTS_FILE" ] && tail -n 1 "$RECEIPTS_FILE"
+}
+
+receipt_ref_for() { # the registry ref last recorded as deployed for <sha> (deploy or rollback), or nothing
   [ -f "$RECEIPTS_FILE" ] || return 0
-  awk -v s="$1" '$2 == s && $4 ~ /^ref=ghcr\.io\// { r = substr($4, 5) } END { if (r) print r }' "$RECEIPTS_FILE"
+  awk -v s="$1" '$2 == s && ($3 == "deploy" || $3 == "rollback") && $4 ~ /^ref=ghcr\.io\// { r = substr($4, 5) } END { if (r) print r }' "$RECEIPTS_FILE"
 }
 
 # Pull a registry image by digest, check its revision label is <sha>, and tag it for compose.

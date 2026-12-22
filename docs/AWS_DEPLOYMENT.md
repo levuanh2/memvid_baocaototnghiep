@@ -63,26 +63,33 @@ A deploy, in order:
 1. pulls the image CI built from the commit, by digest, and refuses it unless its revision
    label is the commit (building on the host is break glass only);
 2. checks the pre-migration backup;
-3. withdraws before any change: with the proxy owning 8080 it sets the marker and waits for the
+3. reads the topology from a complete container observation; a Docker or container query that
+   fails, a proxy container without the handover record (an interrupted first cutover), a
+   stopped proxy, unclear ports or the legacy layout without the owner's authorization stop the
+   deploy with nothing changed. With the proxy owning 8080 it sets the marker and waits for the
    proxy's own 503 (`Retry-After: 5`, its JSON error, no `X-Upstream`) within
-   `MEMVID_WITHDRAW_TIMEOUT_SEC` (10 s); anything else (still open, no answer, another 503,
-   proxy not running, unknown ports) stops the deploy before anything changes;
-4. stops the old backend and worker (graceful), so no old code runs on a migrated schema;
+   `MEMVID_WITHDRAW_TIMEOUT_SEC` (10 s); if that is not seen, the HOLD cannot be confirmed and an
+   INCIDENT is recorded (the old roles are still running, nothing is stopped or migrated);
+4. stops the old backend and worker and requires each to be stopped by its own graceful exit
+   (code 0); a role still running or killed stops the deploy before the migration;
 5. migrates and verifies the schema;
 6. starts the replacement roles (they start held by the marker) and runs `health.sh`;
-7. reopens only on every receipt: web and worker are running the selected image, the worker
-   has heartbeated since it started and within the last 15 s, `/ready` is 503 with `pre_stop` as its only reason and
+7. reopens only on every receipt: web and worker are running the selected image, the new
+   worker container itself (its id is in the heartbeat's worker id) has heartbeated since it
+   started and within the last 15 s, `/ready` is 503 with `pre_stop` as its only reason and
    `/health` is 200 on the commit (`MEMVID_REOPEN_TIMEOUT_SEC`, 300 s); then it removes the
    marker and must see the proxy forwarding (`MEMVID_FORWARD_TIMEOUT_SEC`, 10 s);
-8. records the commit in the ledger and the running artifact in
-   `/opt/memvid/deploy-receipts.log`.
+8. records the first-cutover handover, the commit in the ledger and the running artifact in
+   `/opt/memvid/deploy-receipts.log`. The controller stays armed until these are written: a
+   write that fails after the reopen re-closes traffic to a HOLD.
 
-Any failure after step 3 puts the marker back and confirms the HOLD, or records an INCIDENT,
+Any failure after the marker is set puts the marker back and confirms the HOLD, or records an INCIDENT,
 which stops every later deploy, restart and rollback until the owner checks the host and removes
 that file. There is one instance: clients get 503 + Retry-After from step 3 until step 7, which
 includes the migration. This is not zero downtime.
 
-`restart.sh` (no arguments) restarts both roles through steps 3, 4, 6 and 7. `stop.sh` runs
+`restart.sh` (no arguments) restarts both roles through steps 3, 4, 6 and 7, and only when the
+last receipt, the running backend's commit and image, and the checkout all agree. `stop.sh` runs
 steps 3 and 4 and leaves the HOLD; `restart.sh` brings the roles back. Reopening after a HOLD is
 done by `restart.sh` or a deploy, never by deleting the marker by hand.
 
@@ -374,7 +381,9 @@ scripts/rollback.sh <full-ledgered-sha>
 M1: the first ingress release is forward-only (RG-07). A target whose tree has no `ingress`
 service is refused before any checkout, break glass included. Other targets roll back through
 the ingress controller (withdraw, stop, start, receipts, reopen; no migration) on the image
-digest recorded for them; a local build needs break glass.
+digest recorded for their earlier deploy; a target with no such record is refused before
+checkout, break glass included (there is no local build). The first ingress release therefore
+has no rollback target.
 
 Requires an exact full commit SHA already recorded in
 `${MEMVID_DEPLOY_LEDGER:-/opt/memvid/deployments.log}`; arbitrary tags and

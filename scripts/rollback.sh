@@ -102,6 +102,12 @@ if [ -n "$(git -C "$REPO_ROOT" status --porcelain)" ]; then
   die "uncommitted changes in $REPO_ROOT — commit/stash them before rolling back"
 fi
 
+# Only an artifact that was deployed before is eligible (365-PD-003): the registry digest the
+# receipts record for this commit's deploy or rollback. No local build, break glass included.
+ROLLBACK_REF="$(receipt_ref_for "$SHA")"
+[ -n "$ROLLBACK_REF" ] \
+  || die "rollback refused: no deployed registry artifact is recorded for $SHA in $RECEIPTS_FILE (break glass does not build one); deploy a fix forward instead; nothing was checked out"
+
 CURRENT="$(git -C "$REPO_ROOT" rev-parse --short HEAD)"
 log "rolling back from $CURRENT to $SHA"
 git -C "$REPO_ROOT" checkout --detach "$SHA"
@@ -110,21 +116,11 @@ APP_BUILD_SHA="$(git -C "$REPO_ROOT" rev-parse HEAD)"
 export APP_BUILD_SHA
 log "repo is now intentionally detached at $APP_BUILD_SHA"
 
-# The artifact that ran for this commit before (365-PD-003), by digest from the receipts; a
-# local build only under break glass.
 BACKEND_IMAGE="memvid-backend:$APP_BUILD_SHA"
 export BACKEND_IMAGE
-ROLLBACK_REF="$(receipt_ref_for "$APP_BUILD_SHA")"
-if [ -n "$ROLLBACK_REF" ]; then
-  log "using the recorded artifact $ROLLBACK_REF"
-  export MEMVID_BACKEND_IMAGE="$ROLLBACK_REF"
-  use_registry_image "$ROLLBACK_REF" "$APP_BUILD_SHA"
-elif [ "$BREAK_GLASS" = "1" ]; then
-  log "BREAK GLASS: no recorded artifact for $APP_BUILD_SHA; building on this host"
-  compose build
-else
-  die "rollback refused: no recorded registry artifact for $APP_BUILD_SHA in $RECEIPTS_FILE; use break glass only for an audited emergency"
-fi
+log "using the recorded artifact $ROLLBACK_REF"
+export MEMVID_BACKEND_IMAGE="$ROLLBACK_REF"
+use_registry_image "$ROLLBACK_REF" "$APP_BUILD_SHA"
 
 # Same controller as a deploy, without a migration (code-only rollback). Any failure exits
 # through on_exit: HOLD (or incident), and a failed break-glass attempt is ledgered.
@@ -136,4 +132,5 @@ action=rollback
 [ "$BREAK_GLASS" = "1" ] && action=break-glass
 ledger_record "$LEDGER_FILE" "$APP_BUILD_SHA" "$action"
 record_receipt "$action"
+controller_done
 log "rollback complete, recorded in $LEDGER_FILE"

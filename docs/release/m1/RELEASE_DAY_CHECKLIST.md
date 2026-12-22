@@ -112,7 +112,9 @@ would share one limit. Treat it as a failed release (rollback below).
 
 | What the log says | State | Owner choice |
 |---|---|---|
-| `withdrawal not observed`, `first cutover is not authorized`, `topology … is not one this controller may change` | nothing changed, old backend serving | fix the cause, rerun |
+| `first cutover is not authorized`, `topology … is not one this controller may change` | nothing changed, old backend serving | fix the cause, rerun |
+| `withdrawal not observed`, then `INCIDENT recorded` | marker present, old roles still running, nothing stopped or migrated | check the ingress (below) |
+| `old roles not seen stopped by a graceful exit` | HOLD (INCIDENT on the first cutover), nothing migrated | check the role's logs, then `scripts/restart.sh` |
 | backup gate refused | nothing changed | fix the backup, rerun |
 | migration or schema check failed | HOLD: old roles stopped, ingress 503 | fix forward; no downgrade |
 | `reopen receipts not met` or `not forwarding` | HOLD confirmed, marker present | deploy a fixed commit, or `scripts/restart.sh` once the cause is fixed |
@@ -129,7 +131,7 @@ sudo rm /opt/memvid/data/prestop/incident && cd /opt/memvid/app && sudo scripts/
 ```
 
 The marker itself is never deleted by hand: `restart.sh` and `deploy.sh` reopen only after the
-receipts (both roles running the selected image, a worker heartbeat in the last 15 s, `/ready` 503 with
+receipts (both roles running the selected image, a heartbeat from that worker container in the last 15 s, `/ready` 503 with
 `pre_stop` only, `/health` 200 on the commit, then the ingress seen forwarding).
 
 ## Rollback of the cutover

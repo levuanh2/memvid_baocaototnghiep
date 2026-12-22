@@ -70,6 +70,13 @@ run_mutation m1-hold-after-failure '    hold_after_failure || true' '    :'
 run_mutation m1-worker-image '        && [ "$b_img" = "$want_img" ] && [ "$w_img" = "$want_img" ] \' '        && [ "$b_img" = "$want_img" ] \' _lib.sh
 run_mutation m1-worker-running '    if running "$BACKEND_CONTAINER" && running "$WORKER_CONTAINER" \' '    if running "$BACKEND_CONTAINER" \' _lib.sh
 run_mutation m1-docker-unknown "  docker info >/dev/null 2>&1 || { printf 'unknown\\n'; return; }" '  :' _lib.sh
+run_mutation m1-cstate-unknown $'  printf \'unknown\\n\'\n}\nrunning()' $'  printf \'absent\\n\'\n}\nrunning()' _lib.sh
+run_mutation m1-roles-drained '  roles_stopped_cleanly || die' '  true || die' _lib.sh
+run_mutation m1-armed-until-records '    log "ingress forwarding to the replacement again"' $'    log "ingress forwarding to the replacement again"\n    CONTROLLED=0' _lib.sh
+run_mutation m1-port-listing '2>/dev/null)" || die "cannot list who publishes 8080' '2>/dev/null)" || true "cannot list who publishes 8080' _lib.sh
+run_mutation m1-cutover-hold-claim $'      && ! running "$BACKEND_CONTAINER" && ! running "$WORKER_CONTAINER" \\\n' '' _lib.sh
+run_mutation m1-restart-identity '[ "$R_SHA" = "$HEAD_SHA" ] && [ -n "$RUN_IMG" ] && [ "$R_IMG" = "$RUN_IMG" ]' 'true' restart.sh
+run_mutation m1-rollback-artifact '[ -n "$ROLLBACK_REF" ] \' 'true \' rollback.sh
 run_mutation m1-first-cutover-authorization 'first_cutover_authorized() {' $'first_cutover_authorized() {\n  return 0' _lib.sh
 run_mutation m1-incident-refusal '  [ -e "$INCIDENT_FILE" ] || return 0' '  return 0' _lib.sh
 run_mutation m1-registry-required '  die "no selected image' '  compose build; : "no selected image'
