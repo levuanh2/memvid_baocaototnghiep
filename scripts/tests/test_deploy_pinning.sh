@@ -76,7 +76,7 @@ base_env() {
     TEST_FAIL_PHASE="${TEST_FAIL_PHASE:-}" TEST_FAIL_CODE="${TEST_FAIL_CODE:-75}" \
     TEST_PREFLIGHT_OUTPUT="${TEST_PREFLIGHT_OUTPUT-archive_schema=0 history_topics=0 guard=0}" \
     TEST_PREFLIGHT_CODE="${TEST_PREFLIGHT_CODE:-0}" TEST_GATE_CODE="${TEST_GATE_CODE:-0}" \
-    TEST_DOCKER="${TEST_DOCKER:-}" TEST_STOP="${TEST_STOP:-}" TEST_RUN_IMAGE="${TEST_RUN_IMAGE:-}" \
+    TEST_DOCKER="${TEST_DOCKER:-}" TEST_STOP="${TEST_STOP:-}" TEST_WORKER_EXIT="${TEST_WORKER_EXIT:-}" TEST_RUN_IMAGE="${TEST_RUN_IMAGE:-}" \
     MEMVID_CUTOVER_FILE="${TEST_CUTOVER_FILE:-$DATA_DIR/prestop/ingress_owns_8080}" TEST_INGRESS="${TEST_INGRESS:-}" TEST_REOPEN="${TEST_REOPEN:-}" TEST_IMAGE_REVISION="${TEST_IMAGE_REVISION:-}" \
     MEMVID_WITHDRAW_TIMEOUT_SEC="${MEMVID_WITHDRAW_TIMEOUT_SEC:-1}" MEMVID_REOPEN_TIMEOUT_SEC="${MEMVID_REOPEN_TIMEOUT_SEC:-1}" \
     MEMVID_FORWARD_TIMEOUT_SEC=1 MEMVID_PORT_RELEASE_TIMEOUT_SEC=1 MEMVID_DEPLOY_RECEIPTS="${TEST_RECEIPTS:-$RECEIPTS_FILE}" \
@@ -302,7 +302,10 @@ if [ "${1:-}" = inspect ] && [ "${2:-}" = --format ]; then
   [ "$(st "$name")" = absent ] && exit 1
   case "$3" in
     '{{.State.Status}}') [ "$(st "$name")" = running ] && printf 'running\n' || printf 'exited\n' ;;
-    '{{.State.ExitCode}}') [ "$name" = memvid_backend ] && [ "${TEST_STOP:-}" = kill ] && printf '137\n' || printf '0\n' ;;
+    '{{.State.ExitCode}}')
+      if [ "$name" = memvid_backend ] && [ "${TEST_STOP:-}" = kill ]; then printf '137\n'
+      elif [ "$name" = memvid_mindmap_worker ] && [ -n "${TEST_WORKER_EXIT:-}" ]; then printf '%s\n' "$TEST_WORKER_EXIT"
+      else printf '0\n'; fi ;;
     '{{.Image}}')
       img=sha256:img0; [ "$name" = memvid_mindmap_worker ] && [ "${TEST_REOPEN:-}" = worker-image ] && img=sha256:other
       [ "${TEST_RUN_IMAGE:-}" ] && [ "$name" = memvid_backend ] && img="$TEST_RUN_IMAGE"
@@ -527,7 +530,11 @@ reset_controls
 TEST_RUN_IMAGE=sha256:other expect_status 1 base_env bash "$SERVER/scripts/restart.sh"
 grep -q 'restart refused: last receipt' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "restart of an unrecorded running image not refused"; }
 assert_not_called 'compose .* stop '
-pass "restart only restarts what the last receipt, the running backend and the checkout agree on (365-PD-002)"
+reset_controls
+rm -f "$STATE_DIR/memvid_mindmap_worker"; : >"$STATE_DIR/stopped_memvid_mindmap_worker"
+TEST_WORKER_EXIT=137 expect_status 0 base_env bash "$SERVER/scripts/restart.sh"
+grep -q 'reopen receipts met' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "restart could not recover a worker that had already died"; }
+pass "restart only restarts what the last receipt, the running backend and the checkout agree on, and recovers a role that had already died (365-PD-002)"
 reset_controls
 TEST_INGRESS=no-forward
 run_deploy 1 "$A_SHA"

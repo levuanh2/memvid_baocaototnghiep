@@ -286,11 +286,13 @@ ingress_topology() {
   printf 'down\n'
 }
 
-# After `compose stop`: each old role must be gone or stopped by its own graceful exit (code 0).
-# A forced kill (137) or a role still running is not a drained role.
+# After `compose stop`: each role that was running when this run stopped it must now be stopped by
+# its own graceful exit (code 0); a forced kill (137) or a role still running is not a drained role.
+# A role already stopped before this run (for instance the one whose failure caused a HOLD) is not
+# judged by an exit code this run did not cause. Usage: roles_stopped_cleanly <role>...
 roles_stopped_cleanly() {
   local c st code
-  for c in "$BACKEND_CONTAINER" "$WORKER_CONTAINER"; do
+  for c in "$@"; do
     st="$(cstate "$c")"
     case "$st" in
       absent) ;;
@@ -382,9 +384,16 @@ withdraw_before_mutation() {
       die "ingress topology '$topo' is not one this controller may change (established ingress not running, or a backend without 8080); nothing changed"
       ;;
   esac
-  log "stopping the old roles before any migration (graceful, stop_grace_period)"
+  local c was_running=()
+  for c in "$BACKEND_CONTAINER" "$WORKER_CONTAINER"; do
+    case "$(cstate "$c")" in
+      running) was_running+=("$c") ;;
+      unknown) die "state of $c unknown before the stop; nothing stopped or migrated" ;;
+    esac
+  done
+  log "stopping the old roles before any migration (graceful, stop_grace_period): ${was_running[*]:-none running}"
   compose stop backend mindmap-worker
-  roles_stopped_cleanly || die "old roles not seen stopped by a graceful exit; nothing migrated"
+  roles_stopped_cleanly "${was_running[@]}" || die "old roles not seen stopped by a graceful exit; nothing migrated"
   if [ "$FIRST_CUTOVER" = 1 ]; then
     wait_probe unreachable "${MEMVID_PORT_RELEASE_TIMEOUT_SEC:-30}" || die "8080 still answers after the legacy backend stopped (last: ${PROBE_LAST:-none})"
   fi

@@ -71,7 +71,7 @@ run_mutation m1-worker-image '        && [ "$b_img" = "$want_img" ] && [ "$w_img
 run_mutation m1-worker-running '    if running "$BACKEND_CONTAINER" && running "$WORKER_CONTAINER" \' '    if running "$BACKEND_CONTAINER" \' _lib.sh
 run_mutation m1-docker-unknown "  docker info >/dev/null 2>&1 || { printf 'unknown\\n'; return; }" '  :' _lib.sh
 run_mutation m1-cstate-unknown $'  printf \'unknown\\n\'\n}\nrunning()' $'  printf \'absent\\n\'\n}\nrunning()' _lib.sh
-run_mutation m1-roles-drained '  roles_stopped_cleanly || die' '  true || die' _lib.sh
+run_mutation m1-roles-drained '  roles_stopped_cleanly "${was_running[@]}" || die' '  true || die' _lib.sh
 run_mutation m1-armed-until-records '    log "ingress forwarding to the replacement again"' $'    log "ingress forwarding to the replacement again"\n    CONTROLLED=0' _lib.sh
 run_mutation m1-port-listing '2>/dev/null)" || die "cannot list who publishes 8080' '2>/dev/null)" || true "cannot list who publishes 8080' _lib.sh
 run_mutation m1-cutover-hold-claim $'      && ! running "$BACKEND_CONTAINER" && ! running "$WORKER_CONTAINER" \\\n' '' _lib.sh
