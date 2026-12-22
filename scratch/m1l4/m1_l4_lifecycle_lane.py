@@ -97,6 +97,52 @@ elif mode == "during_drain":
 print(json.dumps(out))
 '''
 
+CONNECT_PROBE = r"""
+# Characterises what a client sees on the web port after SIGTERM (gunicorn gthread): it
+# holds one idle keep-alive connection opened before the signal, polls with a new
+# connection every 20 ms, and once a new connection first fails it records how the next
+# attempts fail and how fast, then uses the held connection.
+import http.client, json, socket, sys, time
+cfg = json.loads(sys.stdin.read())
+host, end = cfg["host"], time.time() + cfg.get("window", 40)
+out = {"held_open": False, "first_new_conn_failure_at": None, "attempts_after_failure": []}
+held = None
+for _ in range(200):
+    try:
+        held = http.client.HTTPConnection(host, 8080, timeout=5)
+        held.request("GET", "/health"); held.getresponse().read(); out["held_open"] = True
+        break
+    except Exception:
+        held = None; time.sleep(0.1)
+def new_conn():
+    t = time.time()
+    try:
+        c = http.client.HTTPConnection(host, 8080, timeout=3)
+        c.request("GET", "/ready"); r = c.getresponse(); r.read(); c.close()
+        return {"ok": True, "status": r.status, "s": round(time.time() - t, 4)}
+    except Exception as e:
+        return {"ok": False, "error": type(e).__name__, "s": round(time.time() - t, 4)}
+while time.time() < end:
+    r = new_conn()
+    if not r["ok"]:
+        out["first_new_conn_failure_at"] = time.time(); out["first_failure"] = r
+        for _ in range(5):
+            time.sleep(0.05); out["attempts_after_failure"].append(new_conn())
+        break
+    time.sleep(0.02)
+if held is not None:
+    t = time.time()
+    try:
+        held.request("POST", "/auth/register", body=json.dumps({"email": "late@example.invalid", "password": "x" * 12}),
+                     headers={"Content-Type": "application/json"})
+        r = held.getresponse(); r.read()
+        out["held_after"] = {"ok": True, "status": r.status, "retry_after": r.getheader("Retry-After"),
+                             "s": round(time.time() - t, 4)}
+    except Exception as e:
+        out["held_after"] = {"ok": False, "error": type(e).__name__, "s": round(time.time() - t, 4)}
+print(json.dumps(out))
+"""
+
 CLIENT = r'''
 import json, sys, time, urllib.request, urllib.error
 cfg = json.loads(sys.stdin.read())
@@ -228,6 +274,11 @@ def main() -> None:
                           stderr=_sp.PIPE, text=True)
         probe.stdin.write(json.dumps({"host": "backend", "mode": "during_drain", "window": 40}))
         probe.stdin.close()
+        cprobe = _sp.Popen(["docker", "run", "--rm", "-i", "--network", net, "--entrypoint", "python",
+                            a.candidate_ref, "-I", "-c", CONNECT_PROBE], stdin=_sp.PIPE, stdout=_sp.PIPE,
+                           stderr=_sp.PIPE, text=True)
+        cprobe.stdin.write(json.dumps({"host": "backend", "window": 40}))
+        cprobe.stdin.close()
         time.sleep(3)                       # the drain probe is up and sampling before any upload
         up = pyin(a.candidate_ref, net, CLIENT, cfg)
         chk["traffic_after_admission"] = up["first_request_at"] > adm["eligible_at"]
@@ -240,6 +291,13 @@ def main() -> None:
         dd = json.loads(pout.strip().splitlines()[-1]) if pout.strip() else {"ready": {"status": None},
              "post": {"status": None}, "read": {"status": None}, "probe_error": perr[-300:]}
         rep["during_drain"] = dd
+        cout, cerr = cprobe.communicate(timeout=60)
+        try:
+            cp = json.loads(cout.strip().splitlines()[-1])
+        except Exception:
+            cp = {"probe_error": cerr[-300:]}
+        cp["sigterm_at"] = t0
+        rep["after_sigterm_connections"] = cp
         exit_code = None
         for _ in range(450):
             st = inspect(web1)["State"]
@@ -258,7 +316,17 @@ def main() -> None:
             chk["post_503_retry_after_during_drain"] = dd["post"]["status"] == 503 and bool(dd["post"]["retry_after"])
             chk["read_200_during_drain"] = dd["read"]["status"] == 200
         else:
-            rep["during_drain_note"] = "process had already exited when probed"
+            rep["during_drain_note"] = ("no new connection was answered after SIGTERM: gunicorn gthread closes "
+                                        "its listener and idle keep-alive connections on SIGTERM, so the app's "
+                                        "draining answers are not reachable by new requests; withdrawal is the "
+                                        "ingress's job via the pre-stop marker (#363, L-M1-5a)")
+        aft = cp.get("attempts_after_failure") or []
+        # recorded expectation for this architecture: new connections fail fast (refused),
+        # they do not hang until a client timeout
+        chk["new_connections_after_sigterm_fail_fast"] = (
+            bool(aft) and (cp.get("first_new_conn_failure_at") or 0) >= t0 - 0.5
+            and all((not x["ok"]) and x["s"] < 0.5 for x in aft))
+        rep["new_connection_failure_kinds"] = sorted({x.get("error") for x in aft if not x["ok"]})
         chk["web_exit_0_within_grace"] = exit_code == 0 and rep["drain"]["seconds_to_exit"] < 30
         chk["drain_receipt_all_accounted"] = bool(receipt) and "all_accounted=True" in receipt[-1]
         if exit_code is None:
