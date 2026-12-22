@@ -137,7 +137,7 @@ try:
     out["local_port"] = c.sock.getsockname()[1] if c.sock else None
     end = time.time() + cfg["max_s"]
     while time.time() < end:
-        line = r.fp.readline()
+        line = r.readline()   # decodes the chunked body; b"" once the server ends it
         if not line:
             out["end"] = "eof"; break
         line = line.decode("utf-8", "replace").strip()
