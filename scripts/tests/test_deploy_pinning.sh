@@ -531,6 +531,8 @@ mkdir -p "$TMP/receipts-as-dir"
 TEST_RECEIPTS="$TMP/receipts-as-dir" run_deploy 1 "$A_SHA"
 [ -e "$DATA_DIR/prestop/pre_stop" ] || fail "receipt write failure left traffic open"
 grep -q 'HOLD confirmed after the failure' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "receipt write failure: no confirmed HOLD"; }
+# Traffic was reopened and the records are incomplete: the pending record stays for the owner.
+grep -q ' sha256:img0$' "$DATA_DIR/prestop/records_pending" 2>/dev/null || fail "receipt write failure after reopen left no pending record"
 grep -q 'ingress forwarding to the replacement again' "$OUTPUT" || fail "scenario did not reach the reopen"
 pass "a failed port listing stops the cutover; a handover or receipt write failing after reopen returns to a confirmed HOLD (365-PD-001/002)"
 reset_controls
