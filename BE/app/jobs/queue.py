@@ -8,8 +8,8 @@ fail-open — a broken queue never blocks work (falls back to a thread).
 from __future__ import annotations
 
 import os
-import threading
 from datetime import datetime, timezone
+from app import lifecycle as _lifecycle
 
 # Active queues. Step 1: ingest. Step 2: + summary. Step 3: + mindmap.
 # Step 4: + rebuild (rebuild-index) + memory (memory-tree build).
@@ -75,24 +75,82 @@ def enqueue_job(func, args=(), queue: str = "ingest", job_id: str | None = None,
     chọn có chủ đích (máy dev, demo), không phải một lượt dự phòng sau khi hỏng.
     """
     args = tuple(args)
+    # L-M1-6: both paths go through the lifecycle boundary. A thread is started
+    # (and tracked) only while the process is not closed for drain; a broker
+    # send is opened with begin_send, so drain waits for it and accounts its
+    # outcome. Once closed, both refuse, record the job as interrupted
+    # (drain_refused) and raise DispatchRefused (503).
+    #
+    # Caller contract: EnqueueFailed means definitely NOT sent (safe to clean
+    # up). A send whose outcome is unknown returns mode "rq_pending" (handed to
+    # recovery) or "rq_unknown" (could not be handed off) and must be treated
+    # like an accepted job: keep its row, document and input.
     if not queue_enabled():
-        threading.Thread(target=func, args=args, daemon=True).start()
+        _lifecycle.start_background(func, args, name=f"bg-{queue}", job_id=job_id)
         _qlog("enqueue_thread", queue=queue, mode="disabled", job_id=job_id)
         return {"mode": "thread"}
+    token = _lifecycle.begin_send(job_id)
+    outcome = _lifecycle.UNCERTAIN
+    q = None
+    attempted = False
     try:
         q = get_queue(queue)
+        _preflight(q)
+        # From here bytes may reach the broker. No error after this line is read
+        # as "not accepted": not by type, not by message, not by a nested cause.
+        attempted = True
         q.enqueue(func, *args, job_timeout=_job_timeout(), job_id=job_id,
                   result_ttl=3600, failure_ttl=86400)
+        outcome = _lifecycle.SENT
         _qlog("enqueue_rq", queue=queue, job_id=job_id)
         return {"mode": "rq"}
     except Exception as exc:  # noqa: BLE001 — never let a broken queue block work
-        if fail_closed:
-            _qlog("enqueue_failed_fail_closed", queue=queue, job_id=job_id, err=str(exc)[:80])
-            raise EnqueueFailed(f"không đẩy được việc vào hàng đợi {queue}: "
-                                f"{type(exc).__name__}") from None
-        _qlog("enqueue_failed_fallback_thread", queue=queue, job_id=job_id, err=str(exc)[:80])
-        threading.Thread(target=func, args=args, daemon=True).start()
-        return {"mode": "thread_fallback", "error": str(exc)[:120]}
+        if not attempted:
+            # get_queue or the pre-flight ping failed: nothing was sent, so a
+            # local fallback (or a definite refusal) cannot duplicate it.
+            outcome = _lifecycle.FAILED
+            if fail_closed:
+                _qlog("enqueue_failed_fail_closed", queue=queue, job_id=job_id, err=str(exc)[:80])
+                raise EnqueueFailed(f"không đẩy được việc vào hàng đợi {queue}: "
+                                    f"{type(exc).__name__}") from None
+            _qlog("enqueue_failed_fallback_thread", queue=queue, job_id=job_id, err=str(exc)[:80])
+            _lifecycle.start_background(func, args, name=f"bg-{queue}", job_id=job_id)
+            return {"mode": "thread_fallback", "error": str(exc)[:120]}
+        # The broker may already hold this job. Never run it here as well, and
+        # never report it to the caller as refused: a refused result makes the
+        # caller clean up the job row, the document and the staged input that the
+        # broker's copy (or recovery) still needs.
+        outcome = _resolve_uncertain_send(q, job_id)
+        if outcome == _lifecycle.SENT:
+            _qlog("enqueue_rq_verified_after_error", queue=queue, job_id=job_id,
+                  err=str(exc)[:80])
+            return {"mode": "rq", "verified_after_error": True}
+        _qlog("enqueue_outcome_pending", queue=queue, job_id=job_id, outcome=outcome,
+              err=str(exc)[:80])
+        if outcome == _lifecycle.HANDED_OFF:
+            return {"mode": "rq_pending", "handed_off": True}
+        return {"mode": "rq_unknown", "handed_off": False}
+    finally:
+        _lifecycle.end_send(token, outcome)
+
+
+def _preflight(q) -> None:
+    """Reach the broker before sending. A failure here means nothing was sent."""
+    conn = getattr(q, "connection", None)
+    if conn is not None:
+        conn.ping()
+
+
+def _resolve_uncertain_send(q, job_id: str | None) -> str:
+    """SENT if the broker has the job, HANDED_OFF if the job row was tagged for
+    recovery, UNCERTAIN (unresolved) if neither could be done."""
+    if q is not None and job_id:
+        try:
+            if q.fetch_job(job_id) is not None:
+                return _lifecycle.SENT
+        except Exception:  # noqa: BLE001 — verification is best effort
+            pass
+    return _lifecycle.HANDED_OFF if _lifecycle.hand_off(job_id) else _lifecycle.UNCERTAIN
 
 
 def queue_stats() -> dict:

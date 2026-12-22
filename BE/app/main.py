@@ -41,10 +41,11 @@ import sys
 from collections import OrderedDict
 from datetime import datetime, timezone
 from typing import List, Dict, Optional, Tuple, Any
-from flask import Flask, request, jsonify, Response, stream_with_context
+from flask import Flask, request, jsonify, Response, stream_with_context, g as _flask_g
 from flask_cors import CORS
 
 from app.log_privacy import QUERY_FAILURE_MESSAGE, exception_kind
+from app import lifecycle as _lifecycle
 from app.domains.ingest.ingest_utils import extract_text, split_text
 from app.domains.vectorstore.store import (
     append_to_index,
@@ -84,6 +85,41 @@ from app.domains.memory.tree import (
     _normalize_video_stem,
 )
 app = Flask(__name__)
+
+
+_DRAIN_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def _draining_response():
+    resp = jsonify({"error": "draining", "message": "Server is restarting; retry shortly."})
+    resp.status_code = 503
+    resp.headers["Retry-After"] = "30"
+    return resp
+
+
+@app.before_request
+def _admit_or_refuse_while_draining():
+    """L-M1-6 admission boundary. A state-changing request is admitted (and
+    counted until teardown) or refused with 503; drain() waits for admitted
+    requests before it closes dispatch. Reads are not counted and keep working
+    so clients can collect results of jobs that finish during the drain."""
+    if request.method in _DRAIN_SAFE_METHODS:
+        return None
+    if not _lifecycle.admit_request():
+        return _draining_response()
+    _flask_g._lifecycle_admitted = True
+    return None
+
+
+@app.teardown_request
+def _release_admission(_exc=None):
+    if _flask_g.pop("_lifecycle_admitted", False):
+        _lifecycle.release_request()
+
+
+@app.errorhandler(_lifecycle.DispatchRefused)
+def _dispatch_refused(_exc):
+    return _draining_response()
 
 # Chặn upload quá khổ NGAY Ở TẦNG WSGI: không có mốc này Flask nhận không giới
 # hạn, file vài GB vẫn ghi hết vào đĩa rồi mới nghẹn ở bước sau. Werkzeug ném
@@ -292,15 +328,21 @@ def _run_jobs_maintenance(force: bool = False) -> None:
 
 
 def _handle_sigterm(*_args):
-    # best-effort: mark orphaned jobs interrupted (queue-aware) để tránh trạng thái mồ côi
+    """Direct-run (not gunicorn) stop: drain tracked background work, then exit.
+
+    Under gunicorn this is NOT installed (see BE/gunicorn.conf.py and
+    app/lifecycle.py): replacing the worker's handler bypassed gunicorn's
+    graceful shutdown and cut running jobs about a second after SIGTERM.
+    """
     try:
-        _reconcile_jobs_safe()
+        _lifecycle.drain(_lifecycle.drain_budget_seconds())
     finally:
         sys.exit(0)
 
 
-signal.signal(signal.SIGTERM, _handle_sigterm)
-signal.signal(signal.SIGINT, _handle_sigterm)
+if not _lifecycle.under_gunicorn():
+    signal.signal(signal.SIGTERM, _handle_sigterm)
+    signal.signal(signal.SIGINT, _handle_sigterm)
 
 # Lightweight in-memory query cache (phù hợp offline, giảm gọi Ollama)
 QUERY_CACHE_MAX_SIZE = int(os.environ.get("QUERY_CACHE_MAX_SIZE", "200"))
@@ -1010,6 +1052,8 @@ def _readiness() -> tuple[bool, dict]:
     from app.domains.jobs.guided_store import _production_role
     if _production_role() and os.environ.get("SKIP_MODEL_LOAD") == "1":
         reasons.append("skip_model_load_in_production")
+    if _lifecycle.is_draining():
+        reasons.append("draining")
     ready = not reasons
     detail = {
         "status": "ready" if ready else "not_ready",
@@ -5465,12 +5509,24 @@ def query():
                 holds_admission = False
                 _query_semaphore.release()
 
-    thread = threading.Thread(
-        target=process_query_job,
-        args=(job_id, q, selected_sources, use_memory_tree, f_category, f_language),
-        daemon=True
-    )
-    thread.start()
+    try:
+        _lifecycle.start_background(
+            process_query_job,
+            (job_id, q, selected_sources, use_memory_tree, f_category, f_language),
+            name="query-job", job_id=job_id,
+        )
+    except _lifecycle.DispatchRefused:
+        # Only past the drain deadline: the job row is already marked
+        # interrupted by the lifecycle; release what this request holds.
+        _query_semaphore.release()
+        with query_jobs_lock:
+            if job_id in query_jobs:
+                query_jobs[job_id]["status"] = "interrupted"
+        try:
+            _finish_usage_context(usage_context, status="released", job_id=job_id)
+        except Exception:
+            pass
+        return _draining_response()
 
     # Return immediately (no blocking)
     return jsonify({"job_id": job_id, "status": "pending", "session_id": session_id}), 202
@@ -5630,7 +5686,7 @@ def query_resume(job_id: str):
         finally:
             _query_semaphore.release()
 
-    threading.Thread(target=resume_job, daemon=True).start()
+    _lifecycle.start_background(resume_job, name="query-resume", job_id=job_id)
     return jsonify({"job_id": job_id, "status": "running"}), 202
 
 
