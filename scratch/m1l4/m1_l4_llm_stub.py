@@ -12,7 +12,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import os
 DELAY = float(os.environ.get("STUB_DELAY", "1.0"))
-S = {"calls": 0, "first_call_at": None, "log": []}
+# STUB_HOLD=1: every call that is not the web's startup warm-up ("Hi") is held, without a
+# timeout, until POST /__stub/release; held_at / released_at are recorded per call.
+HOLD = os.environ.get("STUB_HOLD") == "1"
+RELEASE = threading.Event()
+S = {"calls": 0, "first_call_at": None, "log": [], "held": 0, "released_at": None}
 L = threading.Lock()
 TEXT = "Tóm tắt thử nghiệm của tài liệu tổng hợp."
 
@@ -35,6 +39,11 @@ class H(BaseHTTPRequestHandler):
         return self._send({"models": []})
 
     def do_POST(self):
+        if self.path == "/__stub/release":
+            with L:
+                S["released_at"] = time.time()
+            RELEASE.set()
+            return self._send({"released": True})
         n = int(self.headers.get("Content-Length") or 0)
         try:
             req = json.loads(self.rfile.read(n) or b"{}")
@@ -45,9 +54,15 @@ class H(BaseHTTPRequestHandler):
         with L:
             S["calls"] += 1
             S["first_call_at"] = S["first_call_at"] or time.time()
-            S["log"].append({"t": time.time(), "path": self.path, "model": req.get("model"),
-                             "prompt_head": head})
+            entry = {"t": time.time(), "path": self.path, "model": req.get("model"), "prompt_head": head}
+            S["log"].append(entry)
+        if HOLD and head != "Hi" and not RELEASE.is_set():
+            with L:
+                S["held"] += 1; entry["held_at"] = time.time()
+            RELEASE.wait()
         time.sleep(DELAY)
+        with L:
+            entry["answered_at"] = time.time() + 0.0
         now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         base = {"model": req.get("model", "stub"), "created_at": now, "done": True, "done_reason": "stop",
                 "total_duration": 1, "load_duration": 1, "prompt_eval_count": 1, "prompt_eval_duration": 1,

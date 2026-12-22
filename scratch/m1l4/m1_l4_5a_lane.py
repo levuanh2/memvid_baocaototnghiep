@@ -104,6 +104,7 @@ elif op == "wait_job":
         if (js or {}).get("status") in ("done", "error", "cancelled", "interrupted"): break
         time.sleep(0.5)
     out["job"] = {"status": (js or {}).get("status"), "error_code": (js or {}).get("error_code")}
+    out["t_done"] = time.time()
     s, _, b = get("backend", "/sources/" + cfg["sid"] + "/status")
     try: out["source"] = {"http": s, "status": json.loads(b).get("status")}
     except Exception: out["source"] = {"http": s, "status": None}
@@ -122,7 +123,8 @@ elif op == "boundary":
         except Exception: js = None
         # The job, read by its own id, is active. Provider calls are recorded separately:
         # the web's startup warm-up ("Hi" to /api/generate) is not the ingest's work.
-        if (js or {}).get("status") in ("running", "processing"):
+        held = st.get("held", 0) >= 1
+        if (js or {}).get("status") in ("running", "processing") and (held or not cfg.get("need_held")):
             ok = True; break
         if (js or {}).get("status") in ("done", "error", "cancelled", "interrupted"):
             break
@@ -130,13 +132,38 @@ elif op == "boundary":
     log = st.get("log") or []
     out.update({"ok": ok, "job_status": (js or {}).get("status"), "t": time.time(),
                 "provider_calls": len(log),
-                "provider_calls_not_warmup": sum(1 for x in log if x.get("prompt_head") != "Hi")})
+                "provider_calls_not_warmup": sum(1 for x in log if x.get("prompt_head") != "Hi"),
+                "provider_held": st.get("held", 0)})
+elif op == "job_now":
+    s, _, b = get("backend", "/api/jobs/" + cfg["sid"])
+    try: js = json.loads(b)
+    except Exception: js = None
+    out.update({"t": time.time(), "status": (js or {}).get("status")})
 elif op == "edge_stats":
     s, _, b = get("edge", "/__edge/stats"); out["stats"] = json.loads(b)
     s, _, b = get("edge", "/api/documents"); out["probe"] = s
     s, _, b = get("backend", "/ready"); out["backend_ready"] = s
 print(json.dumps(out))
 """
+
+
+RELEASE = r"""
+import http.client, json, time
+c = http.client.HTTPConnection("llm", 11434, timeout=10)
+c.request("POST", "/__stub/release", body=b"{}", headers={"Content-Type": "application/json"})
+r = c.getresponse().read(); c.request("GET", "/__stub/stats"); st = json.loads(c.getresponse().read())
+print(json.dumps({"t": time.time(), "held": st.get("held"), "released_at": st.get("released_at"),
+                  "log": st.get("log")}))
+"""
+
+
+def pyin_raw_post(image, net):
+    p = sh(["docker", "run", "--rm", "--network", net, "--entrypoint", "python", image, "-I", "-c", RELEASE],
+           check=False)
+    try:
+        return json.loads(p.stdout.strip().splitlines()[-1])
+    except Exception:
+        return {"error": p.stderr.strip()[-200:]}
 
 
 def pyin(image, net, code, cfg):
@@ -201,7 +228,7 @@ def main() -> None:
             (work / "llm").mkdir()
             (work / "llm" / "stub.py").write_text((HERE / "m1_l4_llm_stub.py").read_text())
             stub = docker("run", "-d", "--name", f"{run}_llm", "--network", net, "--network-alias", "llm",
-                          "-v", f"{work / 'llm'}:/llm:ro", "--entrypoint", "python", a.candidate_ref, "-I",
+                          "-e", "STUB_HOLD=1", "-v", f"{work / 'llm'}:/llm:ro", "--entrypoint", "python", a.candidate_ref, "-I",
                           "/llm/stub.py"); started.append(stub)
             env["OLLAMA_HOST"] = "http://llm:11434"
         env.update({"READINESS_PRESTOP_DIR": "/run/prestop", "GUNICORN_GRACEFUL_TIMEOUT": "30",
@@ -228,7 +255,7 @@ def main() -> None:
         if a.llm_stub:
             # observable boundary: the accepted job, read by its own id, is running
             bnd = pyin(a.candidate_ref, net, OBS, {"op": "boundary", "sid": up.get("sid") or "-",
-                                                   "tok": up.get("tok_a"), "timeout": 120})
+                                                   "tok": up.get("tok_a"), "timeout": 240, "need_held": True})
             rep["boundary"] = bnd
             accepted = accepted and bnd.get("ok")
         t_marker = time.time()
@@ -248,12 +275,30 @@ def main() -> None:
         if not withdrawn:
             rep["sigterm_skipped"] = "withdrawal not confirmed; ingress kept closed"
             raise RuntimeError("withdrawal not confirmed")
+        if a.llm_stub:
+            # 5A-PD-001: the same job is still active after the confirmed withdrawal, held at the
+            # provider; only then is the provider released.
+            post = pyin(a.candidate_ref, net, OBS, {"op": "job_now", "sid": up.get("sid") or "-",
+                                                    "tok": up.get("tok_a")})
+            rep["job_after_withdrawal"] = post
+            still = post.get("status") in ("running", "processing") and \
+                post["t"] > (o3["stats_before_probes"].get("withdrawn_at") or 9e18)
+            rep["active_after_withdrawal"] = still
+            rel = pyin_raw_post(a.candidate_ref, net)
+            rep["provider_release"] = rel
+            accepted = accepted and still
         o4 = pyin(a.candidate_ref, net, OBS, {"op": "wait_job", "sid": up.get("sid") or "-", "timeout": 300,
                                               "tok": up.get("tok_a")})
         rep["accepted_job"] = o4
-        trace.append(("existing_request_finished", accepted and o4["job"]["status"] == "done"
-                      and o4["source"]["status"] in ("ready", "index_ready")))
+        done_ok = accepted and o4["job"]["status"] == "done" and o4["source"]["status"] in ("ready", "index_ready")
+        if a.llm_stub:
+            rl = rep.get("provider_release") or {}
+            answered = [x.get("answered_at") for x in (rl.get("log") or []) if x.get("held_at")]
+            rep["held_call_answered_after_release"] = bool(rl.get("released_at")) and bool(answered)
+            done_ok = done_ok and bool(rl.get("released_at")) and o4.get("t_done", 9e18) > rl["released_at"]
+        trace.append(("existing_request_finished", done_ok))
         t_term = time.time()
+        rep["sigterm_at"] = t_term
         docker("kill", "--signal", "TERM", web)
         trace.append(("sigterm", True))
         code = None
