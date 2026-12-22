@@ -1,46 +1,58 @@
-# TEMPORARY scratch workflow (Claude Duet, on Anh's request 2026-12-20): run only the
-# three #336 WebKit cases at the #336 head fd19771d. Runs only on this scratch branch.
-# Not for merge; delete the branch when done.
+# TEMPORARY scratch workflow (Claude Duet, lead): READY #8 receipt for #336 at the literal
+# published head 17fc43d2 (DOT Anh 7885293899). The workflow file lives on this scratch
+# branch; the job checks out the literal SHA, not this branch or a merge. Not for merge.
 name: scratch-336-webkit
 on:
   push:
     branches: ["claude/scratch-336-webkit-1797747580"]
 permissions:
   contents: read
+env:
+  PR_HEAD: 17fc43d220d940aea67b8fb2b4aa5a5bf7145efe
+  PR_TREE: 643bd5357f3336e270357d260959a8b1f2dde557
 jobs:
-  webkit-336:
+  r6-336:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: FE
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browser: chromium
+            config: playwright.fixture.config.js
+            project: ""
+          - browser: firefox
+            config: playwright.crossbrowser.config.js
+            project: "--project=firefox"
+          - browser: webkit
+            config: playwright.crossbrowser.config.js
+            project: "--project=webkit"
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          ref: ${{ env.PR_HEAD }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Literal head
+        run: |
+          set -euo pipefail
+          [ "$(git rev-parse HEAD)" = "$PR_HEAD" ] || { echo "::error::not the literal head"; exit 1; }
+          [ "$(git rev-parse HEAD^{tree})" = "$PR_TREE" ] || { echo "::error::tree mismatch"; exit 1; }
+          echo "head $PR_HEAD tree $PR_TREE"
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: npm
-          cache-dependency-path: FE/package-lock.json
-      - name: Install dependencies
+      - name: npm ci
+        working-directory: FE
         run: npm ci
-      - name: Install Playwright WebKit
-        run: npx playwright install --with-deps webkit
+      - name: Install Playwright browser
+        working-directory: FE
+        run: npx playwright install --with-deps ${{ matrix.browser }}
       - name: Versions
+        working-directory: FE
         run: |
-          git rev-parse HEAD
-          git log -1 --format='parent %P'
           npx playwright --version
           ls "$HOME/.cache/ms-playwright" || true
-      - name: Run the three #336 WebKit cases
-        env:
-          PLAYWRIGHT_JSON_OUTPUT_FILE: r6-webkit-report.json
-        run: npx playwright test -c playwright.crossbrowser.config.js --project=webkit --workers=1 --reporter=list,json e2e-fixture/r6-checked-plain-ranges.spec.js
-      - name: Upload report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: r6-webkit-336
-          path: FE/r6-webkit-report.json
-          retention-days: 7
+      - name: Run the named spec, workers=1
+        working-directory: FE
+        run: npx playwright test -c ${{ matrix.config }} ${{ matrix.project }} --workers=1 --reporter=list e2e-fixture/r6-checked-plain-ranges.spec.js
