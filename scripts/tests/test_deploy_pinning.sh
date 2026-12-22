@@ -174,7 +174,8 @@ cat >"$SHIM_DIR/curl" <<'SHIM'
 # 200 while it publishes 8080; with the ingress running, its own 503 (Retry-After 5, JSON error)
 # while the marker exists or no backend runs, forwarding otherwise; nothing when neither runs.
 # TEST_INGRESS: stuck-open (never closes), mute (running but answers nothing), bare-503 (503
-# without the ingress's identity), no-forward (closes but never forwards again).
+# without the ingress's identity), no-retry-after / no-body (only part of that identity),
+# no-forward (closes but never forwards again).
 for arg in "$@"; do
   case "$arg" in
     http://127.0.0.1:8080/*)
@@ -189,6 +190,8 @@ for arg in "$@"; do
         mute-after-stop) [ -e "$TEST_STATE/memvid_backend" ] || exit 28 ;;
         stuck-open) printf 'HTTP/1.1 200 OK\r\nX-Upstream: backend\r\n\r\n'; exit 0 ;;
         bare-503) printf 'HTTP/1.1 503 Service Unavailable\r\n\r\n'; exit 0 ;;
+        no-retry-after) printf 'HTTP/1.1 503 Service Unavailable\r\n\r\n{"error":"ingress_unavailable"}'; exit 0 ;;
+        no-body) printf 'HTTP/1.1 503 Service Unavailable\r\nRetry-After: 5\r\n\r\n'; exit 0 ;;
       esac
       if [ -e "$MEMVID_DATA_DIR/prestop/pre_stop" ] || [ ! -e "$TEST_STATE/memvid_backend" ] \
           || [ "${TEST_INGRESS:-}" = no-forward ]; then
@@ -381,7 +384,7 @@ nothing_changed() { # nothing stopped, migrated or started
   assert_not_called 'scripts.run_migrations'
   assert_not_called 'compose .* up -d'
 }
-for mode in stuck-open mute bare-503; do
+for mode in stuck-open mute bare-503 no-retry-after no-body; do
   reset_controls
   TEST_INGRESS="$mode"
   run_deploy 1 "$A_SHA"

@@ -380,18 +380,19 @@ def get(p):
         return e.code, json.loads(e.read() or b"{}")
     except Exception:
         return None, {}
-hb = 0
+hb = "0"
 try:
+    sys.path.insert(0, "/app")  # -I drops the working directory; the app lives in /app
     from sqlalchemy import text
     from app.domains.jobs import guided_store
     started = datetime.fromisoformat(sys.argv[1] + "+00:00")
     with guided_store._get_engine().connect() as c:
         last = c.execute(text("SELECT max(heartbeat_at) FROM guided_mindmap_worker_heartbeats")).scalar()
-    hb = int(last is not None and last > started)
-except Exception:
-    hb = 0
+    hb = "1" if last is not None and last > started else "0"
+except Exception as exc:
+    hb = "error:" + type(exc).__name__
 rc, rb = get("/ready"); hc, hb_ = get("/health")
-print(rc, rb.get("reason") or "-", hc, hb_.get("revision") or "-", "heartbeat=%d" % hb)' "$w_start" 2>/dev/null || true)"
+print(rc, rb.get("reason") or "-", hc, hb_.get("revision") or "-", "heartbeat=" + hb)' "$w_start" 2>/dev/null || true)"
     if [ "$b_img" = "$want_img" ] && [ "$w_img" = "$want_img" ] \
         && [ "$probe" = "503 pre_stop 200 $APP_BUILD_SHA heartbeat=1" ]; then
       break
