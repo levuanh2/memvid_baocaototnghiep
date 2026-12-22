@@ -31,6 +31,10 @@ services:
     image: caddy@sha256:af32e97399febea808609119bb21544d0265c58a02836576e32a2d082c262c17  # 2.8.4-alpine
     container_name: memvid_ingress
     restart: unless-stopped
+    # Started after the backend: on the first rollout the old backend still holds 8080, and
+    # `compose up -d` must replace it (freeing the port) before the ingress binds 8080.
+    depends_on:
+      - backend
     ports:
       - "8080:8080"
     environment:

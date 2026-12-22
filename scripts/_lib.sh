@@ -223,12 +223,18 @@ ingress_state() {
 # Set the marker and wait until the ingress is seen closed. Without that observation nothing
 # is restarted: the marker stays, the running backend keeps serving nothing new, and the
 # deploy fails for a human to look at.
+ingress_running() {
+  [ -n "$(compose ps --status running -q ingress 2>/dev/null || true)" ]
+}
+
 withdraw_before_restart() {
   local timeout="${MEMVID_WITHDRAW_TIMEOUT_SEC:-10}" end state
   touch "$PRESTOP_MARKER"
-  state="$(ingress_state)"
-  if [ "$state" = none ]; then
-    log "no ingress answers on $INGRESS_URL yet (first rollout): marker set, nothing to withdraw from"
+  # First rollout: no ingress container yet, the old backend still publishes 8080 itself and
+  # ignores the marker, so there is nothing to withdraw from. Decided by the container, not by
+  # what answers on 8080 (the old backend answers 200 there without X-Upstream).
+  if ! ingress_running; then
+    log "no ingress container running yet (first rollout): marker set, nothing to withdraw from"
     return 0
   fi
   end=$(( $(date +%s) + timeout ))

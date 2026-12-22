@@ -28,11 +28,12 @@ with fake data; it is not evidence about the real Cloudflare/EC2 path.
 - `scripts/validate-env.sh` passes.
 
 2.2 Client address (after the ingress is live, before relying on per-IP limits)
-- From one known client IP, call a route that logs the derived client address
-  (docs/release/v9.6/CLIENT_IP.md). Pass: the logged address is that client IP, not a
-  Cloudflare edge address and not `172.31.250.2`.
-- Negative: a request with a forged `X-Forwarded-For: 1.2.3.4` from the same client must still
-  log the real client IP.
+- Observable: the always-on login limit (5 failures per address per 600 s), as in the scratch
+  client-address lane (run 51133870786: correct config plus three wrong-config controls). From
+  one client, six failed logins with a new forged `X-Forwarded-For` each time: the sixth is 429.
+  From a second client: 401. Exact commands: [RELEASE_DAY_CHECKLIST.md](RELEASE_DAY_CHECKLIST.md).
+- Fail: the sixth is 401 (the forged header picked the key) or the second client is 429 (every
+  client shares the edge's or the ingress's address).
 
 2.3 No direct bypass
 - Security group: inbound 8080 only from the Cloudflare ranges (F3). The backend publishes no
@@ -53,6 +54,9 @@ with fake data; it is not evidence about the real Cloudflare/EC2 path.
   2.4 samples alongside.
 - First rollout only: the old backend still publishes 8080 and has no marker support; expect a
   short window of refused connections while 8080 moves to the ingress. Pick a quiet time.
+  `deploy.sh` recognises it by the missing ingress container (not by what answers on 8080, which
+  is the old backend), and the compose file starts the ingress after the backend so the port is
+  free when it binds.
 
 ## 3. Registry artifact
 
