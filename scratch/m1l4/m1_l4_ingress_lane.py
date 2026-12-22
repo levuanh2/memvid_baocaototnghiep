@@ -133,20 +133,24 @@ try:
     c = http.client.HTTPConnection("edge", 8080, timeout=cfg["max_s"])
     c.request("GET", "/query-stream/" + cfg["sid"], headers={"Authorization": "Bearer " + cfg["tok"]})
     r = c.getresponse()
+    out["headers_at"] = time.time()
     out["status"], out["upstream"] = r.status, r.getheader("X-Upstream")
+    out["content_type"] = r.getheader("Content-Type")
     out["local_port"] = c.sock.getsockname()[1] if c.sock else None
     end = time.time() + cfg["max_s"]
     while time.time() < end:
         line = r.readline()   # decodes the chunked body; b"" once the server ends it
         if not line:
-            out["end"] = "eof"; break
+            out["end"] = "server_end"; break
         line = line.decode("utf-8", "replace").strip()
         if line.startswith("data:"):
             try:
-                ev = json.loads(line[5:])
+                ev = json.loads(line[5:]); valid = isinstance(ev, dict)
             except Exception:
-                ev = {}
-            out["events"].append({"t": time.time(), "status": ev.get("status"), "type": ev.get("type"),
+                ev, valid = {}, False
+            out["events"].append({"t": time.time(), "valid": valid and ev.get("job_id") == cfg["sid"]
+                                  and ev.get("type") == "status",
+                                  "status": ev.get("status"), "type": ev.get("type"),
                                   "error": (ev.get("error") or "")[:60] or None})
         elif line:
             out.setdefault("other_lines", []).append(line[:120])
@@ -306,16 +310,25 @@ def main() -> None:
         except Exception:
             sm = {"end": "no_output", "stderr": serr[-200:]}
         evs = sm.pop("events", [])
-        sm.update({"events": len(evs), "events_after_marker": len([e for e in evs if e["t"] >= t_marker]),
-                   "statuses": sorted({str(e["status"]) for e in evs}), "first": evs[:2], "last": evs[-2:]})
+        t_closed = conf_last.get("t") or 9e18          # first request seen closed at the barrier
+        sm.update({"events": len(evs), "invalid_events": len([e for e in evs if not e["valid"]]),
+                   "valid_before_marker": len([e for e in evs if e["valid"] and e["t"] < t_marker]),
+                   "valid_after_confirmed_closure": len([e for e in evs if e["valid"] and e["t"] > t_closed]),
+                   "statuses": sorted({str(e["status"]) for e in evs}), "first": evs[:2], "last": evs[-2:],
+                   "closure_confirmed_at": t_closed})
         rep["open_stream"] = sm
-        # bounded disposition: the stream opened before the marker keeps being served after the
-        # withdrawal and ends, by the server or the client's bound, before SIGTERM
-        chk["open_stream_kept_after_withdrawal_and_bounded"] = sm.get("status") == 200 and \
-            sm.get("upstream") == "backend" and sm["events_after_marker"] >= 3 and \
-            sm.get("end") in ("eof", "client_bound") and sm.get("closed_at", 9e18) < time.time()
+        rep["open_stream_closed_before_sigterm_s"] = None
+        # the stream opened before the marker: headers and a valid event before the marker, valid
+        # events after the confirmed closure, then the server ends it after `done` (not the client)
+        chk["open_stream_served_through_withdrawal_and_ended_by_server"] = sm.get("status") == 200 and \
+            sm.get("upstream") == "backend" and str(sm.get("content_type", "")).startswith("text/event-stream") and \
+            sm.get("headers_at", 9e18) < t_marker and sm["valid_before_marker"] >= 1 and \
+            sm["valid_after_confirmed_closure"] >= 1 and sm["invalid_events"] == 0 and \
+            sm.get("end") == "server_end" and bool(evs) and evs[-1]["status"] == "done"
         # 6. SIGTERM
         t_term = time.time(); rep["sigterm_at"] = t_term
+        rep["open_stream_closed_before_sigterm_s"] = round(t_term - sm.get("closed_at", 9e18), 3)
+        chk["open_stream_closed_before_sigterm"] = sm.get("closed_at", 9e18) < t_term
         docker("kill", "--signal", "TERM", web)
         code = None
         for _ in range(450):
