@@ -4,7 +4,24 @@ from __future__ import annotations
 from typing import Any
 
 from .context import UsageReservationContext
-from .metering import commit_reservation, normalize_provider_usage
+from .metering import commit_reservation, get_reservation, normalize_provider_usage
+
+
+INGEST_QUOTA_ERROR = (
+    "quota_exceeded: Đã dừng xử lý tài liệu vì vượt hạn mức AI. "
+    "Kiểm tra hạn mức và thử lại với tài liệu nhỏ hơn."
+)
+
+
+def require_ingest_reservation(context: UsageReservationContext | None) -> None:
+    """Only an open reservation may fund the next ingest stage."""
+    if context is None:
+        return
+    reservation = get_reservation(context.reservation_id, user_id=context.user_id)
+    if reservation and reservation["status"] == "overage":
+        raise ValueError(INGEST_QUOTA_ERROR)
+    if not reservation or reservation["status"] != "reserved":
+        raise ValueError("Phiên xử lý AI đã đóng hoặc không tồn tại. Hãy gửi lại tài liệu.")
 
 
 def raw_provider_usage(response: Any) -> dict[str, Any] | None:

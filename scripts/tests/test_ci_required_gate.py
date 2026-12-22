@@ -23,9 +23,10 @@ NEEDS_ORDER = ["detect-changes", "security-and-static", "frontend-tests", "front
                "deploy-script-tests", "docker-build-test", "docker-compose-run-test", "fixture-smoke"]
 
 
-def healthy(ref, frontend=False, backend=False, shared=False, **override):
+def healthy(ref, frontend=False, backend=False, shared=False, image=False, **override):
     """A run where exactly the jobs the workflow `if:`s select ran and succeeded."""
-    out = {"frontend": str(frontend).lower(), "backend": str(backend).lower(), "shared": str(shared).lower()}
+    out = {"frontend": str(frontend).lower(), "backend": str(backend).lower(), "shared": str(shared).lower(),
+           "image": str(image).lower()}
     changed = {k for k, v in out.items() if v == "true"}
     needs = {}
     for job in list(gate.ALWAYS) + list(gate.REQUIRED_WHEN):
@@ -53,7 +54,7 @@ def replay(results_line, outputs):
     return needs
 
 
-FE_ONLY = {"frontend": "true", "backend": "false", "shared": "false"}
+FE_ONLY = {"frontend": "true", "backend": "false", "shared": "false", "image": "false"}
 # (name, ref, needs, expected): True = the gate passes; a string = the gate fails AND reports
 # exactly that problem (so a broken fixture cannot fail for the wrong reason and still pass).
 # Shared with the A/B harness that replays the old gate.
@@ -77,6 +78,13 @@ SCENARIOS = [
      healthy("refs/heads/integ/v6-trial"), True),
     ("FE-only PR, intentional backend/docker skips", PR, healthy(PR, frontend=True), True),
     ("BE-only PR, intentional frontend/docker skips", PR, healthy(PR, backend=True), True),
+    ("image-input PR, both Docker jobs selected", PR, healthy(PR, backend=True, image=True), True),
+    ("image-input PR, Docker build skipped", PR, healthy(PR, image=True, docker_build_test="skipped"),
+     "docker-build-test: required but skipped"),
+    ("image-input PR, Docker Compose skipped", PR, healthy(PR, image=True, docker_compose_run_test="skipped"),
+     "docker-compose-run-test: required but skipped"),
+    ("missing image detector output fails closed", PR,
+     detect_outputs({k: v for k, v in FE_ONLY.items() if k != "image"}), NOT_TF),
     ("shared-infrastructure PR, everything required", PR, healthy(PR, shared=True), True),
     ("documentation-only PR, only always-on jobs", PR, healthy(PR), True),
     ("FE+BE PR, docker intentionally skipped", PR, healthy(PR, frontend=True, backend=True), True),
@@ -228,6 +236,19 @@ class WorkflowDrift(unittest.TestCase):
         with open(CI_YML, encoding="utf-8") as fh:
             cls.text = fh.read()
         cls.jobs = jobs_of(cls.text)
+
+    def test_detector_exposes_all_gate_outputs_and_limits_image_inputs(self):
+        detect = self.jobs["detect-changes"]
+        outputs = re.findall(r"^      (\w+): \$\{\{ steps\.filter\.outputs\.(\w+) \}\}$", detect, re.M)
+        self.assertCountEqual(outputs, [(name, name) for name in gate.OUTPUTS])
+        image = re.search(r"^            image:\n((?:              - .*\n)+)", detect, re.M)
+        self.assertIsNotNone(image)
+        self.assertCountEqual(image.group(1).splitlines(), [
+            "              - 'BE/Dockerfile'",
+            "              - 'BE/requirements.txt'",
+            "              - 'BE/requirements*.lock.txt'",
+            "              - 'BE/.dockerignore'",
+        ])
 
     def test_ci_success_needs_every_other_job_and_matches_model(self):
         needs = needs_of(self.jobs["ci-success"])

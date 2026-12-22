@@ -1,0 +1,130 @@
+{
+  "jobId": "cfe1e2b3-bb4e-4c4e-a2bf-f2312950b391",
+  "status": {
+    "error": null,
+    "result": {
+      "payload": {
+        "error": "Tài liệu đã thay đổi. Vui lòng gửi lại câu hỏi.",
+        "evidence_status": "STALE_EVIDENCE"
+      },
+      "status": 409
+    },
+    "status": "done",
+    "usage": {
+      "attempt_count": 1,
+      "cache_hit": false,
+      "cached_input_tokens": 0,
+      "embedding_tokens": 0,
+      "estimated": true,
+      "input_tokens": 1094,
+      "latency_ms": 36809,
+      "model": "qwen2.5:1.5b-demo",
+      "output_tokens": 56,
+      "provider": "ollama",
+      "status": "committed",
+      "total_tokens": 1150,
+      "usage_source": "estimated"
+    }
+  },
+  "timeline": {
+    "events": [
+      {
+        "duration_ms": 9.463310241699219,
+        "metadata": {},
+        "node": "CheckSources",
+        "status": "ok",
+        "ts": "2026-12-21 10:04:55"
+      },
+      {
+        "duration_ms": 0.270843505859375,
+        "metadata": {},
+        "node": "SelectRetrievalProfile",
+        "status": "ok",
+        "ts": "2026-12-21 10:04:55"
+      },
+      {
+        "duration_ms": 265.6402587890625,
+        "metadata": {
+          "best_similarity": 0.5744,
+          "hit": false,
+          "query_type": "fact",
+          "route": "hybrid",
+          "route_reason": "uncalibrated_conservative"
+        },
+        "node": "RetrieveMemory",
+        "status": "ok",
+        "ts": "2026-12-21 10:04:55"
+      },
+      {
+        "duration_ms": 230.4701805114746,
+        "metadata": {
+          "chunks": 6
+        },
+        "node": "RetrieveFAISS",
+        "status": "ok",
+        "ts": "2026-12-21 10:04:56"
+      },
+      {
+        "duration_ms": 4.175424575805664,
+        "metadata": {
+          "backend": "cross_encoder",
+          "candidates": 6,
+          "kept": 6,
+          "status": "skipped"
+        },
+        "node": "RerankDocuments",
+        "status": "ok",
+        "ts": "2026-12-21 10:04:56"
+      },
+      {
+        "duration_ms": 3.432035446166992,
+        "metadata": {
+          "chars": 1608,
+          "chunks": 6
+        },
+        "node": "ContextBuilder",
+        "status": "ok",
+        "ts": "2026-12-21 10:04:56"
+      },
+      {
+        "duration_ms": 36834.6152305603,
+        "metadata": {},
+        "node": "GenerateAnswer",
+        "status": "ok",
+        "ts": "2026-12-21 10:05:32"
+      },
+      {
+        "duration_ms": 0,
+        "metadata": {},
+        "node": "Finalize",
+        "status": "ok",
+        "ts": "2026-12-21 10:05:32"
+      },
+      {
+        "duration_ms": 0,
+        "metadata": {},
+        "node": "AdaptiveRoute",
+        "status": "ok",
+        "ts": "2026-12-21 10:05:32"
+      },
+      {
+        "duration_ms": 0,
+        "metadata": {
+          "llm_calls": 0
+        },
+        "node": "LLMCalls",
+        "status": "ok",
+        "ts": "2026-12-21 10:05:32"
+      }
+    ],
+    "job_id": "cfe1e2b3-bb4e-4c4e-a2bf-f2312950b391",
+    "job_type": "query",
+    "progress": 100,
+    "status": "done",
+    "totals": {
+      "llm_calls": 0,
+      "queue_wait_ms": null,
+      "total_ms": 37348.06728363037
+    }
+  }
+}

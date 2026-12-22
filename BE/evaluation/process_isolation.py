@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory, TemporaryFile
 from time import monotonic, sleep
 from urllib.parse import urlsplit
 
+from evaluation.metrics import validate_retrieval_metric_version
 from evaluation.preflight import PreflightError
 from evaluation.status import RunStatus, write_status
 
@@ -200,9 +201,25 @@ def _promote_outputs(run_dir: Path, staged: Path) -> int:
     try:
         completion = json.loads((staged / WORKER_COMPLETION).read_text(encoding="utf-8"))
         count = completion["n_questions"]
-        if (type(count) is not int or count < 0 or completion["n_completed"] != count
+        if (type(count) is not int or count < 0 or type(completion["n_completed"]) is not int
+                or completion["n_completed"] != count
                 or not all((staged / name).is_file() for name in _AGGREGATES)):
             raise ValueError("incomplete worker output")
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        version = validate_retrieval_metric_version(manifest["retrieval_metric_version"])
+        for name in _AGGREGATES:
+            payload = json.loads((staged / name).read_text(encoding="utf-8"))
+            if payload["retrieval_metric_version"] != version:
+                raise ValueError("aggregate metric version differs from manifest")
+            if type(payload["n_queries"]) is not int or payload["n_queries"] != count:
+                raise ValueError("aggregate count differs from completion record")
+        row_count = 0
+        with (run_dir / "retrieval.jsonl").open(encoding="utf-8") as retrieval:
+            for row_count, line in enumerate(retrieval, start=1):
+                if row_count > count or json.loads(line)["retrieval_metric_version"] != version:
+                    raise ValueError("unexpected retrieval row count or metric version")
+        if row_count != count:
+            raise ValueError("incomplete retrieval rows")
     except (OSError, KeyError, TypeError, ValueError) as exc:
         _fail(run_dir, "evaluation worker did not produce a complete outcome")
         raise EvaluationWorkerError("evaluation worker did not produce a complete outcome") from exc

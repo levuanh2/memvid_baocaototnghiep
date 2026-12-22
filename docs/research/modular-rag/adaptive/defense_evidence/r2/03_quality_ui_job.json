@@ -1,0 +1,170 @@
+{
+  "jobId": "e2bf836a-eb00-4d31-8dbf-02e89897cc9c",
+  "status": {
+    "error": null,
+    "result": {
+      "payload": {
+        "answer": "Giao thức TCP (Transmission Control Protocol) và giao thức UDP (User Datagram Protocol) là hai phương pháp truyền dữ liệu khác nhau trong mạng máy tính.\n\nTCP là giao thức hướng kết nối, nghĩa là nó cần thiết phải có sự chuẩn bị trước khi dữ liệu được gửi đi. Nó xác nhận mỗi gói tin đã đến đúng vị trí và kiểm soát độ trễ giữa các gói tin. TCP cũng đảm bảo dữ liệu được truyền đúng thứ tự và không có lỗi.\n\nUDP, bên cạnh đó, là giao thức không kết nối. Nó không cần chuẩn bị trước khi dữ liệu được gửi đi, và nó không xác nhận hoặc kiểm soát độ trễ. UDP chỉ gửi gói tin nhanh chóng và nhẹ nhàng, phù hợp cho các ứng dụng như video, trò chơi trực tuyến và truyền phát trực tiếp.\n\nVì vậy, TCP có độ tin cậy cao hơn nhưng có độ trễ cao hơn so với UDP.",
+        "answer_citations": [],
+        "answer_render_mode": "checked_plaintext_v2",
+        "chunks": [
+          {
+            "chunk_id": "4",
+            "snippet": "## Giao thức UDP\nUDP là giao thức không kết nối. UDP gửi gói tin đi mà không cần bắt tay, không xác nhận và không truyền lại gói bị mất. UDP nhanh và nhẹ, phù hợp cho gọi video, trò chơi trực tuyến và truyền phát trực tiếp, nơi độ trễ thấp quan trọng hơn việc mất vài gói.",
+            "stem": "demo_mang_md"
+          },
+          {
+            "chunk_id": "3",
+            "snippet": "# Tài liệu demo: Mạng máy tính (TÀI LIỆU GIẢ, chỉ dùng để chụp ảnh minh chứng)  \n## Giao thức TCP\nTCP là giao thức hướng kết nối. Trước khi truyền dữ liệu, hai bên thực hiện bắt tay ba bước. TCP bảo đảm dữ liệu đến đúng thứ tự, có cơ chế xác nhận (ACK), truyền lại gói bị mất và kiểm soát tắc nghẽn. Vì vậy TCP tin cậy nhưng có độ trễ cao hơn.",
+            "stem": "demo_mang_md"
+          },
+          {
+            "chunk_id": "5",
+            "snippet": "## Mô hình OSI\nMô hình OSI có bảy tầng: vật lý, liên kết dữ liệu, mạng, giao vận, phiên, trình diễn và ứng dụng. TCP và UDP thuộc tầng giao vận.",
+            "stem": "demo_mang_md"
+          },
+          {
+            "chunk_id": "2",
+            "snippet": "## Chuẩn hóa\nChuẩn hóa là quá trình tổ chức dữ liệu để giảm dư thừa. Dạng chuẩn 1 (1NF) yêu cầu mỗi ô chỉ chứa một giá trị nguyên tử. Dạng chuẩn 2 (2NF) yêu cầu bảng đạt 1NF và mọi thuộc tính không khóa phụ thuộc đầy đủ vào khóa chính.",
+            "stem": "demo_csdl_md"
+          },
+          {
+            "chunk_id": "1",
+            "snippet": "## Khóa ngoại\nKhóa ngoại là cột trong một bảng tham chiếu tới khóa chính của bảng khác. Khóa ngoại giúp giữ tính toàn vẹn tham chiếu giữa hai bảng.",
+            "stem": "demo_csdl_md"
+          },
+          {
+            "chunk_id": "0",
+            "snippet": "# Tài liệu demo: Cơ sở dữ liệu (TÀI LIỆU GIẢ, chỉ dùng để chụp ảnh minh chứng)  \n## Khóa chính\nKhóa chính là một cột hoặc tập cột dùng để xác định duy nhất mỗi dòng trong một bảng. Giá trị của khóa chính không được trùng lặp và không được để trống (NULL). Mỗi bảng chỉ có một khóa chính.",
+            "stem": "demo_csdl_md"
+          }
+        ],
+        "evidence_status": "VERIFIED_PROVENANCE",
+        "sources": [
+          "demo_mang_md",
+          "demo_csdl_md"
+        ]
+      },
+      "status": 200
+    },
+    "status": "done",
+    "usage": {
+      "attempt_count": 1,
+      "cache_hit": false,
+      "cached_input_tokens": 0,
+      "embedding_tokens": 0,
+      "estimated": true,
+      "input_tokens": 1097,
+      "latency_ms": 41920,
+      "model": "qwen2.5:1.5b-demo",
+      "output_tokens": 197,
+      "provider": "ollama",
+      "status": "committed",
+      "total_tokens": 1294,
+      "usage_source": "estimated"
+    }
+  },
+  "timeline": {
+    "events": [
+      {
+        "duration_ms": 16.156911849975586,
+        "metadata": {},
+        "node": "CheckSources",
+        "status": "ok",
+        "ts": "2026-12-21 14:22:07"
+      },
+      {
+        "duration_ms": 0.25177001953125,
+        "metadata": {},
+        "node": "SelectRetrievalProfile",
+        "status": "ok",
+        "ts": "2026-12-21 14:22:07"
+      },
+      {
+        "duration_ms": 190.63854217529297,
+        "metadata": {
+          "best_similarity": 0.6558,
+          "hit": false,
+          "query_type": "compare",
+          "route": "hybrid",
+          "route_reason": "uncalibrated_conservative"
+        },
+        "node": "RetrieveMemory",
+        "status": "ok",
+        "ts": "2026-12-21 14:22:08"
+      },
+      {
+        "duration_ms": 182.92546272277832,
+        "metadata": {
+          "chunks": 6
+        },
+        "node": "RetrieveFAISS",
+        "status": "ok",
+        "ts": "2026-12-21 14:22:08"
+      },
+      {
+        "duration_ms": 5672.577381134033,
+        "metadata": {
+          "backend": "cross_encoder",
+          "candidates": 6,
+          "kept": 6,
+          "score_kind": "probability",
+          "status": "applied",
+          "timeout_sec": 60
+        },
+        "node": "RerankDocuments",
+        "status": "ok",
+        "ts": "2026-12-21 14:22:13"
+      },
+      {
+        "duration_ms": 3.545045852661133,
+        "metadata": {
+          "chars": 1608,
+          "chunks": 6
+        },
+        "node": "ContextBuilder",
+        "status": "ok",
+        "ts": "2026-12-21 14:22:13"
+      },
+      {
+        "duration_ms": 41941.155433654785,
+        "metadata": {},
+        "node": "GenerateAnswer",
+        "status": "ok",
+        "ts": "2026-12-21 14:22:55"
+      },
+      {
+        "duration_ms": 0,
+        "metadata": {},
+        "node": "Finalize",
+        "status": "ok",
+        "ts": "2026-12-21 14:22:55"
+      },
+      {
+        "duration_ms": 0,
+        "metadata": {},
+        "node": "AdaptiveRoute",
+        "status": "ok",
+        "ts": "2026-12-21 14:22:55"
+      },
+      {
+        "duration_ms": 0,
+        "metadata": {
+          "llm_calls": 0
+        },
+        "node": "LLMCalls",
+        "status": "ok",
+        "ts": "2026-12-21 14:22:55"
+      }
+    ],
+    "job_id": "e2bf836a-eb00-4d31-8dbf-02e89897cc9c",
+    "job_type": "query",
+    "progress": 100,
+    "status": "done",
+    "totals": {
+      "llm_calls": 0,
+      "queue_wait_ms": null,
+      "total_ms": 48007.25054740906
+    }
+  }
+}

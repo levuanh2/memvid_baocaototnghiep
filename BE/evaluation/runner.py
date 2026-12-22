@@ -15,7 +15,7 @@ from pathlib import Path
 import yaml
 
 from evaluation.dataset import load_jsonl, validate_dataset
-from evaluation.metrics import retrieval_metrics, summarize, bootstrap_ci
+from evaluation.metrics import retrieval_metrics, summarize, bootstrap_ci, validate_retrieval_metric_version
 from evaluation.preflight import PreflightError, check_preflight
 from evaluation.process_isolation import DEFAULT_TIMEOUT, WORKER_COMPLETION, InvalidRunError, run_isolated
 from evaluation.runtime import EvaluationControls, UNCONTROLLED_SOURCES
@@ -179,6 +179,7 @@ def _run_worker(config_path: Path, dataset_dir: Path, reports_root: Path, *, run
 
         index_dir = Path(cfg["index_dir"])
         manifest = run_manifest(config=cfg, dataset_dir=dataset_dir, index_dir=index_dir)
+        metric_version = validate_retrieval_metric_version(manifest.get("retrieval_metric_version"))
         manifest.update({"run_id": rid, "uncontrolled_determinism": UNCONTROLLED_SOURCES,
                          "preflight": preflight})
         (run_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -203,6 +204,8 @@ def _run_worker(config_path: Path, dataset_dir: Path, reports_root: Path, *, run
                 qrels_by_query.setdefault(qrel["query_id"], set()).add(int(qrel["chunk_id"]))
         questions = [q for q in load_jsonl(Path(dataset_dir) / "queries.jsonl")
                      if q.get("split") == cfg.get("split", "test")]
+        if not questions:
+            (run_dir / "retrieval.jsonl").touch(exist_ok=False)
         for q in questions:
             trace = QueryTrace(cfg["experiment_id"], rid, q["query_id"], q["query"],
                                chunking_mode=cfg.get("representation_id", "canonical"))
@@ -222,9 +225,10 @@ def _run_worker(config_path: Path, dataset_dir: Path, reports_root: Path, *, run
             append_jsonl(run_dir / "per_query.jsonl", trace.as_dict())
             metric_k = int(cfg.get("rerank", {}).get("top_n", 0)) if cfg.get("rerank", {}).get("enabled") else int(cfg["retrieval"]["top_k"])
             relevant = qrels_by_query.get(q["query_id"], set(map(int, q.get("gold_evidence_chunk_ids") or [])))
-            row = {"query_id": q["query_id"], **retrieval_metrics(trace.final_evidence_ids, relevant, metric_k)}
+            row = {"query_id": q["query_id"], **retrieval_metrics(trace.final_evidence_ids, relevant, metric_k,
+                                                                   metric_version=metric_version)}
             rows.append(row)
-            append_jsonl(run_dir / "retrieval.jsonl", row)
+            append_jsonl(run_dir / "retrieval.jsonl", {**row, "retrieval_metric_version": metric_version})
             append_jsonl(run_dir / "timing.jsonl", {"query_id": q["query_id"], **trace.timing_ms})
             append_jsonl(run_dir / "qa.jsonl", {"query_id": q["query_id"], "answer": trace.system_answer,
                                              "human_labels": None, "judge_raw": None})
@@ -236,7 +240,7 @@ def _run_worker(config_path: Path, dataset_dir: Path, reports_root: Path, *, run
                          n_completed=len(rows), n_errors=len(errors), reason="adapter errors")
             raise InvalidRunError(f"{len(errors)} adapter error(s); see {run_dir / 'error_summary.json'}")
         scored = [r for r in rows if int(r.get("n_relevant") or 0) > 0]
-        aggregate = {"n_queries": len(rows), "n_scored": len(scored),
+        aggregate = {"retrieval_metric_version": metric_version, "n_queries": len(rows), "n_scored": len(scored),
                      "n_no_gold": len(rows) - len(scored),
                      "no_gold_query_ids": [r["query_id"] for r in rows if int(r.get("n_relevant") or 0) == 0]}
         for key in (scored[0].keys() - {"query_id", "n_relevant"}) if scored else []:

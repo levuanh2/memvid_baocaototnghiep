@@ -1,0 +1,15 @@
+{
+  "version": "study-citation-locators-fixture-v2",
+  "baseFixture": "citation_locators_v2.json",
+  "cases": [
+    {"name":"empty","answer":"","emit":false},
+    {"name":"ascii-space","answer":" ","emit":false},
+    {"name":"nbsp","answer":"\u00a0","emit":false},
+    {"name":"bom","answer":"\ufeff","emit":false},
+    {"name":"nel","answer":"\u0085","emit":false},
+    {"name":"file-separator","answer":"\u001c","emit":false},
+    {"name":"combined","answer":" \u00a0\ufeff\u0085\u001c","emit":false},
+    {"name":"vietnamese","answer":"Hai nguồn giả định.","emit":true},
+    {"name":"padded-vietnamese","answer":"\u00a0 Hai nguồn giả định. \ufeff","emit":true}
+  ]
+}
