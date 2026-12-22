@@ -1,0 +1,49 @@
+--- a/BE/app/domains/documents/repository.py
++++ b/BE/app/domains/documents/repository.py
+@@ -23,7 +23,7 @@
+ from typing import Any, Dict, Iterable, List, Optional
+ 
+ from sqlalchemy import delete as sa_delete
+-from sqlalchemy import select
++from sqlalchemy import select, text as sql_text
+ 
+ from app.db import session_scope
+ from app.db.models import Document, DocumentChunk, Section, User
+@@ -917,15 +917,36 @@
+     return out
+ 
+ 
+-def replace_chunks(document_id: str, chunks: List[Dict[str, Any]]) -> int:
++def replace_chunks(document_id: str, chunks: List[Dict[str, Any]], *,
++                   expected_lineage: str, expected_revision: int) -> int:
+     """Ghi lại toàn bộ document_chunks. Trả số chunk đã ghi.
+ 
+     `chunks`: {chunk_index, text, heading?, page_number?, token_count?, checksum?,
+     embedding_id?, embedding_model?, embedding_dim?, section_id?, metadata_json?}.
+     Chunk rỗng bị bỏ (DB có CHECK length(trim(text)) > 0).
+     """
++    # Offline slice only. Trusted attempt inputs are mandatory.
++    if (type(expected_lineage) is not str or not expected_lineage.strip()
++            or type(expected_revision) is not int
++            or not 0 <= expected_revision < 2**63 - 1):
++        raise ValueError("unknown source token")
+     n = 0
+     with session_scope() as s:
++        # One shared physical corpus. Acquire its row before changing source.
++        changed = s.execute(sql_text("""
++            UPDATE source_head SET revision = revision + 1,
++                phase = 'BLOCKED', active_generation = NULL
++            WHERE singleton = 1 AND lineage = :lineage AND revision = :revision
++              AND phase IN ('READY', 'PENDING', 'EMPTY', 'BLOCKED')
++            RETURNING revision
++        """), {"lineage": expected_lineage, "revision": expected_revision}).scalar_one_or_none()
++        if changed != expected_revision + 1:
++            raise ValueError("unavailable or stale source")
++        live = s.execute(select(Document.id).where(
++            Document.id == str(document_id), Document.status != "deleted"
++        ).with_for_update()).scalar_one_or_none()
++        if live is None:
++            raise ValueError("missing or deleted document")
+         s.execute(sa_delete(DocumentChunk).where(DocumentChunk.document_id == str(document_id)))
+         s.flush()
+         for item in chunks:
