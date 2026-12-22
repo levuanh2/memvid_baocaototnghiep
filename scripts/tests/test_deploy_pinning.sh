@@ -20,6 +20,9 @@ LOCK_FILE="$TMP/deploy.lock"
 LEDGER_FILE="$TMP/deployments.log"
 HOOK_MARKER="$TMP/hook.done"
 CURL_LOG="$TMP/curl.log"
+RECEIPTS_FILE="$TMP/deploy-receipts.log"
+STATE_DIR="$TMP/topology"   # shim model of which containers run (files named after them)
+DIGEST_REF="ghcr.io/example/memvid-backend@sha256:$(printf '%064d' 0)"
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 pass() { printf 'PASS: %s\n' "$*"; }
@@ -74,7 +77,9 @@ base_env() {
     TEST_PREFLIGHT_OUTPUT="${TEST_PREFLIGHT_OUTPUT-archive_schema=0 history_topics=0 guard=0}" \
     TEST_PREFLIGHT_CODE="${TEST_PREFLIGHT_CODE:-0}" TEST_GATE_CODE="${TEST_GATE_CODE:-0}" \
     TEST_INGRESS="${TEST_INGRESS:-}" TEST_REOPEN="${TEST_REOPEN:-}" TEST_IMAGE_REVISION="${TEST_IMAGE_REVISION:-}" \
-    MEMVID_WITHDRAW_TIMEOUT_SEC="${MEMVID_WITHDRAW_TIMEOUT_SEC:-1}" MEMVID_REOPEN_TIMEOUT_SEC="${MEMVID_REOPEN_TIMEOUT_SEC:-1}" "$@"
+    MEMVID_WITHDRAW_TIMEOUT_SEC="${MEMVID_WITHDRAW_TIMEOUT_SEC:-1}" MEMVID_REOPEN_TIMEOUT_SEC="${MEMVID_REOPEN_TIMEOUT_SEC:-1}" \
+    MEMVID_FORWARD_TIMEOUT_SEC=1 MEMVID_PORT_RELEASE_TIMEOUT_SEC=1 MEMVID_DEPLOY_RECEIPTS="$RECEIPTS_FILE" \
+    MEMVID_BACKEND_IMAGE="${MEMVID_BACKEND_IMAGE-$DIGEST_REF}" TEST_STATE="$STATE_DIR" "$@"
 }
 
 reset_controls() {
@@ -83,8 +88,21 @@ reset_controls() {
   : >"$CURL_LOG"
   unset CI_SUCCESS_SHAS CI_MODE TEST_HOOK_PHASE TEST_HOOK_ACTION TEST_MOVE_SHA TEST_FAIL_PHASE TEST_FAIL_CODE \
     TEST_PREFLIGHT_OUTPUT TEST_PREFLIGHT_CODE TEST_GATE_CODE TEST_INGRESS TEST_REOPEN TEST_IMAGE_REVISION
-  rm -f "$DATA_DIR/prestop/pre_stop"
-  rm -f "$DOCKER_LOG.up"
+  rm -f "$DATA_DIR/prestop/pre_stop" "$DATA_DIR/prestop/incident"
+  topology_ingress
+}
+
+# Shim topology: ingress (default; ingress owns 8080, roles running), legacy (backend publishes
+# 8080, no ingress, never handed over).
+topology_ingress() {
+  rm -rf "$STATE_DIR"; mkdir -p "$STATE_DIR"
+  : >"$STATE_DIR/memvid_ingress"; : >"$STATE_DIR/memvid_backend"; : >"$STATE_DIR/memvid_mindmap_worker"
+  mkdir -p "$DATA_DIR/prestop"; : >"$DATA_DIR/prestop/ingress_owns_8080"
+}
+topology_legacy() {
+  rm -rf "$STATE_DIR"; mkdir -p "$STATE_DIR"
+  : >"$STATE_DIR/memvid_backend"; : >"$STATE_DIR/memvid_mindmap_worker"; : >"$STATE_DIR/legacy_port"
+  rm -f "$DATA_DIR/prestop/ingress_owns_8080"
 }
 
 run_deploy() {
@@ -99,7 +117,7 @@ run_deploy() {
 run_remote() {
   local expected="$1" sha="$2"
   expect_status "$expected" base_env env MEMVID_REMOTE_REPO_ROOT="$SERVER" \
-    bash -s -- "$sha" <"$ROOT/scripts/deploy_remote.sh"
+    bash -s -- "$sha" "$DIGEST_REF" <"$ROOT/scripts/deploy_remote.sh"
 }
 
 run_rollback() {
@@ -122,6 +140,7 @@ gate_expect() {
 }
 
 mkdir -p "$ORIGIN" "$SOURCE" "$SHIM_DIR" "$DATA_DIR" "$BACKUP_DIR"
+topology_ingress
 git init --bare "$ORIGIN" >/dev/null
 git init "$SOURCE" >/dev/null
 git -C "$SOURCE" config user.name "Deploy Test"
@@ -151,24 +170,31 @@ cat >"$SHIM_DIR/curl" <<'SHIM'
 # Models GitHub's workflow-runs API: total_count is 1 only for the EXACT
 # provenance query (ci.yml, head_sha, main, push, success) of a SHA listed in
 # CI_SUCCESS_SHAS; any missing or altered filter gets 0, like the real filter.
-# M1 ingress (127.0.0.1:8080): closed while the pre-stop marker exists, forwarding otherwise;
-# TEST_INGRESS=stuck-open never closes, TEST_INGRESS=none answers nothing,
-# TEST_INGRESS=first-rollout: the old backend answers 8080 itself (200, no X-Upstream) until
-# `compose up -d` has run.
+# M1 ingress (127.0.0.1:8080), from the shim topology in $TEST_STATE: the legacy backend's plain
+# 200 while it publishes 8080; with the ingress running, its own 503 (Retry-After 5, JSON error)
+# while the marker exists or no backend runs, forwarding otherwise; nothing when neither runs.
+# TEST_INGRESS: stuck-open (never closes), mute (running but answers nothing), bare-503 (503
+# without the ingress's identity), no-forward (closes but never forwards again).
 for arg in "$@"; do
   case "$arg" in
     http://127.0.0.1:8080/*)
       printf 'ingress %s\n' "$arg" >>"$CURL_LOG"
+      closed() { printf 'HTTP/1.1 503 Service Unavailable\r\nRetry-After: 5\r\nContent-Type: application/json\r\n\r\n{"error":"ingress_unavailable"}'; }
+      if [ -e "$TEST_STATE/legacy_port" ] && [ -e "$TEST_STATE/memvid_backend" ]; then
+        printf 'HTTP/1.1 200 OK\r\n\r\n{"ok":true}'; exit 0
+      fi
+      [ -e "$TEST_STATE/memvid_ingress" ] || exit 7
       case "${TEST_INGRESS:-}" in
-        none) exit 7 ;;
-        first-rollout)
-          [ -e "$DOCKER_LOG.up" ] || { printf 'HTTP/1.1 200 OK\r\n\r\n'; exit 0; } ;;
+        mute) exit 28 ;;
+        mute-after-stop) [ -e "$TEST_STATE/memvid_backend" ] || exit 28 ;;
         stuck-open) printf 'HTTP/1.1 200 OK\r\nX-Upstream: backend\r\n\r\n'; exit 0 ;;
+        bare-503) printf 'HTTP/1.1 503 Service Unavailable\r\n\r\n'; exit 0 ;;
       esac
-      if [ -e "$MEMVID_DATA_DIR/prestop/pre_stop" ]; then
-        printf 'HTTP/1.1 503 Service Unavailable\r\nRetry-After: 5\r\n\r\n'
+      if [ -e "$MEMVID_DATA_DIR/prestop/pre_stop" ] || [ ! -e "$TEST_STATE/memvid_backend" ] \
+          || [ "${TEST_INGRESS:-}" = no-forward ]; then
+        closed
       else
-        printf 'HTTP/1.1 200 OK\r\nX-Upstream: backend\r\n\r\n'
+        printf 'HTTP/1.1 200 OK\r\nX-Upstream: backend\r\n\r\n{"ok":true}'
       fi
       exit 0 ;;
   esac
@@ -196,6 +222,7 @@ printf 'sha=%s mig=%s args=%s\n' "${APP_BUILD_SHA:-unset}" "${MIGRATION_DATABASE
 args="$*"
 phase=""
 [[ "$args" =~ compose.*build$ ]] && phase=build
+[[ "$args" =~ ^pull\ ghcr ]] && phase=build   # image acquisition: local build (break glass) or registry pull
 [[ "$args" =~ compose.*run.*scripts.run_migrations ]] && phase=migration
 [[ "$args" =~ compose.*run.*scripts.verify_db_schema ]] && phase=verify
 [[ "$args" =~ compose.*up\ -d$ ]] && phase=up
@@ -227,19 +254,55 @@ if [[ "$args" =~ compose.*run.*scripts.rollback_preflight ]]; then
   exit "${TEST_PREFLIGHT_CODE:-0}"
 fi
 if [ "${1:-}" = image ] && [ "${2:-}" = inspect ]; then
-  printf '%s\n' "${TEST_IMAGE_REVISION:-$APP_BUILD_SHA}"; exit 0
+  case "$args" in
+    *'{{.Id}}'*) printf 'sha256:img0\n' ;;
+    *revision*) printf '%s\n' "${TEST_IMAGE_REVISION:-$APP_BUILD_SHA}" ;;
+  esac
+  exit 0
 fi
-# Whether the ingress container runs (scripts/_lib.sh ingress_running).
-[ "$phase" = up ] && : >"$DOCKER_LOG.up"
-if [[ "$args" =~ compose.*ps\ --status\ running\ -q\ ingress ]]; then
-  if [ "${TEST_INGRESS:-}" = first-rollout ] && [ ! -e "$DOCKER_LOG.up" ]; then exit 0; fi
-  printf 'ingress0123\n'; exit 0
+# Container model for the M1 controller (files in $TEST_STATE name the running containers).
+if [[ "$args" =~ compose.*\ stop\ backend\ mindmap-worker$ ]]; then
+  rm -f "$TEST_STATE/memvid_backend" "$TEST_STATE/memvid_mindmap_worker"; exit 0
+fi
+if [[ "$args" =~ compose.*\ up\ -d\ --no-deps\ backend\ mindmap-worker$ ]]; then
+  rm -f "$TEST_STATE/legacy_port"; : >"$TEST_STATE/memvid_backend"; : >"$TEST_STATE/memvid_mindmap_worker"; exit 0
+fi
+if [[ "$args" =~ compose.*\ up\ -d\ --no-deps\ ingress$ ]]; then
+  : >"$TEST_STATE/memvid_ingress"; exit 0
+fi
+if [ "$phase" = up ]; then
+  rm -f "$TEST_STATE/legacy_port"
+  : >"$TEST_STATE/memvid_backend"; : >"$TEST_STATE/memvid_mindmap_worker"
+  [ -e "$TEST_STATE/memvid_ingress" ] || [ "${TEST_LEGACY_UP:-}" = 1 ] || : >"$TEST_STATE/memvid_ingress"
+fi
+if [ "${1:-}" = inspect ] && [ "${2:-}" = --format ]; then
+  name="${4:-}"
+  case "$3" in
+    '{{.State.Status}}') [ -e "$TEST_STATE/$name" ] && printf 'running\n' || printf 'exited\n'; exit 0 ;;
+    '{{.Image}}')
+      img=sha256:img0; [ "$name" = memvid_mindmap_worker ] && [ "${TEST_REOPEN:-}" = worker-image ] && img=sha256:other
+      [ -e "$TEST_STATE/$name" ] && printf '%s\n' "$img"; exit 0 ;;
+    '{{.State.StartedAt}}') printf '2026-12-22T10:00:00.123456789Z\n'; exit 0 ;;
+  esac
+fi
+if [ "${1:-}" = port ]; then
+  case "${2:-}" in
+    memvid_ingress) [ -e "$TEST_STATE/memvid_ingress" ] && printf '0.0.0.0:8080\n' ;;
+    memvid_backend) [ -e "$TEST_STATE/legacy_port" ] && [ -e "$TEST_STATE/memvid_backend" ] && printf '0.0.0.0:8080\n' ;;
+  esac
+  exit 0
+fi
+if [ "${1:-}" = ps ] && [[ "$args" =~ publish=8080 ]]; then
+  { [ -e "$TEST_STATE/legacy_port" ] && [ -e "$TEST_STATE/memvid_backend" ]; } && printf 'legacy0\n'
+  [ -e "$TEST_STATE/memvid_ingress" ] && printf 'ingress0\n'
+  exit 0
 fi
 # The reopen probe inside the replacement backend (scripts/_lib.sh reopen_after_gate).
 if [[ "$args" =~ compose.*exec\ -T\ backend\ python ]]; then
   case "${TEST_REOPEN:-}" in
-    wrong-revision) printf '503 pre_stop 200 0000000000000000000000000000000000000000\n' ;;
-    *) printf '503 pre_stop 200 %s\n' "$APP_BUILD_SHA" ;;
+    wrong-revision) printf '503 pre_stop 200 0000000000000000000000000000000000000000 heartbeat=1\n' ;;
+    no-heartbeat) printf '503 pre_stop 200 %s heartbeat=0\n' "$APP_BUILD_SHA" ;;
+    *) printf '503 pre_stop 200 %s heartbeat=1\n' "$APP_BUILD_SHA" ;;
   esac
   exit 0
 fi
@@ -287,13 +350,18 @@ reset_controls
 run_deploy 0 "$A_SHA"
 assert_head "$A_SHA"
 assert_called 'compose .* up -d$'
-assert_called "^sha=$A_SHA mig=[a-z]* args=compose .* build$"
+assert_called "^sha=$A_SHA mig=[a-z]* args=pull $DIGEST_REF$"
+assert_called "args=tag $DIGEST_REF memvid-backend:$A_SHA$"
+assert_not_called 'compose .* build$'
 assert_ledger "$A_SHA" deploy
-# Order: migration, then read-only verification, then activation.
-order="$(grep -nE 'scripts.run_migrations|scripts.verify_db_schema|compose .* up -d$' "$DOCKER_LOG" | cut -d: -f1 | tr '
+# Order: old roles stopped, migration, read-only verification, then activation.
+order="$(grep -nE 'compose .* stop backend mindmap-worker$|scripts.run_migrations|scripts.verify_db_schema|compose .* up -d$' "$DOCKER_LOG" | cut -d: -f1 | tr '
 ' ' ')"
-[ "$(grep -cE 'scripts.run_migrations|scripts.verify_db_schema|compose .* up -d$' "$DOCKER_LOG")" -eq 3 ]   && [ "$(printf '%s' "$order" | awk '{print ($1<$2 && $2<$3) ? "ok" : "bad"}')" = ok ]   || { cat "$DOCKER_LOG" >&2; fail "expected migration -> verify_db_schema -> up, got lines $order"; }
-pass "A current CI-verified commit deploys (migration, verification, activation in that order)"
+[ "$(grep -cE 'compose .* stop backend mindmap-worker$|scripts.run_migrations|scripts.verify_db_schema|compose .* up -d$' "$DOCKER_LOG")" -eq 4 ] \
+  && [ "$(printf '%s' "$order" | awk '{print ($1<$2 && $2<$3 && $3<$4) ? "ok" : "bad"}')" = ok ] \
+  || { cat "$DOCKER_LOG" >&2; fail "expected stop -> migration -> verify_db_schema -> up, got lines $order"; }
+grep -q "^.* $A_SHA deploy ref=$DIGEST_REF image=sha256:img0$" "$RECEIPTS_FILE" || { cat "$RECEIPTS_FILE" >&2; fail "no running-artifact receipt"; }
+pass "A current CI-verified commit deploys its CI image by digest (stop, migration, verification, activation in that order; receipt recorded)"
 # Only the one-shot migration and verification containers get the owner's URL.
 grep -E 'scripts\.(run_migrations|verify_db_schema)' "$DOCKER_LOG" | grep -v 'mig=set .*-e MIGRATION_DATABASE_URL' \
   && { cat "$DOCKER_LOG" >&2; fail "a migration/verification run did not get the owner URL"; }
@@ -302,59 +370,114 @@ grep -E 'compose .* up -d$|compose .* build$' "$DOCKER_LOG" | grep 'mig=set' \
 grep -q 'dummy-owner' "$DOCKER_LOG" && { cat "$DOCKER_LOG" >&2; fail "the owner URL appeared on a command line"; }
 pass "the owner URL reaches only migration and verification, never a command line or the services"
 
-# M1 ingress: the marker is set and the ingress seen closed before activation, and removed
-# only after the replacement meets the reopen criteria (scenario A's logs).
+# M1 controller (365-PD-001/002/003). Scenario A's logs are restored after these.
 grep -q 'ingress http://127.0.0.1:8080/health' "$CURL_LOG" || fail "the ingress was not checked"
 [ ! -e "$DATA_DIR/prestop/pre_stop" ] || fail "marker left after a successful deploy"
 assert_called 'compose .* exec -T backend python'
-pass "ingress withdrawal before activation, marker removed after the reopen criteria (M1)"
-# The M1 scenarios below run their own deploys; scenario A's logs are restored after them.
+pass "ingress withdrawal before the migration, marker removed only after the reopen receipts (M1)"
 cp "$DOCKER_LOG" "$DOCKER_LOG.a"; cp "$CURL_LOG" "$CURL_LOG.a"
+nothing_changed() { # nothing stopped, migrated or started
+  assert_not_called 'compose .* stop '
+  assert_not_called 'scripts.run_migrations'
+  assert_not_called 'compose .* up -d'
+}
+for mode in stuck-open mute bare-503; do
+  reset_controls
+  TEST_INGRESS="$mode"
+  run_deploy 1 "$A_SHA"
+  nothing_changed
+  [ -e "$DATA_DIR/prestop/pre_stop" ] || fail "$mode: marker removed although the withdrawal was never seen"
+  grep -q 'withdrawal not observed at the ingress' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "$mode: no withdrawal refusal"; }
+done
+pass "an ingress that stays open, answers nothing or answers an unidentified 503: HOLD before any stop or migration (365-PD-001)"
 reset_controls
-TEST_INGRESS=stuck-open
+rm -f "$STATE_DIR/memvid_ingress"
 run_deploy 1 "$A_SHA"
-assert_not_called 'compose .* up -d$'
-[ -e "$DATA_DIR/prestop/pre_stop" ] || fail "marker removed although the withdrawal was never seen"
-grep -q 'withdrawal not observed at the ingress' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "no withdrawal refusal"; }
-pass "an ingress that never closes stops the deploy before activation, marker kept (M1 HOLD)"
+nothing_changed
+grep -q "ingress topology 'ingress-down'" "$OUTPUT" || { cat "$OUTPUT" >&2; fail "established ingress down not refused"; }
+pass "an established ingress that is not running is refused with nothing changed (365-PD-001)"
 reset_controls
-TEST_INGRESS=none
+topology_legacy
 run_deploy 1 "$A_SHA"
-assert_not_called 'compose .* up -d$'
-grep -q 'withdrawal not observed at the ingress' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "no withdrawal refusal for a silent ingress"; }
-pass "a running ingress that answers nothing also stops the deploy before activation (M1 HOLD)"
+nothing_changed
+[ ! -e "$DATA_DIR/prestop/pre_stop" ] || fail "marker set for a refused first cutover"
+grep -q 'first cutover is not authorized' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "unauthorized first cutover not refused"; }
+pass "legacy backend on 8080 without the owner's first-cutover authorization: refused, nothing changed (365-PD-001)"
 reset_controls
-rm -f "$DOCKER_LOG.up"
-TEST_INGRESS=first-rollout
+topology_legacy
+cp "$ENV_FILE" "$ENV_FILE.bak"; printf 'MEMVID_INGRESS_FIRST_CUTOVER=1\n' >>"$ENV_FILE"
 run_deploy 0 "$A_SHA"
-assert_called 'compose .* up -d$'
-grep -q 'no ingress container running yet (first rollout)' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "first rollout not recognised"; }
-[ ! -e "$DATA_DIR/prestop/pre_stop" ] || fail "marker left after the first rollout"
-pass "first rollout: the old backend answering 8080 itself does not block; reopen gate still applies (M1)"
+order="$(grep -nE 'compose .* stop backend mindmap-worker$|scripts.run_migrations|up -d --no-deps backend mindmap-worker$|up -d --no-deps ingress$|compose .* up -d$' "$DOCKER_LOG" | cut -d: -f1 | tr '
+' ' ')"
+[ "$(printf '%s' "$order" | awk 'NF==5 && $1<$2 && $2<$3 && $3<$4 && $4<$5 {print "ok"}')" = ok ] \
+  || { cat "$DOCKER_LOG" >&2; fail "first cutover order: stop, migration, backend without 8080, ingress, rest; got $order"; }
+[ -e "$DATA_DIR/prestop/ingress_owns_8080" ] || fail "cutover not recorded"
+[ ! -e "$DATA_DIR/prestop/pre_stop" ] || fail "marker left after the first cutover"
 reset_controls
-TEST_REOPEN=wrong-revision
+run_deploy 0 "$A_SHA"
+assert_not_called 'no-deps ingress'
+grep -q 'ingress closed' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "after the cutover the routine withdrawal must apply"; }
+cp "$ENV_FILE.bak" "$ENV_FILE"
+pass "authorized first cutover: legacy stopped before the migration, 8080 freed, then the ingress; recorded once, routine withdrawal after (365-PD-001)"
+reset_controls
+TEST_INGRESS=no-forward
 run_deploy 1 "$A_SHA"
-assert_called 'compose .* up -d$'
-[ -e "$DATA_DIR/prestop/pre_stop" ] || fail "marker removed although the reopen criteria were not met"
-grep -q 'reopen criteria not met' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "no reopen refusal"; }
-pass "a replacement on the wrong revision keeps the marker and traffic off (M1 reopen gate)"
+[ -e "$DATA_DIR/prestop/pre_stop" ] || fail "marker not re-established after a failed reopen"
+grep -q 'HOLD confirmed after the failure' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "no confirmed HOLD after a failed reopen"; }
+[ ! -e "$DATA_DIR/prestop/incident" ] || fail "incident recorded although the HOLD was confirmed"
+pass "marker removed but the ingress never forwards: marker back and HOLD confirmed (365-PD-002)"
+for reopen in wrong-revision no-heartbeat worker-image; do
+  reset_controls
+  TEST_REOPEN="$reopen"
+  run_deploy 1 "$A_SHA"
+  assert_called 'compose .* up -d$'
+  [ -e "$DATA_DIR/prestop/pre_stop" ] || fail "$reopen: marker removed although the receipts were not met"
+  grep -q 'reopen receipts not met' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "$reopen: no receipt refusal"; }
+done
+pass "wrong revision, no worker heartbeat since start, or a worker on another image: HOLD kept (365-PD-002)"
+reset_controls
+TEST_INGRESS=mute-after-stop TEST_FAIL_PHASE=migration TEST_FAIL_CODE=1
+run_deploy 1 "$A_SHA"
+[ -e "$DATA_DIR/prestop/incident" ] || { cat "$OUTPUT" >&2; fail "unconfirmed HOLD not recorded as an incident"; }
+TEST_FAIL_PHASE="" TEST_INGRESS=""
+: >"$DOCKER_LOG"
+run_deploy 1 "$A_SHA"
+nothing_changed
+grep -q 'an ingress incident is recorded' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "deploy ran over a recorded incident"; }
+expect_status 1 base_env bash "$SERVER/scripts/restart.sh"
+grep -q 'an ingress incident is recorded' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "restart ran over a recorded incident"; }
+pass "a HOLD that cannot be confirmed becomes a recorded incident that stops later deploys and restarts (365-PD-002)"
+reset_controls
+expect_status 1 base_env env MEMVID_BACKEND_IMAGE= bash "$SERVER/scripts/deploy.sh" "$A_SHA"
+nothing_changed
+assert_not_called 'compose .* build$'
+grep -q 'no selected image' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "deploy without a CI image not refused"; }
 reset_controls
 expect_status 1 base_env env MEMVID_BACKEND_IMAGE=memvid-backend:latest bash "$SERVER/scripts/deploy.sh" "$A_SHA"
 assert_not_called 'compose .* (build|up -d)$'
 assert_not_called 'args=pull '
 reset_controls
-DIGEST_REF="ghcr.io/example/memvid-backend@sha256:$(printf '%064d' 0)"
-expect_status 0 base_env env MEMVID_BACKEND_IMAGE="$DIGEST_REF" bash "$SERVER/scripts/deploy.sh" "$A_SHA"
-assert_called "args=pull $DIGEST_REF$"
-assert_called "args=tag $DIGEST_REF memvid-backend:$A_SHA$"
-assert_not_called 'compose .* build$'
-assert_called 'compose .* up -d$'
-reset_controls
-expect_status 1 base_env env MEMVID_BACKEND_IMAGE="$DIGEST_REF" TEST_IMAGE_REVISION=wrong bash "$SERVER/scripts/deploy.sh" "$A_SHA"
-assert_not_called 'compose .* up -d$'
+expect_status 1 base_env env TEST_IMAGE_REVISION=wrong bash "$SERVER/scripts/deploy.sh" "$A_SHA"
+nothing_changed
 assert_not_called 'args=tag '
-pass "a registry image is used only by digest and only with this commit as its revision label (M1)"
+pass "a deploy runs only the CI image, by digest, with this commit as its revision label; building here needs break glass (365-PD-003)"
 unset TEST_IMAGE_REVISION
+reset_controls
+expect_status 0 base_env bash "$SERVER/scripts/restart.sh"
+assert_called 'compose .* stop backend mindmap-worker$'
+grep -q 'ingress closed' "$OUTPUT" && grep -q 'reopen receipts met' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "restart bypassed the controller"; }
+expect_status 1 base_env bash "$SERVER/scripts/restart.sh" backend
+reset_controls
+expect_status 0 base_env bash "$SERVER/scripts/stop.sh"
+[ -e "$DATA_DIR/prestop/pre_stop" ] || fail "stop left traffic open"
+[ -e "$STATE_DIR/memvid_backend" ] && fail "stop did not stop the backend"
+expect_status 0 base_env bash "$SERVER/scripts/restart.sh"
+[ ! -e "$DATA_DIR/prestop/pre_stop" ] || fail "restart did not reopen after the gate"
+reset_controls
+topology_legacy
+expect_status 1 base_env bash "$SERVER/scripts/restart.sh"
+assert_not_called 'compose .* stop '
+pass "restart and stop go through the controller (lock, withdrawal, receipts); single-service and legacy restarts refused (365-PD-002)"
 cp "$DOCKER_LOG.a" "$DOCKER_LOG"; cp "$CURL_LOG.a" "$CURL_LOG"
 
 # Pre-migration backup gate (V9.5 Phase D); scenario A's log is still in DOCKER_LOG here.
@@ -416,6 +539,7 @@ reset_controls
 run_deploy 1 "$A_SHA"
 grep -q 'must not be in' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "owner URL in the runtime env file was not refused"; }
 assert_not_called 'compose .* build$'
+assert_not_called 'args=pull '
 cp "$ENV_FILE.roles-bak" "$ENV_FILE"
 pass "the owner URL in the runtime env file is refused before build"
 
@@ -428,6 +552,7 @@ for e2e_var in E2E_FAKE_LLM E2E_REAL_GRAPHS E2E_PROCESS E2E_HOSTED_TEST; do
   grep -q "$e2e_var must not be set on a deploy host" "$OUTPUT" \
     || { cat "$OUTPUT" >&2; fail "$e2e_var in the runtime env file was not refused"; }
   assert_not_called 'compose .* build$'
+  assert_not_called 'args=pull '
   cp "$ENV_FILE.e2e-bak" "$ENV_FILE"
 done
 pass "E2E harness flags in the runtime env file are refused before build"
@@ -455,6 +580,7 @@ reset_controls
 run_remote 75 "$A_SHA"
 assert_head "$B_SHA"
 assert_not_called 'compose .* (build|up -d)$'
+assert_not_called 'args=pull '
 pass "B/E superseded remote deploy restores previous HEAD without activation"
 
 # C and provenance gate mismatch cases.
@@ -501,11 +627,13 @@ run_deploy 1
 CI_SUCCESS_SHAS=""
 run_deploy 1 "$B_SHA"
 assert_not_called 'compose .* build$'
+assert_not_called 'args=pull '
 for mode in curl-fail bad-json no-count string-count; do
   reset_controls
   CI_MODE="$mode"
   run_deploy 1 "$B_SHA"
   assert_not_called 'compose .* build$'
+  assert_not_called 'args=pull '
 done
 reset_controls
 run_deploy 0 "$B_SHA"
@@ -565,14 +693,17 @@ reset_controls
 printf 'untracked\n' >"$SERVER/BE/untracked.txt"
 expect_status 1 base_env env MEMVID_FORCE_RESET=1 bash "$SERVER/scripts/deploy.sh" "$B_SHA"
 assert_not_called 'compose .* build$'
+assert_not_called 'args=pull '
 rm -f "$SERVER/BE/untracked.txt"
 reset_controls
 printf 'stale\n' >"$SERVER/BE/stale.so"
 run_deploy 1 "$B_SHA"
 assert_not_called 'compose .* build$'
+assert_not_called 'args=pull '
 reset_controls
 run_rollback 1 "$B_SHA"
 assert_not_called 'compose .* build$'
+assert_not_called 'args=pull '
 rm -f "$SERVER/BE/stale.so"
 pass "untracked and git-ignored BE build inputs are refused (deploy and rollback)"
 
@@ -628,6 +759,7 @@ CI_SUCCESS_SHAS=""
 MEMVID_BREAK_GLASS_REASON=""
 expect_status 1 base_env env MEMVID_BREAK_GLASS=1 bash "$SERVER/scripts/deploy.sh" "$B_SHA"
 assert_not_called 'compose .* build$'
+assert_not_called 'args=pull '
 unset MEMVID_BREAK_GLASS_REASON
 reset_controls
 CI_SUCCESS_SHAS=""
@@ -653,6 +785,7 @@ git -C "$SERVER" -c advice.detachedHead=false checkout --detach "$B_SHA" >/dev/n
 refused_before_checkout() {
   assert_head "$B_SHA"
   assert_not_called 'compose .* build$'
+  assert_not_called 'args=pull '
 }
 reset_controls
 TEST_PREFLIGHT_OUTPUT="archive_schema=1 history_topics=3 guard=1"
@@ -741,5 +874,30 @@ TEST_PREFLIGHT_OUTPUT="archive_schema=0 history_topics=5 guard=0"
 run_rollback 0 "$A_SHA"
 assert_head "$A_SHA"
 pass "R an archive-aware target (also with the database unreadable) may be rolled back to; a pre-archive one only before the archive schema exists"
+
+# M1 rollback (365-PD-002/003): through the controller, on the recorded artifact; a target from
+# before the ingress is refused before any checkout, break glass included.
+reset_controls
+git -C "$SERVER" -c advice.detachedHead=false checkout -q --detach "$B_SHA"
+run_rollback 0 "$A_SHA"
+assert_called 'compose .* stop backend mindmap-worker$'
+assert_called "args=pull $DIGEST_REF$"
+assert_not_called 'compose .* build$'
+grep -q 'reopen receipts met' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "rollback reopened without the receipts"; }
+grep -q " $A_SHA rollback ref=$DIGEST_REF " "$RECEIPTS_FILE" || { cat "$RECEIPTS_FILE" >&2; fail "rollback receipt missing"; }
+git -C "$SOURCE" -c advice.detachedHead=false checkout -q --detach "$OLD_SHA"
+sed -i 's/^  ingress:$/  edge-proxy-removed:/' "$SOURCE/docker-compose.prod.yml"
+git -C "$SOURCE" commit -qam "pre-ingress layout"
+PRE_SHA="$(git -C "$SOURCE" rev-parse HEAD)"
+git -C "$SOURCE" push -q origin "HEAD:refs/heads/pre-ingress"
+git -C "$SOURCE" checkout -q main
+git -C "$SERVER" fetch -q origin pre-ingress
+reset_controls
+before="$(git -C "$SERVER" rev-parse HEAD)"
+expect_status 1 base_env env MEMVID_BREAK_GLASS=1 bash "$SERVER/scripts/rollback.sh" "$PRE_SHA"
+assert_head "$before"
+assert_not_called 'compose .* (build|stop|up -d)'
+grep -q 'predates the M1 ingress' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "pre-ingress rollback target not refused"; }
+pass "rollback uses the recorded artifact and the controller; a pre-ingress target is refused before checkout, break glass included (RG-07)"
 
 printf 'All deploy pinning scenarios passed.\n'

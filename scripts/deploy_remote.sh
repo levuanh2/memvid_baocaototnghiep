@@ -17,7 +17,8 @@ trap normalize_reserved_status EXIT
 
 SHA="${1:-}"
 [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { printf 'invalid deploy SHA\n' >&2; exit 1; }
-# M1 registry (optional): the image deploy.yml built from this SHA, by digest only.
+# M1 registry: the image deploy.yml built from this SHA, by digest only (deploy.sh refuses to
+# run without one unless break glass is set on the host).
 IMAGE="${2:-}"
 if [ -n "$IMAGE" ] && [[ ! "$IMAGE" =~ ^ghcr\.io/[a-z0-9._-]+/[a-z0-9._-]+@sha256:[0-9a-f]{64}$ ]]; then
   printf 'invalid backend image reference\n' >&2; exit 1

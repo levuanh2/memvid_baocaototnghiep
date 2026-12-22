@@ -9,6 +9,17 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=_lib.sh
 source "$SCRIPT_DIR/_lib.sh"
 
+on_exit() {
+  local rc=$?
+  trap - EXIT
+  if [ "$rc" -ne 0 ]; then
+    hold_after_failure || true
+    [ "${BREAK_GLASS:-0}" = "1" ] && { ledger_record "$LEDGER_FILE" "${SHA:-$REF}" break-glass-failed || true; }
+  fi
+  exit "$rc"
+}
+trap on_exit EXIT
+
 REF="${1:-}"
 LOCK_FILE="${MEMVID_LOCK_FILE:-/opt/memvid/deploy.lock}"
 LEDGER_FILE="${MEMVID_DEPLOY_LEDGER:-/opt/memvid/deployments.log}"
@@ -34,6 +45,12 @@ if ! awk -v sha="$SHA" '$2 == sha && ($3 == "deploy" || $3 == "rollback" || $3 =
     die "rollback SHA $SHA is not in the deployment ledger; use MEMVID_BREAK_GLASS=1 only for an audited emergency"
   fi
 fi
+
+# M1 floor (RG-07, 365-PD-002): the first ingress release is forward-only. A target whose tree has
+# no ingress service would publish 8080 from the backend again and bypass the controller; no
+# break-glass path skips this. Decide before any checkout or build.
+git -C "$REPO_ROOT" show "$SHA:docker-compose.prod.yml" 2>/dev/null | grep -qx '  ingress:' \
+  || die "rollback refused: $SHA predates the M1 ingress (forward-only, RG-07); deploy a fixed commit instead; nothing was checked out"
 
 # Archive rollback floor (issue #18, migrations 20261118/20261119; owner 2026-11-19).
 # Code older than the review-topic archive deletes a regenerated plan, and the cascade
@@ -92,19 +109,30 @@ APP_BUILD_SHA="$(git -C "$REPO_ROOT" rev-parse HEAD)"
 export APP_BUILD_SHA
 log "repo is now intentionally detached at $APP_BUILD_SHA"
 
-compose build
-compose up -d
+# The artifact that ran for this commit before (365-PD-003), by digest from the receipts; a
+# local build only under break glass.
+BACKEND_IMAGE="memvid-backend:$APP_BUILD_SHA"
+export BACKEND_IMAGE
+ROLLBACK_REF="$(receipt_ref_for "$APP_BUILD_SHA")"
+if [ -n "$ROLLBACK_REF" ]; then
+  log "using the recorded artifact $ROLLBACK_REF"
+  export MEMVID_BACKEND_IMAGE="$ROLLBACK_REF"
+  use_registry_image "$ROLLBACK_REF" "$APP_BUILD_SHA"
+elif [ "$BREAK_GLASS" = "1" ]; then
+  log "BREAK GLASS: no recorded artifact for $APP_BUILD_SHA; building on this host"
+  compose build
+else
+  die "rollback refused: no recorded registry artifact for $APP_BUILD_SHA in $RECEIPTS_FILE; use break glass only for an audited emergency"
+fi
 
-for _ in $(seq 1 30); do
-  if compose exec -T backend curl -fsS http://localhost:8080/health >/dev/null 2>&1; then
-    action=rollback
-    [ "$BREAK_GLASS" = "1" ] && action=break-glass
-    ledger_record "$LEDGER_FILE" "$APP_BUILD_SHA" "$action"
-    log "backend healthy; rollback complete and recorded in $LEDGER_FILE"
-    exit 0
-  fi
-  sleep 2
-done
-
-[ "$BREAK_GLASS" = "1" ] && ledger_record "$LEDGER_FILE" "$SHA" break-glass-failed
-die "backend did not become healthy after rollback to $SHA — was at $CURRENT"
+# Same controller as a deploy, without a migration (code-only rollback). Any failure exits
+# through on_exit: HOLD (or incident), and a failed break-glass attempt is ledgered.
+withdraw_before_mutation
+activate_replacement
+"$SCRIPT_DIR/health.sh" || die "backend failed its health check after rollback to $SHA (was at $CURRENT); HOLD kept"
+reopen_traffic
+action=rollback
+[ "$BREAK_GLASS" = "1" ] && action=break-glass
+ledger_record "$LEDGER_FILE" "$APP_BUILD_SHA" "$action"
+record_receipt "$action"
+log "rollback complete, recorded in $LEDGER_FILE"

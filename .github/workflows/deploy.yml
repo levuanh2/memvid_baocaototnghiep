@@ -34,16 +34,14 @@ permissions:
   contents: read
 
 jobs:
-  # M1 registry: build the backend image ONCE from the CI-verified commit and push it to GHCR;
-  # the deploy pulls it by digest instead of building on the server. Opt-in: only while the
-  # repository variable MEMVID_USE_REGISTRY is "1" (the EC2 host must be able to pull the
-  # package first); otherwise this job does nothing and EC2 builds as before.
+  # M1 registry (365-PD-003): build the backend image ONCE from the CI-verified commit and push
+  # it to GHCR; the deploy pulls it by digest and the server refuses to build it (break glass
+  # only). The EC2 host must be logged in to ghcr.io read-only before the first release.
   image:
     name: Build backend image once (GHCR, by digest)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     if: >
-      vars.MEMVID_USE_REGISTRY == '1' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.event == 'push'
@@ -82,8 +80,7 @@ jobs:
   deploy:
     name: Deploy backend to EC2
     needs: image
-    # The image job is skipped unless MEMVID_USE_REGISTRY is "1"; a skipped image job still
-    # lets the deploy run (EC2 then builds), a failed one stops it.
+    # No deploy without the image built once from this commit.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
@@ -98,8 +95,7 @@ jobs:
     # 'success' is the actual "all CI jobs passed" gate — workflow_run's
     # conclusion is only 'success' when every job in that run succeeded.
     if: >
-      always() &&
-      (needs.image.result == 'success' || needs.image.result == 'skipped') &&
+      needs.image.result == 'success' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.event == 'push'

@@ -50,42 +50,47 @@ with fake data; it is not evidence about the real Cloudflare/EC2 path.
 
 2.5 One observed deploy (OWNER approves the window)
 - Run the normal deploy of the release commit. Record from `deploy.sh`'s log: marker set,
-  "ingress closed", `compose up -d`, "reopen criteria met", "ingress forwarding". Record the
+  "ingress closed", old roles stopped, migration, `compose up -d`, "reopen receipts met", "ingress forwarding". Record the
   2.4 samples alongside.
-- First rollout only: the old backend still publishes 8080 and has no marker support; expect a
-  short window of refused connections while 8080 moves to the ingress. Pick a quiet time.
-  `deploy.sh` recognises it by the missing ingress container (not by what answers on 8080, which
-  is the old backend), and the compose file starts the ingress after the backend so the port is
-  free when it binds.
+- First cutover only: the old backend still publishes 8080 and has no marker support. The
+  deploy refuses that topology unless the owner sets `MEMVID_INGRESS_FIRST_CUTOVER=1` in the
+  env file for this release. It then stops the old roles before the migration (outage), starts
+  the new backend without 8080, checks nothing publishes 8080, starts the ingress, reopens
+  through the receipts and records the handover; the variable is ignored afterwards. Pick a
+  quiet time.
 
-## 3. Registry artifact
+## 3. Registry artifact (required, 365-PD-003)
 
-- OWNER: make the GHCR package pullable from EC2 (public package, or a read-only token logged in
-  once on EC2), then set the repository variable `MEMVID_USE_REGISTRY=1`.
-- Each deploy then uses the image built once from the CI-verified commit, by digest, and
-  `deploy.sh` refuses it unless its `org.opencontainers.image.revision` label is that commit.
-- Selection: the release notes record the digest that was deployed; the deploy ledger records
-  the commit. A later deploy may name a previous digest only as a forward deploy of that
-  commit; RG-07 still rules out rolling back below the first release.
+- OWNER, before the release: `docker login ghcr.io` on EC2 with a read-only token
+  (RELEASE_DAY_CHECKLIST.md step 2).
+- Every deploy uses the image built once from the CI-verified commit, by digest; `deploy.sh`
+  refuses it unless its `org.opencontainers.image.revision` label is that commit, and refuses to
+  build on the host unless break glass is set.
+- Record: the ledger records the commit; `/opt/memvid/deploy-receipts.log` records the commit,
+  the digest and the image ID that web and worker run. A rollback uses that recorded digest.
 
-## 4. HOLD / ABORT / reopen (owner-authorized sequence)
+## 4. HOLD / ABORT / reopen (controller states)
 
-| Situation | What the system does | Owner decision |
-|-----------|----------------------|----------------|
-| Withdrawal not observed in 10 s | `deploy.sh` stops before `compose up`; marker kept; old backend keeps running but out of rotation | Investigate the ingress; remove the marker by hand only to resume the OLD backend |
-| Migration or schema verification fails | Old containers keep running; marker not yet set | Fix forward; no downgrade |
-| Replacement does not meet the reopen criteria in 300 s | Marker kept, traffic off; deploy fails | ABORT: deploy a fixed commit, or REOPEN by hand after checking `/ready` and `/health` |
+| Situation | What the controller does | Owner decision |
+|-----------|--------------------------|----------------|
+| Ingress not seen closed in 10 s, no answer, an unidentified 503, ingress not running, unknown ports | Stops before anything changes; old roles keep serving | Investigate the ingress; nothing to undo |
+| Legacy topology without `MEMVID_INGRESS_FIRST_CUTOVER=1` | Refuses before anything changes | Authorize the first cutover for this release |
+| Backup gate refuses | Stops before withdrawal; nothing changed | Fix the backup and rerun |
+| Migration or schema verification fails | HOLD: marker set, old roles already stopped, ingress 503 | Fix forward; no downgrade |
+| Replacement misses a receipt in 300 s | HOLD kept | ABORT: deploy a fixed commit; or `restart.sh` once the cause is fixed |
+| Marker removed but the ingress does not forward | Marker put back, HOLD confirmed | as above |
+| HOLD cannot be confirmed | INCIDENT file written; every later deploy, restart and rollback refuses | Check the host, remove the incident file, then `restart.sh` or deploy |
 | Anything after reopen | Normal operation | Forward fix only (RG-07) |
 
-Reopen by hand: `rm /opt/memvid/data/prestop/pre_stop` after `docker compose exec backend`
-shows `/ready` 503 with `pre_stop` as its only reason and `/health` 200 on the expected commit.
-Who may do it: the owner, or someone the owner names for that release, recorded in the notes.
+Reopening after a HOLD goes through `restart.sh` or a deploy, which run the same receipts. The
+marker is never deleted by hand. Who may run them: the owner, or someone the owner names for that
+release, recorded in the notes.
 
 ## 5. Rollback of this change
 
-Deploy a commit without the ingress service (backend publishes 8080 again). Data and schema
-are untouched by this PR. The marker directory can stay; without `READINESS_PRESTOP_DIR` the
-backend ignores it.
+Forward only (RG-07). `rollback.sh` refuses any target without the ingress service, break glass
+included, so it cannot hand 8080 back to the backend. A problem after the release is fixed by a
+new commit deployed through the controller. Data and schema are not touched by this PR.
 
 ## 6. What still blocks release (from #350)
 

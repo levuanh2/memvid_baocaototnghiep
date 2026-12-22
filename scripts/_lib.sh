@@ -197,63 +197,182 @@ ledger_record() { # ledger_record <ledger-file> <sha> <action>
   printf '%s %s %s user=%s reason=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$2" "$3" "$(whoami)" "${reason:--}" >>"$1"
 }
 
-# ---- M1 ingress: pre-stop marker and reopen gate (L-M1-5a) ----------------------------------
-# This script (the deploy controller) is the only writer of the marker directory; the backend
-# mounts it read-only. Startup never clears the marker, so a replacement started while it is
-# present stays out of rotation until reopen_after_gate removes it.
+# ---- M1 ingress controller (L-M1-5a, 365-PD-001/002/003) -------------------------------------
+# deploy.sh, restart.sh and rollback.sh are the only writers of the marker directory (the backend
+# mounts it read-only) and they hold the deploy lock while they do. Startup never clears the
+# marker, so a replacement started while it is present stays out of rotation until
+# reopen_traffic removes it after every receipt below has been seen.
+#
+# States: OPEN (no marker, ingress forwarding), HOLD (marker present, ingress seen answering its
+# own 503), INCIDENT (a HOLD could not be confirmed; $INCIDENT_FILE says why). Every uncertain
+# observation is a HOLD or an INCIDENT, never an activation.
 PRESTOP_MARKER="$DATA_DIR/prestop/pre_stop"
+INCIDENT_FILE="$DATA_DIR/prestop/incident"
+CUTOVER_FILE="$DATA_DIR/prestop/ingress_owns_8080"
+RECEIPTS_FILE="${MEMVID_DEPLOY_RECEIPTS:-/opt/memvid/deploy-receipts.log}"
 INGRESS_URL="${MEMVID_INGRESS_URL:-http://127.0.0.1:8080}"
+INGRESS_CONTAINER=memvid_ingress
+BACKEND_CONTAINER=memvid_backend
+WORKER_CONTAINER=memvid_mindmap_worker
+CONTROLLED=0      # 1 once this run has set the marker or stopped a role: failures must HOLD
+FIRST_CUTOVER=0   # 1 when this run moves 8080 from the legacy backend to the ingress
 
-# forwarded: 200 from the backend through the ingress; closed: the ingress's own 503;
-# none: nothing answers (no ingress yet, first rollout); other: anything else.
-ingress_state() {
-  local headers code
-  headers="$(curl -s -o /dev/null -D - --max-time 3 "$INGRESS_URL/health" 2>/dev/null || true)"
-  code="$(printf '%s' "$headers" | awk 'NR==1{print $2}')"
-  if [ -z "$code" ]; then printf 'none\n'; return 0; fi
-  if [ "$code" = 200 ] && printf '%s' "$headers" | grep -qi '^x-upstream: *backend'; then
+# What answers on 8080: forwarded (200 with the ingress's X-Upstream), closed (the ingress's own
+# 503: Retry-After 5, its JSON error, no X-Upstream), legacy (200 without X-Upstream: the old
+# backend publishing 8080 itself), unreachable (no HTTP answer), other (anything else).
+ingress_probe() {
+  local out code
+  out="$(curl -s -D - --max-time 3 "$INGRESS_URL/health" 2>/dev/null || true)"
+  out="$(printf '%s' "$out" | tr -d '\r')"
+  code="$(printf '%s\n' "$out" | awk 'NR==1{print $2}')"
+  if [ -z "$code" ]; then printf 'unreachable\n'; return 0; fi
+  if [ "$code" = 200 ] && printf '%s\n' "$out" | grep -qi '^x-upstream: *backend$'; then
     printf 'forwarded\n'
-  elif [ "$code" = 503 ] && ! printf '%s' "$headers" | grep -qi '^x-upstream:'; then
+  elif [ "$code" = 503 ] && ! printf '%s\n' "$out" | grep -qi '^x-upstream:' \
+      && printf '%s\n' "$out" | grep -qi '^retry-after: *5$' \
+      && printf '%s\n' "$out" | grep -q '"error":"ingress_unavailable"'; then
     printf 'closed\n'
+  elif [ "$code" = 200 ] && ! printf '%s\n' "$out" | grep -qi '^x-upstream:'; then
+    printf 'legacy\n'
   else
     printf 'other\n'
   fi
 }
 
-# Set the marker and wait until the ingress is seen closed. Without that observation nothing
-# is restarted: the marker stays, the running backend keeps serving nothing new, and the
-# deploy fails for a human to look at.
-ingress_running() {
-  [ -n "$(compose ps --status running -q ingress 2>/dev/null || true)" ]
+running() { [ "$(docker inspect --format '{{.State.Status}}' "$1" 2>/dev/null || true)" = running ]; }
+publishes_8080() { [ -n "$(docker port "$1" 8080/tcp 2>/dev/null || true)" ]; }
+
+# Who owns 8080, from the containers (not from what answers): ingress (the ingress container
+# runs and publishes it), ingress-down (8080 was handed to the ingress before, which is not
+# running now), legacy (no ingress, the backend publishes 8080), down (no ingress, no backend,
+# never handed over), unknown (anything else).
+ingress_topology() {
+  if running "$INGRESS_CONTAINER"; then
+    publishes_8080 "$INGRESS_CONTAINER" && { printf 'ingress\n'; return; }
+    printf 'unknown\n'; return
+  fi
+  [ -e "$CUTOVER_FILE" ] && { printf 'ingress-down\n'; return; }
+  if running "$BACKEND_CONTAINER"; then
+    publishes_8080 "$BACKEND_CONTAINER" && { printf 'legacy\n'; return; }
+    printf 'unknown\n'; return
+  fi
+  printf 'down\n'
 }
 
-withdraw_before_restart() {
-  local timeout="${MEMVID_WITHDRAW_TIMEOUT_SEC:-10}" end state
-  touch "$PRESTOP_MARKER"
-  # First rollout: no ingress container yet, the old backend still publishes 8080 itself and
-  # ignores the marker, so there is nothing to withdraw from. Decided by the container, not by
-  # what answers on 8080 (the old backend answers 200 there without X-Upstream).
-  if ! ingress_running; then
-    log "no ingress container running yet (first rollout): marker set, nothing to withdraw from"
-    return 0
-  fi
-  end=$(( $(date +%s) + timeout ))
+wait_probe() { # wait_probe <state> <seconds>: 0 once the probe reads <state>
+  local want="$1" end last=""
+  end=$(( $(date +%s) + $2 ))
   while [ "$(date +%s)" -le "$end" ]; do
-    state="$(ingress_state)"
-    [ "$state" = closed ] && { log "ingress closed: new requests get its 503, nothing forwarded"; return 0; }
+    last="$(ingress_probe)"
+    [ "$last" = "$want" ] && return 0
     sleep 0.25
   done
-  die "withdrawal not observed at the ingress within ${timeout}s (last: $state); marker kept, backend NOT restarted"
+  PROBE_LAST="$last"
+  return 1
 }
 
-# The replacement must read /ready 503 with pre_stop as its only reason and /health 200 on the
-# deployed commit; only then is the marker removed and the ingress seen forwarding again.
-reopen_after_gate() {
-  local timeout="${MEMVID_REOPEN_TIMEOUT_SEC:-300}" end probe state
+record_incident() {
+  printf '%s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$*" >>"$INCIDENT_FILE"
+  log "INCIDENT recorded in $INCIDENT_FILE: $*"
+}
+
+refuse_on_incident() {
+  [ -e "$INCIDENT_FILE" ] || return 0
+  cat "$INCIDENT_FILE" >&2
+  die "an ingress incident is recorded in $INCIDENT_FILE; nothing changed. The owner checks the host (docs/release/m1/RELEASE_DAY_CHECKLIST.md, Incident) and removes that file before any deploy, restart or rollback"
+}
+
+# Re-establish a confirmed HOLD after a failure. Called by the EXIT traps once CONTROLLED=1.
+hold_after_failure() {
+  [ "$CONTROLLED" = 1 ] || return 0
+  touch "$PRESTOP_MARKER" 2>/dev/null || { record_incident "failure after controlled change; marker could not be written"; return 0; }
+  if running "$INGRESS_CONTAINER"; then
+    if wait_probe closed "${MEMVID_WITHDRAW_TIMEOUT_SEC:-10}"; then
+      log "HOLD confirmed after the failure: marker present, ingress answering its own 503"
+    else
+      record_incident "failure after controlled change; HOLD not confirmed (last probe: ${PROBE_LAST:-none})"
+    fi
+  elif [ "$FIRST_CUTOVER" = 1 ]; then
+    log "first cutover stopped: the legacy backend is stopped, the ingress is not running; marker present. Rerun the authorized first cutover or deploy a fix"
+  else
+    record_incident "failure after controlled change; ingress not running"
+  fi
+}
+
+first_cutover_authorized() {
+  [ "$(env_value MEMVID_INGRESS_FIRST_CUTOVER)" = 1 ] && [ ! -e "$CUTOVER_FILE" ]
+}
+
+# Before any database or container change: take traffic off and stop the old roles, so no old
+# runtime ever runs against a migrated schema. Refuses (nothing changed) on every state it does
+# not recognise.
+withdraw_before_mutation() {
+  local topo probe
+  refuse_on_incident
+  topo="$(ingress_topology)"
+  case "$topo" in
+    ingress)
+      CONTROLLED=1
+      touch "$PRESTOP_MARKER"
+      wait_probe closed "${MEMVID_WITHDRAW_TIMEOUT_SEC:-10}" \
+        || die "withdrawal not observed at the ingress (last probe: ${PROBE_LAST:-none}); marker kept, nothing stopped or migrated"
+      log "ingress closed: new requests get its 503, nothing forwarded"
+      ;;
+    legacy|down)
+      first_cutover_authorized \
+        || die "8080 is not owned by the ingress (topology: $topo) and the first cutover is not authorized (MEMVID_INGRESS_FIRST_CUTOVER=1 in $ENV_FILE, once); nothing changed"
+      probe="$(ingress_probe)"
+      if [ "$topo" = legacy ] && [ "$probe" != legacy ]; then
+        die "legacy topology but 8080 answers '$probe', not the plain backend 200; nothing changed"
+      fi
+      if [ "$topo" = down ] && [ "$probe" != unreachable ]; then
+        die "no ingress and no backend running but 8080 answers '$probe'; nothing changed"
+      fi
+      CONTROLLED=1
+      FIRST_CUTOVER=1
+      touch "$PRESTOP_MARKER"
+      log "authorized first cutover from topology '$topo': the legacy backend stops now (outage until the gate reopens)"
+      ;;
+    *)
+      die "ingress topology '$topo' is not one this controller may change (established ingress not running, or a backend without 8080); nothing changed"
+      ;;
+  esac
+  log "stopping the old roles before any migration (graceful, stop_grace_period)"
+  compose stop backend mindmap-worker
+  if [ "$FIRST_CUTOVER" = 1 ]; then
+    wait_probe unreachable "${MEMVID_PORT_RELEASE_TIMEOUT_SEC:-30}" || die "8080 still answers after the legacy backend stopped (last: ${PROBE_LAST:-none})"
+  fi
+}
+
+# Start the replacement roles. On the first cutover the backend is recreated without its 8080
+# publication first, and the ingress is started only once nothing publishes 8080.
+activate_replacement() {
+  if [ "$FIRST_CUTOVER" = 1 ]; then
+    compose up -d --no-deps backend mindmap-worker
+    publishes_8080 "$BACKEND_CONTAINER" && die "the replacement backend still publishes 8080; ingress not started"
+    [ -z "$(docker ps -q --filter publish=8080 2>/dev/null || true)" ] \
+      || die "something still publishes 8080; ingress not started"
+    compose up -d --no-deps ingress
+  fi
+  compose up -d
+}
+
+# Receipts before reopening: both roles run the selected image, the worker has heartbeated since
+# it started, the web reads /ready 503 with pre_stop as its only reason and /health 200 on this
+# commit. Then the marker goes and the ingress must be seen forwarding, or the HOLD returns.
+reopen_traffic() {
+  local timeout="${MEMVID_REOPEN_TIMEOUT_SEC:-300}" end want_img b_img w_img w_start probe
+  want_img="$(docker image inspect "$BACKEND_IMAGE" --format '{{.Id}}' 2>/dev/null || true)"
+  [ -n "$want_img" ] || die "selected image $BACKEND_IMAGE not present; HOLD kept"
   end=$(( $(date +%s) + timeout ))
   while :; do
+    b_img="$(docker inspect --format '{{.Image}}' "$BACKEND_CONTAINER" 2>/dev/null || true)"
+    w_img="$(docker inspect --format '{{.Image}}' "$WORKER_CONTAINER" 2>/dev/null || true)"
+    w_start="$(docker inspect --format '{{.State.StartedAt}}' "$WORKER_CONTAINER" 2>/dev/null || true)"
+    w_start="${w_start%%.*}"; w_start="${w_start%Z}"
     probe="$(compose exec -T backend python -I -c '
-import json, urllib.request, urllib.error
+import json, sys, urllib.request, urllib.error
+from datetime import datetime
 def get(p):
     try:
         r = urllib.request.urlopen("http://127.0.0.1:8080" + p, timeout=3); return r.status, json.loads(r.read())
@@ -261,20 +380,56 @@ def get(p):
         return e.code, json.loads(e.read() or b"{}")
     except Exception:
         return None, {}
-rc, rb = get("/ready"); hc, hb = get("/health")
-print(rc, rb.get("reason") or "-", hc, hb.get("revision") or "-")' 2>/dev/null || true)"
-    [ "$probe" = "503 pre_stop 200 $APP_BUILD_SHA" ] && break
+hb = 0
+try:
+    from sqlalchemy import text
+    from app.domains.jobs import guided_store
+    started = datetime.fromisoformat(sys.argv[1] + "+00:00")
+    with guided_store._get_engine().connect() as c:
+        last = c.execute(text("SELECT max(heartbeat_at) FROM guided_mindmap_worker_heartbeats")).scalar()
+    hb = int(last is not None and last > started)
+except Exception:
+    hb = 0
+rc, rb = get("/ready"); hc, hb_ = get("/health")
+print(rc, rb.get("reason") or "-", hc, hb_.get("revision") or "-", "heartbeat=%d" % hb)' "$w_start" 2>/dev/null || true)"
+    if [ "$b_img" = "$want_img" ] && [ "$w_img" = "$want_img" ] \
+        && [ "$probe" = "503 pre_stop 200 $APP_BUILD_SHA heartbeat=1" ]; then
+      break
+    fi
     [ "$(date +%s)" -ge "$end" ] \
-      && die "reopen criteria not met within ${timeout}s (last: ${probe:-no answer}); marker kept, traffic stays off"
+      && die "reopen receipts not met within ${timeout}s (web image ${b_img:-none}, worker image ${w_img:-none}, want $want_img; probe: ${probe:-no answer}); HOLD kept"
     sleep 2
   done
-  log "reopen criteria met: replacement on $APP_BUILD_SHA, held out only by the marker"
+  log "reopen receipts met: web and worker on $want_img, worker heartbeat after start, web on $APP_BUILD_SHA held only by the marker"
   rm -f "$PRESTOP_MARKER"
-  end=$(( $(date +%s) + 10 ))
-  while [ "$(date +%s)" -le "$end" ]; do
-    state="$(ingress_state)"
-    [ "$state" = forwarded ] && { log "ingress forwarding to the replacement again"; return 0; }
-    sleep 0.25
-  done
-  die "marker removed but the ingress is not forwarding (last: $state)"
+  if wait_probe forwarded "${MEMVID_FORWARD_TIMEOUT_SEC:-10}"; then
+    CONTROLLED=0
+    [ "$FIRST_CUTOVER" = 1 ] && { date -u '+%Y-%m-%dT%H:%M:%SZ' >"$CUTOVER_FILE"; log "8080 now belongs to the ingress (recorded in $CUTOVER_FILE)"; }
+    log "ingress forwarding to the replacement again"
+    return 0
+  fi
+  die "marker removed but the ingress is not forwarding (last: ${PROBE_LAST:-none}); returning to HOLD"
+}
+
+record_receipt() { # record_receipt <action>: what is running, for the owner and for rollback
+  mkdir -p "$(dirname "$RECEIPTS_FILE")"
+  printf '%s %s %s ref=%s image=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$APP_BUILD_SHA" "$1" \
+    "${MEMVID_BACKEND_IMAGE:-local-build}" "$(docker image inspect "$BACKEND_IMAGE" --format '{{.Id}}' 2>/dev/null || echo unknown)" \
+    >>"$RECEIPTS_FILE"
+}
+
+receipt_ref_for() { # the registry ref last recorded as running for <sha>, or nothing
+  [ -f "$RECEIPTS_FILE" ] || return 0
+  awk -v s="$1" '$2 == s && $4 ~ /^ref=ghcr\.io\// { r = substr($4, 5) } END { if (r) print r }' "$RECEIPTS_FILE"
+}
+
+# Pull a registry image by digest, check its revision label is <sha>, and tag it for compose.
+use_registry_image() { # use_registry_image <ref> <sha>
+  [[ "$1" =~ ^ghcr\.io/[a-z0-9._-]+/[a-z0-9._-]+@sha256:[0-9a-f]{64}$ ]] \
+    || die "backend image must be ghcr.io/<owner>/<name>@sha256:<64 hex>, got '$1'"
+  docker pull "$1"
+  local rev
+  rev="$(docker image inspect "$1" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')"
+  [ "$rev" = "$2" ] || die "image revision '$rev' is not the commit $2; nothing changed"
+  docker tag "$1" "$BACKEND_IMAGE"
 }

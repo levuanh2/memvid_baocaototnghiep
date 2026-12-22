@@ -63,6 +63,16 @@ run_mutation break-glass-reason '[ -n "${MEMVID_BREAK_GLASS_REASON:-}" ]' 'true'
 run_mutation break-glass-attempt-record '  ledger_record "$LEDGER_FILE" "${DEPLOY_SHA:-unpinned}" break-glass-attempt' '  :'
 run_mutation break-glass-failure-record '    ledger_record "$LEDGER_FILE" "${APP_BUILD_SHA:-${DEPLOY_SHA:-unpinned}}" break-glass-failed || true' '    :'
 
+# M1 controller (365-PD-001/002/003)
+run_mutation m1-withdraw-before-migration $'\nwithdraw_before_mutation\n' $'\n: # guard removed\n'
+run_mutation m1-closed-identity "      && printf '%s\\n' \"\$out\" | grep -qi '^retry-after: *5\$' \\" '      && true \' _lib.sh
+run_mutation m1-hold-after-failure '    hold_after_failure || true' '    :'
+run_mutation m1-worker-image '    if [ "$b_img" = "$want_img" ] && [ "$w_img" = "$want_img" ] \' '    if [ "$b_img" = "$want_img" ] \' _lib.sh
+run_mutation m1-first-cutover-authorization 'first_cutover_authorized() {' $'first_cutover_authorized() {\n  return 0' _lib.sh
+run_mutation m1-incident-refusal '  [ -e "$INCIDENT_FILE" ] || return 0' '  return 0' _lib.sh
+run_mutation m1-registry-required '  die "no selected image' '  compose build; : "no selected image'
+run_mutation m1-rollback-floor "grep -qx '  ingress:'" 'true' rollback.sh
+run_mutation m1-restart-controller $'\nwithdraw_before_mutation\ncompose up -d' $'\ncompose stop backend mindmap-worker\ncompose up -d' restart.sh
 run_mutation rollback-archive-floor 'if [ "$SCHEMA" = 1 ] && ! target_supports_archive "$SHA"; then' 'if false; then' rollback.sh
 run_mutation rollback-archive-guard-required 'if [ "$SCHEMA" = 1 ] && [ "$GUARD" != 1 ]; then' 'if false; then' rollback.sh
 run_mutation rollback-archive-exact-line "FACTS_RE='^archive_schema=" "FACTS_RE='archive_schema=" rollback.sh

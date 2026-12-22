@@ -53,39 +53,60 @@ needs to survive a restart.
 network. The proxy checks backend `/ready` every 250 ms and forwards only while it is 200;
 otherwise every client gets the proxy's own 503 with `Retry-After: 5` (no `X-Upstream`).
 
-`scripts/deploy.sh`, step 6, around `compose up -d`:
-1. writes `/opt/memvid/data/prestop/pre_stop` (the backend mounts that directory read-only)
-   and waits until a request through the proxy gets the proxy's 503; if that is not seen in
-   `MEMVID_WITHDRAW_TIMEOUT_SEC` (10 s) the deploy stops, nothing is restarted and the marker
-   stays;
-2. replaces the containers; the replacement starts with the marker present, so it stays out;
-3. removes the marker only when the replacement answers `/ready` 503 with `pre_stop` as its
-   only reason and `/health` 200 on the deployed commit (`MEMVID_REOPEN_TIMEOUT_SEC`, 300 s);
-   otherwise the deploy fails with the marker kept and traffic off.
+The controller (`scripts/_lib.sh`, used by `deploy.sh`, `restart.sh`, `stop.sh` and
+`rollback.sh`, all under the deploy lock) has three states: OPEN (no marker, proxy forwarding),
+HOLD (marker `/opt/memvid/data/prestop/pre_stop` present, proxy seen answering its own 503) and
+INCIDENT (`/opt/memvid/data/prestop/incident`: a HOLD could not be confirmed). The backend
+mounts the marker directory read-only; startup never clears the marker.
 
-A marker left by a failed deploy keeps traffic off across restarts until a human removes it
-(`rm /opt/memvid/data/prestop/pre_stop`) after checking the backend. There is one instance,
-so clients get 503 + Retry-After while the container is replaced; this is not zero downtime.
+A deploy, in order:
+1. pulls the image CI built from the commit, by digest, and refuses it unless its revision
+   label is the commit (building on the host is break glass only);
+2. checks the pre-migration backup;
+3. withdraws before any change: with the proxy owning 8080 it sets the marker and waits for the
+   proxy's own 503 (`Retry-After: 5`, its JSON error, no `X-Upstream`) within
+   `MEMVID_WITHDRAW_TIMEOUT_SEC` (10 s); anything else (still open, no answer, another 503,
+   proxy not running, unknown ports) stops the deploy before anything changes;
+4. stops the old backend and worker (graceful), so no old code runs on a migrated schema;
+5. migrates and verifies the schema;
+6. starts the replacement roles (they start held by the marker) and runs `health.sh`;
+7. reopens only on every receipt: web and worker run the selected image, the worker has
+   heartbeated since it started, `/ready` is 503 with `pre_stop` as its only reason and
+   `/health` is 200 on the commit (`MEMVID_REOPEN_TIMEOUT_SEC`, 300 s); then it removes the
+   marker and must see the proxy forwarding (`MEMVID_FORWARD_TIMEOUT_SEC`, 10 s);
+8. records the commit in the ledger and the running artifact in
+   `/opt/memvid/deploy-receipts.log`.
+
+Any failure after step 3 puts the marker back and confirms the HOLD, or records an INCIDENT,
+which stops every later deploy, restart and rollback until the owner checks the host and removes
+that file. There is one instance: clients get 503 + Retry-After from step 3 until step 7, which
+includes the migration. This is not zero downtime.
+
+`restart.sh` (no arguments) restarts both roles through steps 3, 4, 6 and 7. `stop.sh` runs
+steps 3 and 4 and leaves the HOLD; `restart.sh` brings the roles back. Reopening after a HOLD is
+done by `restart.sh` or a deploy, never by deleting the marker by hand.
 
 Client address: the backend's TCP peer is the proxy (fixed `172.31.250.2`). Set
 `TRUSTED_PROXY_CIDRS` to the Cloudflare ranges plus `172.31.250.2/32`, and
 `INGRESS_TRUSTED_PROXIES` to the Cloudflare ranges (space-separated) so the proxy extends
-X-Forwarded-For instead of replacing it. Verify with a real request before relying on the
-per-IP limits (docs/release/v9.6/CLIENT_IP.md).
+X-Forwarded-For instead of replacing it. Check it with the login-limit method in
+docs/release/m1/RELEASE_DAY_CHECKLIST.md before relying on the per-IP limits.
 
-First rollout: the old backend publishes 8080 itself and has no marker support, so step 1
-finds no proxy, sets the marker and goes on; `compose up -d` then moves 8080 to the proxy.
-Expect a short window of refused connections during that one switch.
+First cutover: the old backend publishes 8080 itself and knows no marker. The deploy refuses
+that topology unless the owner has put `MEMVID_INGRESS_FIRST_CUTOVER=1` in the env file for
+this one release. Then it stops the old roles before the migration, starts the new backend
+without 8080, checks that nothing publishes 8080, starts the proxy, reopens through the same
+receipts and records `/opt/memvid/data/prestop/ingress_owns_8080`; after that the variable is
+ignored and only the routine path applies. Expect the outage of steps 3 to 7.
 
-## Registry image (M1, optional)
+## Registry image (M1)
 
-With the repository variable `MEMVID_USE_REGISTRY=1`, `.github/workflows/deploy.yml` builds
-the backend image once from the CI-verified commit, labels it with that commit
-(`org.opencontainers.image.revision`) and pushes it to `ghcr.io/<owner>/memvid-backend`.
-The deploy passes it by digest; `scripts/deploy.sh` pulls it, refuses it unless the label is
-the deploy commit, tags it locally and does not build. The EC2 host must be able to pull the
-package (public package, or `docker login ghcr.io` with a read-only token). Without the
-variable, EC2 builds as before.
+`.github/workflows/deploy.yml` builds the backend image once from the CI-verified commit,
+labels it with that commit (`org.opencontainers.image.revision`) and pushes it to
+`ghcr.io/<owner>/memvid-backend`; the deploy job runs only after that job succeeded and passes
+the image by digest. The EC2 host must be logged in to `ghcr.io` with a read-only token before
+the first release. A rollback uses the digest recorded for its target in
+`/opt/memvid/deploy-receipts.log`.
 
 ## Network
 
@@ -349,6 +370,11 @@ check permanently true, which defeats the point of it.
 ```bash
 scripts/rollback.sh <full-ledgered-sha>
 ```
+
+M1: the first ingress release is forward-only (RG-07). A target whose tree has no `ingress`
+service is refused before any checkout, break glass included. Other targets roll back through
+the ingress controller (withdraw, stop, start, receipts, reopen; no migration) on the image
+digest recorded for them; a local build needs break glass.
 
 Requires an exact full commit SHA already recorded in
 `${MEMVID_DEPLOY_LEDGER:-/opt/memvid/deployments.log}`; arbitrary tags and
