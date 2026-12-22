@@ -388,7 +388,7 @@ try:
     from app.domains.jobs import guided_store
     started = datetime.fromisoformat(sys.argv[1] + "+00:00")
     with guided_store._get_engine().connect() as c:
-        fresh = c.execute(text("SELECT max(heartbeat_at) > GREATEST(:s, NOW() - INTERVAL '15 seconds') "
+        fresh = c.execute(text("SELECT max(heartbeat_at) > GREATEST(:s, NOW() - make_interval(secs => 15)) "
                                "FROM guided_mindmap_worker_heartbeats"), {"s": started}).scalar()
     hb = "1" if fresh else "0"
 except Exception as exc:

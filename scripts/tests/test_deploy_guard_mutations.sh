@@ -67,7 +67,7 @@ run_mutation break-glass-failure-record '    ledger_record "$LEDGER_FILE" "${APP
 run_mutation m1-withdraw-before-migration $'\nwithdraw_before_mutation\n' $'\n: # guard removed\n'
 run_mutation m1-closed-identity "      && printf '%s\\n' \"\$out\" | grep -qi '^retry-after: *5\$' \\" '      && true \' _lib.sh
 run_mutation m1-hold-after-failure '    hold_after_failure || true' '    :'
-run_mutation m1-worker-image '    if [ "$b_img" = "$want_img" ] && [ "$w_img" = "$want_img" ] \' '    if [ "$b_img" = "$want_img" ] \' _lib.sh
+run_mutation m1-worker-image '        && [ "$b_img" = "$want_img" ] && [ "$w_img" = "$want_img" ] \' '        && [ "$b_img" = "$want_img" ] \' _lib.sh
 run_mutation m1-worker-running '    if running "$BACKEND_CONTAINER" && running "$WORKER_CONTAINER" \' '    if running "$BACKEND_CONTAINER" \' _lib.sh
 run_mutation m1-first-cutover-authorization 'first_cutover_authorized() {' $'first_cutover_authorized() {\n  return 0' _lib.sh
 run_mutation m1-incident-refusal '  [ -e "$INCIDENT_FILE" ] || return 0' '  return 0' _lib.sh
