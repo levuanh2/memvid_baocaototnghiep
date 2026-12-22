@@ -433,7 +433,7 @@ def negative_controls(s1, s2, sid, api_status, rec=None) -> dict:
         rows2[0]["status"] = "failed"; rows2[0]["error_message"] = RECONCILE_REASON_PREFIX
         m2 = {k: x for k, x in _meta(rows2[0]).items() if k not in ("substatus", "capabilities")}
         m2.update(ingest_status="error", progress=0.0); rows2[0]["metadata_json"] = m2
-        bad2["dump_text"] = bad2["dump_text"] + "-- changed\n"
+        bad2["dump_text"] = bad2["dump_text"] + "INSERT INTO public.documents VALUES ('changed');\n"
     res["index_ready_must_not_be_lowered"] = bool(rows) and v(bad1, bad2, "error", 1)
     res["api_disagrees_with_row"] = v(s1, s2, "ready" if api_status != "ready" else "error")
     res["reconcile_count_disagrees"] = v(s1, s2, api_status, 5)
