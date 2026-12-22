@@ -1,0 +1,15 @@
+8fb3043fe0344661b7a251c86e7644dc7ac5431a f5c1fc8f2709b8115482531a4bbf657d8c7039a686626c080fa178e2678b6e2e
+test_cancel_or_revoke_between_checks (__main__.Contract.test_cancel_or_revoke_between_checks) ... ok
+test_duplicate_delivery (__main__.Contract.test_duplicate_delivery) ... ok
+test_identity (__main__.Contract.test_identity) ... ok
+test_independent_authorities (__main__.Contract.test_independent_authorities) ... ok
+test_issuance (__main__.Contract.test_issuance) ... ok
+test_legacy_router_control (__main__.Contract.test_legacy_router_control) ... ok
+test_persistence_errors (__main__.Contract.test_persistence_errors) ... ok
+test_reissue (__main__.Contract.test_reissue) ... ok
+test_unknown (__main__.Contract.test_unknown) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.005s
+
+OK

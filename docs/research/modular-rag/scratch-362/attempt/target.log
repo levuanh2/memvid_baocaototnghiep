@@ -1,0 +1,12 @@
+fatal: path 'BE/app/graphs/ingest_graph.py' exists on disk, but not in 'e4932a1d9d9d8c19d3ab51389f7a96476a694f02'
+Traceback (most recent call last):
+  File "/workspace/scratch/86b0c8924d81/attempt362/check.py", line 13, in <module>
+    src=subprocess.check_output(["git","--no-lazy-fetch","-C",sys.argv[1],"show",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/subprocess.py", line 466, in check_output
+    return run(*popenargs, stdout=PIPE, timeout=timeout, check=True,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['git', '--no-lazy-fetch', '-C', '../rev362', 'show', 'e4932a1d9d9d8c19d3ab51389f7a96476a694f02:BE/app/graphs/ingest_graph.py']' returned non-zero exit status 128.
+exit 1
