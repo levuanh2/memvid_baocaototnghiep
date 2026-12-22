@@ -323,9 +323,10 @@ def main() -> None:
         aft = cp.get("attempts_after_failure") or []
         # recorded expectation for this architecture: new connections fail fast (refused),
         # they do not hang until a client timeout
-        chk["new_connections_after_sigterm_fail_fast"] = (
-            bool(aft) and (cp.get("first_new_conn_failure_at") or 0) >= t0 - 0.5
-            and all((not x["ok"]) and x["s"] < 0.5 for x in aft))
+        chk["new_connections_after_sigterm_refused_fast"] = (
+            bool(aft) and (cp.get("first_new_conn_failure_at") or 0) >= t0
+            and (cp.get("first_failure") or {}).get("error") == "ConnectionRefusedError"
+            and all((not x["ok"]) and x.get("error") == "ConnectionRefusedError" and x["s"] < 0.5 for x in aft))
         rep["new_connection_failure_kinds"] = sorted({x.get("error") for x in aft if not x["ok"]})
         chk["web_exit_0_within_grace"] = exit_code == 0 and rep["drain"]["seconds_to_exit"] < 30
         chk["drain_receipt_all_accounted"] = bool(receipt) and "all_accounted=True" in receipt[-1]
