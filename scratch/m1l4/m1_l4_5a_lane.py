@@ -151,7 +151,9 @@ RELEASE = r"""
 import http.client, json, time
 c = http.client.HTTPConnection("llm", 11434, timeout=10)
 c.request("POST", "/__stub/release", body=b"{}", headers={"Content-Type": "application/json"})
-r = c.getresponse().read(); c.request("GET", "/__stub/stats"); st = json.loads(c.getresponse().read())
+c.getresponse().read(); c.close()
+d = http.client.HTTPConnection("llm", 11434, timeout=10)
+d.request("GET", "/__stub/stats"); st = json.loads(d.getresponse().read()); d.close()
 print(json.dumps({"t": time.time(), "held": st.get("held"), "released_at": st.get("released_at"),
                   "log": st.get("log")}))
 """
