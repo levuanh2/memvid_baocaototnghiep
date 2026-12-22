@@ -29,17 +29,20 @@ jobs:
           /usr/lib/postgresql/16/bin/postgres --version || true
           python3 --version
       - name: driver
-        run: python3 -m pip install --user "psycopg[binary]==3.2.*"
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install -q "psycopg[binary]==3.2.*"
+          "$RUNNER_TEMP/venv/bin/python" -I -c "import psycopg; print('psycopg', psycopg.__version__)"
       - name: offline checks
         run: |
           cd src/docs/research/modular-rag/scratch-362/pg
-          python3 -I -B offline_checks.py
+          "$RUNNER_TEMP/venv/bin/python" -I -B offline_checks.py
       - name: server acceptance
         run: |
           cd src/docs/research/modular-rag/scratch-362/pg
           for v in PGHOST PGPORT PGUSER PGPASSWORD PGDATABASE PGSERVICE DATABASE_URL; do unset $v; done
           set +e
-          python3 -I -B acceptance.py --pg-bin /usr/lib/postgresql/16/bin > "$RUNNER_TEMP/run.json"
+          "$RUNNER_TEMP/venv/bin/python" -I -B acceptance.py --pg-bin /usr/lib/postgresql/16/bin > "$RUNNER_TEMP/run.json"
           echo "exit=$?" | tee "$RUNNER_TEMP/exit.txt"
           set -e
           cat "$RUNNER_TEMP/run.json"
