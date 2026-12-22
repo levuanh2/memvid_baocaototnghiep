@@ -24,6 +24,7 @@ acquire_deploy_lock "$LOCK_FILE"
 require_compose_file
 require_env_file
 validate_env
+refuse_on_incident
 
 APP_BUILD_SHA="$(git -C "$REPO_ROOT" rev-parse HEAD)"
 export APP_BUILD_SHA

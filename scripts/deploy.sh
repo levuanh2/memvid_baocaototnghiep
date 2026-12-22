@@ -104,6 +104,7 @@ require_env_file
 
 log "step 1/7: validating environment"
 validate_env
+refuse_on_incident
 log "step 2/7: ensuring data directory layout"
 ensure_data_layout
 

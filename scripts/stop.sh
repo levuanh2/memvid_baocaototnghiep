@@ -22,6 +22,7 @@ LOCK_FILE="${MEMVID_LOCK_FILE:-/opt/memvid/deploy.lock}"
 acquire_deploy_lock "$LOCK_FILE"
 require_compose_file
 require_env_file
+refuse_on_incident
 
 [ "$(ingress_topology)" = ingress ] \
   || die "stop needs the ingress to own 8080 (topology: $(ingress_topology)); nothing changed"

@@ -30,6 +30,7 @@ acquire_deploy_lock "$LOCK_FILE"
 
 require_compose_file
 require_env_file
+refuse_on_incident
 [ -d "$REPO_ROOT/.git" ] || die "no .git directory at $REPO_ROOT — cannot rollback"
 SHA="$(git -C "$REPO_ROOT" rev-parse --verify "$REF^{commit}" 2>/dev/null)" \
   || die "unknown commit SHA: $REF"

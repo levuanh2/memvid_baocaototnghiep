@@ -67,8 +67,11 @@ services:
     expose:
       - "8080"
     networks:
-      - edge
-      - default
+      # Fixed address: on the first cutover the backend joins `edge` before the ingress, and a
+      # dynamic address would take 172.31.250.2 from it (seen on the scratch controller lane).
+      edge:
+        ipv4_address: 172.31.250.3
+      default:
     env_file:
       - /opt/memvid/env/.env
     environment:
