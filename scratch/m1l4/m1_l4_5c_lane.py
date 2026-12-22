@@ -381,13 +381,18 @@ def db_verdict(s1, s2, sid, api_status, reconciled_documents=None) -> dict:
     out["api_matches_row"] = _meta(r2[0]).get("ingest_status") == api_status
     if not out["changed_tables"] and out["dump_identical"]:
         out["transition"] = "none"
-        out["ok"] = out["api_matches_row"] and reconciled_documents in (None, 0)
+        out["ok"] = out["api_matches_row"] and reconciled_documents == 0
     else:
         t = reconcile_transition_ok(r1[0], r2[0])
         out["transition"] = "reconcile_processing_to_error"
         out["transition_check"] = t
+        # non-row dump state (sequence setval and every other line) must match outside the
+        # documents INSERT lines, so nothing but that table's rows may differ
+        rest = lambda txt: [l for l in canon_dump(txt) if not l.startswith("INSERT INTO public.documents ")]
+        out["non_row_dump_state_identical"] = rest(s1["dump_text"]) == rest(s2["dump_text"])
         out["ok"] = (out["changed_tables"] == ["documents"] and out["other_documents_identical"]
-                     and t["ok"] and out["api_matches_row"] and reconciled_documents in (None, 1))
+                     and out["non_row_dump_state_identical"]
+                     and t["ok"] and out["api_matches_row"] and reconciled_documents == 1)
     out["reconciled_documents"] = reconciled_documents
     return out
 
@@ -432,6 +437,10 @@ def negative_controls(s1, s2, sid, api_status, rec=None) -> dict:
     res["index_ready_must_not_be_lowered"] = bool(rows) and v(bad1, bad2, "error", 1)
     res["api_disagrees_with_row"] = v(s1, s2, "ready" if api_status != "ready" else "error")
     res["reconcile_count_disagrees"] = v(s1, s2, api_status, 5)
+    res["reconcile_count_missing"] = v(s1, s2, api_status, None)
+    bad = copy.deepcopy(s2)
+    bad["dump_text"] = bad["dump_text"] + "SELECT pg_catalog.setval('public.tampered_seq', 99, true);\n"
+    res["non_row_dump_state_changed"] = v(s1, bad)
     res["unconfirmed_withdrawal_no_signal"] = (
         may_signal({"withdrawn": False, "stats_before_probes": {"state": "open"}}, 0) is False
         and may_signal({"withdrawn": True, "stats_before_probes": {"state": "open", "withdrawn_at": 1}}, 0) is False
