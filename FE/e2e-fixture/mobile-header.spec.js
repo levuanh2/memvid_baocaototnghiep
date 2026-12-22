@@ -138,6 +138,9 @@ for (const vp of COMPACT) {
       test("home, mode control, tools, usage and account are each at least 40x40 and hit their own centre", async ({ page }) => {
         await openApp(page, { ...vp, dark });
         for (const sel of controlsFor(vp.width)) {
+          // The usage chip renders a placeholder until /usage/me answers; openApp only waits for
+          // the mode control, so wait for each control itself before measuring it (#360 flake).
+          await page.locator(sel).first().waitFor({ state: "visible" });
           const r = await hitOwnership(page, sel);
           expect(r.found, `${sel} present`).toBe(true);
           expect(r.w, `${sel} width`).toBeGreaterThanOrEqual(MIN);
@@ -286,6 +289,7 @@ test.describe("contextual Mind Map row does not overlap the global header", () =
       expect(rows.headerBottom).toBeLessThanOrEqual(rows.contextualTop);
       expect(rows.tabBottom).toBeLessThanOrEqual(rows.contextualTop);
       for (const sel of controlsFor(vp.width)) {
+        await page.locator(sel).first().waitFor({ state: "visible" });
         const r = await hitOwnership(page, sel);
         expect(r.ok, `${sel} centre hit in Mind Map at ${r.at}`).toBe(true);
       }
