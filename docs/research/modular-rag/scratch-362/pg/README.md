@@ -59,3 +59,14 @@ revive the old proof. Authorization and Redis epoch are mocked separately.
 Even a PASS would cover this synthetic protocol only. It would not certify
 application writers, real scope or Redis behavior, durable external quarantine,
 production restore, PostgreSQL trigger coverage or safe delivery integration.
+
+## Exact source checks
+
+The same SELECT obtains head, counts, sorted document IDs and every ordered
+chunk triple (chunk ID, parent document ID, body). Each state requires the
+independently specified complete fixture, including empty sets, the rolled-back
+original and the pre-delete source restored from the dump. The later replacement
+uses new IDs and new text. The six-field proof comparison stays separate so
+changed source content cannot mask a missing lineage check. The offline checker
+exercises the Python row validator with equal counts and altered document IDs,
+chunk IDs, parent assignments and text. It does not execute PostgreSQL.

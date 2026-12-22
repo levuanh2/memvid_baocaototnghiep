@@ -68,6 +68,41 @@ class Offline(unittest.TestCase):
     def test_fails_without_assert_statements(self):
         with self.assertRaises(RuntimeError):m.require(False,"synthetic")
 
+    def test_exact_source_positive_and_empty(self):
+        for expected in (m.INITIAL, m.SECOND, m.THIRD, m.EMPTY, m.REPLACEMENT, m.FINAL):
+            with self.subTest(expected=expected):
+                head = ("line", 3, "READY", "bundle", len(expected[0]), len(expected[1]))
+                self.assertEqual(m.checked_head(head + expected, expected), head)
+
+    def test_equal_counts_do_not_prove_source_identity(self):
+        head = ("line", 3, "READY", "bundle", 2, 2)
+        expected = ([1, 2], [[10, 1, "third"], [11, 2, "replacement"]])
+        self.assertEqual(m.checked_head(head + expected, expected), head)
+        cases = {
+            "document ID": ([1, 3], expected[1]),
+            "chunk ID": ([1, 2], [[10, 1, "third"], [12, 2, "replacement"]]),
+            "parent IDs swapped": ([1, 2], [[10, 2, "third"], [11, 1, "replacement"]]),
+            "text": ([1, 2], [[10, 1, "third"], [11, 2, "replacement two"]]),
+            "text swapped": ([1, 2], [[10, 1, "replacement"], [11, 2, "third"]]),
+        }
+        for label, actual in cases.items():
+            with self.subTest(label=label):
+                self.assertEqual(tuple(map(len, actual)), head[4:])
+                with self.assertRaisesRegex(RuntimeError, "IDs"):
+                    m.checked_head(head + actual, expected)
+
+    def test_rollback_and_restore_reject_wrong_fixture(self):
+        head = ("line", 3, "READY", "bundle", 1, 1)
+        for actual, expected in ((m.SECOND, m.INITIAL), (m.SECOND, m.THIRD),
+                                 (m.THIRD, m.FINAL), (m.REPLACEMENT, m.FINAL)):
+            with self.subTest(actual=actual, expected=expected):
+                with self.assertRaises(RuntimeError):
+                    m.checked_head(head + actual, expected)
+        with self.assertRaisesRegex(RuntimeError, "count"):
+            m.checked_head(head + m.EMPTY, m.EMPTY)
+        with self.assertRaisesRegex(RuntimeError, "missing"):
+            m.checked_head(None, m.EMPTY)
+
     def test_mock_checks_independent(self):
         state=("line",3,"READY","bundle",1,1)
         test=lambda p,line,own,e:m.permits(state,p,line,owned=own,epoch=e,captured="1")
@@ -78,4 +113,3 @@ class Offline(unittest.TestCase):
             self.assertFalse(test(p,line,own,e))
 
 if __name__=="__main__":unittest.main(verbosity=2)
-

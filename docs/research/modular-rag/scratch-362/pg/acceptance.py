@@ -35,7 +35,10 @@ CREATE TABLE fixture362.chunks (id integer PRIMARY KEY, doc integer NOT NULL
 """
 VIEW = """SELECT lineage,revision,phase,artifact,
  (SELECT count(*) FROM fixture362.docs),
- (SELECT count(*) FROM fixture362.chunks)
+ (SELECT count(*) FROM fixture362.chunks),
+ ARRAY(SELECT id FROM fixture362.docs ORDER BY id),
+ (SELECT COALESCE(jsonb_agg(jsonb_build_array(id,doc,body) ORDER BY id), '[]'::jsonb)
+  FROM fixture362.chunks)
  FROM fixture362.head WHERE singleton"""
 CAS = """UPDATE fixture362.head SET revision=revision+1, phase='PENDING', artifact=NULL
  WHERE singleton AND lineage=%s AND revision=%s AND phase=%s RETURNING revision"""
@@ -159,8 +162,28 @@ class Lab:
                      "--single-transaction", dump)
 
 
-def state(conn):
-    return conn.execute(VIEW).fetchone()
+# Independent fixture expectations, never derived from a query result.
+EMPTY = ([], [])
+INITIAL = ([1], [[1, 1, "synthetic"]])
+SECOND = ([1], [[1, 1, "second"]])
+THIRD = ([1], [[1, 1, "third"]])
+REPLACEMENT = ([2], [[2, 2, "replacement"]])
+FINAL = ([2], [[2, 2, "replacement two"]])
+
+
+def checked_head(row, expected):
+    """Validate exact rows separately so proof equality still tests lineage."""
+    docs, chunks = expected
+    require(row is not None and len(row) == 8, "missing snapshot")
+    require(row[4:6] == (len(docs), len(chunks)), "source count mismatch")
+    require(row[6] == docs, "document IDs mismatch")
+    require(row[7] == chunks, "chunk IDs, parents or text mismatch")
+    return row[:6]
+
+
+def state(conn, expected):
+    # One READ COMMITTED statement snapshot for the head, counts and payload.
+    return checked_head(conn.execute(VIEW).fetchone(), expected)
 
 
 def activate(conn, snapshot):
@@ -192,13 +215,14 @@ def exercise(lab):
             a.execute("INSERT INTO fixture362.head VALUES(true,%s,1,'READY','bundle')", (original,))
             a.execute("INSERT INTO fixture362.docs VALUES(1)")
             a.execute("INSERT INTO fixture362.chunks VALUES(1,1,'synthetic')")
-        old = state(a)
+        old = state(a, INITIAL)
         require(old == (original,1,"READY","bundle",1,1), "initial state")
         with a.transaction(force_rollback=True):
             require(a.execute(CAS, old[:3]).fetchone() == (2,), "rollback CAS")
             a.execute("DELETE FROM fixture362.docs")
-            check("uncommitted_invisible", state(a)[4:] == (0,0) and state(b) == old)
-        check("rollback", state(a) == state(b) == old)
+            check("uncommitted_invisible", state(a, EMPTY) == (original,2,"PENDING",None,0,0)
+                  and state(b, INITIAL) == old)
+        check("rollback", state(a, INITIAL) == state(b, INITIAL) == old)
 
         # A holds the singleton write lock. PostgreSQL itself must confirm B waits on A.
         with ThreadPoolExecutor(max_workers=1) as pool:
@@ -216,15 +240,16 @@ def exercise(lab):
                         break
                 check("blocked_writer", blocked and not loser.done())
             check("one_winner", loser.result(timeout=16) is None and
-                  state(b) == (original,2,"PENDING",None,1,1))
-        pending = state(a)
+                  state(b, SECOND) == (original,2,"PENDING",None,1,1))
+        pending = state(a, SECOND)
         with a.transaction():
             require(a.execute(CAS,pending[:3]).fetchone() == (3,), "supersede")
             a.execute("UPDATE fixture362.chunks SET body='third'")
-        check("stale_activation", activate(b,pending) is None and state(b)[2]=="PENDING")
-        candidate = state(a)
+        check("stale_activation", activate(b,pending) is None and
+              state(b, THIRD) == (original,3,"PENDING",None,1,1))
+        candidate = state(a, THIRD)
         check("activate_once", activate(a,candidate)==(3,) and activate(b,candidate) is None)
-        ready = state(b)
+        ready = state(b, THIRD)
         require(ready == (original,3,"READY","bundle",1,1), "unexpected published state")
         lab.transfer("src",dump)
         r["dump_bytes"] = dump.stat().st_size
@@ -234,9 +259,9 @@ def exercise(lab):
             a.execute("""UPDATE fixture362.head SET phase='EMPTY'
                          WHERE singleton AND NOT EXISTS(SELECT 1 FROM fixture362.docs)
                          AND NOT EXISTS(SELECT 1 FROM fixture362.chunks)""")
-            require(state(b)==ready and state(a)==(original,4,"EMPTY",None,0,0), "partial delete")
-        check("last_delete_empty", state(b)==(original,4,"EMPTY",None,0,0)
-              and activate(b,candidate) is None and activate(b,state(b)) is None)
+            require(state(b, THIRD)==ready and state(a, EMPTY)==(original,4,"EMPTY",None,0,0), "partial delete")
+        check("last_delete_empty", state(b, EMPTY)==(original,4,"EMPTY",None,0,0)
+              and activate(b,candidate) is None and activate(b,state(b, EMPTY)) is None)
 
     external = None  # separate mock control plane denies all before restoring
     lab.start("dst")
@@ -245,7 +270,7 @@ def exercise(lab):
     with lab.connect("dst") as c, lab.connect("dst") as observer:
         require(c.execute("SELECT system_identifier FROM pg_control_system()").fetchone() != source_id,
                 "restore destination must be a distinct cluster")
-        recovered = state(c)
+        recovered = state(c, THIRD)
         positive = dict(owned=True, epoch="e1", captured="e1")
         check("restore_quarantine", recovered==ready and
               not permits(recovered, ready, external, **positive))
@@ -254,23 +279,23 @@ def exercise(lab):
         with c.transaction():
             c.execute("UPDATE fixture362.head SET lineage=%s,revision=0,phase='BLOCKED',artifact=NULL",
                       (lineage,))
-        blocked = state(observer)
+        blocked = state(observer, THIRD)
         check("lineage_rotation", blocked==(lineage,0,"BLOCKED",None,1,1)
               and activate(c,blocked) is None and activate(c,candidate) is None)
         # Reconcile synthetic external deletion before releasing quarantine.
         with c.transaction():
             c.execute("DELETE FROM fixture362.docs")
             c.execute("UPDATE fixture362.head SET revision=1, phase='EMPTY'")
-        require(state(observer)==(lineage,1,"EMPTY",None,0,0), "restore reconciliation")
+        require(state(observer, EMPTY)==(lineage,1,"EMPTY",None,0,0), "restore reconciliation")
         with c.transaction():
-            require(c.execute(CAS,state(c)[:3]).fetchone()==(2,), "new source")
+            require(c.execute(CAS,state(c, EMPTY)[:3]).fetchone()==(2,), "new source")
             c.execute("INSERT INTO fixture362.docs VALUES(2)")
             c.execute("INSERT INTO fixture362.chunks VALUES(2,2,'replacement')")
         with c.transaction():
-            require(c.execute(CAS,state(c)[:3]).fetchone()==(3,), "new revision")
+            require(c.execute(CAS,state(c, REPLACEMENT)[:3]).fetchone()==(3,), "new revision")
             c.execute("UPDATE fixture362.chunks SET body='replacement two'")
-        require(activate(c,state(c))==(3,), "restored activation")
-        fresh = state(observer)
+        require(activate(c,state(c, FINAL))==(3,), "restored activation")
+        fresh = state(observer, FINAL)
         external = lineage
         check("restore_reconcile", fresh[1:]==ready[1:] and not permits(fresh,ready,external,**positive)
               and permits(fresh,fresh,external,**positive))
@@ -335,4 +360,3 @@ if __name__=="__main__":
     output,code=main()
     print(json.dumps(output,sort_keys=True))
     sys.exit(code)
-

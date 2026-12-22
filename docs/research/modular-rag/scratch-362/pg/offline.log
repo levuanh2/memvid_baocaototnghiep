@@ -1,0 +1,15 @@
+test_cleanup_on_exception (__main__.Offline.test_cleanup_on_exception) ... ok
+test_equal_counts_do_not_prove_source_identity (__main__.Offline.test_equal_counts_do_not_prove_source_identity) ... ok
+test_exact_source_positive_and_empty (__main__.Offline.test_exact_source_positive_and_empty) ... ok
+test_fails_without_assert_statements (__main__.Offline.test_fails_without_assert_statements) ... ok
+test_failure_exit_and_incomplete_checks (__main__.Offline.test_failure_exit_and_incomplete_checks) ... ok
+test_mock_checks_independent (__main__.Offline.test_mock_checks_independent) ... ok
+test_no_dsn_or_existing_cluster_options (__main__.Offline.test_no_dsn_or_existing_cluster_options) ... ok
+test_no_relative_or_implicit_binary_directory (__main__.Offline.test_no_relative_or_implicit_binary_directory) ... ok
+test_not_run (__main__.Offline.test_not_run) ... ok
+test_rollback_and_restore_reject_wrong_fixture (__main__.Offline.test_rollback_and_restore_reject_wrong_fixture) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 0.482s
+
+OK
