@@ -110,6 +110,11 @@ class QueryState(TypedDict):
     index_version_at_retrieval: NotRequired[Optional[str]]
     usage_context: NotRequired[Optional[dict[str, Any]]]
     usage_cache_hit: NotRequired[bool]
+    # Adaptive E2/E3 (ADAPTIVE_RETRIEVAL_ENABLED=1 only): the FAST/QUALITY decision with
+    # fixed reason codes, per-stage wall time, and the final safe trace. No text.
+    retrieval_profile: NotRequired[Optional[dict]]
+    retrieval_stage_ms: NotRequired[Optional[dict]]
+    retrieval_trace: NotRequired[Optional[dict]]
 
 
 class SummaryState(TypedDict):
