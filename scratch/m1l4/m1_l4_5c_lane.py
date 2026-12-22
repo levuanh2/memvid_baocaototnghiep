@@ -91,6 +91,25 @@ def main() -> None:
     def counts():
         return {t: q(f"SELECT count(*) FROM {t}") for t in ("users", "documents")}
 
+    def snapshot():
+        d = sh(["docker", "exec", pg, "pg_dump", "-U", "postgres", "--schema=public", "--data-only",
+                "--inserts", DB], check=False)
+        snap = {"dump_rc": d.returncode, "dump_text": d.stdout, "tables": {}, "errors": []}
+        names = sh(["docker", "exec", pg, "psql", "-U", "postgres", "-d", DB, "-At", "-c",
+                    "SELECT table_name FROM information_schema.tables WHERE table_schema='public' "
+                    "AND table_type='BASE TABLE' ORDER BY 1"], check=False)
+        if names.returncode != 0:
+            snap["errors"].append("table_list"); return snap
+        for t in [x for x in names.stdout.split() if x]:
+            r = sh(["docker", "exec", pg, "psql", "-U", "postgres", "-d", DB, "-At", "-c",
+                    f'SELECT coalesce(json_agg(row_to_json(x) ORDER BY row_to_json(x)::text), \'[]\') '
+                    f'FROM public."{t}" x'], check=False)
+            try:
+                snap["tables"][t] = json.loads(r.stdout) if r.returncode == 0 else None
+            except Exception:
+                snap["tables"][t] = None
+        return snap
+
     try:
         docker("network", "create", "--internal", net)
         pg = docker("run", "-d", "--name", f"{run}_db", "--network", net, "--network-alias", "db",
@@ -175,6 +194,11 @@ def main() -> None:
         t_fail = time.time()
         docker("exec", webB, "touch", "/run/prestop/pre_stop")
         wd = pyin(a.candidate_ref, net, OBS, {"op": "wait_withdrawn_and_probe", "timeout": 20})
+        if not may_signal(wd, t_fail):
+            # HOLD: withdrawal not confirmed, so no signal is sent; the run fails closed
+            rep["abort_after_admission"] = {"hold_without_signal": True, "withdrawal": wd}
+            fails.append("B_withdrawal_unconfirmed_hold")
+            raise RuntimeError("withdrawal unconfirmed: held without signalling")
         # keep traffic closed; stop writes: SIGTERM with the job still mid-flight
         docker("kill", "--signal", "TERM", webB)
         code = None
@@ -187,8 +211,7 @@ def main() -> None:
         receipt = [l for l in lines if l.startswith("lifecycle drain_done")]
         calls_at_stop = json.loads(pyin_raw(a.candidate_ref, net, STUB_STATS)).get("calls")
         t_stop = time.time()
-        dump1 = sh(["docker", "exec", pg, "pg_dump", "-U", "postgres", "--schema=public", "--data-only",
-                    "--inserts", DB], check=False).stdout
+        snap1 = snapshot(); dump1 = snap1["dump_text"]
         fp1 = fingerprint(data)
         job_rows = {"before_restart": sqlite_job(data, up.get("sid"))}
         # replacement instance on the same data, edge still withdrawn, nobody reopens
@@ -210,12 +233,12 @@ def main() -> None:
         rep["replacement_log_tail"] = [l[:200] for l in (l2.stdout + l2.stderr).splitlines()
                                        if any(k in l.lower() for k in ("reconcile", "llm", "resume", "job", "error", "warmup"))][-20:]
         docker("stop", "-t", "30", webB2, check=False)
-        dump2 = sh(["docker", "exec", pg, "pg_dump", "-U", "postgres", "--schema=public", "--data-only",
-                    "--inserts", DB], check=False).stdout
+        snap2 = snapshot(); dump2 = snap2["dump_text"]
         fp2 = fingerprint(data)
         job_rows["after_restart"] = sqlite_job(data, up.get("sid"))
         import difflib
-        rep["pg_dump_diff"] = [l[:160] for l in difflib.unified_diff(dump1.splitlines(), dump2.splitlines(), lineterm="", n=0)
+        # display only; the verdict uses db_verdict on the full snapshots
+        rep["pg_dump_diff_display"] = [l[:160] for l in difflib.unified_diff(dump1.splitlines(), dump2.splitlines(), lineterm="", n=0)
                                if l[:1] in "+-" and not l.startswith(("+++", "---"))][:30]
         changed = sorted(k for k in set(fp1) | set(fp2) if fp1.get(k) != fp2.get(k))
         B = {"boundary": bnd, "failure_declared_at": t_fail, "withdrawal": wd, "exit_code": code,
@@ -223,6 +246,10 @@ def main() -> None:
              "provider_calls_after_restart": calls_later, "job_after_restart": jobB.get("job"),
              "source_after_restart": jobB.get("source"), "job_store_rows": job_rows,
              "files_fingerprinted": len(fp1), "files_changed_by_restart": changed,
+             "db_state": db_verdict(snap1, snap2, up.get("sid"), (jobB.get("source") or {}).get("status")),
+             "db_negative_controls": negative_controls(snap1, snap2, up.get("sid"),
+                                                       (jobB.get("source") or {}).get("status")),
+             "pg_dump_rc": [snap1["dump_rc"], snap2["dump_rc"]],
              "pg_dump_sha256": [hashlib.sha256(dump1.encode()).hexdigest(),
                                 hashlib.sha256(dump2.encode()).hexdigest()],
              "edge_after_replacement": (o5 or {}).get("stats", {}).get("state"),
@@ -230,7 +257,7 @@ def main() -> None:
         wb = wd.get("stats_before_probes") or {}
         B["checks"] = {
             "work_mid_flight_at_failure": bool(bnd.get("ok")),
-            "withdrawn_before_sigterm": wd.get("withdrawn") and (wb.get("withdrawn_at") or 0) >= t_fail,
+            "withdrawn_before_sigterm": may_signal(wd, t_fail),
             "new_requests_refused": all(p["status"] == 503 for p in wd.get("probes", [])) and
             wb.get("forwarded") == (wd.get("stats_after_probes") or {}).get("forwarded"),
             "cut_recorded_in_receipt": bool(receipt) and "cut_recorded=1" in receipt[-1]
@@ -239,10 +266,8 @@ def main() -> None:
             "job_not_replayed": B["job_store_rows"]["before_restart"] == B["job_store_rows"]["after_restart"]
             and not [x for x in (rep.get("provider_log") or []) if x.get("prompt_head") != "Hi"
                      and x.get("t", 0) > t_stop],
-            "db_change_is_only_the_reconcile_disposition": all(
-                l[1:].startswith(("\\restrict", "\\unrestrict")) or not l[1:].strip()
-                or (l[1:].startswith("INSERT INTO public.documents VALUES") and str(up.get("sid")) in l)
-                for l in rep.get("pg_dump_diff") or []),
+            "db_state_identical_and_api_reconciled": B["db_state"].get("ok") is True,
+            "db_negative_controls_rejected": bool(B["db_negative_controls"]) and all(B["db_negative_controls"].values()),
             "job_interrupted_not_done": (jobB.get("job") or {}).get("status") == "interrupted",
             "edge_stays_withdrawn_after_replacement": B["edge_after_replacement"] == "withdrawn"
             and B["edge_probe_after_replacement"] == 503,
@@ -266,6 +291,88 @@ def main() -> None:
     rep["verdict"] = "pass" if not fails else "fail"
     Path(a.out).write_text(json.dumps(rep, indent=1, sort_keys=True, default=list))
     print(json.dumps({"verdict": rep["verdict"], "failures": fails}, indent=1))
+
+
+# ---- 5C-PD-001: full data-state comparison (fixture-only)
+DUMP_METADATA_PREFIXES = ("\\restrict ", "\\unrestrict ")   # pg_dump's random per-run token lines
+
+
+def canon_dump(text: str) -> list:
+    """Full dump text minus only pg_dump's deliberate per-run metadata."""
+    return [l for l in text.splitlines() if not l.startswith(DUMP_METADATA_PREFIXES)]
+
+
+def snapshot_valid(snap) -> bool:
+    if not isinstance(snap, dict) or snap.get("errors"):
+        return False
+    if snap.get("dump_rc") != 0 or "INSERT INTO" not in (snap.get("dump_text") or ""):
+        return False
+    tables = snap.get("tables") or {}
+    if not tables or any(v is None for v in tables.values()):
+        return False
+    return sum(len(v) for v in tables.values()) > 0
+
+
+def _source_rows(snap, sid):
+    return [r for r in (snap.get("tables") or {}).get("documents") or []
+            if sid and str(sid) in {str(v) for v in r.values()}]
+
+
+def db_verdict(s1, s2, sid, api_status) -> dict:
+    """Allowed transition across the restart: none. Both snapshots must be valid and identical in
+    full, and the source row with the accepted ID must agree with what the API reads back."""
+    ok1, ok2 = snapshot_valid(s1), snapshot_valid(s2)
+    out = {"snapshot_before_ok": ok1, "snapshot_after_ok": ok2}
+    if not (ok1 and ok2):
+        out["ok"] = False
+        return out
+    t1, t2 = s1["tables"], s2["tables"]
+    out["dump_identical"] = canon_dump(s1["dump_text"]) == canon_dump(s2["dump_text"])
+    out["changed_tables"] = sorted(k for k in set(t1) | set(t2) if t1.get(k) != t2.get(k))
+    out["row_counts"] = {k: [len(t1.get(k) or []), len(t2.get(k) or [])] for k in sorted(set(t1) | set(t2))}
+    r1, r2 = _source_rows(s1, sid), _source_rows(s2, sid)
+    out["source_rows"] = [len(r1), len(r2)]
+    out["source_row_status"] = [r1[0].get("status") if len(r1) == 1 else None,
+                                r2[0].get("status") if len(r2) == 1 else None]
+    out["api_status"] = api_status
+    out["api_matches_row"] = len(r2) == 1 and r2[0].get("status") == api_status
+    out["ok"] = (out["dump_identical"] and not out["changed_tables"] and out["source_rows"] == [1, 1]
+                 and out["api_matches_row"])
+    return out
+
+
+def may_signal(wd, t_fail) -> bool:
+    """SIGTERM only once the edge has confirmed withdrawal after the failure was declared."""
+    wb = (wd or {}).get("stats_before_probes") or {}
+    return bool((wd or {}).get("withdrawn")) and wb.get("state") == "withdrawn" \
+        and (wb.get("withdrawn_at") or 0) >= t_fail
+
+
+def negative_controls(s1, s2, sid, api_status) -> dict:
+    import copy
+    res = {}
+    bad = copy.deepcopy(s1); bad["dump_rc"] = 1
+    res["unavailable_snapshot_dump_failed"] = db_verdict(bad, s2, sid, api_status)["ok"] is False
+    bad = copy.deepcopy(s2); bad["dump_text"] = ""
+    res["unavailable_snapshot_empty"] = db_verdict(s1, bad, sid, api_status)["ok"] is False
+    bad = copy.deepcopy(s2); bad["tables"]["users"] = None
+    res["unavailable_snapshot_table_unread"] = db_verdict(s1, bad, sid, api_status)["ok"] is False
+    bad = copy.deepcopy(s2)
+    users = bad["tables"].get("users") or []
+    if users:
+        k = next(iter(users[0])); users[0][k] = f"tampered-{users[0][k]}"
+    res["unexpected_row_change"] = bool(users) and db_verdict(s1, bad, sid, api_status)["ok"] is False
+    bad = copy.deepcopy(s2)
+    rows = _source_rows(bad, sid)
+    if rows:
+        rows[0]["status"] = "error"
+    res["unexpected_source_transition"] = bool(rows) and db_verdict(s1, bad, sid, api_status)["ok"] is False
+    res["api_disagrees_with_row"] = db_verdict(s1, s2, sid, "error" if api_status != "error" else "ready")["ok"] is False
+    res["unconfirmed_withdrawal_no_signal"] = (
+        may_signal({"withdrawn": False, "stats_before_probes": {"state": "open"}}, 0) is False
+        and may_signal({"withdrawn": True, "stats_before_probes": {"state": "open", "withdrawn_at": 1}}, 0) is False
+        and may_signal({"withdrawn": True, "stats_before_probes": {"state": "withdrawn", "withdrawn_at": 1}}, 2) is False)
+    return res
 
 
 def pyin_raw(image, net, code):

@@ -159,6 +159,23 @@ print(json.dumps({"t": time.time(), "held": st.get("held"), "released_at": st.ge
 """
 
 
+FINAL_STATS = r"""
+import http.client, json
+d = http.client.HTTPConnection("llm", 11434, timeout=10)
+d.request("GET", "/__stub/stats"); st = json.loads(d.getresponse().read()); d.close()
+print(json.dumps({"held": st.get("held"), "released_at": st.get("released_at"), "log": st.get("log")}))
+"""
+
+
+def pyin_raw_post_stats(image, net):
+    p = sh(["docker", "run", "--rm", "--network", net, "--entrypoint", "python", image, "-I", "-c", FINAL_STATS],
+           check=False)
+    try:
+        return json.loads(p.stdout.strip().splitlines()[-1])
+    except Exception:
+        return {"error": p.stderr.strip()[-200:]}
+
+
 def pyin_raw_post(image, net):
     p = sh(["docker", "run", "--rm", "--network", net, "--entrypoint", "python", image, "-I", "-c", RELEASE],
            check=False)
@@ -295,8 +312,18 @@ def main() -> None:
         done_ok = accepted and o4["job"]["status"] == "done" and o4["source"]["status"] in ("ready", "index_ready")
         if a.llm_stub:
             rl = rep.get("provider_release") or {}
-            answered = [x.get("answered_at") for x in (rl.get("log") or []) if x.get("held_at")]
-            rep["held_call_answered_after_release"] = bool(rl.get("released_at")) and bool(answered)
+            # 5A-PD-001 follow-up: read the stub's final log after the job finished, and require a
+            # numeric answer time at or after the release for every held call
+            fin = pyin_raw_post_stats(a.candidate_ref, net)
+            rep["provider_final_stats"] = fin
+            rel_at = rl.get("released_at")
+            held = [x for x in (fin.get("log") or []) if x.get("held_at")]
+            rep["held_calls_final"] = held
+            rep["held_call_answered_after_release"] = (
+                isinstance(rel_at, (int, float)) and bool(held)
+                and all(isinstance(x.get("answered_at"), (int, float)) and x["answered_at"] >= rel_at
+                        for x in held))
+            done_ok = done_ok and rep["held_call_answered_after_release"]
             done_ok = done_ok and bool(rl.get("released_at")) and o4.get("t_done", 9e18) > rl["released_at"]
         trace.append(("existing_request_finished", done_ok))
         t_term = time.time()
