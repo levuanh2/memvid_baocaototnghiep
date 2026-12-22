@@ -11,8 +11,12 @@ Order, each step from its own observation:
 1. Caddy starts before the backend: clients get Caddy's 503, nothing reaches a backend.
 2. Backend becomes ready; requests through Caddy reach it (X-Upstream on the response).
 3. An owner upload is accepted through Caddy; its ingest is held at the test provider.
-4. Pre-stop marker: backend /ready 503 pre_stop; Caddy stops forwarding within one or two
-   health intervals. A watcher samples Caddy with a new connection every 20 ms and reuses one
+4. A trusted controller container is the only writer of the marker directory (web mounts it
+   read-only; a write from web must fail). Control first: a wrongly named file must not close the
+   ingress, and the lane then holds (no release, no SIGTERM, no reopen). Then the real marker:
+   backend /ready 503 pre_stop, and the lane goes on only after a request through Caddy is seen
+   to get Caddy's own 503 (positive barrier). An SSE stream opened before the marker is read
+   until the server ends it. A watcher samples Caddy with a new connection every 20 ms and reuses one
    keep-alive connection every second for the whole rest of the lane.
 5. The same job is still running after the withdrawal; provider released; job done.
 6. SIGTERM; exit 0 with all_accounted=True. Clients of Caddy see only Caddy's 503: no reset,
@@ -84,6 +88,7 @@ end = time.time() + cfg.get("timeout", 0); out = {"samples": []}
 while True:
     s = once(cfg.get("path", "/health")); out["samples"] = (out["samples"] + [s])[-20:]
     if cfg.get("until") == "upstream" and s.get("upstream"): break
+    if cfg.get("until") == "closed" and s.get("status") == 503 and not s.get("upstream"): break
     if time.time() >= end: break
     time.sleep(0.25)
 out["last"] = out["samples"][-1]
@@ -97,8 +102,9 @@ def req(conn, path):
     t = time.time()
     try:
         conn.request("GET", path); r = conn.getresponse(); r.read()
+        port = conn.sock.getsockname()[1] if conn.sock else None
         return {"t": t, "status": r.status, "upstream": r.getheader("X-Upstream"),
-                "retry_after": r.getheader("Retry-After"), "s": round(time.time() - t, 4)}
+                "retry_after": r.getheader("Retry-After"), "s": round(time.time() - t, 4), "local_port": port}
     except Exception as e:
         return {"t": t, "error": type(e).__name__, "s": round(time.time() - t, 4)}
 new, keep = [], []
@@ -115,6 +121,38 @@ while time.time() < end:
     time.sleep(0.02)
 keep.append(req(kc, "/health"))
 print(json.dumps({"new": new, "keep": keep}))
+"""
+
+STREAM = r"""
+# An already-open long-lived response through the ingress: the SSE status stream of the
+# accepted upload job, read event by event until the server ends it (bounded by max_s).
+import http.client, json, sys, time
+cfg = json.loads(sys.stdin.readline())
+out = {"events": [], "opened_at": time.time()}
+try:
+    c = http.client.HTTPConnection("edge", 8080, timeout=cfg["max_s"])
+    c.request("GET", "/query-stream/" + cfg["sid"], headers={"Authorization": "Bearer " + cfg["tok"]})
+    r = c.getresponse()
+    out["status"], out["upstream"] = r.status, r.getheader("X-Upstream")
+    out["local_port"] = c.sock.getsockname()[1] if c.sock else None
+    end = time.time() + cfg["max_s"]
+    while time.time() < end:
+        line = r.fp.readline()
+        if not line:
+            out["end"] = "eof"; break
+        line = line.decode("utf-8", "replace").strip()
+        if line.startswith("data:"):
+            try:
+                ev = json.loads(line[5:])
+            except Exception:
+                ev = {}
+            out["events"].append({"t": time.time(), "status": ev.get("status"), "type": ev.get("type")})
+    else:
+        out["end"] = "client_bound"
+except Exception as e:
+    out["end"] = "error:" + type(e).__name__
+out["closed_at"] = time.time()
+print(json.dumps(out))
 """
 
 
@@ -136,11 +174,12 @@ def main() -> None:
     data = work / "data"
     for d in ("index", "memory", "input_docs"):
         (data / d).mkdir(parents=True)
-    marker_dir = work / "prestop"; marker_dir.mkdir(); marker_dir.chmod(0o777)
+    marker_dir = work / "prestop"; marker_dir.mkdir()
     (work / "caddy").mkdir(); (work / "caddy" / "Caddyfile").write_text(CADDYFILE)
     (work / "llm").mkdir(); (work / "llm" / "stub.py").write_text((HERE / "m1_l4_llm_stub.py").read_text())
     vols = sum((["-v", f"{data / d}:/app/{d}"] for d in ("index", "memory", "input_docs")), [])
     watcher = None
+    streamer = None
     try:
         docker("network", "create", "--internal", net)
         pg = docker("run", "-d", "--name", f"{run}_db", "--network", net, "--network-alias", "db",
@@ -169,12 +208,24 @@ def main() -> None:
         env.update({"HF_HOME": "/hf", "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "LATE_CHUNKING": "0",
                     "EMBEDDING_MODEL_NAME": "sentence-transformers/all-MiniLM-L6-v2",
                     "OLLAMA_HOST": "http://llm:11434", "READINESS_PRESTOP_DIR": "/run/prestop",
-                    "GUNICORN_GRACEFUL_TIMEOUT": "30", "AUTH_SECRET": "m1-ing-throwaway-" + secrets.token_hex(8)})
+                    "GUNICORN_GRACEFUL_TIMEOUT": "30", "SSE_TIMEOUT_SEC": "180", "AUTH_SECRET": "m1-ing-throwaway-" + secrets.token_hex(8)})
 
         def start_web(name):
             return docker("run", "-d", "--name", name, "--network", net, "--network-alias", "backend",
-                          "-v", f"{marker_dir}:/run/prestop", "-v", f"{hf}:/hf:ro", *vols, *env_args(env),
+                          "-v", f"{marker_dir}:/run/prestop:ro", "-v", f"{hf}:/hf:ro", *vols, *env_args(env),
                           a.candidate_ref)
+
+        # trusted controller: the only writer of the marker directory (web mounts it read-only)
+        ctl = docker("run", "-d", "--name", f"{run}_ctl", "--network", "none", "--user", "0",
+                     "-v", f"{marker_dir}:/run/prestop", "--entrypoint", "sleep", a.candidate_ref, "infinity")
+        started.append(ctl)
+
+        def edge_closed_barrier(timeout):
+            """Positive observation: a new request through the ingress gets the ingress's own 503."""
+            o = pyin(a.candidate_ref, net, EDGE_ONCE, {"path": "/health", "timeout": timeout, "until": "closed"})
+            last = o["last"]
+            ok = last.get("status") == 503 and not last.get("upstream") and last.get("retry_after") == "5"
+            return ok, last
 
         # 1. Caddy first: nothing to forward to yet
         edge = docker("run", "-d", "--name", f"{run}_caddy", "--network", net, "--network-alias", "edge",
@@ -201,16 +252,41 @@ def main() -> None:
                                                "timeout": 240, "need_held": True})
         rep["boundary"] = bnd
         chk["work_held_in_flight"] = bool(bnd.get("ok"))
-        # 4. watcher, then marker
+        # web cannot write the marker itself
+        wr = sh(["docker", "exec", web, "touch", "/run/prestop/pre_stop"], check=False)
+        rep["web_marker_write_exit"] = wr.returncode
+        chk["web_cannot_write_marker"] = wr.returncode != 0 and not (marker_dir / "pre_stop").exists()
+        # control: a failed withdrawal (wrong file name) must HOLD: no release, no SIGTERM, no reopen
+        st0 = inspect(web)["State"]
+        docker("exec", ctl, "touch", "/run/prestop/pre_stop.wrong")
+        hold_ok, hold_last = edge_closed_barrier(2)
+        st1 = inspect(web)["State"]
+        still_fwd = pyin(a.candidate_ref, net, EDGE_ONCE, {"path": "/health", "timeout": 0})["last"]
+        rep["failed_withdrawal_control"] = {"barrier_confirmed": hold_ok, "last": hold_last,
+                                            "web_running": st1["Running"], "still_forwarding": still_fwd}
+        chk["failed_withdrawal_holds"] = (not hold_ok) and st1["Running"] and \
+            st1.get("StartedAt") == st0.get("StartedAt") and still_fwd.get("upstream") == "backend"
+        docker("exec", ctl, "rm", "-f", "/run/prestop/pre_stop.wrong")
+        # 4. watcher and an already-open stream, then the marker from the controller
         watcher = subprocess.Popen(["docker", "run", "--rm", "-i", "--network", net, "--entrypoint", "python",
                                     a.candidate_ref, "-I", "-c", WATCH], stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         watcher.stdin.write(json.dumps({"max_s": 600}) + "\n"); watcher.stdin.flush()
+        streamer = subprocess.Popen(["docker", "run", "--rm", "-i", "--network", net, "--entrypoint", "python",
+                                     a.candidate_ref, "-I", "-c", STREAM], stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        streamer.stdin.write(json.dumps({"sid": up.get("sid") or "-", "tok": up.get("tok_a"), "max_s": 200}) + "\n")
+        streamer.stdin.close()
         time.sleep(3)
         t_marker = time.time()
-        docker("exec", web, "touch", "/run/prestop/pre_stop")
+        docker("exec", ctl, "touch", "/run/prestop/pre_stop")
         rep["marker_at"] = t_marker
-        time.sleep(2)
+        confirmed, conf_last = edge_closed_barrier(3)
+        rep["withdrawal_barrier"] = {"confirmed": confirmed, "last": conf_last}
+        if not confirmed:
+            rep["hold"] = "withdrawal not observed at the ingress: no release, no SIGTERM, no reopen"
+            raise RuntimeError("withdrawal not confirmed; held")
+        time.sleep(1)
         # 5. same job still running after withdrawal, then release
         post = pyin(a.candidate_ref, net, OBS, {"op": "job_now", "sid": up.get("sid") or "-", "tok": up.get("tok_a")})
         rep["job_after_withdrawal"] = post
@@ -221,6 +297,18 @@ def main() -> None:
         rep["accepted_job"] = o4
         chk["job_done_after_release"] = o4["job"]["status"] == "done" and \
             o4["source"]["status"] in ("ready", "index_ready") and o4.get("t_done", 0) > (rel.get("released_at") or 9e18)
+        sout, serr = streamer.communicate(timeout=60)
+        try:
+            sm = json.loads(sout.strip().splitlines()[-1])
+        except Exception:
+            sm = {"end": "no_output", "stderr": serr[-200:]}
+        evs = sm.pop("events", [])
+        sm.update({"events": len(evs), "events_after_marker": len([e for e in evs if e["t"] >= t_marker]),
+                   "last_status": evs[-1]["status"] if evs else None})
+        rep["open_stream"] = sm
+        chk["open_stream_continues_after_withdrawal_and_ends_done"] = sm.get("status") == 200 and \
+            sm.get("upstream") == "backend" and sm["events_after_marker"] >= 3 and sm["last_status"] == "done" and \
+            sm.get("end") == "eof" and sm.get("closed_at", 9e18) < time.time()
         # 6. SIGTERM
         t_term = time.time(); rep["sigterm_at"] = t_term
         docker("kill", "--signal", "TERM", web)
@@ -252,9 +340,20 @@ def main() -> None:
         chk["replacement_starts_withdrawn_by_marker"] = bool(rd) and rd.startswith("503") and "pre_stop" in rd
         t_repl_seen = time.time()
         time.sleep(10)
-        # 8. owner reopen
+        # 8. owner reopen, only when the replacement meets the criteria: /ready 503 with pre_stop as
+        # its only reason, /health 200 on the candidate revision
+        hc = sh(["docker", "exec", web2, "python", "-c",
+                 "import urllib.request,json;r=urllib.request.urlopen('http://127.0.0.1:8080/health',timeout=3);"
+                 "print(r.status, json.loads(r.read()).get('revision'))"], check=False).stdout.strip()
+        rep["replacement_health_direct"] = hc
+        crit = bool(rd) and rd.split(" ", 1)[0] == "503" and rd.split(" ", 1)[1:] == ["pre_stop"] and \
+            hc == f"200 {a.app_commit}"
+        rep["reopen_criteria_met"] = crit
+        chk["reopen_criteria_met_before_reopen"] = crit
+        if not crit:
+            raise RuntimeError("reopen criteria not met; marker kept")
         t_reopen = time.time(); rep["owner_reopen_at"] = t_reopen
-        docker("exec", web2, "rm", "-f", "/run/prestop/pre_stop")
+        docker("exec", ctl, "rm", "-f", "/run/prestop/pre_stop")
         o6 = pyin(a.candidate_ref, net, EDGE_ONCE, {"path": "/health", "timeout": 30, "until": "upstream"})
         rep["after_reopen"] = o6["last"]
         time.sleep(1)
@@ -286,8 +385,10 @@ def main() -> None:
             withdrawn_at is not None and post["t"] > withdrawn_at
         chk["closed_only_ingress_503"] = bool(closed) and not W["non_503_while_closed"]
         chk["no_client_connection_error"] = not W["client_errors"]
-        chk["keepalive_connection_survives_stop"] = bool(closed_keep) and all(ing503(s) for s in closed_keep) and \
-            any(s["t"] > t_term for s in closed_keep)
+        ports = {s.get("local_port") for s in keep if not s.get("error")}
+        rep["keepalive_local_ports"] = sorted(p for p in ports if p is not None)
+        chk["keepalive_same_tcp_connection_across_stop"] = bool(closed_keep) and all(ing503(s) for s in closed_keep) and \
+            any(s["t"] > t_term for s in closed_keep) and len(ports) == 1 and None not in ports
         chk["sigterm_window_sampled"] = W["sigterm_window_new"] >= 20
         # nothing is forwarded from the withdrawal until the owner removes the marker
         chk["stays_closed_on_replacement_until_owner"] = W["replacement_window_new"] >= 20 and \
@@ -302,6 +403,10 @@ def main() -> None:
     finally:
         if watcher is not None:
             watcher.kill()
+        try:
+            streamer.kill()
+        except Exception:
+            pass
         for c in started:
             sh(["docker", "rm", "-f", c], check=False)
         sh(["docker", "network", "rm", net], check=False)
