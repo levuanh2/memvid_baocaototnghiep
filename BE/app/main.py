@@ -3209,6 +3209,7 @@ def api_config_status():
     from app.domains import vision as _vision
     from app.domains.documents import provenance as _prov
     from app.domains.documents import storage as _doc_storage
+    from app.domains.retrieval import adaptive_profile as _adaptive
     from app.domains.vectorstore import persistence as _persist
 
     return jsonify({
@@ -3223,6 +3224,12 @@ def api_config_status():
             'enabled': (os.getenv('RERANK_ENABLED', '1') or '').strip().lower()
                        not in ('0', 'false', 'no', 'off'),
             'backend': (os.getenv('RERANK_BACKEND') or 'local').strip(),
+        },
+        # Adaptive E2/E3 (FAST/QUALITY per request). Flag and policy name only.
+        'adaptive_retrieval': {
+            'enabled': (os.getenv('ADAPTIVE_RETRIEVAL_ENABLED', '0') or '').strip().lower()
+                       in ('1', 'true', 'yes', 'on'),
+            'policy_version': _adaptive.POLICY_VERSION,
         },
         'vision': {'available': _vision.is_available(), 'model': _vision.vision_model()},
         'index_persistence_enabled': _persist.enabled(),
