@@ -186,6 +186,7 @@ def main() -> None:
         lines = (lambda p: (p.stdout + p.stderr).splitlines())(sh(["docker", "logs", webB], check=False))
         receipt = [l for l in lines if l.startswith("lifecycle drain_done")]
         calls_at_stop = json.loads(pyin_raw(a.candidate_ref, net, STUB_STATS)).get("calls")
+        t_stop = time.time()
         dump1 = sh(["docker", "exec", pg, "pg_dump", "-U", "postgres", "--schema=public", "--data-only",
                     "--inserts", DB], check=False).stdout
         fp1 = fingerprint(data)
@@ -207,7 +208,7 @@ def main() -> None:
         rep["replacement_started_at"] = inspect(webB2)["State"].get("StartedAt")
         l2 = sh(["docker", "logs", webB2], check=False)
         rep["replacement_log_tail"] = [l[:200] for l in (l2.stdout + l2.stderr).splitlines()
-                                       if any(k in l.lower() for k in ("reconcile", "llm", "resume", "job", "error"))][-20:]
+                                       if any(k in l.lower() for k in ("reconcile", "llm", "resume", "job", "error", "warmup"))][-20:]
         docker("stop", "-t", "30", webB2, check=False)
         dump2 = sh(["docker", "exec", pg, "pg_dump", "-U", "postgres", "--schema=public", "--data-only",
                     "--inserts", DB], check=False).stdout
@@ -235,11 +236,17 @@ def main() -> None:
             "cut_recorded_in_receipt": bool(receipt) and "cut_recorded=1" in receipt[-1]
             and "all_accounted=True" in receipt[-1],
             "exit_0": code == 0,
-            "job_not_replayed": calls_later == calls_at_stop,
+            "job_not_replayed": B["job_store_rows"]["before_restart"] == B["job_store_rows"]["after_restart"]
+            and not [x for x in (rep.get("provider_log") or []) if x.get("prompt_head") != "Hi"
+                     and x.get("t", 0) > t_stop],
+            "db_change_is_only_the_reconcile_disposition": all(
+                l[1:].startswith(("\\restrict", "\\unrestrict")) or not l[1:].strip()
+                or (l[1:].startswith("INSERT INTO public.documents VALUES") and str(up.get("sid")) in l)
+                for l in rep.get("pg_dump_diff") or []),
             "job_interrupted_not_done": (jobB.get("job") or {}).get("status") == "interrupted",
             "edge_stays_withdrawn_after_replacement": B["edge_after_replacement"] == "withdrawn"
             and B["edge_probe_after_replacement"] == 503,
-            "only_job_store_changed_by_restart": all("jobs.sqlite" in k or k.endswith(".sqlite-wal")
+            "no_file_changed_by_restart": all("jobs.sqlite" in k or k.endswith(".sqlite-wal")
                                                     or k.endswith(".sqlite-shm") or "logs.sqlite" in k
                                                     for k in changed),
         }

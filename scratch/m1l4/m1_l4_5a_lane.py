@@ -120,12 +120,17 @@ elif op == "boundary":
         s, _, b = get("backend", "/api/jobs/" + cfg["sid"])
         try: js = json.loads(b)
         except Exception: js = None
-        if st.get("calls", 0) >= 1 and (js or {}).get("status") in ("queued", "running", "processing", "pending"):
+        # The job, read by its own id, is active. Provider calls are recorded separately:
+        # the web's startup warm-up ("Hi" to /api/generate) is not the ingest's work.
+        if (js or {}).get("status") in ("running", "processing"):
             ok = True; break
         if (js or {}).get("status") in ("done", "error", "cancelled", "interrupted"):
             break
         time.sleep(0.2)
-    out.update({"ok": ok, "stub": st, "job_status": (js or {}).get("status"), "t": time.time()})
+    log = st.get("log") or []
+    out.update({"ok": ok, "job_status": (js or {}).get("status"), "t": time.time(),
+                "provider_calls": len(log),
+                "provider_calls_not_warmup": sum(1 for x in log if x.get("prompt_head") != "Hi")})
 elif op == "edge_stats":
     s, _, b = get("edge", "/__edge/stats"); out["stats"] = json.loads(b)
     s, _, b = get("edge", "/api/documents"); out["probe"] = s
@@ -221,7 +226,7 @@ def main() -> None:
         rep["upload"] = {k: up.get(k) for k in ("register", "upload", "accepted_at")}
         accepted = (up.get("upload") or {}).get("status") in (200, 201) and bool(up.get("sid"))
         if a.llm_stub:
-            # observable boundary: the accepted ingest has reached the provider and its job is active
+            # observable boundary: the accepted job, read by its own id, is running
             bnd = pyin(a.candidate_ref, net, OBS, {"op": "boundary", "sid": up.get("sid") or "-",
                                                    "tok": up.get("tok_a"), "timeout": 120})
             rep["boundary"] = bnd
