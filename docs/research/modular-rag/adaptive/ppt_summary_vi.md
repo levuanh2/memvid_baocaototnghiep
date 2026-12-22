@@ -28,7 +28,7 @@ Node `SelectRetrievalProfile` chạy sau kiểm tra quyền truy cập và trư�
 - Hai profile dùng **cùng** candidate pool và cùng top-k; FAST chỉ bỏ bước gọi reranker.
 - Mỗi request có trace an toàn: route, lý do, reranker có chạy không, fallback, cache, độ trễ. Cache hit hay lỗi reranker không bao giờ bị đếm là FAST.
 
-## 4. Bảng so sánh (123 câu có nhãn / 150 câu xử lý, CPU, cùng phiên)
+## 4. Bảng so sánh (123 câu đủ điều kiện chấm truy xuất / 150 câu đã chạy, CPU, cùng phiên)
 
 | Cấu hình | Recall@6 | Precision@6 | MRR | nDCG@6 | Hit@6 | p50 | p95 | Truy vấn qua rerank |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
