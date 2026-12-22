@@ -1,0 +1,59 @@
+# TEMPORARY scratch workflow (Claude Duet, lead): #362 writer slice a048dd73 on a disposable
+# PostgreSQL 16 cluster made on the runner (127.0.0.1 only, synthetic rows). Answers Personal
+# Dot 6462584092. Not for merge; delete the branch afterwards.
+name: scratch-362-writer
+on:
+  push:
+    branches: ["claude/scratch-362-writer-*"]
+permissions:
+  contents: read
+jobs:
+  writer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      WRITER_SHA: a048dd7331ea170685a26a8672be61ae031c4fd6
+      APP_SHA: 8fb3043fe0344661b7a251c86e7644dc7ac5431a
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: run
+          fetch-depth: 2
+          persist-credentials: false
+      - name: bind to the writer scratch commit
+        run: |
+          cd run
+          test "$(git rev-parse HEAD^)" = "$WRITER_SHA"
+          git diff --name-only HEAD^ HEAD | tee /tmp/added.txt
+          ! grep -v -E '^(\.github/workflows/scratch-362-writer\.yml|docs/research/modular-rag/scratch-362/writer-pg/)' /tmp/added.txt
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.APP_SHA }}
+          path: w/rev362
+          persist-credentials: false
+      - name: build the slice exactly as the README says and assert the pin
+        run: |
+          test "$(git -C w/rev362 rev-parse HEAD)" = "$APP_SHA"
+          mkdir -p w/writer/BE/app/domains/documents
+          cp run/docs/research/modular-rag/scratch-362/writer/* w/writer/
+          cd w/writer && python3 -I -B build.py
+          sha256sum BE/app/domains/documents/repository.py
+          cd ../rev362 && cp BE/app/domains/documents/repository.py /tmp/orig.py && git apply ../writer/writer.patch
+          cmp BE/app/domains/documents/repository.py ../writer/BE/app/domains/documents/repository.py
+          cp /tmp/orig.py BE/app/domains/documents/repository.py && git diff --quiet
+      - name: driver
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install -q "SQLAlchemy==2.0.*" "alembic==1.*" "psycopg[binary]==3.2.*" python-dotenv
+          "$RUNNER_TEMP/venv/bin/python" -I -c "import sqlalchemy, alembic, psycopg; print('sqlalchemy', sqlalchemy.__version__, 'alembic', alembic.__version__, 'psycopg', psycopg.__version__)"
+          /usr/lib/postgresql/16/bin/postgres --version
+      - name: writer on disposable PostgreSQL
+        run: |
+          for v in PGHOST PGPORT PGUSER PGPASSWORD PGDATABASE PGSERVICE DATABASE_URL TEST_DATABASE_URL; do unset $v; done
+          set +e
+          "$RUNNER_TEMP/venv/bin/python" -I -B run/docs/research/modular-rag/scratch-362/writer-pg/writer_pg.py --pg-bin /usr/lib/postgresql/16/bin --app w/rev362 --slice w/writer > "$RUNNER_TEMP/writer.json"
+          echo "exit=$?"
+          set -e
+          cat "$RUNNER_TEMP/writer.json"
+          sha256sum "$RUNNER_TEMP/writer.json" run/docs/research/modular-rag/scratch-362/writer-pg/writer_pg.py
+          python3 -c "import json,sys; r=json.load(open(sys.argv[1])); print(r['verdict'], r['passed'], '/', r['total']); sys.exit(r['verdict']!='pass')" "$RUNNER_TEMP/writer.json"
