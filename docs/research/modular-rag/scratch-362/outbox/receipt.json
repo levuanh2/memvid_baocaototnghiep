@@ -1,0 +1,1 @@
+{"checks": {"commit": "NOT RUN", "contention": "NOT RUN", "early_delivery": "NOT RUN", "incarnation": "NOT RUN", "recovery": "NOT RUN", "rollback": "NOT RUN", "unknown": "NOT RUN", "witness": "NOT RUN", "worker_once": "NOT RUN"}, "cleanup": "not created", "missing": ["postgres", "initdb"], "status": "NOT RUN", "target": "e4932a1d9d9d8c19d3ab51389f7a96476a694f02"}

@@ -1,0 +1,2 @@
+SQLite sequential only {'rollback': 'PASS', 'commit': 'PASS', 'incarnation': 'PASS', 'witness': 'PASS', 'contention': 'NOT RUN', 'unknown': 'PASS', 'early_delivery': 'PASS', 'recovery': 'PASS', 'worker_once': 'PASS'}
+Pinned session scope and empty private cleanup PASS
