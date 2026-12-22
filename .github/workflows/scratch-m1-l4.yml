@@ -11,6 +11,9 @@ permissions:
 env:
   CANDIDATE_SHA: f8f14194a01dabee0323754ecfc99a84d5150d97
   POSTGRES_REF: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+  # LANES=clientip runs only the client-address lane (the other lanes are unchanged; set all to run them)
+  LANES: clientip
+  INGRESS_PR_SHA: 7ea64bbf
   CADDY_REF: caddy@sha256:af32e97399febea808609119bb21544d0265c58a02836576e32a2d082c262c17
 jobs:
   l4:
@@ -42,32 +45,48 @@ jobs:
           sudo systemctl stop redis-server || true
           mkdir -p "$RUNNER_TEMP/m1"
           echo "LOCKED_AT=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Clientip lane (client address behind Caddy, #365 Caddyfile, trusted ranges and controls)
+        run: |
+          git hash-object scratch/m1l4/ingress-365.Caddyfile
+          python3 -I scratch/m1l4/m1_l4_clientip_lane.py --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" --caddy-ref "$CADDY_REF" --caddyfile scratch/m1l4/ingress-365.Caddyfile --app-commit "$CANDIDATE_SHA" --workdir "$RUNNER_TEMP/m1/clientip" --out "$RUNNER_TEMP/m1/clientip.json" || true
       - name: Lane ingress (Caddy in front of the candidate, withdrawal, stop, owner reopen)
+        if: env.LANES == 'all'
         run: |
           docker image inspect "$CADDY_REF" --format 'caddy {{json .RepoDigests}} {{.Id}}'
           python3 -I scratch/m1l4/m1_l4_ingress_lane.py --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" --caddy-ref "$CADDY_REF" --app-commit "$CANDIDATE_SHA" --workdir "$RUNNER_TEMP/m1/ingress" --out "$RUNNER_TEMP/m1/ingress.json" || true
       - name: Lane 5b exact image, no rebuild, readiness before traffic (thread topology)
+        if: env.LANES == 'all'
         run: python3 -I scratch/m1l4/m1_l4_5b_lane.py --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" --app-commit "$CANDIDATE_SHA" --locked-at "$LOCKED_AT" --workdir "$RUNNER_TEMP/m1/5b" --out "$RUNNER_TEMP/m1/5b.json" || true
       - name: Lane thread (upload executor, web thread)
+        if: env.LANES == 'all'
         run: python3 -I scratch/m1l4/m1_upload_executor_rehearsal.py --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" --app-commit "$CANDIDATE_SHA" --queue-mode thread --workdir "$RUNNER_TEMP/m1/thread" --out "$RUNNER_TEMP/m1/thread.json" || true
       - name: Lane rq (upload executor, RQ consumer from the same image)
+        if: env.LANES == 'all'
         run: python3 -I scratch/m1l4/m1_upload_executor_rehearsal.py --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" --app-commit "$CANDIDATE_SHA" --queue-mode rq --workdir "$RUNNER_TEMP/m1/rq" --out "$RUNNER_TEMP/m1/rq.json" || true
       - name: Control rq-no-consumer (Redis unreachable, expected refusal)
+        if: env.LANES == 'all'
         run: python3 -I scratch/m1l4/m1_upload_executor_rehearsal.py --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" --app-commit "$CANDIDATE_SHA" --queue-mode rq-no-consumer --workdir "$RUNNER_TEMP/m1/rqnc" --out "$RUNNER_TEMP/m1/rq-no-consumer.json" || true
       - name: Lane lifecycle (admission before traffic, drain, restart, worker stop)
+        if: env.LANES == 'all'
         run: python3 -I scratch/m1l4/m1_l4_lifecycle_lane.py --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" --app-commit "$CANDIDATE_SHA" --workdir "$RUNNER_TEMP/m1/life" --out "$RUNNER_TEMP/m1/lifecycle.json" || true
       - name: Lane 5a withdrawal before SIGTERM (marker-enabled candidate, scratch edge)
+        if: env.LANES == 'all'
         run: python3 -I scratch/m1l4/m1_l4_5a_lane.py --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" --app-commit "$CANDIDATE_SHA" --workdir "$RUNNER_TEMP/m1/5a" --out "$RUNNER_TEMP/m1/5a.json" || true
       - name: Lane 5a success case (isolated Ollama-compatible test provider)
+        if: env.LANES == 'all'
         run: python3 -I scratch/m1l4/m1_l4_5a_lane.py --llm-stub --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" --app-commit "$CANDIDATE_SHA" --workdir "$RUNNER_TEMP/m1/5as" --out "$RUNNER_TEMP/m1/5a-success.json" || true
       - name: Lane 5c forward-only HOLD/ABORT rehearsal (before traffic, after admission)
+        if: env.LANES == 'all'
         run: python3 -I scratch/m1l4/m1_l4_5c_lane.py --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" --app-commit "$CANDIDATE_SHA" --workdir "$RUNNER_TEMP/m1/5c" --out "$RUNNER_TEMP/m1/5c.json" || true
       - name: Lane restore on the exact candidate image (RG-12 cases, no wrapper)
+        if: env.LANES == 'all'
         run: python3 -I scratch/m1l4/m1_l4_restore_lane.py --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" --app-commit "$CANDIDATE_SHA" --workdir "$RUNNER_TEMP/m1/restore" --out "$RUNNER_TEMP/m1/restore.json" || true
       - uses: actions/setup-python@v5
+        if: env.LANES == 'all'
         with:
           python-version: "3.11"
       - name: Lane old reader + export + stored result, gate on (same-SHA control)
+        if: env.LANES == 'all'
         run: |
           set -u
           python -m venv "$RUNNER_TEMP/venv" && . "$RUNNER_TEMP/venv/bin/activate"
@@ -77,14 +96,14 @@ jobs:
         if: always()
         run: |
           cd "$RUNNER_TEMP/m1"
-          for f in ingress 5c 5a-success 5a 5b restore thread rq rq-no-consumer lifecycle reader-gate-on; do
+          for f in clientip ingress 5c 5a-success 5a 5b restore thread rq rq-no-consumer lifecycle reader-gate-on; do
             echo "=== $f"; [ -f "$f.json" ] || { echo "missing"; continue; }
             python3 - "$f.json" <<'PY'
           import json, sys
           r = json.load(open(sys.argv[1]))
           keep = ("verdict","failures","result","coverage","missing_required","rg11","checks","control_checks",
                   "control_expected_refusal_observed","guided_checks","stopped","candidate_image_id","roles",
-                  "role_image_ids","locked_store","scenarios","ledger","verdicts","controls","trace","fixture_validate","fixture_controls","edge_open","app_not_ready","withdrawal","accepted_job","stop","after_replacement","replacement_ready_edge_stays_withdrawn","one_image","marker_at","web_errors","model_prefetch_exit","boundary","case","abort_before_traffic","abort_after_admission","provider_log","replacement_log_tail","job_after_withdrawal","active_after_withdrawal","provider_release","held_call_answered_after_release","sigterm_at","pg_dump_diff","replacement_started_at","health","ready","guided_readiness","observed_images","image_events_since_lock","traffic_after_ready","web_tail","checker_sha256","capture_checks","image_cmd","image_entrypoint","admission","during_drain","drain","restart_admission","after_restart","worker_stop","upload","after_sigterm_connections","new_connection_failure_kinds","during_drain_note","held_calls_final","during_drain_observed","new_connections_answered_after_sigterm","answered_after_sigterm_reasons","before_backend","admitted","watch","replacement_ready_direct","after_reopen","caddy_repo_digests","job_after_withdrawal","failed_withdrawal_control","withdrawal_barrier","open_stream","keepalive_local_ports","reopen_criteria_met","replacement_health_direct","web_marker_write_exit","open_stream_closed_before_sigterm_s")
+                  "role_image_ids","locked_store","scenarios","ledger","verdicts","controls","trace","fixture_validate","fixture_controls","edge_open","app_not_ready","withdrawal","accepted_job","stop","after_replacement","replacement_ready_edge_stays_withdrawn","one_image","marker_at","web_errors","model_prefetch_exit","boundary","case","abort_before_traffic","abort_after_admission","provider_log","replacement_log_tail","job_after_withdrawal","active_after_withdrawal","provider_release","held_call_answered_after_release","sigterm_at","pg_dump_diff","replacement_started_at","health","ready","guided_readiness","observed_images","image_events_since_lock","traffic_after_ready","web_tail","checker_sha256","capture_checks","image_cmd","image_entrypoint","admission","during_drain","drain","restart_admission","after_restart","worker_stop","upload","after_sigterm_connections","new_connection_failure_kinds","during_drain_note","held_calls_final","during_drain_observed","new_connections_answered_after_sigterm","answered_after_sigterm_reasons","before_backend","admitted","watch","replacement_ready_direct","after_reopen","caddy_repo_digests","job_after_withdrawal","failed_withdrawal_control","withdrawal_barrier","open_stream","keepalive_local_ports","reopen_criteria_met","replacement_health_direct","web_marker_write_exit","open_stream_closed_before_sigterm_s","A","B","C","D","phases","caddyfile_sha256","caddy_ref","app_commit")
           print(json.dumps({k: r[k] for k in keep if k in r}, indent=1, sort_keys=True)[:40000])
           PY
           done
