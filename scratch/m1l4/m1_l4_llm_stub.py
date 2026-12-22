@@ -10,7 +10,8 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-DELAY = 1.0
+import os
+DELAY = float(os.environ.get("STUB_DELAY", "1.0"))
 S = {"calls": 0, "first_call_at": None}
 L = threading.Lock()
 TEXT = "Tóm tắt thử nghiệm của tài liệu tổng hợp."
