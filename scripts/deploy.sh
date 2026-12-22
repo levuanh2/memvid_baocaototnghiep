@@ -145,8 +145,24 @@ else
   die "deployment requires a git clone at $REPO_ROOT"
 fi
 
-log "step 4/7: building backend image"
-compose build
+# One image for backend, worker and migrations. MEMVID_BACKEND_IMAGE names a registry image
+# by digest (built once by .github/workflows/deploy.yml); it must carry this commit as its
+# revision label. Without it the image is built here as before.
+BACKEND_IMAGE="memvid-backend:$APP_BUILD_SHA"
+export BACKEND_IMAGE
+if [ -n "${MEMVID_BACKEND_IMAGE:-}" ]; then
+  [[ "$MEMVID_BACKEND_IMAGE" =~ ^ghcr\.io/[a-z0-9._-]+/[a-z0-9._-]+@sha256:[0-9a-f]{64}$ ]] \
+    || die "MEMVID_BACKEND_IMAGE must be ghcr.io/<owner>/<name>@sha256:<64 hex>, got '$MEMVID_BACKEND_IMAGE'"
+  log "step 4/7: pulling backend image $MEMVID_BACKEND_IMAGE"
+  docker pull "$MEMVID_BACKEND_IMAGE"
+  IMAGE_REVISION="$(docker image inspect "$MEMVID_BACKEND_IMAGE" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')"
+  [ "$IMAGE_REVISION" = "$APP_BUILD_SHA" ] \
+    || die "image revision '$IMAGE_REVISION' is not the deploy commit $APP_BUILD_SHA; nothing changed"
+  docker tag "$MEMVID_BACKEND_IMAGE" "$BACKEND_IMAGE"
+else
+  log "step 4/7: building backend image"
+  compose build
+fi
 
 if [ -n "$DEPLOY_SHA" ]; then
   require_current_main "before migration"
@@ -180,7 +196,11 @@ if [ -n "$DEPLOY_SHA" ]; then
     || die "activation refused: HEAD moved after build (expected $DEPLOY_SHA, found $ACTIVE_SHA)"
   log "activation SHA verified: $ACTIVE_SHA"
 fi
+# M1 ingress: take the backend out of rotation before its container is replaced, then let the
+# replacement back in only once it meets the reopen criteria (scripts/_lib.sh).
+withdraw_before_restart
 compose up -d
+reopen_after_gate
 
 log "step 7/7: health check"
 if ! "$SCRIPT_DIR/health.sh"; then

@@ -25,7 +25,31 @@
 # claim. No public port. See BE/app/jobs/guided_worker.py.
 
 services:
+  # M1 ingress: the only published port. Cloudflare's origin stays EC2:8080. It forwards to
+  # backend:8080 only while backend /ready is 200 (deploy/ingress/Caddyfile).
+  ingress:
+    image: caddy@sha256:af32e97399febea808609119bb21544d0265c58a02836576e32a2d082c262c17  # 2.8.4-alpine
+    container_name: memvid_ingress
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      INGRESS_TRUSTED_PROXIES: ${INGRESS_TRUSTED_PROXIES:?set INGRESS_TRUSTED_PROXIES (Cloudflare ranges) in the env file}
+    volumes:
+      - ./deploy/ingress/Caddyfile:/etc/caddy/Caddyfile:ro
+    networks:
+      edge:
+        ipv4_address: 172.31.250.2
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   backend:
+    # One image for backend, worker and migrations: built here, or pulled by digest and
+    # tagged with this name by scripts/deploy.sh (MEMVID_BACKEND_IMAGE).
+    image: ${BACKEND_IMAGE:-memvid-backend:local}
     build:
       context: ./BE
       dockerfile: Dockerfile
@@ -35,8 +59,12 @@ services:
     # GUNICORN_GRACEFUL_TIMEOUT (30s default) so the worker can finish in-flight
     # requests, wait for background jobs and reconcile the rest.
     stop_grace_period: 45s
-    ports:
-      - "8080:8080"
+    # Not published: clients reach it only through the ingress service.
+    expose:
+      - "8080"
+    networks:
+      - edge
+      - default
     env_file:
       - /opt/memvid/env/.env
     environment:
@@ -53,7 +81,10 @@ services:
       PROCESS_ROLE: web
       # Commit reported by /health; scripts/deploy.sh exports it per deploy.
       APP_BUILD_SHA: ${APP_BUILD_SHA:-unknown}
+      # Pre-stop marker (#363): scripts/deploy.sh is the only writer; the backend reads it.
+      READINESS_PRESTOP_DIR: /run/prestop
     volumes:
+      - /opt/memvid/data/prestop:/run/prestop:ro
       - /opt/memvid/data/index:/app/index
       - /opt/memvid/data/memory:/app/memory
       - /opt/memvid/data/input_docs:/app/input_docs
@@ -80,6 +111,7 @@ services:
         max-file: "3"
 
   mindmap-worker:
+    image: ${BACKEND_IMAGE:-memvid-backend:local}
     build:
       context: ./BE
       dockerfile: Dockerfile
@@ -114,3 +146,11 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+networks:
+  # Fixed subnet so the backend can trust exactly the ingress address in TRUSTED_PROXY_CIDRS
+  # (172.31.250.2/32 next to the Cloudflare ranges; docs/AWS_DEPLOYMENT.md, "Ingress").
+  edge:
+    ipam:
+      config:
+        - subnet: 172.31.250.0/29

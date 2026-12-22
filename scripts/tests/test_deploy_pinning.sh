@@ -72,7 +72,9 @@ base_env() {
     TEST_HOOK_MARKER="$HOOK_MARKER" TEST_MOVE_SHA="${TEST_MOVE_SHA:-}" \
     TEST_FAIL_PHASE="${TEST_FAIL_PHASE:-}" TEST_FAIL_CODE="${TEST_FAIL_CODE:-75}" \
     TEST_PREFLIGHT_OUTPUT="${TEST_PREFLIGHT_OUTPUT-archive_schema=0 history_topics=0 guard=0}" \
-    TEST_PREFLIGHT_CODE="${TEST_PREFLIGHT_CODE:-0}" TEST_GATE_CODE="${TEST_GATE_CODE:-0}" "$@"
+    TEST_PREFLIGHT_CODE="${TEST_PREFLIGHT_CODE:-0}" TEST_GATE_CODE="${TEST_GATE_CODE:-0}" \
+    TEST_INGRESS="${TEST_INGRESS:-}" TEST_REOPEN="${TEST_REOPEN:-}" TEST_IMAGE_REVISION="${TEST_IMAGE_REVISION:-}" \
+    MEMVID_WITHDRAW_TIMEOUT_SEC="${MEMVID_WITHDRAW_TIMEOUT_SEC:-1}" MEMVID_REOPEN_TIMEOUT_SEC="${MEMVID_REOPEN_TIMEOUT_SEC:-1}" "$@"
 }
 
 reset_controls() {
@@ -80,7 +82,8 @@ reset_controls() {
   rm -f "$HOOK_MARKER"
   : >"$CURL_LOG"
   unset CI_SUCCESS_SHAS CI_MODE TEST_HOOK_PHASE TEST_HOOK_ACTION TEST_MOVE_SHA TEST_FAIL_PHASE TEST_FAIL_CODE \
-    TEST_PREFLIGHT_OUTPUT TEST_PREFLIGHT_CODE TEST_GATE_CODE
+    TEST_PREFLIGHT_OUTPUT TEST_PREFLIGHT_CODE TEST_GATE_CODE TEST_INGRESS TEST_REOPEN TEST_IMAGE_REVISION
+  rm -f "$DATA_DIR/prestop/pre_stop"
 }
 
 run_deploy() {
@@ -147,6 +150,24 @@ cat >"$SHIM_DIR/curl" <<'SHIM'
 # Models GitHub's workflow-runs API: total_count is 1 only for the EXACT
 # provenance query (ci.yml, head_sha, main, push, success) of a SHA listed in
 # CI_SUCCESS_SHAS; any missing or altered filter gets 0, like the real filter.
+# M1 ingress (127.0.0.1:8080): closed while the pre-stop marker exists, forwarding otherwise;
+# TEST_INGRESS=stuck-open never closes, TEST_INGRESS=none answers nothing.
+for arg in "$@"; do
+  case "$arg" in
+    http://127.0.0.1:8080/*)
+      printf 'ingress %s\n' "$arg" >>"$CURL_LOG"
+      case "${TEST_INGRESS:-}" in
+        none) exit 7 ;;
+        stuck-open) printf 'HTTP/1.1 200 OK\r\nX-Upstream: backend\r\n\r\n'; exit 0 ;;
+      esac
+      if [ -e "$MEMVID_DATA_DIR/prestop/pre_stop" ]; then
+        printf 'HTTP/1.1 503 Service Unavailable\r\nRetry-After: 5\r\n\r\n'
+      else
+        printf 'HTTP/1.1 200 OK\r\nX-Upstream: backend\r\n\r\n'
+      fi
+      exit 0 ;;
+  esac
+done
 url=""
 for arg in "$@"; do case "$arg" in https://api.github.com/*) url="$arg" ;; esac; done
 printf '%s\n' "$url" >>"$CURL_LOG"
@@ -200,6 +221,17 @@ if [[ "$args" =~ compose.*run.*scripts.rollback_preflight ]]; then
   printf '%s\n' "${TEST_PREFLIGHT_OUTPUT:-}"
   exit "${TEST_PREFLIGHT_CODE:-0}"
 fi
+if [ "${1:-}" = image ] && [ "${2:-}" = inspect ]; then
+  printf '%s\n' "${TEST_IMAGE_REVISION:-$APP_BUILD_SHA}"; exit 0
+fi
+# The reopen probe inside the replacement backend (scripts/_lib.sh reopen_after_gate).
+if [[ "$args" =~ compose.*exec\ -T\ backend\ python ]]; then
+  case "${TEST_REOPEN:-}" in
+    wrong-revision) printf '503 pre_stop 200 0000000000000000000000000000000000000000\n' ;;
+    *) printf '503 pre_stop 200 %s\n' "$APP_BUILD_SHA" ;;
+  esac
+  exit 0
+fi
 if [ "${1:-}" = inspect ]; then
   printf 'running\t0\thealthy\n'
 fi
@@ -229,6 +261,8 @@ GEMINI_API_KEY=dummy
 FPT_AI_API_KEY=dummy
 ALEMBIC_PRODUCTION_HOST=dummy
 ALEMBIC_PRODUCTION_DB=dummy
+INGRESS_TRUSTED_PROXIES=173.245.48.0/20
+TRUSTED_PROXY_CIDRS=173.245.48.0/20,172.31.250.2/32
 ENV
 # The owner's URL: its own file, mode 600, never in the runtime env file (Codex task60).
 printf 'MIGRATION_DATABASE_URL=dummy-owner\n' >"$MIGRATION_ENV_FILE"
@@ -256,6 +290,47 @@ grep -E 'compose .* up -d$|compose .* build$' "$DOCKER_LOG" | grep 'mig=set' \
   && { cat "$DOCKER_LOG" >&2; fail "the owner URL reached build or the long-running containers"; }
 grep -q 'dummy-owner' "$DOCKER_LOG" && { cat "$DOCKER_LOG" >&2; fail "the owner URL appeared on a command line"; }
 pass "the owner URL reaches only migration and verification, never a command line or the services"
+
+# M1 ingress: the marker is set and the ingress seen closed before activation, and removed
+# only after the replacement meets the reopen criteria (scenario A's logs).
+grep -q 'ingress http://127.0.0.1:8080/health' "$CURL_LOG" || fail "the ingress was not checked"
+[ ! -e "$DATA_DIR/prestop/pre_stop" ] || fail "marker left after a successful deploy"
+assert_called 'compose .* exec -T backend python'
+pass "ingress withdrawal before activation, marker removed after the reopen criteria (M1)"
+# The M1 scenarios below run their own deploys; scenario A's logs are restored after them.
+cp "$DOCKER_LOG" "$DOCKER_LOG.a"; cp "$CURL_LOG" "$CURL_LOG.a"
+reset_controls
+TEST_INGRESS=stuck-open
+run_deploy 1 "$A_SHA"
+assert_not_called 'compose .* up -d$'
+[ -e "$DATA_DIR/prestop/pre_stop" ] || fail "marker removed although the withdrawal was never seen"
+grep -q 'withdrawal not observed at the ingress' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "no withdrawal refusal"; }
+pass "an ingress that never closes stops the deploy before activation, marker kept (M1 HOLD)"
+reset_controls
+TEST_REOPEN=wrong-revision
+run_deploy 1 "$A_SHA"
+assert_called 'compose .* up -d$'
+[ -e "$DATA_DIR/prestop/pre_stop" ] || fail "marker removed although the reopen criteria were not met"
+grep -q 'reopen criteria not met' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "no reopen refusal"; }
+pass "a replacement on the wrong revision keeps the marker and traffic off (M1 reopen gate)"
+reset_controls
+expect_status 1 base_env env MEMVID_BACKEND_IMAGE=memvid-backend:latest bash "$SERVER/scripts/deploy.sh" "$A_SHA"
+assert_not_called 'compose .* (build|up -d)$'
+assert_not_called 'args=pull '
+reset_controls
+DIGEST_REF="ghcr.io/example/memvid-backend@sha256:$(printf '%064d' 0)"
+expect_status 0 base_env env MEMVID_BACKEND_IMAGE="$DIGEST_REF" bash "$SERVER/scripts/deploy.sh" "$A_SHA"
+assert_called "args=pull $DIGEST_REF$"
+assert_called "args=tag $DIGEST_REF memvid-backend:$A_SHA$"
+assert_not_called 'compose .* build$'
+assert_called 'compose .* up -d$'
+reset_controls
+expect_status 1 base_env env MEMVID_BACKEND_IMAGE="$DIGEST_REF" TEST_IMAGE_REVISION=wrong bash "$SERVER/scripts/deploy.sh" "$A_SHA"
+assert_not_called 'compose .* up -d$'
+assert_not_called 'args=tag '
+pass "a registry image is used only by digest and only with this commit as its revision label (M1)"
+unset TEST_IMAGE_REVISION
+cp "$DOCKER_LOG.a" "$DOCKER_LOG"; cp "$CURL_LOG.a" "$CURL_LOG"
 
 # Pre-migration backup gate (V9.5 Phase D); scenario A's log is still in DOCKER_LOG here.
 gate_line="$(grep -n 'backup_gate.py check' "$DOCKER_LOG" | head -1 | cut -d: -f1)"

@@ -26,6 +26,7 @@ REQUIRED_ENV_VARS=(
   FPT_AI_API_KEY
   ALEMBIC_PRODUCTION_HOST
   ALEMBIC_PRODUCTION_DB
+  INGRESS_TRUSTED_PROXIES
 )
 
 # Every directory the compose stack bind-mounts.
@@ -110,6 +111,12 @@ validate_env() {
   else
     missing+=("MIGRATION_DATABASE_URL (in $MIGRATION_ENV_FILE)")
   fi
+  # M1 ingress: the backend sees the ingress (172.31.250.2) as its TCP peer, so it must trust
+  # exactly that address next to the Cloudflare ranges, or every user shares one rate-limit key.
+  case ",$(env_value TRUSTED_PROXY_CIDRS | tr -d ' ')," in
+    *,172.31.250.2/32,*|*,172.31.250.2,*) ;;
+    *) die "TRUSTED_PROXY_CIDRS in $ENV_FILE must include 172.31.250.2/32 (the ingress) next to the Cloudflare ranges" ;;
+  esac
   if [ "${#missing[@]}" -gt 0 ]; then
     log "missing/empty required variables in $ENV_FILE:"
     printf '  - %s\n' "${missing[@]}" >&2
@@ -128,6 +135,8 @@ ensure_data_layout() {
   for d in "${REQUIRED_DATA_DIRS[@]}"; do
     mkdir -p "$d"
   done
+  # Pre-stop marker directory: runtime state, never backed up or restored.
+  mkdir -p "$DATA_DIR/prestop"
   for f in "${REQUIRED_DATA_FILES[@]}"; do
     if [ -d "$f" ]; then
       if [ -z "$(ls -A "$f" 2>/dev/null)" ]; then
@@ -186,4 +195,80 @@ ledger_record() { # ledger_record <ledger-file> <sha> <action>
   reason="$(printf '%s' "${MEMVID_BREAK_GLASS_REASON:-}" | tr -c 'A-Za-z0-9._:/-' '_' | cut -c1-200)"
   mkdir -p "$(dirname "$1")"
   printf '%s %s %s user=%s reason=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$2" "$3" "$(whoami)" "${reason:--}" >>"$1"
+}
+
+# ---- M1 ingress: pre-stop marker and reopen gate (L-M1-5a) ----------------------------------
+# This script (the deploy controller) is the only writer of the marker directory; the backend
+# mounts it read-only. Startup never clears the marker, so a replacement started while it is
+# present stays out of rotation until reopen_after_gate removes it.
+PRESTOP_MARKER="$DATA_DIR/prestop/pre_stop"
+INGRESS_URL="${MEMVID_INGRESS_URL:-http://127.0.0.1:8080}"
+
+# forwarded: 200 from the backend through the ingress; closed: the ingress's own 503;
+# none: nothing answers (no ingress yet, first rollout); other: anything else.
+ingress_state() {
+  local headers code
+  headers="$(curl -s -o /dev/null -D - --max-time 3 "$INGRESS_URL/health" 2>/dev/null || true)"
+  code="$(printf '%s' "$headers" | awk 'NR==1{print $2}')"
+  if [ -z "$code" ]; then printf 'none\n'; return 0; fi
+  if [ "$code" = 200 ] && printf '%s' "$headers" | grep -qi '^x-upstream: *backend'; then
+    printf 'forwarded\n'
+  elif [ "$code" = 503 ] && ! printf '%s' "$headers" | grep -qi '^x-upstream:'; then
+    printf 'closed\n'
+  else
+    printf 'other\n'
+  fi
+}
+
+# Set the marker and wait until the ingress is seen closed. Without that observation nothing
+# is restarted: the marker stays, the running backend keeps serving nothing new, and the
+# deploy fails for a human to look at.
+withdraw_before_restart() {
+  local timeout="${MEMVID_WITHDRAW_TIMEOUT_SEC:-10}" end state
+  touch "$PRESTOP_MARKER"
+  state="$(ingress_state)"
+  if [ "$state" = none ]; then
+    log "no ingress answers on $INGRESS_URL yet (first rollout): marker set, nothing to withdraw from"
+    return 0
+  fi
+  end=$(( $(date +%s) + timeout ))
+  while [ "$(date +%s)" -le "$end" ]; do
+    state="$(ingress_state)"
+    [ "$state" = closed ] && { log "ingress closed: new requests get its 503, nothing forwarded"; return 0; }
+    sleep 0.25
+  done
+  die "withdrawal not observed at the ingress within ${timeout}s (last: $state); marker kept, backend NOT restarted"
+}
+
+# The replacement must read /ready 503 with pre_stop as its only reason and /health 200 on the
+# deployed commit; only then is the marker removed and the ingress seen forwarding again.
+reopen_after_gate() {
+  local timeout="${MEMVID_REOPEN_TIMEOUT_SEC:-300}" end probe state
+  end=$(( $(date +%s) + timeout ))
+  while :; do
+    probe="$(compose exec -T backend python -I -c '
+import json, urllib.request, urllib.error
+def get(p):
+    try:
+        r = urllib.request.urlopen("http://127.0.0.1:8080" + p, timeout=3); return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")
+    except Exception:
+        return None, {}
+rc, rb = get("/ready"); hc, hb = get("/health")
+print(rc, rb.get("reason") or "-", hc, hb.get("revision") or "-")' 2>/dev/null || true)"
+    [ "$probe" = "503 pre_stop 200 $APP_BUILD_SHA" ] && break
+    [ "$(date +%s)" -ge "$end" ] \
+      && die "reopen criteria not met within ${timeout}s (last: ${probe:-no answer}); marker kept, traffic stays off"
+    sleep 2
+  done
+  log "reopen criteria met: replacement on $APP_BUILD_SHA, held out only by the marker"
+  rm -f "$PRESTOP_MARKER"
+  end=$(( $(date +%s) + 10 ))
+  while [ "$(date +%s)" -le "$end" ]; do
+    state="$(ingress_state)"
+    [ "$state" = forwarded ] && { log "ingress forwarding to the replacement again"; return 0; }
+    sleep 0.25
+  done
+  die "marker removed but the ingress is not forwarding (last: $state)"
 }

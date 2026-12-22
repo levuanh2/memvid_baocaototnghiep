@@ -34,8 +34,56 @@ permissions:
   contents: read
 
 jobs:
+  # M1 registry: build the backend image ONCE from the CI-verified commit and push it to GHCR;
+  # the deploy pulls it by digest instead of building on the server. Opt-in: only while the
+  # repository variable MEMVID_USE_REGISTRY is "1" (the EC2 host must be able to pull the
+  # package first); otherwise this job does nothing and EC2 builds as before.
+  image:
+    name: Build backend image once (GHCR, by digest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    if: >
+      vars.MEMVID_USE_REGISTRY == '1' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.event == 'push'
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      ref: ${{ steps.push.outputs.ref }}
+    steps:
+      - name: Checkout the verified commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Build, label and push
+        id: push
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::bad SHA"; exit 1; }
+          [ "$(git rev-parse HEAD)" = "$SHA" ] || { echo "::error::checkout is not the verified SHA"; exit 1; }
+          owner="$(printf '%s' "$REPO_OWNER" | tr 'A-Z' 'a-z')"
+          tag="ghcr.io/${owner}/memvid-backend:${SHA}"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker build --label "org.opencontainers.image.revision=$SHA" -t "$tag" -f BE/Dockerfile ./BE
+          docker push "$tag"
+          ref="$(docker image inspect "$tag" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep "^ghcr.io/${owner}/memvid-backend@sha256:" | head -1)"
+          [[ "$ref" =~ ^ghcr\.io/[a-z0-9._-]+/memvid-backend@sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest for $tag"; exit 1; }
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "pushed $ref (revision $SHA)"
+
   deploy:
     name: Deploy backend to EC2
+    needs: image
+    # The image job is skipped unless MEMVID_USE_REGISTRY is "1"; a skipped image job still
+    # lets the deploy run (EC2 then builds), a failed one stops it.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
@@ -50,6 +98,8 @@ jobs:
     # 'success' is the actual "all CI jobs passed" gate — workflow_run's
     # conclusion is only 'success' when every job in that run succeeded.
     if: >
+      always() &&
+      (needs.image.result == 'success' || needs.image.result == 'skipped') &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.event == 'push'
@@ -125,6 +175,7 @@ jobs:
         if: steps.gate.outputs.decision == 'deploy'
         env:
           DEPLOY_SHA: ${{ steps.gate.outputs.sha }}
+          BACKEND_IMAGE_REF: ${{ needs.image.outputs.ref }}
           EC2_USER: ${{ secrets.EC2_USER }}
           EC2_HOST: ${{ secrets.EC2_HOST }}
         run: |
@@ -134,7 +185,7 @@ jobs:
               -o StrictHostKeyChecking=yes \
               -o BatchMode=yes \
               -o ConnectTimeout=15 \
-              "${EC2_USER}@${EC2_HOST}" "bash -s -- $DEPLOY_SHA" < scripts/deploy_remote.sh
+              "${EC2_USER}@${EC2_HOST}" "bash -s -- $DEPLOY_SHA ${BACKEND_IMAGE_REF:-}" < scripts/deploy_remote.sh
           deploy_status=$?
           set -e
           if [ "$deploy_status" -eq 75 ]; then

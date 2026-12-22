@@ -17,6 +17,11 @@ trap normalize_reserved_status EXIT
 
 SHA="${1:-}"
 [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { printf 'invalid deploy SHA\n' >&2; exit 1; }
+# M1 registry (optional): the image deploy.yml built from this SHA, by digest only.
+IMAGE="${2:-}"
+if [ -n "$IMAGE" ] && [[ ! "$IMAGE" =~ ^ghcr\.io/[a-z0-9._-]+/[a-z0-9._-]+@sha256:[0-9a-f]{64}$ ]]; then
+  printf 'invalid backend image reference\n' >&2; exit 1
+fi
 REPO_ROOT="${MEMVID_REMOTE_REPO_ROOT:-/opt/memvid/app}"
 LOCK_FILE="${MEMVID_LOCK_FILE:-/opt/memvid/deploy.lock}"
 cd "$REPO_ROOT"
@@ -32,7 +37,7 @@ git -c advice.detachedHead=false checkout --detach "$SHA"
 chmod +x scripts/*.sh
 
 set +e
-MEMVID_LOCK_INHERITED=1 ./scripts/deploy.sh "$SHA"
+MEMVID_LOCK_INHERITED=1 MEMVID_BACKEND_IMAGE="$IMAGE" ./scripts/deploy.sh "$SHA"
 status=$?
 set -e
 if [ "$status" -eq 75 ]; then
