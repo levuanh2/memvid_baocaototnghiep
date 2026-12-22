@@ -1,0 +1,33 @@
+name: scratch-ingress-config
+on:
+  push:
+    branches: ["claude/scratch-ingress-config-*"]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      INGRESS_SHA: afc525d8d68e319df66db8021c7f4c89ecf5669f
+      CADDY_REF: caddy@sha256:af32e97399febea808609119bb21544d0265c58a02836576e32a2d082c262c17
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.INGRESS_SHA }}
+          path: src
+          persist-credentials: false
+      - name: Caddyfile validates with the pinned image (space-separated ranges)
+        run: |
+          cd src
+          docker run --rm -e INGRESS_TRUSTED_PROXIES="173.245.48.0/20 103.21.244.0/22" \
+            -v "$PWD/deploy/ingress/Caddyfile:/etc/caddy/Caddyfile:ro" "$CADDY_REF" \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      - name: Compose file resolves
+        run: |
+          cd src
+          T="$RUNNER_TEMP/c"; mkdir -p "$T"
+          printf 'INGRESS_TRUSTED_PROXIES=173.245.48.0/20\n' > "$T/.env"
+          sed "s#/opt/memvid/env/.env#$T/.env#g" docker-compose.prod.yml > "$T/docker-compose.prod.yml"
+          BACKEND_IMAGE=memvid-backend:check docker compose -f "$T/docker-compose.prod.yml" --project-directory . --env-file "$T/.env" config >/dev/null
+          echo compose-ok
