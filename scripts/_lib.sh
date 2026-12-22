@@ -245,8 +245,10 @@ publishes_8080() { [ -n "$(docker port "$1" 8080/tcp 2>/dev/null || true)" ]; }
 # Who owns 8080, from the containers (not from what answers): ingress (the ingress container
 # runs and publishes it), ingress-down (8080 was handed to the ingress before, which is not
 # running now), legacy (no ingress, the backend publishes 8080), down (no ingress, no backend,
-# never handed over), unknown (anything else).
+# never handed over), unknown (Docker does not answer, or anything else).
 ingress_topology() {
+  # A Docker daemon that does not answer is not "nothing running": refuse it as unknown.
+  docker info >/dev/null 2>&1 || { printf 'unknown\n'; return; }
   if running "$INGRESS_CONTAINER"; then
     publishes_8080 "$INGRESS_CONTAINER" && { printf 'ingress\n'; return; }
     printf 'unknown\n'; return

@@ -76,7 +76,7 @@ base_env() {
     TEST_FAIL_PHASE="${TEST_FAIL_PHASE:-}" TEST_FAIL_CODE="${TEST_FAIL_CODE:-75}" \
     TEST_PREFLIGHT_OUTPUT="${TEST_PREFLIGHT_OUTPUT-archive_schema=0 history_topics=0 guard=0}" \
     TEST_PREFLIGHT_CODE="${TEST_PREFLIGHT_CODE:-0}" TEST_GATE_CODE="${TEST_GATE_CODE:-0}" \
-    TEST_INGRESS="${TEST_INGRESS:-}" TEST_REOPEN="${TEST_REOPEN:-}" TEST_IMAGE_REVISION="${TEST_IMAGE_REVISION:-}" \
+    TEST_DOCKER="${TEST_DOCKER:-}" TEST_INGRESS="${TEST_INGRESS:-}" TEST_REOPEN="${TEST_REOPEN:-}" TEST_IMAGE_REVISION="${TEST_IMAGE_REVISION:-}" \
     MEMVID_WITHDRAW_TIMEOUT_SEC="${MEMVID_WITHDRAW_TIMEOUT_SEC:-1}" MEMVID_REOPEN_TIMEOUT_SEC="${MEMVID_REOPEN_TIMEOUT_SEC:-1}" \
     MEMVID_FORWARD_TIMEOUT_SEC=1 MEMVID_PORT_RELEASE_TIMEOUT_SEC=1 MEMVID_DEPLOY_RECEIPTS="$RECEIPTS_FILE" \
     MEMVID_BACKEND_IMAGE="${MEMVID_BACKEND_IMAGE-$DIGEST_REF}" TEST_STATE="$STATE_DIR" "$@"
@@ -264,6 +264,7 @@ if [ "${1:-}" = image ] && [ "${2:-}" = inspect ]; then
   exit 0
 fi
 # Container model for the M1 controller (files in $TEST_STATE name the running containers).
+if [ "${1:-}" = info ]; then [ "${TEST_DOCKER:-}" = down ] && exit 1; exit 0; fi
 if [[ "$args" =~ compose.*\ stop\ backend\ mindmap-worker$ ]]; then
   rm -f "$TEST_STATE/memvid_backend" "$TEST_STATE/memvid_mindmap_worker"; exit 0
 fi
@@ -400,6 +401,17 @@ run_deploy 1 "$A_SHA"
 nothing_changed
 grep -q "ingress topology 'ingress-down'" "$OUTPUT" || { cat "$OUTPUT" >&2; fail "established ingress down not refused"; }
 pass "an established ingress that is not running is refused with nothing changed (365-PD-001)"
+reset_controls
+TEST_DOCKER=down run_deploy 1 "$A_SHA"
+nothing_changed
+grep -q "ingress topology 'unknown'" "$OUTPUT" || { cat "$OUTPUT" >&2; fail "unanswering Docker not refused as unknown"; }
+reset_controls
+topology_legacy
+cp "$ENV_FILE" "$ENV_FILE.bak"; printf 'MEMVID_INGRESS_FIRST_CUTOVER=1\n' >>"$ENV_FILE"
+TEST_DOCKER=down run_deploy 1 "$A_SHA"
+nothing_changed
+cp "$ENV_FILE.bak" "$ENV_FILE"
+pass "a Docker daemon that does not answer is unknown topology, refused with nothing changed, first-cutover authorization included (365-PD-001)"
 reset_controls
 topology_legacy
 run_deploy 1 "$A_SHA"

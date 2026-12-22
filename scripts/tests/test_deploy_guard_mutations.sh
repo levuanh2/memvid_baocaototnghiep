@@ -69,6 +69,7 @@ run_mutation m1-closed-identity "      && printf '%s\\n' \"\$out\" | grep -qi '^
 run_mutation m1-hold-after-failure '    hold_after_failure || true' '    :'
 run_mutation m1-worker-image '        && [ "$b_img" = "$want_img" ] && [ "$w_img" = "$want_img" ] \' '        && [ "$b_img" = "$want_img" ] \' _lib.sh
 run_mutation m1-worker-running '    if running "$BACKEND_CONTAINER" && running "$WORKER_CONTAINER" \' '    if running "$BACKEND_CONTAINER" \' _lib.sh
+run_mutation m1-docker-unknown "  docker info >/dev/null 2>&1 || { printf 'unknown\\n'; return; }" '  :' _lib.sh
 run_mutation m1-first-cutover-authorization 'first_cutover_authorized() {' $'first_cutover_authorized() {\n  return 0' _lib.sh
 run_mutation m1-incident-refusal '  [ -e "$INCIDENT_FILE" ] || return 0' '  return 0' _lib.sh
 run_mutation m1-registry-required '  die "no selected image' '  compose build; : "no selected image'
