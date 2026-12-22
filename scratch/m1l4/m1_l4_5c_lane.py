@@ -232,6 +232,12 @@ def main() -> None:
         l2 = sh(["docker", "logs", webB2], check=False)
         rep["replacement_log_tail"] = [l[:200] for l in (l2.stdout + l2.stderr).splitlines()
                                        if any(k in l.lower() for k in ("reconcile", "llm", "resume", "job", "error", "warmup"))][-20:]
+        import re as _re
+        rec_docs = None
+        for l in rep["replacement_log_tail"]:
+            m_ = _re.search(r"reconcile_mark_all .*tai_lieu=(\d+)", l)
+            if m_:
+                rec_docs = int(m_.group(1))
         docker("stop", "-t", "30", webB2, check=False)
         snap2 = snapshot(); dump2 = snap2["dump_text"]
         fp2 = fingerprint(data)
@@ -246,9 +252,9 @@ def main() -> None:
              "provider_calls_after_restart": calls_later, "job_after_restart": jobB.get("job"),
              "source_after_restart": jobB.get("source"), "job_store_rows": job_rows,
              "files_fingerprinted": len(fp1), "files_changed_by_restart": changed,
-             "db_state": db_verdict(snap1, snap2, up.get("sid"), (jobB.get("source") or {}).get("status")),
+             "db_state": db_verdict(snap1, snap2, up.get("sid"), (jobB.get("source") or {}).get("status"), rec_docs),
              "db_negative_controls": negative_controls(snap1, snap2, up.get("sid"),
-                                                       (jobB.get("source") or {}).get("status")),
+                                                       (jobB.get("source") or {}).get("status"), rec_docs),
              "pg_dump_rc": [snap1["dump_rc"], snap2["dump_rc"]],
              "pg_dump_sha256": [hashlib.sha256(dump1.encode()).hexdigest(),
                                 hashlib.sha256(dump2.encode()).hexdigest()],
@@ -266,7 +272,7 @@ def main() -> None:
             "job_not_replayed": B["job_store_rows"]["before_restart"] == B["job_store_rows"]["after_restart"]
             and not [x for x in (rep.get("provider_log") or []) if x.get("prompt_head") != "Hi"
                      and x.get("t", 0) > t_stop],
-            "db_state_identical_and_api_reconciled": B["db_state"].get("ok") is True,
+            "db_state_allowed_and_api_reconciled": B["db_state"].get("ok") is True,
             "db_negative_controls_rejected": bool(B["db_negative_controls"]) and all(B["db_negative_controls"].values()),
             "job_interrupted_not_done": (jobB.get("job") or {}).get("status") == "interrupted",
             "edge_stays_withdrawn_after_replacement": B["edge_after_replacement"] == "withdrawn"
@@ -314,13 +320,44 @@ def snapshot_valid(snap) -> bool:
 
 
 def _source_rows(snap, sid):
-    return [r for r in (snap.get("tables") or {}).get("documents") or []
-            if sid and str(sid) in {str(v) for v in r.values()}]
+    return [r for r in (snap.get("tables") or {}).get("documents") or [] if sid and str(r.get("id")) == str(sid)]
 
 
-def db_verdict(s1, s2, sid, api_status) -> dict:
-    """Allowed transition across the restart: none. Both snapshots must be valid and identical in
-    full, and the source row with the accepted ID must agree with what the API reads back."""
+def _meta(row):
+    m = (row or {}).get("metadata_json")
+    if isinstance(m, str):
+        try:
+            m = json.loads(m)
+        except Exception:
+            m = None
+    return m if isinstance(m, dict) else {}
+
+
+# The one transition the startup reconcile may make (reconcile_interrupted_documents ->
+# update_status(doc, "error", progress=0.0, error=LY_DO_GIAN_DOAN)): a document whose pipeline was
+# still `processing` becomes DB status `failed` / pipeline `error`. `index_ready` must not be touched.
+RECONCILE_COLUMNS = {"status", "metadata_json", "error_message", "updated_at"}
+RECONCILE_REASON_PREFIX = "Tiến trình xử lý dừng giữa chừng"
+
+
+def reconcile_transition_ok(before, after) -> dict:
+    mb, ma = _meta(before), _meta(after)
+    cols = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
+    meta_keys = sorted(k for k in set(mb) | set(ma) if mb.get(k) != ma.get(k))
+    out = {"changed_columns": cols, "changed_metadata_keys": meta_keys}
+    out["ok"] = (set(cols) <= RECONCILE_COLUMNS
+                 and before.get("status") == "processing" and mb.get("ingest_status") == "processing"
+                 and after.get("status") == "failed" and ma.get("ingest_status") == "error"
+                 and ma.get("progress") == 0.0 and "substatus" not in ma and "capabilities" not in ma
+                 and set(meta_keys) <= {"ingest_status", "progress", "substatus", "capabilities"}
+                 and str(after.get("error_message") or "").startswith(RECONCILE_REASON_PREFIX))
+    return out
+
+
+def db_verdict(s1, s2, sid, api_status, reconciled_documents=None) -> dict:
+    """Allowed across the restart: either no change at all, or exactly the reconcile transition
+    above on the accepted source's row and nothing else. Both snapshots must be valid and read in
+    full, and the API must read back the same pipeline status the row holds afterwards."""
     ok1, ok2 = snapshot_valid(s1), snapshot_valid(s2)
     out = {"snapshot_before_ok": ok1, "snapshot_after_ok": ok2}
     if not (ok1 and ok2):
@@ -332,12 +369,26 @@ def db_verdict(s1, s2, sid, api_status) -> dict:
     out["row_counts"] = {k: [len(t1.get(k) or []), len(t2.get(k) or [])] for k in sorted(set(t1) | set(t2))}
     r1, r2 = _source_rows(s1, sid), _source_rows(s2, sid)
     out["source_rows"] = [len(r1), len(r2)]
-    out["source_row_status"] = [r1[0].get("status") if len(r1) == 1 else None,
-                                r2[0].get("status") if len(r2) == 1 else None]
+    if out["source_rows"] != [1, 1]:
+        out["ok"] = False
+        return out
+    others1 = sorted(json.dumps(r, sort_keys=True) for r in t1.get("documents") or [] if r not in r1)
+    others2 = sorted(json.dumps(r, sort_keys=True) for r in t2.get("documents") or [] if r not in r2)
+    out["other_documents_identical"] = others1 == others2
+    out["source_status"] = [[r1[0].get("status"), _meta(r1[0]).get("ingest_status")],
+                            [r2[0].get("status"), _meta(r2[0]).get("ingest_status")]]
     out["api_status"] = api_status
-    out["api_matches_row"] = len(r2) == 1 and r2[0].get("status") == api_status
-    out["ok"] = (out["dump_identical"] and not out["changed_tables"] and out["source_rows"] == [1, 1]
-                 and out["api_matches_row"])
+    out["api_matches_row"] = _meta(r2[0]).get("ingest_status") == api_status
+    if not out["changed_tables"] and out["dump_identical"]:
+        out["transition"] = "none"
+        out["ok"] = out["api_matches_row"] and reconciled_documents in (None, 0)
+    else:
+        t = reconcile_transition_ok(r1[0], r2[0])
+        out["transition"] = "reconcile_processing_to_error"
+        out["transition_check"] = t
+        out["ok"] = (out["changed_tables"] == ["documents"] and out["other_documents_identical"]
+                     and t["ok"] and out["api_matches_row"] and reconciled_documents in (None, 1))
+    out["reconciled_documents"] = reconciled_documents
     return out
 
 
@@ -348,26 +399,39 @@ def may_signal(wd, t_fail) -> bool:
         and (wb.get("withdrawn_at") or 0) >= t_fail
 
 
-def negative_controls(s1, s2, sid, api_status) -> dict:
+def negative_controls(s1, s2, sid, api_status, rec=None) -> dict:
     import copy
+    v = lambda x, y, st=api_status, r=rec: db_verdict(x, y, sid, st, r)["ok"] is False
     res = {}
     bad = copy.deepcopy(s1); bad["dump_rc"] = 1
-    res["unavailable_snapshot_dump_failed"] = db_verdict(bad, s2, sid, api_status)["ok"] is False
+    res["unavailable_snapshot_dump_failed"] = v(bad, s2)
     bad = copy.deepcopy(s2); bad["dump_text"] = ""
-    res["unavailable_snapshot_empty"] = db_verdict(s1, bad, sid, api_status)["ok"] is False
+    res["unavailable_snapshot_empty"] = v(s1, bad)
     bad = copy.deepcopy(s2); bad["tables"]["users"] = None
-    res["unavailable_snapshot_table_unread"] = db_verdict(s1, bad, sid, api_status)["ok"] is False
-    bad = copy.deepcopy(s2)
-    users = bad["tables"].get("users") or []
+    res["unavailable_snapshot_table_unread"] = v(s1, bad)
+    bad = copy.deepcopy(s2); users = bad["tables"].get("users") or []
     if users:
         k = next(iter(users[0])); users[0][k] = f"tampered-{users[0][k]}"
-    res["unexpected_row_change"] = bool(users) and db_verdict(s1, bad, sid, api_status)["ok"] is False
-    bad = copy.deepcopy(s2)
-    rows = _source_rows(bad, sid)
+    res["unexpected_row_change_other_table"] = bool(users) and v(s1, bad)
+    bad = copy.deepcopy(s2); rows = _source_rows(bad, sid)
     if rows:
-        rows[0]["status"] = "error"
-    res["unexpected_source_transition"] = bool(rows) and db_verdict(s1, bad, sid, api_status)["ok"] is False
-    res["api_disagrees_with_row"] = db_verdict(s1, s2, sid, "error" if api_status != "error" else "ready")["ok"] is False
+        rows[0]["title"] = f"tampered-{rows[0].get('title')}"
+    res["unexpected_column_on_source_row"] = bool(rows) and v(s1, bad)
+    bad = copy.deepcopy(s2); rows = _source_rows(bad, sid)
+    if rows:
+        rows[0]["status"] = "completed"; m = _meta(rows[0]); m["ingest_status"] = "ready"; rows[0]["metadata_json"] = m
+    res["unexpected_source_transition"] = bool(rows) and v(s1, bad, "ready")
+    bad1 = copy.deepcopy(s1); rows = _source_rows(bad1, sid)
+    bad2 = copy.deepcopy(s1); rows2 = _source_rows(bad2, sid)
+    if rows and rows2:
+        m = _meta(rows[0]); m["ingest_status"] = "index_ready"; rows[0]["metadata_json"] = m
+        rows2[0]["status"] = "failed"; rows2[0]["error_message"] = RECONCILE_REASON_PREFIX
+        m2 = {k: x for k, x in _meta(rows2[0]).items() if k not in ("substatus", "capabilities")}
+        m2.update(ingest_status="error", progress=0.0); rows2[0]["metadata_json"] = m2
+        bad2["dump_text"] = bad2["dump_text"] + "-- changed\n"
+    res["index_ready_must_not_be_lowered"] = bool(rows) and v(bad1, bad2, "error", 1)
+    res["api_disagrees_with_row"] = v(s1, s2, "ready" if api_status != "ready" else "error")
+    res["reconcile_count_disagrees"] = v(s1, s2, api_status, 5)
     res["unconfirmed_withdrawal_no_signal"] = (
         may_signal({"withdrawn": False, "stats_before_probes": {"state": "open"}}, 0) is False
         and may_signal({"withdrawn": True, "stats_before_probes": {"state": "open", "withdrawn_at": 1}}, 0) is False
