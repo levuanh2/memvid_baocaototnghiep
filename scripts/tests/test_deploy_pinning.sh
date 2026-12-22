@@ -76,7 +76,7 @@ base_env() {
     TEST_FAIL_PHASE="${TEST_FAIL_PHASE:-}" TEST_FAIL_CODE="${TEST_FAIL_CODE:-75}" \
     TEST_PREFLIGHT_OUTPUT="${TEST_PREFLIGHT_OUTPUT-archive_schema=0 history_topics=0 guard=0}" \
     TEST_PREFLIGHT_CODE="${TEST_PREFLIGHT_CODE:-0}" TEST_GATE_CODE="${TEST_GATE_CODE:-0}" \
-    TEST_DOCKER="${TEST_DOCKER:-}" TEST_STOP="${TEST_STOP:-}" TEST_WORKER_EXIT="${TEST_WORKER_EXIT:-}" TEST_RUN_IMAGE="${TEST_RUN_IMAGE:-}" \
+    TEST_DOCKER="${TEST_DOCKER:-}" TEST_STOP="${TEST_STOP:-}" TEST_WORKER_EXIT="${TEST_WORKER_EXIT:-}" TEST_STATUS="${TEST_STATUS:-}" TEST_RUN_IMAGE="${TEST_RUN_IMAGE:-}" \
     MEMVID_CUTOVER_FILE="${TEST_CUTOVER_FILE:-$DATA_DIR/prestop/ingress_owns_8080}" TEST_INGRESS="${TEST_INGRESS:-}" TEST_REOPEN="${TEST_REOPEN:-}" TEST_IMAGE_REVISION="${TEST_IMAGE_REVISION:-}" \
     MEMVID_WITHDRAW_TIMEOUT_SEC="${MEMVID_WITHDRAW_TIMEOUT_SEC:-1}" MEMVID_REOPEN_TIMEOUT_SEC="${MEMVID_REOPEN_TIMEOUT_SEC:-1}" \
     MEMVID_FORWARD_TIMEOUT_SEC=1 MEMVID_PORT_RELEASE_TIMEOUT_SEC=1 MEMVID_DEPLOY_RECEIPTS="${TEST_RECEIPTS:-$RECEIPTS_FILE}" \
@@ -89,7 +89,8 @@ reset_controls() {
   : >"$CURL_LOG"
   unset CI_SUCCESS_SHAS CI_MODE TEST_HOOK_PHASE TEST_HOOK_ACTION TEST_MOVE_SHA TEST_FAIL_PHASE TEST_FAIL_CODE \
     TEST_PREFLIGHT_OUTPUT TEST_PREFLIGHT_CODE TEST_GATE_CODE TEST_INGRESS TEST_REOPEN TEST_IMAGE_REVISION
-  rm -f "$DATA_DIR/prestop/pre_stop" "$DATA_DIR/prestop/incident"
+  rm -f "$DATA_DIR/prestop/pre_stop" "$DATA_DIR/prestop/incident" "$DATA_DIR/prestop/unclean_stop" \
+    "$DATA_DIR/prestop/reconciled_stops" "$DATA_DIR/prestop/records_pending"
   topology_ingress
 }
 
@@ -276,12 +277,19 @@ fi
 # TEST_STOP: stuck (the backend survives compose stop), kill (it exits 137).
 if [ "${1:-}" = info ]; then [ "${TEST_DOCKER:-}" = down ] && exit 1; exit 0; fi
 st() { if [ -e "$TEST_STATE/$1" ]; then echo running; elif [ -e "$TEST_STATE/stopped_$1" ]; then echo stopped; else echo absent; fi; }
-start() { rm -f "$TEST_STATE/stopped_$1"; : >"$TEST_STATE/$1"; }
+# Container identity: kept across stop and start, new only when a container is first created.
+start() {
+  rm -f "$TEST_STATE/stopped_$1"; : >"$TEST_STATE/$1"
+  [ -e "$TEST_STATE/id_$1" ] || printf '%s%s\n' "$1" "$(date +%s%N)" >"$TEST_STATE/id_$1"
+}
 if [[ "$args" =~ compose.*\ stop\ backend\ mindmap-worker$ ]]; then
   for c in memvid_backend memvid_mindmap_worker; do
     [ "$c" = memvid_backend ] && [ "${TEST_STOP:-}" = stuck ] && continue
     [ -e "$TEST_STATE/$c" ] && { rm -f "$TEST_STATE/$c"; : >"$TEST_STATE/stopped_$c"; }
   done
+  # TEST_STOP vanish: the worker is removed during the stop; replaced: another container takes its name.
+  [ "${TEST_STOP:-}" = vanish ] && rm -f "$TEST_STATE/stopped_memvid_mindmap_worker" "$TEST_STATE/id_memvid_mindmap_worker"
+  [ "${TEST_STOP:-}" = replaced ] && printf 'other-container\n' >"$TEST_STATE/id_memvid_mindmap_worker"
   exit 0
 fi
 if [[ "$args" =~ compose.*\ up\ -d\ --no-deps\ backend\ mindmap-worker$ ]]; then
@@ -301,7 +309,10 @@ if [ "${1:-}" = inspect ] && [ "${2:-}" = --format ]; then
   [ "${TEST_DOCKER:-}" = inspect-fail ] && exit 1
   [ "$(st "$name")" = absent ] && exit 1
   case "$3" in
-    '{{.State.Status}}') [ "$(st "$name")" = running ] && printf 'running\n' || printf 'exited\n' ;;
+    '{{.State.Status}}')
+      # TEST_STATUS=<name>=<status> (paused, restarting, ...) for an existing container.
+      if [ "${TEST_STATUS%%=*}" = "$name" ]; then printf '%s\n' "${TEST_STATUS#*=}"
+      elif [ "$(st "$name")" = running ]; then printf 'running\n'; else printf 'exited\n'; fi ;;
     '{{.State.ExitCode}}')
       if [ "$name" = memvid_backend ] && [ "${TEST_STOP:-}" = kill ]; then printf '137\n'
       elif [ "$name" = memvid_mindmap_worker ] && [ -n "${TEST_WORKER_EXIT:-}" ]; then printf '%s\n' "$TEST_WORKER_EXIT"
@@ -311,7 +322,9 @@ if [ "${1:-}" = inspect ] && [ "${2:-}" = --format ]; then
       [ "${TEST_RUN_IMAGE:-}" ] && [ "$name" = memvid_backend ] && img="$TEST_RUN_IMAGE"
       printf '%s\n' "$img" ;;
     '{{.State.StartedAt}}') printf '2026-12-22T10:00:00.123456789Z\n' ;;
-    '{{.Id}}') printf '0123456789ab%052d\n' 0 ;;
+    '{{.Id}}')
+      [ -e "$TEST_STATE/id_$name" ] || printf '%s-seed\n' "$name" >"$TEST_STATE/id_$name"
+      cat "$TEST_STATE/id_$name" ;;
     '{{json .HostConfig.PortBindings}}')
       if [ "$name" = memvid_ingress ] || { [ "$name" = memvid_backend ] && [ -e "$TEST_STATE/legacy_port" ]; }; then
         printf '{"8080/tcp":[{"HostIp":"","HostPort":"8080"}]}\n'
@@ -531,10 +544,81 @@ TEST_RUN_IMAGE=sha256:other expect_status 1 base_env bash "$SERVER/scripts/resta
 grep -q 'restart refused: last receipt' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "restart of an unrecorded running image not refused"; }
 assert_not_called 'compose .* stop '
 reset_controls
+TEST_REOPEN=worker-image expect_status 1 base_env bash "$SERVER/scripts/restart.sh"
+grep -q 'the worker container runs sha256:other' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "restart with a worker on another image not refused"; }
+assert_not_called 'compose .* stop '
+pass "restart only restarts what the last receipt, the running backend, the worker and the checkout agree on (365-PD-002)"
+
+# Personal Dot 6468831704 / 7968472561: an unclean stop is remembered across runs until the owner
+# reconciles that container; only complete states count; a role gone or replaced is not drained.
+UNCLEAN="$DATA_DIR/prestop/unclean_stop"; RECONCILED="$DATA_DIR/prestop/reconciled_stops"
+reset_controls
 rm -f "$STATE_DIR/memvid_mindmap_worker"; : >"$STATE_DIR/stopped_memvid_mindmap_worker"
+TEST_WORKER_EXIT=137 expect_status 1 base_env bash "$SERVER/scripts/restart.sh"
+grep -q 'exit code 137 and was never reconciled' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "a worker that died before the run was accepted"; }
+assert_not_called 'compose .* stop '
+[ ! -e "$DATA_DIR/prestop/pre_stop" ] || fail "marker set although the run refused before the withdrawal"
+grep -q 'memvid_mindmap_worker .* exit code 137' "$UNCLEAN" || fail "the dead worker was not recorded as an unclean stop"
+: >"$DOCKER_LOG"
+TEST_WORKER_EXIT=137 expect_status 1 base_env bash "$SERVER/scripts/restart.sh"
+grep -q 'an unclean stop is recorded' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "second run did not refuse on the recorded unclean stop"; }
+assert_not_called 'compose .* stop '
+# The owner reconciles that container's Guided jobs, then marks it reconciled (checklist).
+awk '{print $3}' "$UNCLEAN" >>"$RECONCILED"; rm -f "$UNCLEAN"
 TEST_WORKER_EXIT=137 expect_status 0 base_env bash "$SERVER/scripts/restart.sh"
-grep -q 'reopen receipts met' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "restart could not recover a worker that had already died"; }
-pass "restart only restarts what the last receipt, the running backend and the checkout agree on, and recovers a role that had already died (365-PD-002)"
+grep -q 'reopen receipts met' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "restart after reconciliation did not reopen"; }
+pass "a role that died before the run is refused and recorded; refused again on the next run; accepted only once its container is reconciled (365-PD-001)"
+
+reset_controls
+TEST_STOP="kill" run_deploy 1 "$A_SHA"
+assert_not_called 'scripts.run_migrations'
+grep -q 'memvid_backend .* exit code 137' "$UNCLEAN" || fail "a forced kill during the stop was not recorded"
+[ -e "$DATA_DIR/prestop/pre_stop" ] || fail "no HOLD after a forced kill"
+# Second run on the same (stopped, 137) state: refused, not passed as "already stopped".
+: >"$DOCKER_LOG"
+TEST_STOP="kill" run_deploy 1 "$A_SHA"
+grep -q 'an unclean stop is recorded' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "second run passed a role killed by the first run"; }
+assert_not_called 'compose .* stop '
+assert_not_called 'scripts.run_migrations'
+pass "a role killed during the stop: no migration, HOLD, and the next run refuses until it is reconciled (365-PD-001)"
+
+for mode in vanish replaced; do
+  reset_controls
+  TEST_STOP="$mode" run_deploy 1 "$A_SHA"
+  assert_not_called 'scripts.run_migrations'
+  case "$mode" in
+    vanish) grep -q 'memvid_mindmap_worker .* absent after the stop' "$UNCLEAN" || { cat "$OUTPUT" >&2; fail "a worker gone after the stop was accepted"; } ;;
+    replaced) grep -q 'memvid_mindmap_worker .* replaced during the stop' "$UNCLEAN" || { cat "$OUTPUT" >&2; fail "a replaced worker was accepted"; } ;;
+  esac
+done
+for status in paused restarting created removing dead; do
+  reset_controls
+  TEST_STATUS="memvid_backend=$status" run_deploy 1 "$A_SHA"
+  nothing_changed
+  [ ! -e "$DATA_DIR/prestop/pre_stop" ] || fail "$status: marker set"
+  grep -q "ingress topology 'unknown'" "$OUTPUT" || { cat "$OUTPUT" >&2; fail "$status backend not refused as unknown"; }
+done
+reset_controls
+rm -f "$DATA_DIR/prestop/ingress_owns_8080"
+run_deploy 1 "$A_SHA"
+nothing_changed
+grep -q "ingress topology 'unknown'" "$OUTPUT" || { cat "$OUTPUT" >&2; fail "a running ingress without the handover record was accepted"; }
+pass "a role gone or replaced during the stop is recorded unclean; paused, restarting, created, removing, dead and a running ingress without the handover record are unknown, refused with nothing changed (365-PD-001)"
+
+# An interrupted run (killed after the reopen, before its records): the pending record stays and
+# every later run refuses until the owner reconciles; a completed run leaves none.
+PENDING="$DATA_DIR/prestop/records_pending"
+reset_controls
+run_deploy 0 "$A_SHA"
+[ ! -e "$PENDING" ] || fail "a completed deploy left a pending record"
+printf '2026-12-22T00:00:00Z %s sha256:img0\n' "$A_SHA" >"$PENDING"
+: >"$DOCKER_LOG"
+run_deploy 1 "$A_SHA"
+nothing_changed
+grep -q 'records were not all written' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "a pending record did not stop the next deploy"; }
+expect_status 1 base_env bash "$SERVER/scripts/restart.sh"
+grep -q 'records were not all written' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "a pending record did not stop restart"; }
+pass "a reopen whose records were not all written is remembered and refuses every later run until reconciled (365-PD-002)"
 reset_controls
 TEST_INGRESS=no-forward
 run_deploy 1 "$A_SHA"

@@ -75,15 +75,17 @@ with fake data; it is not evidence about the real Cloudflare/EC2 path.
 
 | Situation | What the controller does | Owner decision |
 |-----------|--------------------------|----------------|
-| Unknown topology (a failed query, an interrupted handover, a stopped ingress, unclear ports) | Refuses before anything changes | Investigate; nothing to undo |
+| Unknown topology (a failed query; a role paused, restarting, created, removing or dead; a running ingress without the handover record; a stopped ingress; unclear ports) | Refuses before anything changes | Investigate; nothing to undo. Interrupted first cutover: checklist section of that name |
+| A role already stopped with a non-zero exit code that was never reconciled | Records it in `unclean_stop`, refuses before anything changes | Reconcile its Guided jobs (checklist, Unclean stop) |
 | Marker set but the ingress not seen closed in 10 s (still open, no answer, an unidentified 503) | INCIDENT: marker present, old roles still running, nothing stopped or migrated | Check the ingress; remove the incident file, then `restart.sh` |
-| Old roles not stopped by a graceful exit (still running, or killed) | HOLD (INCIDENT on the first cutover); nothing migrated | Investigate the role; `restart.sh` |
+| Old roles not stopped by their own graceful exit (still running, killed, gone, replaced, not exited) | Records it in `unclean_stop`; HOLD (INCIDENT on the first cutover); nothing migrated; every later run refuses until reconciled | Reconcile its Guided jobs (checklist, Unclean stop), then `restart.sh` |
 | Legacy topology without `MEMVID_INGRESS_FIRST_CUTOVER=1` | Refuses before anything changes | Authorize the first cutover for this release |
 | Backup gate refuses | Stops before withdrawal; nothing changed | Fix the backup and rerun |
 | Migration or schema verification fails | HOLD: marker set, old roles already stopped, ingress 503 | Fix forward; no downgrade |
 | Replacement misses a receipt in 300 s | HOLD kept | ABORT: deploy a fixed commit; or `restart.sh` once the cause is fixed |
 | Marker removed but the ingress does not forward | Marker put back, HOLD confirmed | as above |
 | HOLD cannot be confirmed | INCIDENT file written; every later deploy, restart and rollback refuses | Check the host, remove the incident file, then `restart.sh` or deploy |
+| A run stopped after the reopen and before all its records (`records_pending` left) | Every later deploy, restart and rollback refuses | Compare receipts and ledger with what runs (checklist, Records pending) |
 | Anything after reopen | Normal operation | Forward fix only (RG-07) |
 
 Reopening after a HOLD goes through `restart.sh` or a deploy, which run the same receipts. The

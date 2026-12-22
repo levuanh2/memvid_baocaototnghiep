@@ -56,7 +56,10 @@ otherwise every client gets the proxy's own 503 with `Retry-After: 5` (no `X-Ups
 The controller (`scripts/_lib.sh`, used by `deploy.sh`, `restart.sh`, `stop.sh` and
 `rollback.sh`, all under the deploy lock) has three states: OPEN (no marker, proxy forwarding),
 HOLD (marker `/opt/memvid/data/prestop/pre_stop` present, proxy seen answering its own 503) and
-INCIDENT (`/opt/memvid/data/prestop/incident`: a HOLD could not be confirmed). The backend
+INCIDENT (`/opt/memvid/data/prestop/incident`: a HOLD could not be confirmed). Two more records
+outlive a run and make every later deploy, restart and rollback refuse until the owner
+reconciles them: `unclean_stop` (a role that did not end by its own graceful exit) and
+`records_pending` (a run stopped after reopening traffic, before its records). The backend
 mounts the marker directory read-only; startup never clears the marker.
 
 A deploy, in order:

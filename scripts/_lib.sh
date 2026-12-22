@@ -208,6 +208,12 @@ ledger_record() { # ledger_record <ledger-file> <sha> <action>
 # observation is a HOLD or an INCIDENT, never an activation.
 PRESTOP_MARKER="$DATA_DIR/prestop/pre_stop"
 INCIDENT_FILE="$DATA_DIR/prestop/incident"
+# Durable controller records that outlive a run (365-PD-001/002): a role that did not stop by its
+# own graceful exit, the container ids the owner has reconciled since, and a reopen whose records
+# were not all written.
+UNCLEAN_FILE="$DATA_DIR/prestop/unclean_stop"
+RECONCILED_FILE="$DATA_DIR/prestop/reconciled_stops"
+PENDING_FILE="$DATA_DIR/prestop/records_pending"
 CUTOVER_FILE="${MEMVID_CUTOVER_FILE:-$DATA_DIR/prestop/ingress_owns_8080}"
 RECEIPTS_FILE="${MEMVID_DEPLOY_RECEIPTS:-/opt/memvid/deploy-receipts.log}"
 INGRESS_URL="${MEMVID_INGRESS_URL:-http://127.0.0.1:8080}"
@@ -243,7 +249,13 @@ ingress_probe() {
 cstate() {
   local out
   if out="$(docker inspect --format '{{.State.Status}}' "$1" 2>/dev/null)"; then
-    [ "$out" = running ] && printf 'running\n' || printf 'stopped\n'
+    # Only two states are complete observations: running, and exited (stopped for good).
+    # paused, restarting, created, removing and dead are not, and nothing acts on them.
+    case "$out" in
+      running) printf 'running\n' ;;
+      exited) printf 'stopped\n' ;;
+      *) printf 'unknown\n' ;;
+    esac
     return
   fi
   if out="$(docker ps -a -q --filter "name=^/$1\$" 2>/dev/null)"; then
@@ -274,7 +286,9 @@ ingress_topology() {
   i="$(cstate "$INGRESS_CONTAINER")"; b="$(cstate "$BACKEND_CONTAINER")"; w="$(cstate "$WORKER_CONTAINER")"
   case "$i$b$w" in *unknown*) printf 'unknown\n'; return ;; esac
   case "$i" in
-    running) [ "$(publishes_8080 "$INGRESS_CONTAINER")" = yes ] && printf 'ingress\n' || printf 'unknown\n'; return ;;
+    # A running ingress without the handover record is an interrupted first cutover: not a state
+    # the regular path may act on (RELEASE_DAY_CHECKLIST.md, Interrupted first cutover).
+    running) [ "$(publishes_8080 "$INGRESS_CONTAINER")" = yes ] && [ -e "$CUTOVER_FILE" ] && printf 'ingress\n' || printf 'unknown\n'; return ;;
     stopped) [ -e "$CUTOVER_FILE" ] && printf 'ingress-down\n' || printf 'unknown\n'; return ;;
   esac
   [ -e "$CUTOVER_FILE" ] && { printf 'ingress-down\n'; return; }
@@ -286,22 +300,59 @@ ingress_topology() {
   printf 'down\n'
 }
 
-# After `compose stop`: each role that was running when this run stopped it must now be stopped by
-# its own graceful exit (code 0); a forced kill (137) or a role still running is not a drained role.
-# A role already stopped before this run (for instance the one whose failure caused a HOLD) is not
-# judged by an exit code this run did not cause. Usage: roles_stopped_cleanly <role>...
-roles_stopped_cleanly() {
-  local c st code
-  for c in "$@"; do
+cid() { docker inspect --format '{{.Id}}' "$1" 2>/dev/null; }
+
+# A role that did not end by its own graceful exit is remembered until the owner reconciles it,
+# so a later run cannot pass it just because it is already stopped (365-PD-001).
+record_unclean() { # record_unclean <role> <container-id> <what was seen>
+  printf '%s %s %s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$1" "${2:-unknown-id}" "$3" >>"$UNCLEAN_FILE" \
+    || record_incident "unclean stop of $1 ($3) could not be recorded in $UNCLEAN_FILE"
+  log "UNCLEAN STOP recorded in $UNCLEAN_FILE: $1 ${2:-unknown-id} $3"
+}
+
+# Before the stop: a role that is already stopped must have ended with code 0, or be a container
+# the owner has reconciled (its id in $RECONCILED_FILE). Fills WAS_RUNNING/WAS_ID with the roles
+# this run will stop. Usage: roles_before_stop
+roles_before_stop() {
+  local c st code id
+  WAS_RUNNING=(); WAS_ID=()
+  for c in "$BACKEND_CONTAINER" "$WORKER_CONTAINER"; do
     st="$(cstate "$c")"
     case "$st" in
-      absent) ;;
+      running)
+        id="$(cid "$c")" || die "cannot read the identity of $c before the stop; nothing stopped or migrated"
+        WAS_RUNNING+=("$c"); WAS_ID+=("$id") ;;
       stopped)
         code="$(docker inspect --format '{{.State.ExitCode}}' "$c" 2>/dev/null || printf 'unknown')"
-        [ "$code" = 0 ] || { log "$c stopped with exit code $code, not a graceful drain"; return 1; } ;;
-      *) log "$c is $st after stop"; return 1 ;;
+        id="$(cid "$c" || true)"
+        if [ "$code" != 0 ] && ! { [ -n "$id" ] && [ -f "$RECONCILED_FILE" ] && grep -qxF "$id" "$RECONCILED_FILE"; }; then
+          record_unclean "$c" "$id" "already stopped before this run with exit code $code"
+          die "$c is stopped with exit code $code and was never reconciled; nothing stopped or migrated"
+        fi ;;
+      absent) log "$c absent before the stop" ;;
+      *) die "state of $c unknown before the stop; nothing stopped or migrated" ;;
     esac
   done
+}
+
+# After `compose stop`: each role this run stopped must be the same container, exited, with
+# code 0. Anything else (still running, killed with 137, gone, replaced, not a terminal state) is
+# recorded as an unclean stop. Uses WAS_RUNNING/WAS_ID from roles_before_stop.
+roles_stopped_cleanly() {
+  local k c st code id ok=0
+  for k in "${!WAS_RUNNING[@]}"; do
+    c="${WAS_RUNNING[$k]}"
+    st="$(cstate "$c")"; id="$(cid "$c" || true)"
+    if [ "$st" != stopped ]; then
+      record_unclean "$c" "${WAS_ID[$k]}" "$st after the stop"; ok=1; continue
+    fi
+    if [ "$id" != "${WAS_ID[$k]}" ]; then
+      record_unclean "$c" "${WAS_ID[$k]}" "replaced during the stop by ${id:-unknown}"; ok=1; continue
+    fi
+    code="$(docker inspect --format '{{.State.ExitCode}}' "$c" 2>/dev/null || printf 'unknown')"
+    [ "$code" = 0 ] || { record_unclean "$c" "$id" "stopped with exit code $code, not a graceful drain"; ok=1; }
+  done
+  return "$ok"
 }
 
 wait_probe() { # wait_probe <state> <seconds>: 0 once the probe reads <state>
@@ -322,9 +373,18 @@ record_incident() {
 }
 
 refuse_on_incident() {
-  [ -e "$INCIDENT_FILE" ] || return 0
-  cat "$INCIDENT_FILE" >&2
-  die "an ingress incident is recorded in $INCIDENT_FILE; nothing changed. The owner checks the host (docs/release/m1/RELEASE_DAY_CHECKLIST.md, Incident) and removes that file before any deploy, restart or rollback"
+  if [ -e "$INCIDENT_FILE" ]; then
+    cat "$INCIDENT_FILE" >&2
+    die "an ingress incident is recorded in $INCIDENT_FILE; nothing changed. The owner checks the host (docs/release/m1/RELEASE_DAY_CHECKLIST.md, Incident) and removes that file before any deploy, restart or rollback"
+  fi
+  if [ -e "$UNCLEAN_FILE" ]; then
+    cat "$UNCLEAN_FILE" >&2
+    die "an unclean stop is recorded in $UNCLEAN_FILE; nothing changed. The owner reconciles the Guided jobs of that container (docs/release/m1/RELEASE_DAY_CHECKLIST.md, Unclean stop) before any deploy, restart or rollback"
+  fi
+  if [ -e "$PENDING_FILE" ]; then
+    cat "$PENDING_FILE" >&2
+    die "a reopen whose records were not all written is recorded in $PENDING_FILE; nothing changed. The owner compares the receipts and ledger with the running roles (docs/release/m1/RELEASE_DAY_CHECKLIST.md, Records pending) before any deploy, restart or rollback"
+  fi
 }
 
 # Re-establish a confirmed HOLD after a failure. Called by the EXIT traps once CONTROLLED=1.
@@ -359,6 +419,7 @@ withdraw_before_mutation() {
   topo="$(ingress_topology)"
   case "$topo" in
     ingress)
+      roles_before_stop
       CONTROLLED=1
       touch "$PRESTOP_MARKER"
       wait_probe closed "${MEMVID_WITHDRAW_TIMEOUT_SEC:-10}" \
@@ -375,6 +436,7 @@ withdraw_before_mutation() {
       if [ "$topo" = down ] && [ "$probe" != unreachable ]; then
         die "no ingress and no backend running but 8080 answers '$probe'; nothing changed"
       fi
+      roles_before_stop
       CONTROLLED=1
       FIRST_CUTOVER=1
       touch "$PRESTOP_MARKER"
@@ -384,16 +446,9 @@ withdraw_before_mutation() {
       die "ingress topology '$topo' is not one this controller may change (established ingress not running, or a backend without 8080); nothing changed"
       ;;
   esac
-  local c was_running=()
-  for c in "$BACKEND_CONTAINER" "$WORKER_CONTAINER"; do
-    case "$(cstate "$c")" in
-      running) was_running+=("$c") ;;
-      unknown) die "state of $c unknown before the stop; nothing stopped or migrated" ;;
-    esac
-  done
-  log "stopping the old roles before any migration (graceful, stop_grace_period): ${was_running[*]:-none running}"
+  log "stopping the old roles before any migration (graceful, stop_grace_period): ${WAS_RUNNING[*]:-none running}"
   compose stop backend mindmap-worker
-  roles_stopped_cleanly "${was_running[@]}" || die "old roles not seen stopped by a graceful exit; nothing migrated"
+  roles_stopped_cleanly || die "old roles not seen stopped by a graceful exit (recorded in $UNCLEAN_FILE); nothing migrated"
   if [ "$FIRST_CUTOVER" = 1 ]; then
     wait_probe unreachable "${MEMVID_PORT_RELEASE_TIMEOUT_SEC:-30}" || die "8080 still answers after the legacy backend stopped (last: ${PROBE_LAST:-none})"
   fi
@@ -427,11 +482,11 @@ reopen_traffic() {
     b_img="$(docker inspect --format '{{.Image}}' "$BACKEND_CONTAINER" 2>/dev/null || true)"
     w_img="$(docker inspect --format '{{.Image}}' "$WORKER_CONTAINER" 2>/dev/null || true)"
     w_start="$(docker inspect --format '{{.State.StartedAt}}' "$WORKER_CONTAINER" 2>/dev/null || true)"
-    w_start="${w_start%%.*}"; w_start="${w_start%Z}"
+    w_start="${w_start%Z}"
     w_id="$(docker inspect --format '{{.Id}}' "$WORKER_CONTAINER" 2>/dev/null || true)"; w_id="${w_id:0:12}"
     probe="$(compose exec -T backend python -I -c '
 import json, sys, urllib.request, urllib.error
-from datetime import datetime
+from datetime import datetime, timedelta
 def get(p):
     try:
         r = urllib.request.urlopen("http://127.0.0.1:8080" + p, timeout=3); return r.status, json.loads(r.read())
@@ -444,7 +499,9 @@ try:
     sys.path.insert(0, "/app")  # -I drops the working directory; the app lives in /app
     from sqlalchemy import text
     from app.domains.jobs import guided_store
-    started = datetime.fromisoformat(sys.argv[1] + "+00:00")
+    whole, _, frac = sys.argv[1].partition(".")
+    # Microsecond precision, rounded up, so no heartbeat from before the start can count.
+    started = datetime.fromisoformat(whole + "+00:00") + timedelta(microseconds=int((frac + "000000")[:6]) + 1)
     with guided_store._get_engine().connect() as c:
         fresh = c.execute(text("SELECT max(heartbeat_at) > GREATEST(:s, NOW() - make_interval(secs => 15)) "
                                "FROM guided_mindmap_worker_heartbeats WHERE worker_id LIKE :w"),
@@ -466,6 +523,10 @@ print(rc, rb.get("reason") or "-", hc, hb_.get("revision") or "-", "heartbeat=" 
     sleep 2
   done
   log "reopen receipts met: web and worker running $want_img, fresh worker heartbeat, web on $APP_BUILD_SHA held only by the marker"
+  # Durable until every record is written (controller_done), so an interrupted run that leaves
+  # traffic open with records missing is refused later instead of trusted (365-PD-002).
+  printf '%s %s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$APP_BUILD_SHA" "$want_img" >"$PENDING_FILE" \
+    || die "could not record the pending reopen in $PENDING_FILE; HOLD kept"
   rm -f "$PRESTOP_MARKER"
   if wait_probe forwarded "${MEMVID_FORWARD_TIMEOUT_SEC:-10}"; then
     log "ingress forwarding to the replacement again"
@@ -489,7 +550,10 @@ record_receipt() { # record_receipt <action>: what is running, for the owner and
 }
 
 # Every record written: from here a failure no longer means traffic must be re-closed.
-controller_done() { CONTROLLED=0; }
+controller_done() {
+  rm -f "$PENDING_FILE" 2>/dev/null; [ ! -e "$PENDING_FILE" ] || die "could not clear $PENDING_FILE; returning to HOLD"
+  CONTROLLED=0
+}
 
 last_receipt() { # the last receipt line, or nothing
   [ -f "$RECEIPTS_FILE" ] && tail -n 1 "$RECEIPTS_FILE"

@@ -32,9 +32,12 @@ read -r _ R_SHA _ _ R_IMG <<<"$(last_receipt)" || true
 R_IMG="${R_IMG#image=}"
 RUN_SHA="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CONTAINER" 2>/dev/null | sed -n 's/^APP_BUILD_SHA=//p')"
 RUN_IMG="$(docker inspect --format '{{.Image}}' "$BACKEND_CONTAINER" 2>/dev/null || true)"
+W_IMG="$(docker inspect --format '{{.Image}}' "$WORKER_CONTAINER" 2>/dev/null || true)"
 HEAD_SHA="$(git -C "$REPO_ROOT" rev-parse HEAD)"
 [ -n "${R_SHA:-}" ] && [ "$R_SHA" = "$RUN_SHA" ] && [ "$R_SHA" = "$HEAD_SHA" ] && [ -n "$RUN_IMG" ] && [ "$R_IMG" = "$RUN_IMG" ] \
   || die "restart refused: last receipt (${R_SHA:-none} ${R_IMG:-none}), running backend (${RUN_SHA:-none} ${RUN_IMG:-none}) and checkout ($HEAD_SHA) disagree; deploy instead; nothing changed"
+[ -z "$W_IMG" ] || [ "$W_IMG" = "$R_IMG" ] \
+  || die "restart refused: the worker container runs $W_IMG, not the recorded $R_IMG; deploy instead; nothing changed"
 APP_BUILD_SHA="$R_SHA"
 export APP_BUILD_SHA
 BACKEND_IMAGE="memvid-backend:$APP_BUILD_SHA"

@@ -71,14 +71,26 @@ run_mutation m1-worker-image '        && [ "$b_img" = "$want_img" ] && [ "$w_img
 run_mutation m1-worker-running '    if running "$BACKEND_CONTAINER" && running "$WORKER_CONTAINER" \' '    if running "$BACKEND_CONTAINER" \' _lib.sh
 run_mutation m1-docker-unknown "  docker info >/dev/null 2>&1 || { printf 'unknown\\n'; return; }" '  :' _lib.sh
 run_mutation m1-cstate-unknown $'  printf \'unknown\\n\'\n}\nrunning()' $'  printf \'absent\\n\'\n}\nrunning()' _lib.sh
-run_mutation m1-roles-drained '  roles_stopped_cleanly "${was_running[@]}" || die' '  true || die' _lib.sh
+run_mutation m1-roles-drained '  roles_stopped_cleanly || die' '  true || die' _lib.sh
 run_mutation m1-armed-until-records '    log "ingress forwarding to the replacement again"' $'    log "ingress forwarding to the replacement again"\n    CONTROLLED=0' _lib.sh
 run_mutation m1-port-listing '2>/dev/null)" || die "cannot list who publishes 8080' '2>/dev/null)" || true "cannot list who publishes 8080' _lib.sh
 run_mutation m1-cutover-hold-claim $'      && ! running "$BACKEND_CONTAINER" && ! running "$WORKER_CONTAINER" \\\n' '' _lib.sh
 run_mutation m1-restart-identity '[ "$R_SHA" = "$HEAD_SHA" ] && [ -n "$RUN_IMG" ] && [ "$R_IMG" = "$RUN_IMG" ]' 'true' restart.sh
 run_mutation m1-rollback-artifact '[ -n "$ROLLBACK_REF" ] \' 'true \' rollback.sh
 run_mutation m1-first-cutover-authorization 'first_cutover_authorized() {' $'first_cutover_authorized() {\n  return 0' _lib.sh
-run_mutation m1-incident-refusal '  [ -e "$INCIDENT_FILE" ] || return 0' '  return 0' _lib.sh
+run_mutation m1-incident-refusal '  if [ -e "$INCIDENT_FILE" ]; then' '  if false; then' _lib.sh
+# Personal Dot 6468831704 / 7968472561: complete states only, unclean stops remembered, identity,
+# interrupted records, the worker in restart.
+run_mutation m1-cstate-complete "      *) printf 'unknown\\n' ;;" "      *) printf 'stopped\\n' ;;" _lib.sh
+run_mutation m1-handover-required ' && [ -e "$CUTOVER_FILE" ] && printf '"'"'ingress' ' && printf '"'"'ingress' _lib.sh
+run_mutation m1-unclean-durable '  if [ -e "$UNCLEAN_FILE" ]; then' '  if false; then' _lib.sh
+run_mutation m1-unclean-before-run '        if [ "$code" != 0 ] && ! {' '        if false && ! {' _lib.sh
+run_mutation m1-role-present '    if [ "$st" != stopped ]; then' '    if false; then' _lib.sh
+run_mutation m1-role-identity '    if [ "$id" != "${WAS_ID[$k]}" ]; then' '    if false; then' _lib.sh
+run_mutation m1-records-pending '  if [ -e "$PENDING_FILE" ]; then' '  if false; then' _lib.sh
+run_mutation m1-pending-written '"$want_img" >"$PENDING_FILE" \' '"$want_img" >/dev/null \' _lib.sh
+run_mutation m1-pending-cleared '  rm -f "$PENDING_FILE" 2>/dev/null;' '  true;' _lib.sh
+run_mutation m1-restart-worker '[ -z "$W_IMG" ] || [ "$W_IMG" = "$R_IMG" ]' 'true' restart.sh
 run_mutation m1-registry-required '  die "no selected image' '  compose build; : "no selected image'
 run_mutation m1-rollback-floor "grep -qx '  ingress:'" 'true' rollback.sh
 run_mutation m1-restart-controller $'\nwithdraw_before_mutation\ncompose up -d' $'\ncompose stop backend mindmap-worker\ncompose up -d' restart.sh
