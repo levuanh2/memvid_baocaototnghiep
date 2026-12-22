@@ -25,6 +25,7 @@ from app.graphs.state import QueryState
 from app.domains.cache import llm_cache
 from shared.interfaces import errors as _loi
 from app.domains.retrieval import citation, grading, nli, query_rewrite, rerank
+from app.domains.retrieval import adaptive_profile as _adaptive
 from app.domains.retrieval.ensemble_retriever import hybrid_retrieve_with_ensemble
 from shared.interfaces.retriever import Retriever
 from shared.config import get_settings
@@ -152,6 +153,13 @@ def _gate_data_version(cache_facade: Any, cache_scope: str) -> Any:
         return None
 
 
+def _adaptive_profile_of(state: dict) -> str:
+    """The profile chosen for this request. Missing or unknown -> QUALITY (today's path)."""
+    d = state.get("retrieval_profile")
+    p = d.get("selected_route") if isinstance(d, dict) else None
+    return _adaptive.FAST if p == _adaptive.FAST else _adaptive.QUALITY
+
+
 def build_query_graph(
     *,
     data_dir: Path,
@@ -277,6 +285,17 @@ def build_query_graph(
     # Khi bật rerank: Stage 1 (RetrieveFAISS) lấy candidate pool rộng, Stage 2
     # (RerankDocuments) lọc xuống RERANK_TOP_N.
     RETRIEVE_TOP_K = RERANK_CANDIDATE_K if RERANK_ENABLED else HYBRID_TOP_K
+    # Adaptive E2/E3 (FAST/QUALITY), per request. Off by default: the compiled graph,
+    # cache behaviour and every node are exactly as before. It needs the reranker stage,
+    # because QUALITY is "the same pool + reranker"; without rerank there is nothing to pick.
+    _adaptive_asked = (os.getenv("ADAPTIVE_RETRIEVAL_ENABLED", "0") or "").strip().lower() in (
+        "1", "true", "yes", "on")
+    ADAPTIVE_RETRIEVAL = _adaptive_asked and RERANK_ENABLED
+    if _adaptive_asked and not RERANK_ENABLED:
+        _log.warning("adaptive_retrieval_disabled reason=rerank_disabled")
+    # Local demo/evidence only: also copy the safe trace into the response payload.
+    ADAPTIVE_TRACE_PAYLOAD = ADAPTIVE_RETRIEVAL and (
+        os.getenv("ADAPTIVE_TRACE_PAYLOAD", "0") or "").strip().lower() in ("1", "true", "yes", "on")
     # NLI (contradiction-check), bật mặc định và có thể tắt cho ablation.
     NLI_ENABLED = _s.nli_enabled
     NLI_CONTRADICTION_THRESHOLD = _s.nli_contradiction_threshold
@@ -386,12 +405,87 @@ def build_query_graph(
             log_sink(state["job_id"], "CheckSources", "error", t.ms(), {"error_class": exception_kind(e)})
             return {**state, "error": QUERY_FAILURE_MESSAGE, "current_node": "CheckSources"}
 
+    def select_profile_node(state: dict) -> dict:
+        """Adaptive E2/E3: decide FAST or QUALITY once, after the scope is checked and
+        before any cache, retrieval or provider call. Reads the authorized scope only to
+        count its sources; never builds, widens or narrows it."""
+        t = _Timer()
+        count = None
+        try:
+            _scope, _err = _query_scope.check_state_scope(state, auth_required=_auth_required())
+            if _scope is not None and not _err:
+                count = None if _query_scope.scope_is_corpus(_scope) else len(_scope.source_stems)
+            elif _scope is None and not _err:
+                picked = state.get("selected_sources") or []
+                count = len(picked) if picked else None
+        except Exception:
+            count = None
+        q = (state.get("original_question") or state.get("q") or "")
+        decision = _adaptive.choose_profile(
+            q, source_count=count,
+            rewritten_query=(state.get("standalone_question") or None),
+        ).to_dict()
+        decision["started_monotonic"] = time.monotonic()
+        log_sink(state["job_id"], "SelectRetrievalProfile", "ok", t.ms(),
+                 {k: decision[k] for k in ("selected_route", "decision_reason", "policy_version",
+                                           "intent", "source_count")})
+        return {**state, "retrieval_profile": decision, "retrieval_stage_ms": {},
+                "current_node": "SelectRetrievalProfile", "error": None}
+
+    def _timed(name: str, fn: Callable[[dict], dict]) -> Callable[[dict], dict]:
+        """Adaptive only: add this stage's wall time and pool sizes to the request trace."""
+        def _run(state: dict) -> dict:
+            started = time.monotonic()
+            out = fn(state)
+            ms = (time.monotonic() - started) * 1000.0
+            stage = dict(state.get("retrieval_stage_ms") or {})
+            stage[name] = float(stage.get(name) or 0.0) + ms
+            merged = {**state, **out}
+            n = len(merged.get("retrieved_chunks") or [])
+            if name == "RetrieveFAISS":
+                stage["candidate_count"] = n
+            elif name == "RerankDocuments":
+                stage["final_top_k"] = n
+            return {**out, "retrieval_stage_ms": stage}
+        return _run
+
+    def _finish_trace(state: dict) -> dict:
+        """Adaptive only: one safe trace per request, logged and kept in state."""
+        decision = state.get("retrieval_profile")
+        if not isinstance(decision, dict):
+            return {}
+        stage = state.get("retrieval_stage_ms") or {}
+        started = decision.get("started_monotonic")
+        total = (time.monotonic() - started) * 1000.0 if isinstance(started, (int, float)) else None
+        # Timing alone is not execution: an empty pool is timed in RetrieveFAISS but stops
+        # before rerank and generation (ADP-PD-001). Only a pass through RerankDocuments
+        # counts as a completed FAST/QUALITY retrieval.
+        outcome = _adaptive.outcome_of(runtime_path=state.get("runtime_path"),
+                                       rerank_stage_ran="RerankDocuments" in stage)
+        trace = _adaptive.build_trace(
+            {k: v for k, v in decision.items() if k != "started_monotonic"},
+            request_id=state.get("job_id"), rerank_status=state.get("rerank_status"),
+            candidate_count=stage.get("candidate_count"), final_top_k=stage.get("final_top_k"),
+            outcome=outcome, stage_ms=stage, total_ms=total,
+            rerank_backend=_s.rerank_backend,
+            embedding_backend=(os.getenv("EMBEDDING_MODEL_NAME") or os.getenv("EMBEDDING_MODEL") or None),
+        )
+        log_sink(state["job_id"], "AdaptiveRoute", "ok", 0.0, trace)
+        return {"retrieval_trace": trace}
+
     def cache_lookup_node(state: dict) -> dict:
         t = _Timer()
         try:
             _set_job(state["job_id"], progress=5, current_node="CacheLookup")
             # Legacy answer cache entries do not contain a reusable scope/evidence proof.
             if _evidence_gate.enabled() or state.get("processing_message"):
+                return {**state, "cache_key": None, "progress": 5, "current_node": "CacheLookup", "error": None}
+            # Adaptive: existing answer-cache entries were produced by the rerank pipeline
+            # (= QUALITY). A FAST answer must not be served to QUALITY or the reverse, and a
+            # profile suffix on cache_scope would escape that scope's invalidation epoch. So
+            # FAST neither reads nor writes the answer cache; QUALITY keeps today's cache.
+            if ADAPTIVE_RETRIEVAL and _adaptive_profile_of(state) == _adaptive.FAST:
+                log_sink(state["job_id"], "CacheLookup", "ok", t.ms(), {"hit": False, "bypass": "profile_fast"})
                 return {**state, "cache_key": None, "progress": 5, "current_node": "CacheLookup", "error": None}
             # Auth Hardening Phase E: no blanket bypass under the flag anymore — the cache is
             # keyed by cache_scope (user id under enforcement) so cross-user reuse is
@@ -700,6 +794,16 @@ def build_query_graph(
             _set_job(state["job_id"], progress=35, current_node="RerankDocuments")
             if not chunks:
                 return {**state, "progress": 35, "current_node": "RerankDocuments", "error": None}
+            if ADAPTIVE_RETRIEVAL and _adaptive_profile_of(state) == _adaptive.FAST:
+                # FAST (E2): keep the RRF order of the same candidate pool and cut to the same
+                # top_n. The reranker is not called at all (no warmup, no provider call).
+                idxs = list(range(min(RERANK_TOP_N, len(chunks))))
+                proj = _project_parallel({**state, "rerank_scores": []}, idxs)
+                log_sink(state["job_id"], "RerankDocuments", "ok", t.ms(),
+                         {"candidates": len(chunks), "kept": len(idxs), "backend": _s.rerank_backend,
+                          "status": rerank.RERANK_SKIPPED, "skip_reason": "profile_fast"})
+                return {**state, **proj, "rerank_scores": [], "rerank_status": rerank.RERANK_SKIPPED,
+                        "progress": 35, "current_node": "RerankDocuments", "error": None}
 
             # Nạp model NGOÀI vùng timeout: nếu để lazy-load chạy trong block
             # result(timeout=RERANK_TIMEOUT), lần đầu (cache nguội) tải model >
@@ -1108,6 +1212,11 @@ def build_query_graph(
                 cache_facade.logger.info("[cache] event=cache_write_skipped_empty_answer")
         log_sink(state["job_id"], "Finalize", "ok", 0.0)
         out = {**state, "progress": 100, "current_node": "Finalize"}
+        if ADAPTIVE_RETRIEVAL:
+            # After the cache write on purpose: the trace is never stored in the answer cache.
+            out.update(_finish_trace(state))
+            if ADAPTIVE_TRACE_PAYLOAD and isinstance(out.get("payload"), dict) and out.get("retrieval_trace"):
+                out["payload"] = {**out["payload"], "retrieval_trace": out["retrieval_trace"]}
         if _evidence_gate.enabled():
             # Retain the stricter preflight verdict; the route checks again near publication.
             out["evidence_gate"] = _publication_verdict(state, payload).to_state()
@@ -1414,9 +1523,14 @@ def build_query_graph(
         return _run
 
     g.add_node("CheckSources", _boc_huy("CheckSources", check_sources_node))
+    if ADAPTIVE_RETRIEVAL:
+        g.add_node("SelectRetrievalProfile", _boc_huy("SelectRetrievalProfile", select_profile_node))
     g.add_node("CacheLookup", _boc_huy("CacheLookup", cache_lookup_node))
     g.add_node("RetrieveMemory", _boc_huy("RetrieveMemory", _project_after(retrieve_memory_node, LegacyMemoryAnswer, "construction")))
-    g.add_node("RetrieveFAISS", _boc_huy("RetrieveFAISS", _project_after(retrieve_faiss_node, HybridRetrieverAdapter, "construction")))
+    _faiss_node = _project_after(retrieve_faiss_node, HybridRetrieverAdapter, "construction")
+    if ADAPTIVE_RETRIEVAL:
+        _faiss_node = _timed("RetrieveFAISS", _faiss_node)
+    g.add_node("RetrieveFAISS", _boc_huy("RetrieveFAISS", _faiss_node))
     g.add_node("ContextBuilder", _boc_huy("ContextBuilder", _parity_after(context_builder_node, "context")))
     g.add_node("GenerateAnswer", _boc_huy("GenerateAnswer", generate_answer_node))
     g.add_node("Evaluate", _boc_huy("Evaluate", evaluate_node))
@@ -1445,8 +1559,12 @@ def build_query_graph(
     post_retrieve_chain.append("GradeDocuments" if CRAG_ENABLED else "ContextBuilder")
     retrieve_faiss_next = post_retrieve_chain[0]
 
+    _pre_chain = (
+        (("CheckSources", "SelectRetrievalProfile"), ("SelectRetrievalProfile", "CacheLookup"))
+        if ADAPTIVE_RETRIEVAL else (("CheckSources", "CacheLookup"),)
+    )
     for node_name, next_name in (
-        ("CheckSources", "CacheLookup"),
+        *_pre_chain,
         ("CacheLookup", "RetrieveMemory"),
         ("RetrieveMemory", "RetrieveFAISS"),
         ("RetrieveFAISS", retrieve_faiss_next),
@@ -1461,7 +1579,10 @@ def build_query_graph(
         )
 
     if RERANK_ENABLED:
-        g.add_node("RerankDocuments", _boc_huy("RerankDocuments", _project_after(rerank_documents_node, LegacyRerankerAdapter, "rerank")))
+        _rerank_node = _project_after(rerank_documents_node, LegacyRerankerAdapter, "rerank")
+        if ADAPTIVE_RETRIEVAL:
+            _rerank_node = _timed("RerankDocuments", _rerank_node)
+        g.add_node("RerankDocuments", _boc_huy("RerankDocuments", _rerank_node))
         nxt = post_retrieve_chain[post_retrieve_chain.index("RerankDocuments") + 1]
         g.add_conditional_edges(
             "RerankDocuments",
