@@ -70,8 +70,8 @@ A deploy, in order:
 4. stops the old backend and worker (graceful), so no old code runs on a migrated schema;
 5. migrates and verifies the schema;
 6. starts the replacement roles (they start held by the marker) and runs `health.sh`;
-7. reopens only on every receipt: web and worker run the selected image, the worker has
-   heartbeated since it started, `/ready` is 503 with `pre_stop` as its only reason and
+7. reopens only on every receipt: web and worker are running the selected image, the worker
+   has heartbeated since it started and within the last 15 s, `/ready` is 503 with `pre_stop` as its only reason and
    `/health` is 200 on the commit (`MEMVID_REOPEN_TIMEOUT_SEC`, 300 s); then it removes the
    marker and must see the proxy forwarding (`MEMVID_FORWARD_TIMEOUT_SEC`, 10 s);
 8. records the commit in the ledger and the running artifact in

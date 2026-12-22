@@ -357,8 +357,9 @@ activate_replacement() {
   compose up -d
 }
 
-# Receipts before reopening: both roles run the selected image, the worker has heartbeated since
-# it started, the web reads /ready 503 with pre_stop as its only reason and /health 200 on this
+# Receipts before reopening: both roles are running the selected image, the worker has
+# heartbeated since it started and within the last 15 s (a stopped worker's last heartbeat does
+# not count), the web reads /ready 503 with pre_stop as its only reason and /health 200 on this
 # commit. Then the marker goes and the ingress must be seen forwarding, or the HOLD returns.
 reopen_traffic() {
   local timeout="${MEMVID_REOPEN_TIMEOUT_SEC:-300}" end want_img b_img w_img w_start probe
@@ -387,13 +388,15 @@ try:
     from app.domains.jobs import guided_store
     started = datetime.fromisoformat(sys.argv[1] + "+00:00")
     with guided_store._get_engine().connect() as c:
-        last = c.execute(text("SELECT max(heartbeat_at) FROM guided_mindmap_worker_heartbeats")).scalar()
-    hb = "1" if last is not None and last > started else "0"
+        fresh = c.execute(text("SELECT max(heartbeat_at) > GREATEST(:s, NOW() - INTERVAL '15 seconds') "
+                               "FROM guided_mindmap_worker_heartbeats"), {"s": started}).scalar()
+    hb = "1" if fresh else "0"
 except Exception as exc:
     hb = "error:" + type(exc).__name__
 rc, rb = get("/ready"); hc, hb_ = get("/health")
 print(rc, rb.get("reason") or "-", hc, hb_.get("revision") or "-", "heartbeat=" + hb)' "$w_start" 2>/dev/null || true)"
-    if [ "$b_img" = "$want_img" ] && [ "$w_img" = "$want_img" ] \
+    if running "$BACKEND_CONTAINER" && running "$WORKER_CONTAINER" \
+        && [ "$b_img" = "$want_img" ] && [ "$w_img" = "$want_img" ] \
         && [ "$probe" = "503 pre_stop 200 $APP_BUILD_SHA heartbeat=1" ]; then
       break
     fi
@@ -401,7 +404,7 @@ print(rc, rb.get("reason") or "-", hc, hb_.get("revision") or "-", "heartbeat=" 
       && die "reopen receipts not met within ${timeout}s (web image ${b_img:-none}, worker image ${w_img:-none}, want $want_img; probe: ${probe:-no answer}); HOLD kept"
     sleep 2
   done
-  log "reopen receipts met: web and worker on $want_img, worker heartbeat after start, web on $APP_BUILD_SHA held only by the marker"
+  log "reopen receipts met: web and worker running $want_img, fresh worker heartbeat, web on $APP_BUILD_SHA held only by the marker"
   rm -f "$PRESTOP_MARKER"
   if wait_probe forwarded "${MEMVID_FORWARD_TIMEOUT_SEC:-10}"; then
     CONTROLLED=0

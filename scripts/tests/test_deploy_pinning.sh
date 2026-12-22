@@ -302,6 +302,7 @@ if [ "${1:-}" = ps ] && [[ "$args" =~ publish=8080 ]]; then
 fi
 # The reopen probe inside the replacement backend (scripts/_lib.sh reopen_after_gate).
 if [[ "$args" =~ compose.*exec\ -T\ backend\ python ]]; then
+  [ "${TEST_REOPEN:-}" = worker-stopped ] && rm -f "$TEST_STATE/memvid_mindmap_worker"
   case "${TEST_REOPEN:-}" in
     wrong-revision) printf '503 pre_stop 200 0000000000000000000000000000000000000000 heartbeat=1\n' ;;
     no-heartbeat) printf '503 pre_stop 200 %s heartbeat=0\n' "$APP_BUILD_SHA" ;;
@@ -429,7 +430,7 @@ run_deploy 1 "$A_SHA"
 grep -q 'HOLD confirmed after the failure' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "no confirmed HOLD after a failed reopen"; }
 [ ! -e "$DATA_DIR/prestop/incident" ] || fail "incident recorded although the HOLD was confirmed"
 pass "marker removed but the ingress never forwards: marker back and HOLD confirmed (365-PD-002)"
-for reopen in wrong-revision no-heartbeat worker-image; do
+for reopen in wrong-revision no-heartbeat worker-image worker-stopped; do
   reset_controls
   TEST_REOPEN="$reopen"
   run_deploy 1 "$A_SHA"
@@ -437,7 +438,7 @@ for reopen in wrong-revision no-heartbeat worker-image; do
   [ -e "$DATA_DIR/prestop/pre_stop" ] || fail "$reopen: marker removed although the receipts were not met"
   grep -q 'reopen receipts not met' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "$reopen: no receipt refusal"; }
 done
-pass "wrong revision, no worker heartbeat since start, or a worker on another image: HOLD kept (365-PD-002)"
+pass "wrong revision, no fresh worker heartbeat, a worker on another image or a stopped worker: HOLD kept (365-PD-002)"
 reset_controls
 TEST_INGRESS=mute-after-stop TEST_FAIL_PHASE=migration TEST_FAIL_CODE=1
 run_deploy 1 "$A_SHA"

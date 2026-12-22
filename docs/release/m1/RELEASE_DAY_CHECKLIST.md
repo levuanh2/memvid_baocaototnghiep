@@ -129,7 +129,7 @@ sudo rm /opt/memvid/data/prestop/incident && cd /opt/memvid/app && sudo scripts/
 ```
 
 The marker itself is never deleted by hand: `restart.sh` and `deploy.sh` reopen only after the
-receipts (both roles on the selected image, worker heartbeat since start, `/ready` 503 with
+receipts (both roles running the selected image, a worker heartbeat in the last 15 s, `/ready` 503 with
 `pre_stop` only, `/health` 200 on the commit, then the ingress seen forwarding).
 
 ## Rollback of the cutover
