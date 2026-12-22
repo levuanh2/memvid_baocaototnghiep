@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import os
 DELAY = float(os.environ.get("STUB_DELAY", "1.0"))
-S = {"calls": 0, "first_call_at": None}
+S = {"calls": 0, "first_call_at": None, "log": []}
 L = threading.Lock()
 TEXT = "Tóm tắt thử nghiệm của tài liệu tổng hợp."
 
@@ -40,9 +40,13 @@ class H(BaseHTTPRequestHandler):
             req = json.loads(self.rfile.read(n) or b"{}")
         except Exception:
             req = {}
+        msgs = req.get("messages") or [{"content": req.get("prompt", "")}]
+        head = str((msgs[-1] or {}).get("content", ""))[:100]
         with L:
             S["calls"] += 1
             S["first_call_at"] = S["first_call_at"] or time.time()
+            S["log"].append({"t": time.time(), "path": self.path, "model": req.get("model"),
+                             "prompt_head": head})
         time.sleep(DELAY)
         now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         base = {"model": req.get("model", "stub"), "created_at": now, "done": True, "done_reason": "stop",

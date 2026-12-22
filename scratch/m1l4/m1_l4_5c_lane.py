@@ -201,12 +201,21 @@ def main() -> None:
         jobB = pyin(a.candidate_ref, net, OBS, {"op": "wait_job", "sid": up.get("sid") or "-",
                                                 "tok": up.get("tok_a"), "timeout": 20})
         time.sleep(10)                                     # window in which a replay would call the provider
-        calls_later = json.loads(pyin_raw(a.candidate_ref, net, STUB_STATS)).get("calls")
+        stats_later = json.loads(pyin_raw(a.candidate_ref, net, STUB_STATS))
+        calls_later = stats_later.get("calls")
+        rep["provider_log"] = stats_later.get("log")
+        rep["replacement_started_at"] = inspect(webB2)["State"].get("StartedAt")
+        l2 = sh(["docker", "logs", webB2], check=False)
+        rep["replacement_log_tail"] = [l[:200] for l in (l2.stdout + l2.stderr).splitlines()
+                                       if any(k in l.lower() for k in ("reconcile", "llm", "resume", "job", "error"))][-20:]
         docker("stop", "-t", "30", webB2, check=False)
         dump2 = sh(["docker", "exec", pg, "pg_dump", "-U", "postgres", "--schema=public", "--data-only",
                     "--inserts", DB], check=False).stdout
         fp2 = fingerprint(data)
         job_rows["after_restart"] = sqlite_job(data, up.get("sid"))
+        import difflib
+        rep["pg_dump_diff"] = [l[:160] for l in difflib.unified_diff(dump1.splitlines(), dump2.splitlines(), lineterm="", n=0)
+                               if l[:1] in "+-" and not l.startswith(("+++", "---"))][:30]
         changed = sorted(k for k in set(fp1) | set(fp2) if fp1.get(k) != fp2.get(k))
         B = {"boundary": bnd, "failure_declared_at": t_fail, "withdrawal": wd, "exit_code": code,
              "receipt": receipt[-1] if receipt else None, "provider_calls_at_stop": calls_at_stop,
