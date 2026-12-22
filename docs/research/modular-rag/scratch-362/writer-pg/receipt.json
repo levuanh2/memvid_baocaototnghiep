@@ -1,0 +1,1 @@
+{"checks": {"blocked_contender": "NOT RUN", "commit": "NOT RUN", "empty": "NOT RUN", "head_first": "NOT RUN", "rollback": "NOT RUN", "stale": "NOT RUN"}, "cleanup": "not created", "missing": ["postgres", "initdb"], "patch": "4c7190bec17b0aeb8a85ee6b5f77d55203bc3c42af49ee32c79c1c20c908ee67", "status": "NOT RUN", "target": "e4932a1d9d9d8c19d3ab51389f7a96476a694f02"}

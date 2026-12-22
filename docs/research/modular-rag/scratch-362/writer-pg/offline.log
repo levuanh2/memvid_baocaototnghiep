@@ -1,0 +1,16 @@
+git apply --check + patched digest + db.session_scope identity OK
+test_cleanup (__main__.Offline.test_cleanup) ... ok
+test_lock_checker (__main__.Offline.test_lock_checker) ... ok
+test_mismatch (__main__.Offline.test_mismatch) ... ok
+test_pg_ddl (__main__.Offline.test_pg_ddl) ... ok
+test_after_delete_failure (__main__.Writer.test_after_delete_failure) ... ok
+test_commit_and_replay (__main__.Writer.test_commit_and_replay) ... ok
+test_commit_failure (__main__.Writer.test_commit_failure) ... ok
+test_empty_is_blocked (__main__.Writer.test_empty_is_blocked) ... ok
+test_fences (__main__.Writer.test_fences) ... ok
+test_token (__main__.Writer.test_token) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 0.322s
+
+OK
