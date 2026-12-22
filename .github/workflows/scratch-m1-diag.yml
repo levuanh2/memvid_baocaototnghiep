@@ -1,0 +1,25 @@
+# TEMPORARY scratch diagnostic (Claude Duet, lead): how the Guided worker from the #365 candidate
+# image answers docker stop. Fake data, throwaway database. Not for merge; delete the branch.
+name: scratch-m1-diag
+on:
+  push:
+    branches: ["claude/scratch-m1-diag-*"]
+permissions:
+  contents: read
+env:
+  CANDIDATE_SHA: a89dac78a43e96037ea30077855b2c1cbd360546
+  POSTGRES_REF: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+jobs:
+  diag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - run: |
+          test "$(git rev-parse HEAD^)" = "$CANDIDATE_SHA"
+          docker build -q -t "memvid-backend:$CANDIDATE_SHA" -f BE/Dockerfile ./BE
+          docker pull -q "$POSTGRES_REF"
+          bash scratch/m1l4/worker_stop_diag.sh "memvid-backend:$CANDIDATE_SHA" "$POSTGRES_REF"
