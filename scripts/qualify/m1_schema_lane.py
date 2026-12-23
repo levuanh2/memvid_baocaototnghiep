@@ -101,13 +101,17 @@ def main() -> None:
                 "MEMVID_BACKEND_IMAGE": f"memvid-backend:{a.app_sha}"})
     sel = f"memvid-backend:{a.app_sha}"   # the local tag the controller and restart.sh run
 
-    def select(tag):
+    rep["selected"] = []
+
+    def select(tag, why=""):
         # As use_registry_image does on a host: the selected image under the commit's local tag.
         sh(["docker", "tag", tag, sel], check=True)
+        rep["selected"].append({"for": why, "tag": sel,
+                                "id": sh(["docker", "image", "inspect", sel, "--format", "{{.Id}}"]).stdout.strip()})
     compose = ["docker", "compose", "-f", str(ws / "docker-compose.prod.yml"), "--env-file", "/opt/memvid/env/.env"]
 
     def lib(name, body, image_tag):
-        select(image_tag)
+        select(image_tag, name)
         e = dict(env)
         p = subprocess.run(["bash", "-c", f'set -euo pipefail\nsource "{ws}/scripts/_lib.sh"\n{body}\n'],
                            cwd=ws, env=e, capture_output=True, text=True)
@@ -115,7 +119,7 @@ def main() -> None:
         return p.returncode, p.stdout + p.stderr
 
     def script(name, path, image_tag):
-        select(image_tag)
+        select(image_tag, name)
         p = subprocess.run(["bash", str(ws / "scripts" / path)], cwd=ws, env=dict(env),
                            capture_output=True, text=True)
         logs[name] = (p.stdout + p.stderr)[-8000:]
@@ -165,7 +169,8 @@ def main() -> None:
             if j.get("Action") in ("start", "die"):
                 out.append({"t": int(j.get("timeNano") or 0), "action": j["Action"], "name": act.get("name"),
                             "id": j.get("id") or (j.get("Actor") or {}).get("ID"),
-                            "image": act.get("image"), "exitCode": act.get("exitCode")})
+                            "image": act.get("image"), "exitCode": act.get("exitCode"),
+                            "oneoff": act.get("com.docker.compose.oneoff"), "service": act.get("com.docker.compose.service")})
         return out
 
     def readback(tok, sid, marker):
@@ -181,7 +186,7 @@ def main() -> None:
                             and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted",
            "opt_memvid_fresh": sorted(str(p_.relative_to("/opt/memvid")) for p_ in Path("/opt/memvid").rglob("*") if p_.is_file())
                                == ["data/memory/checkpoints.sqlite"],
-           "no_containers": sh(["docker", "ps", "-aq"]).stdout.strip() == "",
+           "no_containers": (lambda p_: p_.returncode == 0 and p_.stdout.strip() == "")(sh(["docker", "ps", "-aq"])),
            "port_5432_free": sh(["bash", "-c", "! (exec 3<>/dev/tcp/127.0.0.1/5432) 2>/dev/null"]).returncode == 0}
     rep["preflight"] = pre
     if not all(pre.values()):
@@ -214,8 +219,11 @@ def main() -> None:
         img_c = sh(["docker", "image", "inspect", "m1schema/c:1", "--format", "{{.Id}}"]).stdout.strip()
         rep.update({"image_b": img_b, "image_c": img_c})
 
+        # Listens on loopback and the bridge gateway only, never the runner's public interface.
         sh(["docker", "run", "-d", "--name", "m1schema_db", "--network", "host", "-e", "POSTGRES_HOST_AUTH_METHOD=trust",
-            "-e", f"POSTGRES_DB={DB}", "--tmpfs", "/var/lib/postgresql/data", a.postgres_ref], check=True)
+            "-e", f"POSTGRES_DB={DB}", "--tmpfs", "/var/lib/postgresql/data", a.postgres_ref,
+            "-c", f"listen_addresses=127.0.0.1,{PG_HOST}"], check=True)
+        rep["pg_listen"] = sh(["docker", "exec", "m1schema_db", "psql", "-U", "postgres", "-tAc", "SHOW listen_addresses"]).stdout.strip()
         for _ in range(120):
             if sh(["docker", "exec", "m1schema_db", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", DB]).returncode == 0:
                 break
@@ -244,7 +252,7 @@ def main() -> None:
         Path("/opt/memvid/data/prestop/ingress_owns_8080").write_text(
             datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") + "\n")
         samp.start()
-        select("m1schema/a:1")
+        select("m1schema/a:1", "start_a")
         r = sh(compose + ["up", "-d"], env=env)
         if r.returncode:
             raise RuntimeError("compose up on A failed: " + r.stderr[-600:])
@@ -336,7 +344,8 @@ controller_done
                         "version": psql("SELECT version_num FROM alembic_version"),
                         "fail_table": psql("SELECT to_regclass('public.m1_fixture_fail') IS NOT NULL"),
                         "partial_rows": psql("SELECT count(*) FROM m1_fixture_rows"),
-                        "lines": [l for l in out_x.splitlines() if "HOLD" in l or "ERROR" in l or "fixture" in l][-8:]}
+                        "lines": [l for l in out_x.splitlines() if "HOLD" in l or "ERROR" in l or "fixture" in l][-8:],
+                        "output_tail": out_x[-6000:]}
         c_starts = [e for e in rep["abort"]["events"] if e["action"] == "start"
                     and e["name"] in ("memvid_backend", "memvid_mindmap_worker")]
         x_shots = {}
