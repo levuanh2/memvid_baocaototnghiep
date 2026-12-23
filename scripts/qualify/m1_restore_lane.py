@@ -159,7 +159,8 @@ def main() -> None:
         h = hashlib.sha256()
         for p_ in sorted(root.rglob("*")):
             rel = p_.relative_to(root)
-            if p_.is_file() and rel.parts[0] not in skip and not p_.name.endswith(("-wal", "-shm")):
+            # SQLite files are left out: the web checkpoints them (index/chunks.sqlite too) as it stops.
+            if p_.is_file() and rel.parts[0] not in skip and ".sqlite" not in p_.name:
                 h.update(str(rel).encode()); h.update(p_.read_bytes())
         return h.hexdigest()
 
