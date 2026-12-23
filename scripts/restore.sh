@@ -173,7 +173,8 @@ activate_replacement
 
 # Every document gets a disposition before anyone decides to reopen; traffic stays held.
 REPORT="${PARENT}/restore-reconcile-${STAMP}.json"
-compose run --rm --no-deps -T backend python -m scripts.restore_reconcile >"$REPORT" \
+# In the running backend (a `compose run` copy would take the backend's fixed edge address).
+docker exec "$BACKEND_CONTAINER" python -m scripts.restore_reconcile >"$REPORT" \
   || die "the reconciliation report failed; HOLD kept"
 python3 - "$REPORT" <<'PY' || die "the reconciliation report is not complete; HOLD kept"
 import json, sys

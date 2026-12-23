@@ -275,7 +275,7 @@ def main() -> None:
              "cut_before": cut_before, "cut_after": cut.read_text() if cut.exists() else None,
              "archive_cut": (arch_state[0] / "ingress_owns_8080").read_text() if arch_state and (arch_state[0] / "ingress_owns_8080").exists() else None,
              "live_hash": live_hash, "aside_hash": tree_hash(asides[0]) if len(asides) == 1 else None,
-             "report": json.loads(reports[-1].read_text()) if reports else None, "pg_document_ids": doc_ids()}
+             "report": (lambda t: json.loads(t) if t.strip() else None)(reports[-1].read_text()) if reports else None, "pg_document_ids": doc_ids()}
         # Held: the bound reader first, before any write is attempted.
         r["bound_readback_a"] = readback(tok, d_a, via=api_inside)
         r["bound_readback_c"] = readback(tok, d_c, via=api_inside)
