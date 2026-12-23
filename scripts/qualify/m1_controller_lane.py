@@ -85,11 +85,13 @@ def main() -> None:
     # legacy: start from --legacy-sha's compose file (a layout without the ingress, first cutover);
     # candidate: start from this commit's own compose file behind the ingress.
     ap.add_argument("--start", required=True, choices=("legacy", "candidate"))
+    # The registry reference of the image, recorded as on EC2 (receipts, pending record).
+    ap.add_argument("--ref", default="local-build")
     a = ap.parse_args()
     ws = Path(a.workspace).resolve()
     img = sh(["docker", "image", "inspect", a.image, "--format", "{{.Id}} {{json .RepoDigests}}"]).stdout.strip()
     img_id, _, digests = img.partition(" ")
-    rep: dict = {"image_inspected": img, "image_id": img_id, "repo_digests": json.loads(digests or "null"),
+    rep: dict = {"ref": a.ref, "image_inspected": img, "image_id": img_id, "repo_digests": json.loads(digests or "null"),
                  "run_id": a.run_id,"record": "M1 controller qualification on real Docker (runner only, fake data)",
                  "not_a_claim_about": ["Cloudflare", "EC2", "production", "deploy.sh end to end"],
                  "app_sha": a.app_sha, "legacy_compose_from": a.legacy_sha,
@@ -100,7 +102,8 @@ def main() -> None:
                 "MEMVID_MIGRATION_ENV_FILE": "/opt/memvid/env/migration.env", "MEMVID_BACKUP_DIR": "/opt/memvid/backups",
                 "MEMVID_LOCK_FILE": "/opt/memvid/deploy.lock", "MEMVID_DEPLOY_RECEIPTS": "/opt/memvid/deploy-receipts.log",
                 "MEMVID_HEALTH_TIMEOUT_SEC": "300", "MEMVID_REOPEN_TIMEOUT_SEC": "240",
-                "APP_BUILD_SHA": a.app_sha, "BACKEND_IMAGE": f"memvid-backend:{a.app_sha}"})
+                "APP_BUILD_SHA": a.app_sha, "BACKEND_IMAGE": f"memvid-backend:{a.app_sha}",
+                "MEMVID_BACKEND_IMAGE": a.ref})
     compose = ["docker", "compose", "-f", str(ws / "docker-compose.prod.yml"), "--env-file", "/opt/memvid/env/.env"]
 
     def lib(name, body, extra_env=None):
@@ -236,7 +239,7 @@ def main() -> None:
                     break
                 time.sleep(2)
             chk["candidate_serving_through_ingress"] = probe() == "forwarded"
-            sh(["bash", "-c", f'printf "%s scratch-start %s ref=local-build image=%s\\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "{a.app_sha}" "$(docker inspect --format "{{{{.Image}}}}" memvid_backend)" >>/opt/memvid/deploy-receipts.log'])
+            sh(["bash", "-c", f'printf "%s scratch-start %s ref={a.ref} image=%s\\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "{a.app_sha}" "$(docker inspect --format "{{{{.Image}}}}" memvid_backend)" >>/opt/memvid/deploy-receipts.log'])
             rep["cutover_seconds"] = None
         roles_seen("after_start")
         samp.phase = "routine"

@@ -92,6 +92,18 @@ def check(r: dict, a) -> list[str]:
     digests = r.get("repo_digests")
     if not isinstance(digests, list) or a.ref not in digests:
         bad.append(f"the image qualified does not carry the digest {a.ref} (repo digests {digests!r})")
+    # The records the controller wrote carry the registry reference, as a deploy's would.
+    if r.get("ref") != a.ref:
+        bad.append(f"the lane ran with ref {r.get('ref')!r}, not {a.ref}")
+    mine = [l for l in (r.get("receipts") or []) if len(l.split()) > 1 and l.split()[1] == a.sha]
+    if not mine:
+        bad.append("no receipt for this commit")
+    for line in mine:
+        if f" ref={a.ref} " not in line + " ":
+            bad.append(f"receipt without the digest reference: {line!r}")
+    pend = (r.get("records_pending_after_kill") or "").split()
+    if not pend or pend[-1] != f"ref={a.ref}":
+        bad.append(f"the pending record after the kill does not end with ref={a.ref}: {pend!r}")
     if r.get("image_id") != a.image_id:
         bad.append(f"the image qualified is {r.get('image_id')!r}, not {a.image_id}")
     return bad

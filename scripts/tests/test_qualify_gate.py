@@ -27,7 +27,10 @@ def good(start="candidate"):
     return {"verdict": "pass", "failures": [], "app_sha": SHA, "legacy_compose_from": LEG,
             "start_from": start, "checks": chk, "hold_worker_exit_code": "0",
             "migration_image": IMG, "migration_exit_code": "0", "image_id": IMG, "repo_digests": [REF],
-            "run_id": RUN,
+            "run_id": RUN, "ref": REF,
+            "receipts": [f"2026-12-23T00:00:00Z {SHA} scratch-cutover ref={REF} image={IMG}",
+                         f"2026-12-23T00:01:00Z {SHA} restart ref={REF} image={IMG}"],
+            "records_pending_after_kill": f"2026-12-23T00:00:30Z {SHA} {IMG} ref={REF}\n",
             "role_images": {ph: {"memvid_backend": IMG, "memvid_mindmap_worker": IMG} for ph in gate.PHASES}}
 
 
@@ -88,6 +91,12 @@ class Gate(unittest.TestCase):
         r = good(); del r["migration_exit_code"]; cases.append(r)
         r = good(); r["run_id"] = "122.1.first-cutover"; cases.append(r)
         r = good(); del r["run_id"]; cases.append(r)
+        # Personal Dot 6473517715: the controller's records must carry the digest reference.
+        r = good(); r["ref"] = "local-build"; cases.append(r)
+        r = good(); r["receipts"][1] = r["receipts"][1].replace(f"ref={REF}", "ref=local-build"); cases.append(r)
+        r = good(); r["receipts"] = []; cases.append(r)
+        r = good(); r["records_pending_after_kill"] = f"x {SHA} {IMG} ref=local-build\n"; cases.append(r)
+        r = good(); r["records_pending_after_kill"] = ""; cases.append(r)
         for r in cases:
             self.refused(r)
         self.refused(good("candidate"), "legacy")       # a candidate-start report for a first cutover

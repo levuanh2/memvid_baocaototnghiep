@@ -148,7 +148,7 @@ jobs:
           cp -R scripts/qualify "$RUNNER_TEMP/qualify"
           lane_rc=0
           python3 -I "$RUNNER_TEMP/qualify/m1_controller_lane.py" --image "memvid-backend:$SHA" --postgres-ref "$POSTGRES_REF" \
-            --app-sha "$SHA" --legacy-sha "$LEGACY_SHA" --start "$START" --run-id "$RUN_ID" --workspace "$GITHUB_WORKSPACE" \
+            --app-sha "$SHA" --legacy-sha "$LEGACY_SHA" --start "$START" --run-id "$RUN_ID" --ref "$REF" --workspace "$GITHUB_WORKSPACE" \
             --stub "$RUNNER_TEMP/qualify/llm_stub.py" --out "$RUNNER_TEMP/qualify.json" || lane_rc=$?
           gate_rc=0
           python3 -I "$RUNNER_TEMP/qualify/gate.py" "$RUNNER_TEMP/qualify.json" --sha "$SHA" --legacy-sha "$LEGACY_SHA" \
