@@ -283,10 +283,11 @@ publishes_8080() {
 #   down          no ingress container, no handover, no backend or worker running
 #   unknown       anything else: Docker or a container query does not answer, an ingress container
 #                 exists without the handover file (an interrupted first cutover), ports unclear.
-# The handover record is a regular file holding exactly the UTC time the controller wrote; any
-# other entry at that path is not a handover (and still blocks a first cutover).
+# The handover record is a regular file holding exactly the UTC time the controller wrote: one
+# 20-character line and its newline, 21 bytes. Any other entry at that path is not a handover
+# (and still blocks a first cutover).
 handover_recorded() {
-  [ -f "$CUTOVER_FILE" ] && [ ! -L "$CUTOVER_FILE" ] && [ "$(wc -l <"$CUTOVER_FILE")" -eq 1 ] \
+  [ -f "$CUTOVER_FILE" ] && [ ! -L "$CUTOVER_FILE" ] && [ "$(wc -c <"$CUTOVER_FILE")" -eq 21 ] \
     && grep -qxE '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' "$CUTOVER_FILE"
 }
 

@@ -700,7 +700,7 @@ run_deploy 0 "$A_SHA"
 ! grep -qx 'absent:memvid_mindmap_worker' "$RECONCILED" || fail "the absent reconciliation was not used up"
 pass "an absent role outside a fresh host is recorded and refused until the owner reconciles it, once (365-PD-001)"
 
-for junk in empty dir text extra; do
+for junk in empty dir text extra trailing nonewline; do
   reset_controls
   rm -f "$DATA_DIR/prestop/ingress_owns_8080"
   case "$junk" in
@@ -708,13 +708,15 @@ for junk in empty dir text extra; do
     dir) mkdir "$DATA_DIR/prestop/ingress_owns_8080" ;;
     text) printf 'yes\n' >"$DATA_DIR/prestop/ingress_owns_8080" ;;
     extra) printf '2026-01-01T00:00:00Z\nyes\n' >"$DATA_DIR/prestop/ingress_owns_8080" ;;
+    trailing) printf '2026-01-01T00:00:00Z\nyes' >"$DATA_DIR/prestop/ingress_owns_8080" ;;
+    nonewline) printf '2026-01-01T00:00:00Z' >"$DATA_DIR/prestop/ingress_owns_8080" ;;
   esac
   run_deploy 1 "$A_SHA"
   nothing_changed
   grep -q "ingress topology 'unknown'" "$OUTPUT" || { cat "$OUTPUT" >&2; fail "$junk handover entry accepted"; }
   rm -rf "$DATA_DIR/prestop/ingress_owns_8080"
 done
-pass "only the controller's own handover record counts: an empty file, a directory, other text or extra lines are unknown (365-PD-001)"
+pass "only the controller's own handover record counts: an empty file, a directory, other text, extra lines or trailing text are unknown (365-PD-001)"
 reset_controls
 TEST_INGRESS=no-forward
 run_deploy 1 "$A_SHA"

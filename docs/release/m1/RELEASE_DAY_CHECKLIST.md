@@ -198,7 +198,7 @@ handle any pending records and deploy:
 
 ```bash
 date -u '+%Y-%m-%dT%H:%M:%SZ' | sudo tee /opt/memvid/data/prestop/ingress_owns_8080
-# The controller accepts only a regular file holding exactly that one UTC time line.
+# The controller accepts only a regular file holding exactly that one UTC time line and its newline (21 bytes).
 ```
 
 If the legacy backend still publishes 8080, stop the ingress (`docker compose stop ingress`) and
