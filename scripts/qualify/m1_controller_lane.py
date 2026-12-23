@@ -260,6 +260,126 @@ controller_done
 
         # Personal Dot 6468831704: incomplete states, a missing handover record, interrupted records
         # and a worker on another image are refused with nothing changed, on real Docker.
+        # Accepted work across a controlled change (365-PD-001/003 recovery): an owner upload is
+        # accepted through the ingress and held mid-flight at the test provider; the controller
+        # then withdraws, stops, replaces and reopens. The job must be settled, not replayed; the
+        # document must not stay processing; no usage reservation may stay reserved; the staged
+        # input stays. Guided mindmap jobs are not exercised here.
+        samp.phase = "accepted_work"
+        acc = rep["accepted_work"] = {}
+        stub.terminate(); stub.wait(10)
+        stub = subprocess.Popen(["python3", "-I", a.stub], env=dict(os.environ, STUB_PORT="11434", STUB_HOLD="1"),
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(1)
+
+        def api(method, path, token=None, body=None, files=None, base="http://127.0.0.1:8080"):
+            import urllib.request, urllib.error
+            h, data = {}, None
+            if token:
+                h["Authorization"] = "Bearer " + token
+            if body is not None:
+                data = json.dumps(body).encode(); h["Content-Type"] = "application/json"
+            if files is not None:
+                bnd = "----m1qualify" + os.urandom(4).hex(); name, content = files
+                data = (f"--{bnd}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n"
+                        f"Content-Type: text/plain\r\n\r\n").encode() + content.encode() + f"\r\n--{bnd}--\r\n".encode()
+                h["Content-Type"] = f"multipart/form-data; boundary={bnd}"
+            req = urllib.request.Request(base + path, data=data, method=method, headers=h)
+            try:
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    code, text = r.status, r.read().decode()
+            except urllib.error.HTTPError as e:
+                code, text = e.code, e.read().decode()
+            except Exception as e:
+                return None, {"error": type(e).__name__}
+            try:
+                return code, json.loads(text)
+            except Exception:
+                return code, None
+
+        def stub_stats():
+            return api("GET", "/__stub/stats", base="http://127.0.0.1:11434")[1] or {}
+
+        def staged_count():
+            return sum(1 for p_ in Path("/opt/memvid/data/input_docs").rglob("*") if p_.is_file())
+
+        staged_before = staged_count()
+        pw = "qualify-" + os.urandom(6).hex()
+        c_reg, j_reg = api("POST", "/auth/register", body={"email": f"owner-{a.run_id}@example.invalid", "password": pw})
+        tok = (j_reg or {}).get("token")
+        c_up, j_up = api("POST", "/api/documents/upload", token=tok,
+                         files=(f"qualify-{a.run_id}.txt", ("Synthetic qualification document. " * 1500) + "End."))
+        sid = (j_up or {}).get("document_id") or (j_up or {}).get("source_id") or (j_up or {}).get("id")
+        acc.update({"register": c_reg, "upload": c_up, "dispatch_state": (j_up or {}).get("dispatch_state"), "sid": sid})
+        job_before = None
+        for _ in range(120):
+            st_ = stub_stats()
+            _, job_before = api("GET", f"/api/jobs/{sid}", token=tok)
+            if st_.get("held", 0) >= 1 and (job_before or {}).get("status") == "running":
+                break
+            time.sleep(1)
+        acc["held_before_stop"] = stub_stats().get("held", 0)
+        acc["job_before_stop"] = {k: (job_before or {}).get(k) for k in ("status", "current_node", "error_code")}
+        calls_before = stub_stats().get("calls", 0)
+        rc, out = lib("accepted_work_change", f"""
+trap 'rc=$?; [ $rc -ne 0 ] && hold_after_failure; exit $rc' EXIT
+withdraw_before_mutation
+activate_replacement
+"{ws}/scripts/health.sh"
+reopen_traffic
+record_receipt scratch-accepted-work
+controller_done
+""")
+        acc["controller_rc"] = rc
+        acc["backend_exit_code_after_stop"] = [l for l in out.splitlines() if "not a graceful drain" in l or "UNCLEAN" in l][-3:]
+        unclean_aw = Path("/opt/memvid/data/prestop/unclean_stop")
+        if rc != 0 and unclean_aw.exists():
+            # A role that did not drain within its grace period is the real result here: record it,
+            # reconcile it as the owner would, and reopen so the later phases can run.
+            acc["unclean_stop"] = unclean_aw.read_text()
+            evs = [l.split()[2] for l in unclean_aw.read_text().splitlines() if l.strip()]
+            with open("/opt/memvid/data/prestop/reconciled_stops", "a") as f:
+                f.write("".join(e + "\n" for e in evs))
+            unclean_aw.unlink()
+            rc, out = script("accepted_work_restart", "restart.sh")
+            acc["restart_after_reconcile_rc"] = rc
+        t_change_done = time.time()
+        job_after = src_after = None
+        for _ in range(60):
+            _, job_after = api("GET", f"/api/jobs/{sid}", token=tok)
+            _, src_after = api("GET", f"/sources/{sid}/status", token=tok)
+            if (job_after or {}).get("status") not in (None, "queued", "pending", "running"):
+                break
+            time.sleep(2)
+        calls_after_restart = stub_stats().get("calls", 0)
+        api("POST", "/__stub/release", base="http://127.0.0.1:11434")
+        time.sleep(10)                                   # a replay would call the provider again here
+        log_ = stub_stats().get("log", [])
+        acc["provider_calls"] = {"before_change": calls_before, "after_restart": calls_after_restart,
+                                 "ten_s_after_release": stub_stats().get("calls", 0),
+                                 "non_warmup_after_change": [e for e in log_ if e.get("prompt_head") != "Hi"
+                                                             and e.get("t", 0) > t_change_done]}
+        acc["job_after"] = {k: (job_after or {}).get(k) for k in ("status", "current_node", "error_code")}
+        acc["source_after"] = (src_after or {}).get("status")
+        res = sh(["docker", "exec", "m1ctl_db", "psql", "-U", "postgres", "-d", DB, "-tAc",
+                  "SELECT status, count(*) FROM usage_reservations GROUP BY status ORDER BY status"]).stdout.strip()
+        acc["usage_reservations"] = res.splitlines()
+        acc["staged_files"] = {"before": staged_before, "after": staged_count()}
+        held_calls = [e for e in log_ if e.get("held_at")]
+        chk["accepted_upload_forwarded"] = c_reg in (200, 201) and c_up in (200, 201, 202) and bool(sid)
+        chk["accepted_work_mid_flight"] = acc["held_before_stop"] >= 1 and acc["job_before_stop"]["status"] == "running"
+        chk["accepted_work_reopened"] = rc == 0 and probe() == "forwarded"
+        chk["accepted_job_settled"] = acc["job_after"]["status"] in ("interrupted", "error", "done")
+        chk["accepted_document_not_processing"] = acc["source_after"] not in (None, "processing", "pending", "queued")
+        acc["held_calls"] = len(held_calls)
+        chk["accepted_no_replay"] = not acc["provider_calls"]["non_warmup_after_change"]
+        chk["accepted_no_reservation_left_reserved"] = not any(l.startswith("reserved|") for l in acc["usage_reservations"])
+        chk["accepted_staged_input_kept"] = acc["staged_files"]["after"] >= acc["staged_files"]["before"] + 1
+        stub.terminate(); stub.wait(10)
+        stub = subprocess.Popen(["python3", "-I", a.stub], env=dict(os.environ, STUB_PORT="11434"),
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(1)
+
         roles_seen("after_routine")
         samp.phase = "refusals"
         pending = Path("/opt/memvid/data/prestop/records_pending")
