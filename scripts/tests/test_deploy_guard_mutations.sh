@@ -8,11 +8,16 @@ trap 'rm -rf "$TMP"' EXIT
 
 # Each mutation runs the harness in its own copy, so they run side by side, MUT_JOBS at a time.
 # MUT_JOBS must be a positive integer and is capped at the runner's CPU count.
-# A mutation counts as caught only when the harness stopped on one of its own assertions: exit 1
-# with a "FAIL: " line from its fail(). Any other outcome (another exit status, no FAIL line, a
-# missing result, a missing or unknown-command tool) fails this script as an inconclusive run,
-# not as a detection. Unmutated control copies run in the same pool and must pass.
-# MUT_LOG_DIR keeps each copy's harness log (fixture output only) after the run.
+# A mutation counts as caught only when the harness fails in the scenario and on the assertion
+# reviewed for it in guard_mutation_expected.tsv (see _guard_mutation_lib.sh); an unrelated
+# failure, another exit status or an infrastructure error fails this script as inconclusive.
+# Unmutated control copies run in the same pool and must pass. MUT_LOG_DIR, when set, receives
+# every copy's harness log (fixture output only); a missing or failed export fails the script.
+# shellcheck source=scripts/tests/_guard_mutation_lib.sh
+. "$ROOT/scripts/tests/_guard_mutation_lib.sh"
+MUT_EXPECTED="$ROOT/scripts/tests/guard_mutation_expected.tsv"
+MUT_DONE=()
+CONTROL_SEQ=0
 CPUS="$(nproc 2>/dev/null || echo 1)"
 MUT_JOBS="${MUT_JOBS:-$CPUS}"
 case "$MUT_JOBS" in
@@ -20,7 +25,10 @@ case "$MUT_JOBS" in
 esac
 [ "$MUT_JOBS" -le "$CPUS" ] || MUT_JOBS="$CPUS"
 MUT_LOG_DIR="${MUT_LOG_DIR:-}"
-[ -z "$MUT_LOG_DIR" ] || mkdir -p "$MUT_LOG_DIR"
+if [ -n "$MUT_LOG_DIR" ]; then
+  mkdir -p "$MUT_LOG_DIR"
+  [ -z "$(ls -A "$MUT_LOG_DIR")" ] || { printf 'FAIL: MUT_LOG_DIR %s is not empty\n' "$MUT_LOG_DIR" >&2; exit 2; }
+fi
 MUT_NAMES=()
 CONTROL_EVERY=16
 printf 'guard mutations: %s at a time on %s CPUs\n' "$MUT_JOBS" "$CPUS"
@@ -56,7 +64,8 @@ p.write_text(s.replace(old,new,1))' "$1" "$2" "$3"
 
 start_control() { # start_control <test script>: an unmutated copy in the same pool
   local name
-  name="control-$(( ${#MUT_NAMES[@]} + 1 ))"
+  CONTROL_SEQ=$((CONTROL_SEQ + 1))
+  name="control-$CONTROL_SEQ"
   copy_tree "$name"
   wait_for_slot
   harness "$name" "$1" &
@@ -71,46 +80,6 @@ run_mutation() { # run_mutation <name> <expression> <replacement> [file under sc
   wait_for_slot
   harness "$name" test_deploy_pinning.sh &
   MUT_NAMES+=("$name")
-}
-
-inconclusive_marker() { # a line that shows the run broke for a reason other than an assertion
-  grep -E -m1 'command not found|No such file or directory|Killed|Cannot allocate memory|No space left on device|Resource temporarily unavailable|Too many open files' "$1" || true
-}
-
-finish_mutations() { # finish_mutations <pass line of the unmutated harness>
-  local name status first odd bad=0 caught=0 controls=0
-  wait
-  for name in "${MUT_NAMES[@]}"; do
-    status="$(cat "$TMP/$name/status" 2>/dev/null || echo missing)"
-    [ -z "$MUT_LOG_DIR" ] || cp "$TMP/$name/result.log" "$MUT_LOG_DIR/$name.log" 2>/dev/null || true
-    first="$(grep -m1 '^FAIL: ' "$TMP/$name/result.log" 2>/dev/null || true)"
-    odd="$(inconclusive_marker "$TMP/$name/result.log" 2>/dev/null)"
-    case "$name" in
-      control-*)
-        if [ "$status" = 0 ] && grep -qxF "$1" "$TMP/$name/result.log"; then
-          controls=$((controls + 1))
-          printf 'PASS: control %-24s unmutated harness passed under the same load\n' "$name"
-        else
-          printf 'FAIL: control %s (unmutated) did not pass: exit %s %s\n' "$name" "$status" "$first" >&2
-          bad=1
-        fi ;;
-      *)
-        if [ "$status" = 0 ]; then
-          printf 'FAIL: mutation %s escaped the harness\n' "$name" >&2; bad=1
-        elif [ "$status" != 1 ] || [ -z "$first" ] || [ -n "$odd" ]; then
-          printf 'FAIL: mutation %s inconclusive: exit %s, assertion %s, %s\n' \
-            "$name" "$status" "${first:-none}" "${odd:-no infrastructure marker}" >&2
-          bad=1
-        else
-          caught=$((caught + 1))
-          printf 'PASS: mutation %-34s caught by %s\n' "$name" "${first#FAIL: }"
-        fi ;;
-    esac
-  done
-  [ "$bad" = 0 ] || exit 1
-  [ "$controls" -ge 1 ] || { printf 'FAIL: no unmutated control ran\n' >&2; exit 1; }
-  printf 'caught %s mutations, %s unmutated controls passed\n' "$caught" "$controls"
-  MUT_NAMES=()
 }
 
 run_mutation current-main-pre-build '    require_current_main "before build"' '    : # guard removed'
@@ -193,7 +162,7 @@ run_mutation rollback-archive-contract "| grep -x 'ARCHIVE_CONTRACT_VERSION = 1'
 
 
 start_control test_deploy_pinning.sh
-finish_mutations 'All deploy pinning scenarios passed.'
+finish_mutations 'All deploy pinning scenarios passed.' || exit 1
 
 # Frontend ordering (V9.6, D17): each guard in deploy_frontend.sh must be able to fail its harness.
 
@@ -215,6 +184,7 @@ run_fe_mutation ref-pinned '${sep}ref=${sha}' ''
 run_fe_mutation hook-status 'if ! [[ "$code" =~ ^2[0-9][0-9]$ ]]; then' 'if false; then'
 
 start_control test_deploy_frontend.sh
-finish_mutations 'deploy_frontend: all scenarios passed'
+finish_mutations 'deploy_frontend: all scenarios passed' || exit 1
+final_inventory || exit 1
 
-printf 'All guard mutations were detected by the harness.\n'
+printf 'All %s guard mutations were caught by their reviewed assertions; %s unmutated controls passed.\n' "$MUT_CAUGHT" "$MUT_CONTROLS"

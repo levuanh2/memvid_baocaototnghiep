@@ -1,0 +1,79 @@
+# Reviewed expectation per guard mutation (Personal Dot 6487911918): the number of harness
+# scenarios that pass before the mutant fails, and the first failing assertion with temp paths
+# and 40-hex commit ids normalised. Any other first failure is an unrelated failure, not a
+# detection. Regenerate with MUT_RECORD_EXPECTED=1 and review every changed row.
+current-main-pre-build	33	unexpected docker call: args=pull
+current-main-pre-migration	38	unexpected docker call: scripts.run_migrations
+current-main-pre-activation	39	expected exit 75, got 0: base_env env MEMVID_REMOTE_REPO_ROOT=<tmp>/server bash -s -- <sha> ghcr.io/example/memvid-backend@sha256:0000000000000000000000000000000000000000000000000000000000000000
+head-recheck	40	expected exit 1, got 0: base_env env MEMVID_REMOTE_REPO_ROOT=<tmp>/server bash -s -- <sha> ghcr.io/example/memvid-backend@sha256:0000000000000000000000000000000000000000000000000000000000000000
+ci-verification	36	expected exit 1, got 0: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+status-75-normalization	9	stuck: no confirmed HOLD
+build-input-refusal	41	expected exit 1, got 0: base_env env MEMVID_FORCE_RESET=1 bash <tmp>/server/scripts/deploy.sh <sha>
+ignored-build-inputs	41	expected exit 1, got 0: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+shared-lock	42	expected exit 1, got 0: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+inherited-fd-check	42	expected exit 1, got 0: base_env bash -c exec 9>"$1"; MEMVID_LOCK_INHERITED=1 bash "$2" "$3" _ <tmp>/not-the-lock <tmp>/server/scripts/deploy.sh <sha>
+rollback-lock	42	expected exit 1, got 0: base_env bash <tmp>/server/scripts/rollback.sh <sha>
+rollback-ledger-check	35	expected exit 1, got 0: base_env bash <tmp>/server/scripts/rollback.sh <sha>
+wrapper-lock	42	HEAD <sha> != <sha>
+wrapper-restore	33	HEAD <sha> != <sha>
+ci-query-head-sha	0	expected exit 0, got 1: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+ci-query-branch	0	expected exit 0, got 1: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+db-verify-removed	0	expected stop -> migration -> verify_db_schema -> up, got lines 14 21 22
+owner-url-not-passed	1	a migration/verification run did not get the owner URL
+owner-url-in-runtime-env	30	expected exit 1, got 0: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+owner-file-mode	32	expected exit 1, got 0: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+db-verify-ignored	28	expected exit 1, got 0: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+backup-gate-ignored	26	expected exit 1, got 0: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+ci-query-event	0	expected exit 0, got 1: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+ci-query-status	0	expected exit 0, got 1: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+ci-query-workflow	0	expected exit 0, got 1: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+break-glass-reason	35	expected exit 1, got 0: base_env env MEMVID_BREAK_GLASS=1 bash <tmp>/server/scripts/rollback.sh <sha>
+break-glass-attempt-record	44	missing ledger entry <sha> break-glass-attempt
+break-glass-failure-record	44	missing ledger entry <sha> break-glass-failed
+m1-withdraw-before-migration	0	expected stop -> migration -> verify_db_schema -> up, got lines 5 6 7
+m1-closed-identity	3	unexpected docker call: compose .* stop
+m1-hold-after-failure	9	stuck: no confirmed HOLD
+m1-worker-image	21	expected exit 1, got 0: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+m1-worker-running	21	expected exit 1, got 0: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+m1-docker-unknown	5	expected exit 1, got 0: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+m1-cstate-unknown	8	failed container query not refused as unknown
+m1-roles-drained	9	expected exit 1, got 0: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+m1-armed-until-records	10	handover write failure left traffic open
+m1-port-listing	10	expected exit 1, got 0: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+m1-cutover-hold-claim	9	claimed the legacy roles stopped while the backend runs
+m1-restart-identity	11	expected exit 1, got 0: base_env bash <tmp>/server/scripts/restart.sh
+m1-rollback-artifact	43	break glass rolled back to a never-deployed artifact
+m1-first-cutover-authorization	6	expected exit 1, got 0: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+m1-incident-refusal	22	expected exit 1, got 0: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+m1-cstate-complete	14	unexpected docker call: compose .* stop
+m1-handover-required	14	expected exit 1, got 0: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+m1-unclean-durable	12	second run did not refuse on the recorded unclean stop
+m1-unclean-before-run	12	expected exit 1, got 0: base_env bash <tmp>/server/scripts/restart.sh
+m1-role-present	9	expected exit 1, got 0: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+m1-role-identity	14	expected exit 1, got 0: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+m1-records-pending	15	expected exit 1, got 0: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+m1-pending-written	10	receipt write failure after reopen left no pending record
+m1-pending-cleared	0	expected exit 0, got 1: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+m1-restart-worker	11	restart with a worker on another image not refused
+m1-verify-intent	17	a role killed during an interrupted stop was not recorded
+m1-intent-record	17	a stop killed half way left no stop record
+m1-stop-rc	16	expected exit 1, got 0: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+m1-absent-reconcile	18	expected exit 1, got 0: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+m1-handover-form	19	expected exit 1, got 0: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+m1-stop-event	12	expected exit 1, got 0: base_env bash <tmp>/server/scripts/restart.sh
+m1-handover-one-line	19	expected exit 1, got 0: base_env bash <tmp>/server/scripts/deploy.sh <sha>
+m1-registry-required	23	expected exit 1, got 0: base_env env MEMVID_BACKEND_IMAGE= bash <tmp>/server/scripts/deploy.sh <sha>
+m1-rollback-floor	43	expected exit 0, got 1: base_env env MEMVID_BREAK_GLASS=1 bash <tmp>/server/scripts/rollback.sh <sha>
+m1-restart-controller	12	expected exit 1, got 0: base_env bash <tmp>/server/scripts/restart.sh
+rollback-archive-floor	45	expected exit 1, got 0: base_env bash <tmp>/server/scripts/rollback.sh <sha>
+rollback-archive-guard-required	45	no guard reason
+rollback-archive-exact-line	45	expected exit 1, got 0: base_env bash <tmp>/server/scripts/rollback.sh <sha>
+rollback-archive-unreadable	45	expected exit 1, got 0: base_env bash <tmp>/server/scripts/rollback.sh <sha>
+rollback-archive-contract	46	expected exit 1, got 0: base_env env MEMVID_BREAK_GLASS=1 bash <tmp>/server/scripts/rollback.sh <sha>
+fe-revision-check	2	expected exit 0, got 66 (FAKE_REVISIONS=<sha> <sha> <sha>)
+fe-final-revision-check	3	expected exit 66, got 0 (FAKE_HEALTH={"status":"ok","revision":"<sha>"})
+fe-status-ok-check	4	expected exit 66, got 0 (FAKE_HEALTH={"status":"degraded","revision":"<sha>"})
+fe-full-sha-check	8	expected exit 64, got 66 (DEPLOY_SHA=0123456)
+fe-hook-required	7	expected exit 65, got 0 (RENDER_WEB_DEPLOY_HOOK=)
+fe-ref-pinned	0	hook must pin ref=<sha>
+fe-hook-status	9	expected exit 67, got 0 (FAKE_HOOK_CODE=500)
