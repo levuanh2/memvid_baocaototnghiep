@@ -1,0 +1,87 @@
+# TEMPORARY scratch workflow (Claude Duet, lead): restore qualification of the candidate
+# through the controller. Fake data, throwaway database. Not for merge.
+name: scratch-m1-restore
+on:
+  push:
+    branches: ["claude/scratch-m1-restore-*"]
+permissions:
+  contents: read
+env:
+  SHA: 57cc007c8d571a502edf010e80abebd28617b025
+  POSTGRES_REF: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+jobs:
+  schema:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build the candidate image
+        run: |
+          set -euo pipefail
+          [ "$(git rev-parse HEAD^)" = "$SHA" ] || { echo "::error::parent is not the candidate"; exit 1; }
+          ! git diff --name-only "$SHA" HEAD | grep -v -x '.github/workflows/scratch-m1-restore.yml'
+          git -c advice.detachedHead=false checkout -q --detach "$SHA"
+          docker build -q -t "memvid-backend:$SHA" --label "org.opencontainers.image.revision=$SHA" -f BE/Dockerfile ./BE
+          docker pull -q "$POSTGRES_REF"
+          docker pull -q "$(grep -oE 'caddy@sha256:[0-9a-f]{64}' docker-compose.prod.yml)"
+      - name: Schema lane and its checker
+        run: |
+          set -euo pipefail
+          sudo rm -rf /opt/memvid
+          sudo mkdir -p /opt/memvid/env /opt/memvid/data/index /opt/memvid/data/memory /opt/memvid/data/input_docs /opt/memvid/data/prestop /opt/memvid/backups
+          sudo touch /opt/memvid/data/memory/checkpoints.sqlite
+          sudo chown -R "$(id -u):$(id -g)" /opt/memvid
+          bash scripts/tests/test_backup_restore.sh
+          python3 -I scripts/tests/test_restore_gate.py
+          cp -R scripts/qualify "$RUNNER_TEMP/qualify"
+          RUN_ID="${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}.restore"
+          lane_rc=0
+          python3 -I "$RUNNER_TEMP/qualify/m1_restore_lane.py" --image "memvid-backend:$SHA" --postgres-ref "$POSTGRES_REF" \
+            --app-sha "$SHA" --run-id "$RUN_ID" --workspace "$GITHUB_WORKSPACE" \
+            --stub "$RUNNER_TEMP/qualify/llm_stub.py" --out "$RUNNER_TEMP/restore.json" || lane_rc=$?
+          python3 -c "import json,sys; r=json.load(open(sys.argv[1])); print('RESTORE', json.dumps({k: r.get(k) for k in ('verdict','failures','stopped','preflight','pg_listen','checks','marker_a','marker_c','backup','restore','owner','restore_failure','owner_after_failure','rename_failure','owner_after_rename','receipts')})); print('RESTORELOG', json.dumps({k: v[-2500:] for k, v in (r.get('logs') or {}).items()}))" "$RUNNER_TEMP/restore.json"
+          python3 -I "$RUNNER_TEMP/qualify/restore_gate.py" "$RUNNER_TEMP/restore.json" "$SHA" "$RUN_ID" \
+            "$(docker image inspect "memvid-backend:$SHA" --format '{{.Id}}')" || true
+          echo "restore lane_rc=$lane_rc"
+          # After the lane (its preflight wants no containers): the id-floor tests in the built
+          # image against a throwaway PostgreSQL on this runner.
+          docker run -d --name m1floor_db -p 127.0.0.1:55432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust \
+            -e POSTGRES_DB=floor_test --tmpfs /var/lib/postgresql/data "$POSTGRES_REF" >/dev/null
+          for i in $(seq 1 60); do docker exec m1floor_db pg_isready -h 127.0.0.1 -U postgres -d floor_test >/dev/null 2>&1 && break; sleep 1; done
+          sleep 2
+          floor_rc=0
+          docker run --rm --network host -e TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55432/floor_test \
+            -e SKIP_DOTENV=1 "memvid-backend:$SHA" sh -c "python -m scripts.setup_test_db >/dev/null && \
+            python -m pytest -q -p no:cacheprovider tests/test_chunk_id_floor.py tests/test_chunk_id_floor_pg.py \
+            tests/test_index_append_quickwins.py tests/test_store_precomputed.py tests/test_ingest_memory_quota.py" || floor_rc=$?
+          docker rm -f m1floor_db >/dev/null
+          echo "FLOOR TESTS rc=$floor_rc"
+          # The whole backend suite in the built image, configured as ci.yml's backend job
+          # (studymap_test, postgres:postgres on 5432, stubs, alembic upgrade head, same flags).
+          docker run -d --name m1suite_db -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD=postgres \
+            -e POSTGRES_DB=studymap_test --tmpfs /var/lib/postgresql/data "$POSTGRES_REF" >/dev/null
+          for i in $(seq 1 60); do docker exec m1suite_db pg_isready -h 127.0.0.1 -U postgres -d studymap_test >/dev/null 2>&1 && break; sleep 1; done
+          sleep 2
+          suite_rc=0
+          # The checkout (as CI tests it, tests reading ../scripts included), run with the image's
+          # own Python environment; pytest's own exit code is kept.
+          docker run --rm --network host -u "$(id -u):$(id -g)" -e HOME=/tmp \
+            -e TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/studymap_test \
+            -v "$GITHUB_WORKSPACE:/repo" -w /repo/BE "memvid-backend:$SHA" \
+            sh -c "python scripts/build_proto.py >/dev/null && alembic upgrade head >/dev/null && \
+            python -m pytest -q -p no:cacheprovider --timeout=60 --timeout-method=thread \
+            --junitxml=/repo/backend-junit.xml tests > /repo/backend-suite.txt 2>&1" || suite_rc=$?
+          tail -25 "$GITHUB_WORKSPACE/backend-suite.txt"
+          python3 -c "import xml.etree.ElementTree as E,sys; r=E.parse(sys.argv[1]).getroot(); s=r if r.tag=='testsuite' else r[0]; print('JUNIT', {k: s.get(k) for k in ('tests','failures','errors','skipped')})" "$GITHUB_WORKSPACE/backend-junit.xml" || true
+          docker rm -f m1suite_db >/dev/null
+          echo "SUITE rc=$suite_rc"
+          [ "$lane_rc" = 0 ] && [ "$floor_rc" = 0 ]
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1-restore
+          path: ${{ runner.temp }}/restore.json
+          retention-days: 30
