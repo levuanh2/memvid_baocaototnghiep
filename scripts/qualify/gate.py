@@ -36,6 +36,11 @@ COMMON = [
     "unclean_work_reopened_after_ack", "unclean_job_interrupted", "unclean_no_replay",
     "unclean_staged_input_same", "unclean_index_found_before", "unclean_index_same_after_restart", "unclean_reservation_held_then_swept",
     "unclean_no_charge", "unclean_quota_held_then_restored", "unclean_only_closed_or_forwarded",
+    "cut_before_index_caught", "cut_before_index_killed", "cut_before_index_restarted",
+    "cut_before_index_job_interrupted", "cut_before_index_document_error", "cut_before_index_nothing_indexed",
+    "cut_before_index_no_provider_call", "cut_before_index_staged_input_same",
+    "cut_before_index_reservation_held_then_swept", "cut_before_index_no_charge", "cut_before_index_quota_restored",
+    "cut_before_index_reupload_found", "cut_before_index_only_closed_or_forwarded",
 ]
 REQUIRED = {
     "legacy": ["legacy_serving_8080", "unauthorized_refused", "unauthorized_nothing_changed", "cutover_ok",

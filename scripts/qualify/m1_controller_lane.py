@@ -615,6 +615,138 @@ controller_done
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(1)
 
+        # An upload cut before its indexing finishes: the web process is killed from the host
+        # (as an OOM kill would) while the job is in Chunk or EmbedAndIndex, with no chunk
+        # written yet. Docker restarts it (restart: unless-stopped); restart.sh then runs as
+        # the owner would. Required: the job `interrupted` and the document `error` (never left
+        # `processing`), no chunk and no search hit for it, the staged input kept, its
+        # reservation held then swept, nothing charged, no provider call for it, and the same
+        # file uploaded again becomes `index_ready` and is found by the search.
+        samp.phase = "cut_before_index"
+        cbi = rep["cut_before_index"] = {}
+        bi_topics = ["harbour crane logistics", "maple syrup grading", "bridge cable inspection",
+                     "seed bank storage", "radio telescope arrays"]
+        bi_marks = {t: f"mkb{i:02d}{os.urandom(3).hex()}" for i, t in enumerate(bi_topics)}
+        bi_head = "\n\n".join(f"Passage about {t}. The marker word for this passage is {m}. "
+                               + f"This passage explains {t} in plain terms. " * 8 for t, m in bi_marks.items())
+        bi_body = "\n".join(f"Record {i} notes reading {os.urandom(4).hex()} taken on bench {i % 97} for lot {i % 89}."
+                             for i in range(26000))
+        bi_text = bi_head + "\n\n" + bi_body + "\nEnd."
+        cbi["upload_bytes"] = len(bi_text.encode())
+        bi_q = f"Passage about {bi_topics[2]}. The marker word for this passage is {bi_marks[bi_topics[2]]}."
+        cbi["quota_before_upload"] = quota(tok)
+        staged_before3 = staged()
+        c_up3, j_up3 = api("POST", "/api/documents/upload", token=tok, files=(f"qualify-{a.run_id}-b.txt", bi_text))
+        sid3 = (j_up3 or {}).get("document_id") or (j_up3 or {}).get("source_id") or (j_up3 or {}).get("id")
+        cbi.update({"upload": c_up3, "sid": sid3})
+        seen_nodes, job_b3, c_jb3 = [], None, None
+        t0 = time.time()
+        while time.time() - t0 < 180:
+            c_jb3, job_b3 = api("GET", f"/api/jobs/{sid3}", token=tok)
+            node = (job_b3 or {}).get("current_node")
+            if node and (not seen_nodes or seen_nodes[-1] != node):
+                seen_nodes.append(node)
+            if node in ("Chunk", "EmbedAndIndex") or (job_b3 or {}).get("status") not in (None, "queued", "pending", "running"):
+                break
+            time.sleep(0.1)
+        cbi["nodes_seen"] = seen_nodes
+        cbi["job_at_cut"] = {"http": c_jb3, "status": (job_b3 or {}).get("status"), "current_node": (job_b3 or {}).get("current_node")}
+        sh(["docker", "pause", "memvid_backend"])
+        pid3 = sh(["docker", "inspect", "--format", "{{.State.Pid}}", "memvid_backend"]).stdout.strip()
+        id_before3 = sh(["docker", "inspect", "--format", "{{.Id}}", "memvid_backend"]).stdout.strip()
+        doc_sql3 = f"SELECT status, metadata_json->>'ingest_status' FROM documents WHERE id = '{sid3}'"
+        chunks_sql3 = f"SELECT count(*) FROM document_chunks WHERE document_id = '{sid3}'"
+        cbi["document_at_cut"] = psql(doc_sql3)
+        cbi["chunks_at_cut"] = psql(chunks_sql3)
+        res_sql3 = (f"SELECT id, status, reserved_tokens, expires_at FROM usage_reservations "
+                    f"WHERE job_id = '{sid3}' ORDER BY created_at")
+        ev_sql3 = f"SELECT count(*) FROM usage_events WHERE job_id = '{sid3}'"
+        cbi["reservation_at_cut"] = psql(res_sql3)
+        cbi["usage_events_at_cut"] = psql(ev_sql3)
+        cbi["quota_at_cut_db"] = psql(f"SELECT count(*) FROM usage_reservations WHERE job_id = '{sid3}' AND status = 'reserved'")
+        cbi["provider_at_cut"] = calls(stub_log())
+        staged_new3 = {k: v for k, v in staged().items() if k not in staged_before3}
+        cbi["staged_input"] = staged_new3
+        sh(["docker", "unpause", "memvid_backend"])
+        kill3 = sh(["sudo", "-n", "kill", "-9", pid3])
+        cbi["kill_rc"] = kill3.returncode
+        time.sleep(3)
+        cbi["backend_exit_code_after_kill"] = sh(["docker", "inspect", "--format", "{{.State.ExitCode}}", "memvid_backend"]).stdout.strip()
+        cbi["backend_restart_count"] = sh(["docker", "inspect", "--format", "{{.RestartCount}}", "memvid_backend"]).stdout.strip()
+        cbi["backend_same_container"] = sh(["docker", "inspect", "--format", "{{.Id}}", "memvid_backend"]).stdout.strip() == id_before3
+        cbi["ingress_after_kill"] = probe()
+        rc3, out3 = script("cut_before_index_restart", "restart.sh")
+        cbi["restart_rc"] = rc3
+        cbi["restart_lines"] = [l for l in out3.splitlines() if "UNCLEAN" in l or "refus" in l or "nothing changed" in l][-4:]
+        job_a3 = src_a3 = None
+        for _ in range(60):
+            c_ja3, job_a3 = api("GET", f"/api/jobs/{sid3}", token=tok)
+            c_sa3, src_a3 = api("GET", f"/sources/{sid3}/status", token=tok)
+            if (job_a3 or {}).get("status") not in (None, "queued", "pending", "running") \
+                    and (src_a3 or {}).get("status") not in (None, "processing"):
+                break
+            time.sleep(2)
+        cbi["job_after"] = {"http": c_ja3, "status": (job_a3 or {}).get("status"), "error_code": (job_a3 or {}).get("error_code")}
+        cbi["source_after"] = {"http": c_sa3, "status": (src_a3 or {}).get("status")}
+        cbi["document_after"] = psql(doc_sql3)
+        cbi["chunks_after"] = psql(chunks_sql3)
+        bs_after = search(tok, bi_q)
+        cbi["search_after_restart"] = {k: v for k, v in bs_after.items() if k != "texts"}
+        cbi["staged_after"] = {k: staged().get(k) for k in staged_new3}
+        cbi["reservation_after_restart"] = psql(res_sql3)
+        cbi["quota_after_restart"] = quota(tok)
+        cbi["provider_after_restart"] = calls(stub_log())
+        sweep3 = sh(compose + ["exec", "-T", "backend", "python", "-I", "-c",
+                               "import sys; sys.path.insert(0, '/app'); from datetime import datetime, timedelta, timezone; "
+                               "from app.domains.usage.metering import reconcile_stale_reservations as r; "
+                               "print(r(now=datetime.now(timezone.utc) + timedelta(seconds=901)))"], env=env)
+        cbi["sweep"] = {"rc": sweep3.returncode, "expired": sweep3.stdout.strip()[-20:]}
+        cbi["reservation_after_sweep"] = psql(res_sql3)
+        cbi["quota_after_sweep"] = quota(tok)
+        cbi["usage_events_after_sweep"] = psql(ev_sql3)
+        # The owner uploads the same file again.
+        c_up4, j_up4 = api("POST", "/api/documents/upload", token=tok, files=(f"qualify-{a.run_id}-b2.txt", bi_text))
+        sid4 = (j_up4 or {}).get("document_id") or (j_up4 or {}).get("source_id") or (j_up4 or {}).get("id")
+        src_a4 = None
+        for _ in range(150):
+            c_sa4, src_a4 = api("GET", f"/sources/{sid4}/status", token=tok)
+            if (src_a4 or {}).get("status") in ("index_ready", "ready", "error"):
+                break
+            time.sleep(2)
+        bs_again = search(tok, bi_q)
+        cbi["reupload"] = {"upload": c_up4, "sid": sid4, "source": (src_a4 or {}).get("status"),
+                           "search": {k: v for k, v in bs_again.items() if k != "texts"}}
+        rb3 = [r_.split("|") for r_ in cbi["reservation_at_cut"]]
+        ra3 = [r_.split("|") for r_ in cbi["reservation_after_restart"]]
+        rs3 = [r_.split("|") for r_ in cbi["reservation_after_sweep"]]
+        qb3, qa3, qs3 = cbi["quota_before_upload"], cbi["quota_after_restart"], cbi["quota_after_sweep"]
+        nw_cut = non_warmup(cbi["provider_at_cut"]); nw_after3 = non_warmup(cbi["provider_after_restart"])
+        chk["cut_before_index_caught"] = c_up3 in (200, 201, 202) and bool(sid3) and c_jb3 == 200 \
+            and cbi["job_at_cut"]["status"] == "running" and cbi["job_at_cut"]["current_node"] in ("Chunk", "EmbedAndIndex") \
+            and cbi["chunks_at_cut"] == ["0"] and len(cbi["document_at_cut"]) == 1 \
+            and cbi["document_at_cut"][0].split("|")[1] == "processing"
+        chk["cut_before_index_killed"] = cbi["kill_rc"] == 0 and cbi["backend_exit_code_after_kill"] == "137" \
+            and cbi["backend_same_container"]
+        chk["cut_before_index_restarted"] = rc3 == 0 and probe() == "forwarded"
+        chk["cut_before_index_job_interrupted"] = c_ja3 == 200 and cbi["job_after"]["status"] == "interrupted"
+        chk["cut_before_index_document_error"] = c_sa3 == 200 and cbi["source_after"]["status"] == "error" \
+            and len(cbi["document_after"]) == 1 and cbi["document_after"][0].split("|")[1] == "error"
+        chk["cut_before_index_nothing_indexed"] = cbi["chunks_after"] == ["0"] and bs_after["http"] == 200 \
+            and all(r_["document_id"] != sid3 for r_ in bs_after["results"])
+        chk["cut_before_index_no_provider_call"] = nw_after3 == nw_cut
+        chk["cut_before_index_staged_input_same"] = len(staged_new3) == 1 and cbi["staged_after"] == staged_new3
+        chk["cut_before_index_reservation_held_then_swept"] = len(rb3) == 1 and len(ra3) == 1 and len(rs3) == 1 \
+            and rb3[0][0] == ra3[0][0] == rs3[0][0] and rb3[0][1] == ra3[0][1] == "reserved" and rb3[0][3] == ra3[0][3] \
+            and cbi["sweep"]["rc"] == 0 and rs3[0][1] == "expired"
+        chk["cut_before_index_no_charge"] = cbi["usage_events_at_cut"] == cbi["usage_events_after_sweep"] == ["0"]
+        chk["cut_before_index_quota_restored"] = all(q_["http"] == 200 for q_ in (qb3, qa3, qs3)) \
+            and qa3["reserved"] == qb3["reserved"] + int(rb3[0][2]) and qs3["reserved"] == qb3["reserved"] \
+            and qs3["used"] == qb3["used"]
+        chk["cut_before_index_reupload_found"] = c_up4 in (200, 201, 202) and bool(sid4) and sid4 != sid3 \
+            and cbi["reupload"]["source"] in ("index_ready", "ready") and search_ok(bs_again, sid4, bi_marks[bi_topics[2]])
+        cbi["ingress_states_seen"] = sorted(set(samp.seen("cut_before_index")))
+        chk["cut_before_index_only_closed_or_forwarded"] = set(samp.seen("cut_before_index")) <= {"closed", "forwarded"}
+
         roles_seen("after_routine")
         samp.phase = "refusals"
         pending = Path("/opt/memvid/data/prestop/records_pending")
