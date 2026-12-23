@@ -37,6 +37,15 @@ def roster_sha256(data):
     return hashlib.sha256('\n'.join(test_roster(data)).encode()).hexdigest()
 
 
+ISSUE = 'sheet_issue.json'
+
+
+def pairs_sha256(mapping, data):
+    """Binds each label id to its query id and to that question's text."""
+    lines = [f"{lid}\t{q}\t{hashlib.sha256(data['final'][q]['query'].encode()).hexdigest()}" for lid, q in sorted(mapping.items())]
+    return hashlib.sha256('\n'.join(lines).encode()).hexdigest()
+
+
 def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument('input', type=Path)
@@ -52,6 +61,7 @@ def main(argv=None):
     mapping = {f'L{i:03d}': k for i, k in enumerate(order, 1)}
     (a.out_dir / 'intent_label_mapping.json').write_text(json.dumps(dict(
         input_sha256=hashlib.sha256(raw).hexdigest(), roster_sha256=roster_sha256(data), seed=a.seed,
+        pairs_sha256=pairs_sha256(mapping, data),
         taxonomy=[c for c, _ in CATEGORIES], mapping=mapping), indent=1) + '\n', encoding='utf-8')
     with (a.out_dir / 'intent_labeling_sheet.csv').open('w', newline='', encoding='utf-8-sig') as f:
         w = csv.writer(f)
@@ -80,6 +90,11 @@ def main(argv=None):
         wb.save(a.out_dir / 'intent_labeling_sheet.xlsx')
     except ImportError:
         pass
+    (a.out_dir / ISSUE).write_text(json.dumps(dict(
+        input_sha256=hashlib.sha256(raw).hexdigest(),
+        mapping_sha256=hashlib.sha256((a.out_dir / 'intent_label_mapping.json').read_bytes()).hexdigest(),
+        sheet_csv_sha256=hashlib.sha256((a.out_dir / 'intent_labeling_sheet.csv').read_bytes()).hexdigest()),
+        indent=1) + '\n', encoding='utf-8')
     print('SHEET_WRITTEN', len(mapping), 'questions in', a.out_dir, '(private; do not commit)')
 
 

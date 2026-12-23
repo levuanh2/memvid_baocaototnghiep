@@ -1,7 +1,8 @@
 """Release check for the addon aggregates.
 
 Requires the exact set of files for the mode (no stale human-label exports in no-human mode), fixed CSV
-columns, a summary bound to the same input (and, with --private, to the same quality.jsonl and run), and no
+columns, a summary bound to the same input (and, with --private, to the current quality.jsonl, its quality-only
+verification receipt and the run), and no
 question text, document text or private fields. On success it writes addons_receipt.json last, with the
 SHA-256 of every other file; a later check against an existing receipt fails if any file changed.
 Raw input, the blind sheet and its mapping are never part of this set.
@@ -17,7 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 from verify_results import PRIVATE_FIELDS, file_text, scan_texts  # noqa: E402
-from rule_subgroups import CONF_COLS, DOC_COLS, DOC_COUNT_COLS, SUBGROUP_COLS, TEST_COLS, lock_digest  # noqa: E402
+from rule_subgroups import CONF_COLS, DOC_COLS, DOC_COUNT_COLS, SUBGROUP_COLS, TEST_COLS, VERIFIED, lock_digest  # noqa: E402
 
 RECEIPT = 'addons_receipt.json'
 BASE = {'rule_subgroups.csv': SUBGROUP_COLS, 'rule_subgroup_tests.csv': TEST_COLS,
@@ -78,8 +79,12 @@ def check(input_path: Path, out: Path, mode: str, private: Path = None):
             problems.append('human-label section does not match the mode')
         if private is not None:
             lock = json.loads((private / 'run_lock.json').read_text(encoding='utf-8'))
-            if rc.get('quality_jsonl_sha256') != sha(private / 'quality.jsonl') or rc.get('run_id') != lock_digest(lock):
-                problems.append('summary not bound to the current quality.jsonl and run')
+            vr_path = private / VERIFIED
+            vr = json.loads(vr_path.read_text(encoding='utf-8')) if vr_path.exists() else {}
+            current = sha(private / 'quality.jsonl')
+            if rc.get('quality_jsonl_sha256') != current or rc.get('run_id') != lock_digest(lock) or \
+                    vr.get('ok') is not True or vr.get('quality_jsonl_sha256') != current or vr.get('run_id') != rc.get('run_id'):
+                problems.append('summary not bound to the current, verified quality.jsonl and run')
     if 'input_fields_summary.json' in present:
         fs = json.loads((out / 'input_fields_summary.json').read_text(encoding='utf-8'))
         if set(fs) != FIELDS_SUMMARY_KEYS or fs.get('input_sha256') != in_sha:

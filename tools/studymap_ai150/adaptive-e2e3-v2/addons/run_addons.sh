@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
 # Addon analyses after the v2 quality pass (does not change the approved runner or its run lock).
-# Needs a passing quality-only verification first (run_all.sh runs verify_results.py --quality-only).
-#   INPUT=/private/StudyMap_228_AI.json PRIVATE=/private/run-v2 bash addons/run_addons.sh
+# Run after the quality pass and its analyses (STAGE is the stage dir run_all.sh made; POLICY_ROOT the integ checkout).
+#   INPUT=/private/StudyMap_228_AI.json PRIVATE=/private/run-v2 STAGE=/private/run-v2/stage.XXXX POLICY_ROOT=/integ \
+#     bash addons/run_addons.sh
 # After the blind sheet is filled (labels stay private):
 #   HUMAN_LABELS=/private/filled.csv ANNOTATOR_KIND=human ANNOTATORS=1 BLIND=yes bash addons/run_addons.sh
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-: "${INPUT:?}" "${PRIVATE:?}"
+: "${INPUT:?}" "${PRIVATE:?}" "${STAGE:?}" "${POLICY_ROOT:?}"
 B=${B_BOOT:-10000}; P=${B_PERM:-100000}; SEED=${SEED:-20261222}
 umask 077
 mkdir -p "$PRIVATE/addons"
 SHEET=$PRIVATE/addons/sheet
 OUT=$(mktemp -d "$PRIVATE/addons/out.XXXXXX")   # fresh every run, so nothing stale can be released
 export PYTHONDONTWRITEBYTECODE=1
+# 0. quality-only verification bound to the exact bytes of quality.jsonl (approved verifier, unchanged)
+python "$here/verify_quality.py" "$PRIVATE" "$STAGE" --input "$INPUT" --policy-root "$POLICY_ROOT" > "$PRIVATE/addons/verify_quality.log"
+tail -1 "$PRIVATE/addons/verify_quality.log"
 # 1. field inventory (metadata only); the full report stays private, the safe summary goes with the aggregates
 python -I "$here/inspect_input_fields.py" "$INPUT" "$PRIVATE/addons/input_fields.json" > /dev/null
 python -I - "$PRIVATE/addons/input_fields.json" "$OUT/input_fields_summary.json" <<'PY'

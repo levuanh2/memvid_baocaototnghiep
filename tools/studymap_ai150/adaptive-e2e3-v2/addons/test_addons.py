@@ -43,14 +43,23 @@ class AddonsTest(unittest.TestCase):
         self.uncertain = set(quality[::2])
         for r in q:
             r['gold_docs'] = [f'doc{int(hashlib.md5(r["query_id"].encode()).hexdigest(), 16) % 5}'] if r['eligible'] else []
-            if r['configuration'] == 'Adaptive' and r['query_id'] in self.uncertain:
-                r['decision_reason'] = 'uncertain_intent'
+            if r['query_id'] in self.uncertain:
+                r['policy_reason'] = 'uncertain_intent'
+                if r['configuration'] == 'Adaptive':
+                    r['decision_reason'] = 'uncertain_intent'
         rewrite(self.priv / 'quality.jsonl', q)
+        self.receipt()
+        self.out = self.tmp / 'out'
+
+    def receipt(self):
+        """Fabricated stand-in for verify_quality.py's receipt (that script is tested on an unmodified run)."""
         import rule_subgroups
         lock = json.loads((self.priv / 'run_lock.json').read_text())
-        (self.priv / 'verification.json').write_text(json.dumps(dict(ok=True, release_ready=False,
-                                                                     run_id=rule_subgroups.lock_digest(lock))))
-        self.out = self.tmp / 'out'
+        h = lambda f: hashlib.sha256(f.read_bytes()).hexdigest()  # noqa: E731
+        (self.priv / 'addons').mkdir(exist_ok=True)
+        (self.priv / 'addons' / 'quality_verified.json').write_text(json.dumps(dict(
+            ok=True, run_id=rule_subgroups.lock_digest(lock), quality_jsonl_sha256=h(self.priv / 'quality.jsonl'),
+            run_lock_sha256=h(self.priv / 'run_lock.json'), input_sha256=h(self.inp))))
 
     def tearDown(self):
         shutil.rmtree(self.tmp)
@@ -101,6 +110,7 @@ class AddonsTest(unittest.TestCase):
         self.assertEqual({r['left_out_document'] for r in sens}, {'D1', 'D2', 'D3', 'D4', 'D5', 'none'})
 
     def test_refuses_incomplete_or_unbound_quality(self):
+        import rule_subgroups
         q = read(self.priv / 'quality.jsonl')
         cases = {
             'duplicate_and_missing': [r for r in q if r['query_id'] != q[0]['query_id']] + [q[5], q[5]],
@@ -108,13 +118,30 @@ class AddonsTest(unittest.TestCase):
             'foreign_input_sha': [dict(r, input_sha256='f' * 64) if i == 3 else r for i, r in enumerate(q)],
             'nan_metric': [dict(r, ndcg_at_6=float('nan')) if r['eligible'] and i < 9 else r for i, r in enumerate(q)],
         }
+        el = next(r['query_id'] for r in q if r['eligible'])
+        cases['one_arm_ineligible'] = [dict(r, eligible=False, **dict.fromkeys(rule_subgroups.FOCUS))
+                                       if r['query_id'] == el and r['configuration'] == 'Fixed E3' else r for r in q]
+        cases['top1_not_binary'] = [dict(r, top1_relevant=0.5) if r['query_id'] == el else r for r in q]
+        cases['ndcg_above_one'] = [dict(r, ndcg_at_6=1.5) if r['query_id'] == el else r for r in q]
+        cases['policy_reason_differs'] = [dict(r, policy_reason='summary') if r['query_id'] == el and
+                                          r['configuration'] == 'Fixed E2' else r for r in q]
+        cases['fixed_route_wrong'] = [dict(r, selected_route='FAST') if r['query_id'] == el and
+                                      r['configuration'] == 'Fixed E3' else r for r in q]
         for name, rows in cases.items():
             with self.subTest(name):
                 rewrite(self.priv / 'quality.jsonl', rows)
+                self.receipt()  # even a matching receipt does not let malformed rows through
                 with self.assertRaises(SystemExit):
                     self.run_sub()
+        # a finite edit after verification: same run, different bytes from the verified ones
         rewrite(self.priv / 'quality.jsonl', q)
-        (self.priv / 'verification.json').unlink()
+        self.receipt()
+        edited = [dict(r, ndcg_at_6=round(r['ndcg_at_6'] * 0.9, 6)) if r['query_id'] == el else r for r in q]
+        rewrite(self.priv / 'quality.jsonl', edited)
+        with self.assertRaises(SystemExit):
+            self.run_sub()
+        rewrite(self.priv / 'quality.jsonl', q)
+        (self.priv / 'addons' / 'quality_verified.json').unlink()
         with self.assertRaises(SystemExit):
             self.run_sub()
 
@@ -152,15 +179,53 @@ class AddonsTest(unittest.TestCase):
             with self.subTest(name), self.assertRaises(SystemExit):
                 self.run_sub('--human-labels', str(path), '--mapping', str(mapping), *meta)
         m = json.loads(mapping.read_text())
-        other = self.tmp / 'other_mapping.json'
-        other.write_text(json.dumps(dict(m, input_sha256='0' * 64)))
-        with self.assertRaises(SystemExit):
-            self.run_sub('--human-labels', str(part), '--mapping', str(other), *meta)
+        original = mapping.read_bytes()
+        a_id, b_id = 'L001', 'L002'
+        swapped = dict(m['mapping'], **{a_id: m['mapping'][b_id], b_id: m['mapping'][a_id]})
+        variants = {
+            'foreign_input': dict(m, input_sha256='0' * 64),
+            'swapped_ids_same_hashes': dict(m, mapping=swapped),
+            'swapped_ids_rehashed': dict(m, mapping=swapped, pairs_sha256=make_intent_sheet.pairs_sha256(
+                swapped, json.loads(self.inp.read_text()))),
+        }
+        one = fill([dict(r, intent=cats[0]) if r['label_id'] == a_id else dict(r, intent='') for r in sheet], 'one.csv')
+        for name, mm in variants.items():
+            with self.subTest(name):
+                mapping.write_text(json.dumps(mm))
+                with self.assertRaises(SystemExit):
+                    self.run_sub('--human-labels', str(one), '--mapping', str(mapping), *meta)
+        mapping.write_bytes(original)
+        q_swap = fill([dict(r, question=sheet[1]['question'], intent=cats[0]) if i == 0 else r
+                       for i, r in enumerate(sheet)], 'qswap.csv')
+        with self.assertRaises(SystemExit):  # sheet row carries another label id's question
+            self.run_sub('--human-labels', str(q_swap), '--mapping', str(mapping), *meta)
+        self.run_sub('--human-labels', str(one), '--mapping', str(mapping), *meta)  # the issued mapping still works
         with self.assertRaises(SystemExit):  # annotation status is required
             self.run_sub('--human-labels', str(part), '--mapping', str(mapping))
         self.assertIsNone(rule_subgroups.cohen_kappa(['a', 'a'], ['a', 'a']))
         self.assertIsNone(rule_subgroups.cohen_kappa([], []))
         self.assertAlmostEqual(rule_subgroups.cohen_kappa(['a', 'b'], ['a', 'b']), 1.0)
+
+    def test_verify_quality_binds_exact_bytes_and_leaves_run_untouched(self):
+        import test_v2 as tv
+        import verify_quality
+        tmp = self.tmp / 'vq'
+        tmp.mkdir()
+        priv = tv.fake_run(tmp, self.inp)
+        stage = tmp / 'stage'
+        tv.PipelineTest.run_all(None, priv, stage, self.inp, quality_only=True)
+        (priv / 'verification.json').write_text('{"keep": "the run own receipt"}')
+        args = [str(priv), str(stage), '--input', str(self.inp), '--policy-root', str(tv.ROOT)]
+        self.assertTrue(verify_quality.main(args))
+        rec = json.loads((priv / 'addons' / 'quality_verified.json').read_text())
+        self.assertEqual(rec['quality_jsonl_sha256'], hashlib.sha256((priv / 'quality.jsonl').read_bytes()).hexdigest())
+        self.assertEqual((priv / 'verification.json').read_text(), '{"keep": "the run own receipt"}')
+        q = read(priv / 'quality.jsonl')
+        el = next(i for i, r in enumerate(q) if r['eligible'])
+        q[el]['ndcg_at_6'] = round(q[el]['ndcg_at_6'] * 0.5, 6)
+        rewrite(priv / 'quality.jsonl', q)
+        self.assertFalse(verify_quality.main(args))  # the approved verifier recomputes metrics from ids
+        self.assertFalse((priv / 'addons' / 'quality_verified.json').exists())
 
     def test_inspect_never_claims_independent_labels(self):
         import inspect_input_fields as ins

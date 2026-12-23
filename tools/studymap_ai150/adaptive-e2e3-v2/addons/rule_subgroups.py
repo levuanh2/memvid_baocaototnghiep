@@ -13,7 +13,9 @@ resampling that treats queries as exchangeable although they cluster by document
 The script refuses to run unless the quality pass is complete and bound to the exact input: 450 unique
 rows, 150 distinct queries equal to the input's Test roster, three configurations each, 123 eligible
 queries matching the input's status, finite metrics, one run_id derived from run_lock.json, the input's
-SHA-256 on every row, and a passing verification.json for the same run. It never changes a route: if the
+SHA-256 on every row, the three arms of each query agreeing on eligibility, status, labels and policy
+fields, metrics in their domains, and a quality-only verification receipt (verify_quality.py) for these
+exact quality.jsonl bytes. It never changes a route: if the
 counts are not 99/48/51 it reports the discrepancy.
 
 Optional --human-labels repeats the split by a filled blind intent sheet (make_intent_sheet.py). The sheet
@@ -41,7 +43,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 from v2common import CONFIGS, LABEL, bootstrap_mean, ci, doc_alias, quality_table, read_jsonl, write_csv, write_json  # noqa: E402
-from make_intent_sheet import CATEGORIES, roster_sha256  # noqa: E402
+from make_intent_sheet import CATEGORIES, ISSUE, pairs_sha256, roster_sha256  # noqa: E402
 
 TAXONOMY = tuple(c for c, _ in CATEGORIES)
 INTENT_TO_SHEET = {'definition': 'dinh_nghia', 'factoid': 'du_kien', 'numerical': 'so_lieu', 'formula': 'cong_thuc'}
@@ -49,6 +51,8 @@ REASON_TO_SHEET = {'comparison': 'so_sanh', 'explanation': 'giai_thich', 'summar
                    'ambiguous': 'mo_ho', 'uncertain_intent': 'khong_nhan_dien'}
 COMPLEX = {'comparison', 'explanation', 'summary', 'multi_intent', 'ambiguous', 'multi_document', 'multi_entity', 'follow_up'}
 FOCUS = ('ndcg_at_6', 'mrr_at_6', 'recall_at_6', 'top1_relevant', 'hit_at_6', 'precision_at_6')
+BINARY = {'top1_relevant', 'hit_at_6'}
+VERIFIED = Path('addons') / 'quality_verified.json'
 EXPECTED = dict(rows=450, queries=150, eligible=123, adaptive_E3=99, uncertain_intent=48, recognised_rule=51)
 
 SUBGROUP_COLS = ['group', 'metric', 'n', 'E2_mean', 'E3_mean', 'mean_gain', 'ci95_low', 'ci95_high', 'sum_gain',
@@ -120,33 +124,56 @@ def check_quality(private_dir: Path, input_path: Path):
         p.append('unsuccessful rows')
     if any(r.get('synthetic') for r in rows):
         p.append('synthetic rows')
+    by = {(r.get('query_id'), r.get('configuration')): r for r in rows}
+    want_elig = {k for k in roster if final[k].get('status') in ('answerable', 'partially_answerable')}
+    arm_mismatch = route_mismatch = 0
+    for qid in qids:
+        arms = [by.get((qid, c)) for c in CONFIGS]
+        if any(x is None for x in arms):
+            continue
+        status = final.get(qid, {}).get('status')
+        if any(x.get('eligible') is not (qid in want_elig) or x.get('gold_status') != status for x in arms) or \
+                len({json.dumps([x.get('label_state'), x.get('relevant_ids')], sort_keys=True) for x in arms}) != 1:
+            arm_mismatch += 1
+        pol = {(x.get('policy_route'), x.get('policy_reason'), x.get('policy_intent')) for x in arms}
+        e2, e3, ad = arms
+        if len(pol) != 1 or e2.get('selected_route') != 'FAST' or e3.get('selected_route') != 'QUALITY' or \
+                ad.get('selected_route') != ad.get('policy_route') or ad.get('decision_reason') != ad.get('policy_reason') or \
+                ad.get('detected_intent') != ad.get('policy_intent') or ad.get('selected_route') not in ('FAST', 'QUALITY'):
+            route_mismatch += 1
+    if arm_mismatch:
+        p.append(f'{arm_mismatch} queries whose three arms disagree on eligibility, status or labels, or differ from the input')
+    if route_mismatch:
+        p.append(f'{route_mismatch} queries with inconsistent fixed or adaptive routes or decision reasons')
     elig = {r['query_id'] for r in rows if r.get('eligible')}
     if len(elig) != EXPECTED['eligible']:
         p.append(f'{len(elig)} eligible queries, expected {EXPECTED["eligible"]}')
-    want_elig = {k for k in roster if final[k].get('status') in ('answerable', 'partially_answerable')}
     if elig != want_elig:
         p.append('eligible set differs from the input status')
+    bad_domain = 0
     for r in rows:
-        vals = [r.get(m) for m in FOCUS]
-        if r.get('eligible'):
-            if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in vals):
-                p.append(f'non-finite or missing metric on an eligible row ({r.get("configuration")})')
-                break
-        elif any(v is not None for v in vals):
-            p.append('metric present on an ineligible row')
-            break
-    by = {(r.get('query_id'), r.get('configuration')): r for r in rows}
-    if not all(by.get((q, 'Adaptive'), {}).get('selected_route') in ('FAST', 'QUALITY') for q in qids):
-        p.append('Adaptive route missing')
-    ver_path = private_dir / 'verification.json'
-    ver = json.loads(ver_path.read_text(encoding='utf-8')) if ver_path.exists() else {}
-    if not (ver.get('ok') is True and ver.get('run_id') == want_run):
-        p.append('verification.json missing, failing or for another run (run verify_results.py --quality-only first)')
+        vals = {m: r.get(m) for m in FOCUS}
+        if r.get('eligible') is True:
+            for m, v in vals.items():
+                if not (isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and 0 <= v <= 1) or \
+                        (m in BINARY and v not in (0, 1)):
+                    bad_domain += 1
+                    break
+        elif any(v is not None for v in vals.values()):
+            bad_domain += 1
+    if bad_domain:
+        p.append(f'{bad_domain} rows with metrics outside their domain (finite, [0,1], Top-1/Hit binary, null when ineligible)')
+    rec_path = private_dir / VERIFIED
+    rec = json.loads(rec_path.read_text(encoding='utf-8')) if rec_path.exists() else {}
+    q_sha = sha256(qbytes)
+    if not (rec.get('ok') is True and rec.get('run_id') == want_run and rec.get('quality_jsonl_sha256') == q_sha
+            and rec.get('input_sha256') == in_sha and rec.get('run_lock_sha256') == sha256((private_dir / 'run_lock.json').read_bytes())):
+        p.append('no quality-only verification receipt for these exact bytes (run addons/verify_quality.py; rows changed since?)')
     if p:
         fail(p)
-    receipt = dict(input_sha256=in_sha, roster_sha256=roster_sha256(data), quality_jsonl_sha256=sha256(qbytes),
+    receipt = dict(input_sha256=in_sha, roster_sha256=roster_sha256(data), quality_jsonl_sha256=q_sha,
                    run_id=want_run, rows=len(rows), queries=len(qids), eligible=len(elig),
-                   verification=dict(ok=True, release_ready=bool(ver.get('release_ready')), run_id=ver.get('run_id')))
+                   verification=dict(ok=True, scope='quality-only', verification_sha256=rec.get('verification_sha256')))
     return rows, data, receipt
 
 
@@ -234,6 +261,12 @@ def read_human_labels(sheet: Path, mapping_path: Path, data, receipt):
     if m.get('roster_sha256') != receipt['roster_sha256']:
         p.append('mapping roster_sha256 differs from the Test roster')
     mapping = m.get('mapping') or {}
+    issue_path = mapping_path.parent / ISSUE
+    issue = json.loads(issue_path.read_text(encoding='utf-8')) if issue_path.exists() else {}
+    if issue.get('mapping_sha256') != sha256(mapping_path.read_bytes()) or issue.get('input_sha256') != receipt['input_sha256']:
+        p.append('mapping is not the one recorded when the sheet was issued')
+    if m.get('pairs_sha256') != pairs_sha256(mapping, data):
+        p.append('label id to question pairing differs from the issued mapping')
     roster = sorted(k for k, v in data['final'].items() if v.get('split') == 'test')
     if sorted(mapping.values()) != roster or len(set(mapping.values())) != len(mapping):
         p.append('mapping does not cover the Test roster exactly once')
@@ -245,6 +278,10 @@ def read_human_labels(sheet: Path, mapping_path: Path, data, receipt):
     unknown = [k for k in ids if k not in mapping]
     if unknown:
         p.append(f'{len(unknown)} unknown label ids')
+    swapped = sum(1 for r in rows if r.get('label_id', '').strip() in mapping and
+                  r.get('question') != data['final'].get(mapping[r['label_id'].strip()], {}).get('query'))
+    if swapped:
+        p.append(f'{swapped} sheet rows whose question is not the one issued for that label id')
     bad = sorted({r.get('intent', '').strip() for r in rows} - set(TAXONOMY) - {''})
     if bad:
         p.append(f'{len(bad)} intent values outside the taxonomy')
