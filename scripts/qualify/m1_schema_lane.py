@@ -69,7 +69,8 @@ depends_on = None
 def upgrade():
     op.create_table("m1_fixture_fail", sa.Column("id", sa.Integer, primary_key=True))
     op.execute("INSERT INTO m1_fixture_rows(note) VALUES ('partial')")
-    raise RuntimeError("m1 fixture: forced failure inside the migration")
+    print("M1FX_REACHED {nonce} after the DDL and the INSERT", flush=True)
+    raise RuntimeError("M1FX_FORCED {nonce}")
 
 
 def downgrade():
@@ -163,6 +164,7 @@ def main() -> None:
             act = (j.get("Actor") or {}).get("Attributes") or {}
             if j.get("Action") in ("start", "die"):
                 out.append({"t": int(j.get("timeNano") or 0), "action": j["Action"], "name": act.get("name"),
+                            "id": j.get("id") or (j.get("Actor") or {}).get("ID"),
                             "image": act.get("image"), "exitCode": act.get("exitCode")})
         return out
 
@@ -173,6 +175,20 @@ def main() -> None:
         return {"source": [c_s, (s_ or {}).get("status")], "search_http": c_q,
                 "top": [(r_.get("document_id"), marker in (r_.get("text") or "")) for r_ in res[:1]]}
 
+    # Fail closed unless this is a disposable hosted runner with nothing of ours already there:
+    # the lane writes /opt/memvid, runs compose down -v and a host-network database.
+    pre = {"github_hosted": os.environ.get("GITHUB_ACTIONS") == "true"
+                            and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted",
+           "opt_memvid_fresh": sorted(str(p_.relative_to("/opt/memvid")) for p_ in Path("/opt/memvid").rglob("*") if p_.is_file())
+                               == ["data/memory/checkpoints.sqlite"],
+           "no_containers": sh(["docker", "ps", "-aq"]).stdout.strip() == "",
+           "port_5432_free": sh(["bash", "-c", "! (exec 3<>/dev/tcp/127.0.0.1/5432) 2>/dev/null"]).returncode == 0}
+    rep["preflight"] = pre
+    if not all(pre.values()):
+        rep.update({"verdict": "fail", "failures": ["preflight"], "stopped": f"preflight refused: {pre}"})
+        Path(a.out).write_text(json.dumps(rep, indent=1))
+        print(json.dumps({"verdict": "fail", "preflight": pre}))
+        raise SystemExit(1)
     samp = Sampler()
     stub = None
     build = Path(tempfile.mkdtemp(prefix="m1schema-build-"))
@@ -186,7 +202,9 @@ def main() -> None:
         (build / "b").mkdir(); (build / "c").mkdir()
         (build / "b" / f"{REV_B}.py").write_text(FIX_B.format(rev=REV_B, down=head_a))
         (build / "b" / "Dockerfile").write_text(f"FROM {a.image}\nCOPY {REV_B}.py /app/alembic/versions/{REV_B}.py\n")
-        (build / "c" / f"{REV_C}.py").write_text(FIX_C.format(rev=REV_C, down=REV_B))
+        nonce = os.urandom(6).hex()
+        rep["fixture_c_nonce"] = nonce
+        (build / "c" / f"{REV_C}.py").write_text(FIX_C.format(rev=REV_C, down=REV_B, nonce=nonce))
         (build / "c" / "Dockerfile").write_text(f"FROM m1schema/b:1\nCOPY {REV_C}.py /app/alembic/versions/{REV_C}.py\n")
         sh(["docker", "tag", a.image, "m1schema/a:1"], check=True)
         sh(["docker", "tag", a.image, sel], check=True)
@@ -292,13 +310,21 @@ controller_done
         chk["forward_old_roles_stopped_cleanly_before_migration"] = len(old_dies) == 2 \
             and all(e["exitCode"] == "0" for e in old_dies) and bool(mig_starts) \
             and max(e["t"] for e in old_dies) < min(e["t"] for e in mig_starts)
-        chk["forward_roles_started_after_migration"] = len(new_starts) >= 2 and bool(mig_starts) \
-            and min(e["t"] for e in new_starts) > max(e["t"] for e in mig_starts)
+        one_shots = {}
+        for e in ev_f:
+            if e["name"] not in ("memvid_backend", "memvid_mindmap_worker", "memvid_ingress"):
+                one_shots.setdefault(e["id"], {})[e["action"]] = e
+        rep["forward"]["one_shots"] = [{"id": (k or "")[:12], "start": v.get("start", {}).get("t"),
+                                        "die": v.get("die", {}).get("t"), "exit": v.get("die", {}).get("exitCode")}
+                                       for k, v in one_shots.items()]
+        chk["forward_roles_started_after_migration"] = len(new_starts) == 2 and len(one_shots) == 2 \
+            and all("start" in v and "die" in v and v["die"]["exitCode"] == "0" for v in one_shots.values()) \
+            and min(e["t"] for e in new_starts) > max(v["die"]["t"] for v in one_shots.values())
         chk["forward_schema_at_b"] = rep["forward"]["version"] == [REV_B] and rep["forward"]["fixture_table"] == ["t"] \
             and rep["forward"]["fixture_column"] == ["1"]
         chk["forward_roles_on_b"] = all(v.split() == [img_b, "running"] for v in rep["forward"]["roles"].values())
         chk["forward_old_data_readable"] = rb_b == rb_a
-        chk["forward_only_closed_or_forwarded"] = set(samp.seen("forward")) <= {"closed", "forwarded"}
+        chk["forward_only_closed_or_forwarded"] = set(samp.seen("forward")) == {"closed", "forwarded"}
 
         # Abort: B -> C, the migration fails inside its transaction.
         samp.phase = "abort"
@@ -313,13 +339,29 @@ controller_done
                         "lines": [l for l in out_x.splitlines() if "HOLD" in l or "ERROR" in l or "fixture" in l][-8:]}
         c_starts = [e for e in rep["abort"]["events"] if e["action"] == "start"
                     and e["name"] in ("memvid_backend", "memvid_mindmap_worker")]
+        x_shots = {}
+        for e in rep["abort"]["events"]:
+            if e["name"] not in ("memvid_backend", "memvid_mindmap_worker", "memvid_ingress"):
+                x_shots.setdefault(e["id"], {})[e["action"]] = e
+        rep["abort"]["one_shots"] = [{"id": (k or "")[:12], "start": v.get("start", {}).get("t"),
+                                      "die": v.get("die", {}).get("t"), "exit": v.get("die", {}).get("exitCode")}
+                                     for k, v in x_shots.items()]
+        rep["abort"]["reached_forced_error"] = f"M1FX_REACHED {nonce} after the DDL and the INSERT" in out_x \
+            and f"RuntimeError: M1FX_FORCED {nonce}" in out_x
+        rep["abort"]["b_schema_kept"] = {"table": psql("SELECT to_regclass('public.m1_fixture_rows') IS NOT NULL"),
+                                         "column": psql("SELECT count(*) FROM information_schema.columns WHERE "
+                                                        "table_name = 'documents' AND column_name = 'm1_fixture_note'")}
+        rep["abort"]["readback_old_data"] = None   # read after recovery: the ingress is closed here
+        chk["abort_c_migration_reached_its_error"] = rep["abort"]["reached_forced_error"] and len(x_shots) == 1 \
+            and all("start" in v and "die" in v and v["die"]["exitCode"] == "1" for v in x_shots.values())
         chk["abort_held"] = rc_x != 0 and rep["abort"]["marker"] and rep["abort"]["ingress"] == "closed" \
             and "HOLD confirmed" in out_x
         chk["abort_nothing_started_on_c"] = not c_starts \
             and all(v.split()[1] != "running" for v in rep["abort"]["roles"].values())
         chk["abort_database_unchanged"] = rep["abort"]["version"] == [REV_B] and rep["abort"]["fail_table"] == ["f"] \
-            and rep["abort"]["partial_rows"] == ["0"]
-        chk["abort_only_closed_or_forwarded"] = set(samp.seen("abort")) <= {"closed", "forwarded"}
+            and rep["abort"]["partial_rows"] == ["0"] and rep["abort"]["b_schema_kept"] == {"table": ["t"], "column": ["1"]}
+        chk["abort_only_closed_or_forwarded"] = bool(samp.seen("abort")) and set(samp.seen("abort")) <= {"closed", "forwarded"} \
+            and samp.events and samp.events[-1][1] == "abort" and samp.events[-1][2] == "closed"
 
         # Forward only: back on B through restart.sh. The owner re-selects the recorded image (on a
         # host: the recorded digest pulled again), so restart.sh's own checks see B.
@@ -346,7 +388,8 @@ controller_done
         rep["recover"]["new_upload"] = {"upload": c2, "sid": sid2, "readback": rb_n}
         chk["recover_new_upload_works"] = c2 in (200, 201, 202) and bool(sid2) \
             and rb_n == {"source": [200, "ready"], "search_http": 200, "top": [(sid2, True)]}
-        chk["recover_only_closed_or_forwarded"] = set(samp.seen("recover")) <= {"closed", "forwarded"}
+        chk["recover_only_closed_or_forwarded"] = bool(samp.seen("recover")) and set(samp.seen("recover")) <= {"closed", "forwarded"} \
+            and "forwarded" in samp.seen("recover")
         rf = Path("/opt/memvid/deploy-receipts.log")
         rep["receipts"] = rf.read_text().splitlines() if rf.exists() else []
     except Exception as exc:
