@@ -219,3 +219,14 @@ PATH="$FIXED:$PATH" run restore.sh "${SAME[0]}" --yes
 [ ! -e "$DATA_DIR.pre-restore-20261205-120000/$(basename "$DATA_DIR")" ] || fail "aside collision: live data nested"
 [ "$(cd "$DATA_DIR" && find . -type f | sort | xargs cat | cksum)" = "$before" ] || fail "aside collision: data changed"
 pass "existing aside destination: refused, nothing nested"
+
+# 14. A restore that awaits the owner's reconciliation (its record lives outside the data
+# directory): another restore is refused before validation, stack and data untouched.
+seed_data
+STATE_REC="$(dirname "$DATA_DIR")/restore-awaiting-owner"
+printf '2026-12-23T00:00:00Z restore HELD: test record\n' >"$STATE_REC"
+restore_refused "$GOOD" "a restore awaiting the owner's reconciliation"
+grep -q "awaits the owner's reconciliation" "$OUTPUT" || { cat "$OUTPUT" >&2; fail "refused for another reason"; }
+[ "$(cat "$STATE_REC")" = "2026-12-23T00:00:00Z restore HELD: test record" ] || fail "the owner's record was changed"
+rm -f "$STATE_REC"
+pass "pending restore record outside the data directory: refused, record kept"

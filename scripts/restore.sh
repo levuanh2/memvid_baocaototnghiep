@@ -14,11 +14,18 @@
 # incident records, the marker) is the live host's, never the archive's: the archive's copy is
 # set aside next to the data directory, unread.
 #
-# After the swap nothing puts data back or starts the stack on its own: a failure keeps the
-# HOLD and records an incident naming where the previous data and the restored data are, so
-# the owner reconciles before any deploy, restart or rollback. This restores the EC2 data
-# directory only; PostgreSQL and Storage have their own tools and cutoffs
-# (docs/release/v9.5/BACKUP_RUNBOOK.md), and this script does not check them against it.
+# A restore never reopens traffic itself (Dot Business 8001225770, Personal Dot 6483533350). The
+# EC2 data comes back from one moment while PostgreSQL keeps everything accepted since, so after
+# the roles start on the restored data and pass health, a read-only one-shot
+# (BE/scripts/restore_reconcile.py) gives every document a disposition: recovered, retry_required
+# or no_chunks. The HOLD stays, and $RESTORE_STATE_FILE (outside the data directory) names the
+# archive, both data copies and the report; deploy, restart, rollback and restore refuse until the
+# owner has settled every document and removed it, then restart.sh reopens.
+#
+# That file is written before the first rename, so a failure that leaves the data directory
+# missing (both renames failed) is still recorded with both paths, and the staged copy is kept.
+# A failure after the swap also records an incident. This restores the EC2 data directory only;
+# PostgreSQL and Storage have their own tools and cutoffs (docs/release/v9.5/BACKUP_RUNBOOK.md).
 #
 # Usage: scripts/restore.sh <path-to-archive.tar.gz> [--yes]
 set -euo pipefail
@@ -67,15 +74,28 @@ LINKS="$(tar -tvzf "$ARCHIVE" | grep -Ev '^[-d]' || true)"
 mkdir -p "$PARENT"
 STAGE="$(mktemp -d "$PARENT/.restore-XXXXXX")"
 SWAP=0          # 0 data untouched, 1 the restored data is in place
+MOVED=0         # 1 once the first rename has been attempted
 ASIDE=""
+STATE_WRITTEN=0 # 1 once this run has written $RESTORE_STATE_FILE
+state() { printf '%s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$*" >>"$RESTORE_STATE_FILE" && STATE_WRITTEN=1; }
 on_exit() {
   local rc=$?
   trap - EXIT
   if [ "$rc" -ne 0 ] && [ "$SWAP" = 1 ]; then
     record_incident "restore stopped after the data swap: restored data in $DATA_DIR, previous data at $ASIDE; nothing reopened; the owner reconciles before any deploy, restart or rollback"
+    state "FAILED after the swap (exit $rc): restored data in $DATA_DIR, previous data at $ASIDE; an incident is recorded"
+  elif [ "$rc" -ne 0 ] && [ "$MOVED" = 1 ]; then
+    if [ -d "$DATA_DIR" ]; then
+      state "FAILED during the swap (exit $rc): $DATA_DIR holds the previous data again; staged copy kept at $STAGE"
+    else
+      state "FAILED during the swap (exit $rc): $DATA_DIR is MISSING; previous data at $ASIDE_NAME; restored copy at $STAGE/$DATA_NAME"
+    fi
+  elif [ "$rc" -ne 0 ] && [ "$STATE_WRITTEN" = 1 ]; then
+    rm -f "$RESTORE_STATE_FILE" 2>/dev/null || true   # this run's record; data untouched: nothing to reconcile
   fi
   [ "$rc" -ne 0 ] && hold_after_failure || true
-  rm -rf "$STAGE"
+  # The staged copy is kept whenever a rename was attempted and the restored data is not in place.
+  if [ "$MOVED" = 0 ] || [ "$SWAP" = 1 ]; then rm -rf "$STAGE"; fi
   exit "$rc"
 }
 trap on_exit EXIT
@@ -123,6 +143,9 @@ select_recorded_image restore
 [ "$(ingress_topology)" = ingress ] \
   || die "restore needs the ingress to own 8080 (topology: $(ingress_topology)); nothing changed"
 
+ARCHIVE_SHA="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
+state "restore started from $ARCHIVE (sha256 $ARCHIVE_SHA): restored data goes to $DATA_DIR, previous data to $ASIDE_NAME, the archive's controller state to $ARCHIVE_STATE" || die "could not write $RESTORE_STATE_FILE; nothing changed"
+
 log "withdrawing traffic and stopping the roles before the data swap"
 withdraw_before_mutation
 
@@ -133,6 +156,7 @@ fi
 cp -a "$DATA_DIR/prestop" "$STAGE/$DATA_NAME/prestop" || die "could not carry the live controller state over; data untouched, HOLD kept"
 
 log "moving current data dir aside: $ASIDE_NAME"
+MOVED=1
 mv -T "$DATA_DIR" "$ASIDE_NAME" || die "could not move the current data aside; data untouched, HOLD kept"
 ASIDE="$ASIDE_NAME"
 if ! mv -T "$STAGE/$DATA_NAME" "$DATA_DIR"; then
@@ -144,11 +168,21 @@ SWAP=1
 log "starting the roles on the restored data (traffic still held)"
 activate_replacement
 "$SCRIPT_DIR/health.sh" || die "backend failed its health check on the restored data; HOLD kept"
-reopen_traffic
-record_receipt restore
+
+# Every document gets a disposition before anyone decides to reopen; traffic stays held.
+REPORT="${PARENT}/restore-reconcile-${STAMP}.json"
+compose run --rm --no-deps -T backend python -m scripts.restore_reconcile >"$REPORT" \
+  || die "the reconciliation report failed; HOLD kept"
+python3 - "$REPORT" <<'PY' || die "the reconciliation report is not complete; HOLD kept"
+import json, sys
+r = json.load(open(sys.argv[1]))
+docs = r["documents"]
+assert r.get("read_only") is True and all(d["disposition"] in ("recovered", "retry_required", "no_chunks") for d in docs)
+assert sum(r["counts"].values()) == len(docs)
+print(f"reconciliation: {r['counts']} ({r['orphan_index_entries']} index entries no PostgreSQL chunk names)")
+PY
+wait_probe closed "${MEMVID_WITHDRAW_TIMEOUT_SEC:-10}" || die "the ingress is not answering its own 503 after the restore"
+record_receipt restore-held
+state "restore HELD: the roles run on the restored data, traffic closed; reconciliation report $REPORT; previous data at $ASIDE. The owner settles every retry_required document, then removes this file and runs scripts/restart.sh to reopen"
 controller_done
-if [ -e "$ARCHIVE_STATE" ]; then
-  log "restore complete — previous data kept at $ASIDE; the archive's controller state set aside at $ARCHIVE_STATE"
-else
-  log "restore complete — previous data kept at $ASIDE"
-fi
+log "restore held — traffic stays closed until the owner reconciles: $RESTORE_STATE_FILE (report $REPORT; previous data at $ASIDE)"

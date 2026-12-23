@@ -208,6 +208,10 @@ ledger_record() { # ledger_record <ledger-file> <sha> <action>
 # observation is a HOLD or an INCIDENT, never an activation.
 PRESTOP_MARKER="$DATA_DIR/prestop/pre_stop"
 INCIDENT_FILE="$DATA_DIR/prestop/incident"
+# A restore's own record, OUTSIDE the data directory it swaps (Dot Business 8001225770): written
+# before the swap and kept until the owner has reconciled, so it survives a data directory that
+# went missing between two failed renames.
+RESTORE_STATE_FILE="${MEMVID_RESTORE_STATE:-$(dirname "$DATA_DIR")/restore-awaiting-owner}"
 # Durable controller records that outlive a run (365-PD-001/002): a role that did not stop by its
 # own graceful exit, the container ids the owner has reconciled since, and a reopen whose records
 # were not all written.
@@ -399,6 +403,10 @@ record_incident() {
 }
 
 refuse_on_incident() {
+  if [ -e "$RESTORE_STATE_FILE" ]; then
+    cat "$RESTORE_STATE_FILE" >&2
+    die "a restore awaits the owner's reconciliation, recorded in $RESTORE_STATE_FILE; nothing changed. The owner reads its report, settles every document it lists (docs/release/m1/RELEASE_DAY_CHECKLIST.md, Restore) and removes that file before any deploy, restart, rollback or restore"
+  fi
   if [ -e "$INCIDENT_FILE" ]; then
     cat "$INCIDENT_FILE" >&2
     die "an ingress incident is recorded in $INCIDENT_FILE; nothing changed. The owner checks the host (docs/release/m1/RELEASE_DAY_CHECKLIST.md, Incident) and removes that file before any deploy, restart or rollback"

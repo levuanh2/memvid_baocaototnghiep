@@ -208,6 +208,34 @@ The marker itself is never deleted by hand: `restart.sh` and `deploy.sh` reopen 
 receipts (both roles running the selected image, a heartbeat from that worker container in the last 15 s, `/ready` 503 with
 `pre_stop` only, `/health` 200 on the commit, then the ingress seen forwarding).
 
+### Restore
+
+`scripts/restore.sh <archive> --yes` restores the EC2 data directory (index, chunk text, input
+files, the SQLite stores) from a `scripts/backup.sh` archive through the controller, and ends
+**held**: the roles run on the restored data, the ingress keeps answering its own 503, and
+`/opt/memvid/restore-awaiting-owner` (outside the data directory) names the archive and its
+sha256, the previous data (`/opt/memvid/data.pre-restore-<stamp>`), the archive's controller
+state set aside, and the reconciliation report `/opt/memvid/restore-reconcile-<stamp>.json`.
+Deploy, restart, rollback and another restore refuse while that file exists.
+
+The report is read-only (`BE/scripts/restore_reconcile.py`): every PostgreSQL document gets
+`recovered` (all its chunks are in the restored index), `retry_required` (PostgreSQL has chunks
+the restored index lacks, typically accepted after the archive was taken) or `no_chunks`. The
+owner:
+
+1. reads the report; no document may be left without a disposition;
+2. decides each `retry_required` document: an upload again by its owner, or an index rebuild
+   from PostgreSQL (`python -m scripts.dung_lai_index_tu_postgres`, a separate step with its own
+   yes); PostgreSQL and Storage are not restored by this script and keep their own cutoffs
+   (docs/release/v9.5/BACKUP_RUNBOOK.md);
+3. removes `/opt/memvid/restore-awaiting-owner`, then runs `scripts/restart.sh`, which reopens.
+
+If the record says `FAILED during the swap` and the data directory is missing, the previous data
+is at the path it names and the restored copy is kept in the staging directory it names: move
+the previous data back to `/opt/memvid/data` (or the restored copy, after reconciling), remove
+the record, then `scripts/restart.sh`. `FAILED after the swap` also records an incident: handle
+it as above, then remove both files.
+
 ## Rollback of the cutover
 
 Forward only (RG-07). `rollback.sh` refuses any commit without the ingress service, break glass

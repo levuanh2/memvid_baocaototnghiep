@@ -2,21 +2,25 @@
 """M1 restore qualification on real Docker (scratch runner only, fake data).
 
 scripts/restore.sh restores the EC2 data directory from a scripts/backup.sh archive through the
-controller. This lane runs it on a candidate stack behind the ingress:
+controller and never reopens traffic itself. This lane runs it on a candidate stack behind the
+ingress; restore_gate.py gives the verdict from the raw receipt.
 
-  markers  A: a document uploaded and indexed before the backup (before every cutoff);
-           C: a document uploaded and indexed after the backup, before the restore.
-           (B, between a file/object capture and a PostgreSQL snapshot, does not arise here:
-           only the EC2 data is restored; PostgreSQL keeps running untouched.)
-  restore  restore.sh <archive> --yes: closed before the stop, roles stopped with exit 0, the
-           live controller state kept (the handover record unchanged, the archive's copy set
-           aside), roles started on the recorded image, reopen; A reads back.
-           C is reported, never passed: PostgreSQL still has C as ready while the restored
-           index lacks its vectors; the lane records what a read-only reconciliation shows.
-  failure  a second restore whose reopen fails (the worker is paused once the roles start):
-           HOLD with the ingress closed, an incident naming the restored and the previous data,
-           restart.sh refused; then the owner's step (unpause, remove the incident) and
-           restart.sh reopens.
+  markers  A: uploaded and indexed before the backup. C: uploaded and indexed after it.
+           (B, between a file capture and a PostgreSQL snapshot, does not arise: only the EC2 data
+           is restored and PostgreSQL keeps running; B here is a write attempted while held.)
+  restore  closed before the stop, roles stopped with exit 0 and started on the recorded image,
+           the live controller state kept, HELD: a bound reader inside the backend reads A back
+           before any new write, an upload through the ingress (B) is refused and not admitted,
+           the read-only report disposes every PostgreSQL document (A recovered, C retry_required),
+           restart.sh is refused while the record outside the data directory stands.
+  owner    the owner's step as the runbook gives it: settle C (its retry is a new upload), remove
+           the record, restart.sh reopens; A still reads back, C's retry is found.
+  failure  a restore whose roles fail health (the worker is paused once started): HOLD, an
+           incident naming both data copies, the record says FAILED, restart.sh refused.
+  rename   both renames of the swap fail: the data directory is missing, the record outside it
+           names the previous data and the staged copy, restart.sh refused; the owner moves the
+           previous data back and reopens.
+Not covered: Cloudflare, EC2, a PostgreSQL or Storage restore, the signed backup gate.
 """
 from __future__ import annotations
 
@@ -33,6 +37,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from m1_controller_lane import Sampler, probe, sh  # noqa: E402
+import restore_gate  # noqa: E402
 
 DB = "m1restore"
 PG_HOST = "172.17.0.1"
@@ -133,8 +138,8 @@ def main() -> None:
                             "id": j.get("id"), "exitCode": act.get("exitCode")})
         return out
 
-    def doc(tok, topic, tag):
-        marker = f"mk{tag}" + os.urandom(4).hex()
+    def doc(tok, topic, tag, marker=None):
+        marker = marker or (f"mk{tag}" + os.urandom(4).hex())
         text = (f"Passage about {topic}. The marker word for this passage is {marker}. "
                 + f"This passage explains {topic} in plain terms. " * 8 + "\nEnd.")
         c_, j_ = api("POST", "/api/documents/upload", token=tok, files=(f"restore-{a.run_id}-{tag}.txt", text))
@@ -143,19 +148,41 @@ def main() -> None:
             if (api("GET", f"/sources/{sid}/status", token=tok)[1] or {}).get("status") == "ready":
                 break
             time.sleep(2)
-        return {"upload": c_, "sid": sid, "marker": marker}
+        return {"upload": c_, "sid": sid, "marker": marker, "topic": topic,
+                "uploaded_at": datetime.now(timezone.utc).isoformat()}
 
-    def readback(tok, d):
-        c_s, s_ = api("GET", f"/sources/{d['sid']}/status", token=tok)
-        c_q, q_ = api("POST", "/api/search", token=tok,
+    def api_inside(method, path, token=None, body=None):
+        # The bound reader: from inside the backend container, straight to the web, not through
+        # the ingress, so a read works while the ingress holds traffic.
+        code = ("import json,sys,urllib.request,urllib.error\n"
+                "m,p,t,b=sys.argv[1:5]\n"
+                "h={'Authorization':'Bearer '+t} if t else {}\n"
+                "d=None\n"
+                "if b:\n d=b.encode(); h['Content-Type']='application/json'\n"
+                "r=urllib.request.Request('http://127.0.0.1:8080'+p,data=d,method=m,headers=h)\n"
+                "try:\n with urllib.request.urlopen(r,timeout=30) as x: print(x.status); print(x.read().decode())\n"
+                "except urllib.error.HTTPError as e:\n print(e.code); print(e.read().decode())\n")
+        out = sh(["docker", "exec", "memvid_backend", "python3", "-c", code, method, path, token or "",
+                  json.dumps(body) if body is not None else ""]).stdout
+        head, _, rest = out.partition("\n")
+        try:
+            return int(head), json.loads(rest)
+        except Exception:
+            return (int(head) if head.strip().isdigit() else None), None
+
+    def readback(tok, d, via=None):
+        via = via or api
+        c_s, s_ = via("GET", f"/sources/{d['sid']}/status", token=tok)
+        c_q, q_ = via("POST", "/api/search", token=tok,
                       body={"query": f"The marker word for this passage is {d['marker']}.", "top_k": 3})
         res = (q_ or {}).get("results") or []
         return {"source": [c_s, (s_ or {}).get("status")], "search_http": c_q,
                 "hits": [r_.get("document_id") for r_ in res], "marker_top": bool(res) and d["marker"] in (res[0].get("text") or ""),
                 "chunks": psql(f"SELECT count(*) FROM document_chunks WHERE document_id = '{d['sid']}'")}
 
-    def tree_hash(root: Path, skip=("prestop", "memory")):
-        # index/ and input_docs/: the running web writes its SQLite files under memory/ until it stops.
+    def tree_hash(root: Path, skip=("prestop",)):
+        # Every file but prestop/ and the SQLite files (the web checkpoints them as it stops);
+        # the claim is scoped to those files (Personal Dot 6483533350).
         h = hashlib.sha256()
         for p_ in sorted(root.rglob("*")):
             rel = p_.relative_to(root)
@@ -207,102 +234,134 @@ def main() -> None:
         c_reg, j_reg = api("POST", "/auth/register", body={"email": f"owner-{a.run_id}@example.invalid",
                                                            "password": "qualify-" + os.urandom(6).hex()})
         tok = (j_reg or {}).get("token")
+        rep["register"] = {"http": c_reg, "token_present": bool(tok)}
+
+        state_file = Path("/opt/memvid/restore-awaiting-owner")
+
+        def doc_ids():
+            return sorted(psql("SELECT id::text FROM documents"))
+
+        def restart(name):
+            rc_, out_ = script(name, "restart.sh")
+            return {"rc": rc_, "out": out_[-1500:], "probe": probe()}
 
         # A, then the backup, then C.
         d_a = doc(tok, "lighthouse lens grinding", "a")
         rep["marker_a"] = {**d_a, "readback": readback(tok, d_a)}
-        t_b0 = datetime.now(timezone.utc).isoformat()
         rc_b, out_b = script("backup", "backup.sh")
-        t_b1 = datetime.now(timezone.utc).isoformat()
         archives = sorted(Path("/opt/memvid/backups").glob("memvid-data-*.tar.gz"))
-        rep["backup"] = {"rc": rc_b, "started": t_b0, "finished": t_b1, "archives": [p_.name for p_ in archives]}
-        chk["backup_ok"] = rc_b == 0 and len(archives) == 1
+        rep["backup"] = {"rc": rc_b, "finished": datetime.now(timezone.utc).isoformat(),
+                         "archives": [p_.name for p_ in archives]}
+        if rc_b or len(archives) != 1:
+            raise RuntimeError("backup failed: " + out_b[-600:])
         archive = archives[-1]
+        time.sleep(1)
         d_c = doc(tok, "glacier ice core sampling", "c")
         rep["marker_c"] = {**d_c, "readback_before_restore": readback(tok, d_c)}
-        cut_before = cut.read_bytes()
-        live_files_before = tree_hash(data)
+        cut_before = cut.read_text()
+        live_hash = tree_hash(data)
 
-        # Restore.
+        # Restore: ends HELD.
         samp.phase = "restore"
         t0 = time.time()
         rc_r, out_r = script("restore", "restore.sh", str(archive), "--yes")
         t1 = time.time()
-        ev = events(t0 - 1, t1 + 1)
         asides = sorted(Path("/opt/memvid").glob("data.pre-restore-*"))
         arch_state = sorted(Path("/opt/memvid").glob(".restore-archive-prestop-*"))
-        rep["restore"] = {"rc": rc_r, "events": ev, "roles": roles(), "asides": [p_.name for p_ in asides],
-                          "archive_state": [p_.name for p_ in arch_state],
-                          "lines": [l for l in out_r.splitlines() if "restore" in l or "HOLD" in l or "ERROR" in l][-10:]}
-        dies = [e for e in ev if e["action"] == "die" and e["name"] in ROLES]
-        starts = [e for e in ev if e["action"] == "start" and e["name"] in ROLES]
-        rep["restore"]["receipt_tail"] = Path("/opt/memvid/deploy-receipts.log").read_text().splitlines()[-1:]
-        chk["restore_ok"] = rc_r == 0 and "restore complete" in out_r and probe() == "forwarded"
-        chk["restore_roles_stopped_cleanly_then_started"] = sorted(e["name"] for e in dies) == sorted(ROLES) \
-            and all(e["exitCode"] == "0" for e in dies) and sorted(e["name"] for e in starts) == sorted(ROLES) \
-            and max(e["t"] for e in dies) < min(e["t"] for e in starts)
-        chk["restore_roles_on_recorded_image"] = all(v.split() == [img, "running"] for v in rep["restore"]["roles"].values())
-        chk["restore_kept_live_controller_state"] = cut.read_bytes() == cut_before and len(arch_state) == 1 \
-            and (arch_state[0] / "ingress_owns_8080").read_bytes() == cut_before
-        chk["restore_previous_data_aside_intact"] = len(asides) == 1 and tree_hash(asides[0]) == live_files_before
-        chk["restore_receipt"] = bool(rep["restore"]["receipt_tail"]) and " restore " in rep["restore"]["receipt_tail"][0]
-        chk["restore_only_closed_or_forwarded"] = set(samp.seen("restore")) == {"closed", "forwarded"}
-        rb_a = readback(tok, d_a)
-        rb_c = readback(tok, d_c)
-        rep["marker_a"]["readback_after_restore"] = rb_a
-        rep["marker_c"]["readback_after_restore"] = rb_c
-        chk["marker_a_reads_back"] = rb_a == rep["marker_a"]["readback"]
-        # C: never a PASS. Recorded as the reconciliation shows it.
-        if rb_c["source"] == [200, "ready"] and int((rb_c["chunks"] or ["0"])[0]) > 0 and d_c["sid"] not in rb_c["hits"]:
-            rep["marker_c"]["disposition"] = ("unaccounted: PostgreSQL has the document ready with its chunk rows, the "
-                                              "restored index has no vectors for it, so search does not find it")
-        elif d_c["sid"] in rb_c["hits"]:
-            rep["marker_c"]["disposition"] = "found: the restored index still returns it (not expected; check the cutoff)"
-        else:
-            rep["marker_c"]["disposition"] = "other: " + json.dumps(rb_c)
+        reports = sorted(Path("/opt/memvid").glob("restore-reconcile-*.json"))
+        r = {"rc": rc_r, "out_tail": out_r[-1500:], "probe_after": probe(), "events": events(t0 - 1, t1 + 1),
+             "roles": roles(), "asides": [p_.name for p_ in asides], "archive_state": [p_.name for p_ in arch_state],
+             "state_text": state_file.read_text() if state_file.exists() else "",
+             "cut_before": cut_before, "cut_after": cut.read_text() if cut.exists() else None,
+             "archive_cut": (arch_state[0] / "ingress_owns_8080").read_text() if arch_state and (arch_state[0] / "ingress_owns_8080").exists() else None,
+             "live_hash": live_hash, "aside_hash": tree_hash(asides[0]) if len(asides) == 1 else None,
+             "report": json.loads(reports[-1].read_text()) if reports else None, "pg_document_ids": doc_ids()}
+        # Held: the bound reader first, before any write is attempted.
+        r["bound_readback_a"] = readback(tok, d_a, via=api_inside)
+        r["bound_readback_c"] = readback(tok, d_c, via=api_inside)
+        r["bound_readback_before_writes"] = r["pg_document_ids"] == doc_ids()
+        before = doc_ids()
+        c_bw, _ = api("POST", "/api/documents/upload", token=tok, files=(f"restore-{a.run_id}-b.txt", "Passage B, while held."))
+        time.sleep(3)
+        r["b_attempt"] = {"http": c_bw, "docs_before": len(before), "docs_after": len(doc_ids())}
+        r["restart_while_held"] = restart("restart_while_held")
+        rep["restore"] = r
 
-        # Failure: a second restore whose reopen fails.
+        # The owner: every document in the report gets its disposition; C is retried as a new upload.
+        samp.phase = "owner"
+        rpt = r["report"] or {"documents": []}
+        disp = {d["document_id"]: d["disposition"] for d in rpt["documents"]}
+        o = {"dispositions": disp}
+        state_file.unlink()
+        o["state_present_at_reopen"] = state_file.exists()
+        x = restart("owner_reopen")
+        o.update({"restart_rc": x["rc"], "probe": x["probe"], "roles": roles(), "readback_a": readback(tok, d_a)})
+        if disp.get(d_c["sid"]) == "retry_required":
+            retry = doc(tok, d_c["topic"], "c", marker=d_c["marker"])
+            o["c_retry"] = {**retry, "readback": readback(tok, retry)}
+        rep["owner"] = o
+
+        # Failure: a second restore whose backend fails health (paused once it starts again).
         samp.phase = "restore_failure"
-        incident.unlink(missing_ok=True)
         stop_pause = threading.Event()
 
         def pause_worker_when_started():
             seen_stop = False
             while not stop_pause.is_set():
-                st = sh(["docker", "inspect", "--format", "{{.State.Status}} {{.State.StartedAt}}", "memvid_mindmap_worker"]).stdout.split()
-                if st and st[0] == "exited":
+                st_ = sh(["docker", "inspect", "--format", "{{.State.Status}}", "memvid_backend"]).stdout.strip()
+                if st_ == "exited":
                     seen_stop = True
-                if seen_stop and st and st[0] == "running":
-                    sh(["docker", "pause", "memvid_mindmap_worker"])
+                if seen_stop and st_ == "running":
+                    sh(["docker", "pause", "memvid_backend"])
                     return
                 time.sleep(0.1)
         th = threading.Thread(target=pause_worker_when_started, daemon=True); th.start()
         live2 = tree_hash(data)
+        env["MEMVID_HEALTH_TIMEOUT_SEC"] = "40"
         rc_f, out_f = script("restore_failure", "restore.sh", str(archive), "--yes")
+        env["MEMVID_HEALTH_TIMEOUT_SEC"] = "300"
         stop_pause.set(); th.join(5)
-        asides2 = sorted(Path("/opt/memvid").glob("data.pre-restore-*"))
-        new_aside = [p_ for p_ in asides2 if p_.name not in rep["restore"]["asides"]]
-        rep["restore_failure"] = {"rc": rc_f, "ingress": probe(), "incident": incident.read_text() if incident.exists() else "",
-                                  "marker": (data / "prestop" / "pre_stop").exists(), "roles": roles(),
-                                  "new_aside": [p_.name for p_ in new_aside],
-                                  "lines": [l for l in out_f.splitlines() if "HOLD" in l or "ERROR" in l or "INCIDENT" in l][-8:]}
-        chk["failure_held"] = rc_f != 0 and rep["restore_failure"]["ingress"] == "closed" and rep["restore_failure"]["marker"]
-        chk["failure_incident_names_both_data"] = bool(new_aside) and f"previous data at {new_aside[0]}" in rep["restore_failure"]["incident"] \
-            and f"restored data in {data}" in rep["restore_failure"]["incident"]
-        chk["failure_previous_data_intact"] = bool(new_aside) and tree_hash(new_aside[0]) == live2
-        rc_x, out_x = script("restart_refused_on_incident", "restart.sh")
-        chk["failure_restart_refused"] = rc_x != 0 and "incident is recorded" in out_x and probe() == "closed"
-        chk["failure_only_closed_or_forwarded"] = set(samp.seen("restore_failure")) <= {"closed", "forwarded"} \
-            and "closed" in samp.seen("restore_failure")
-        # The owner's step, then restart.sh.
-        samp.phase = "owner_reopen"
-        sh(["docker", "unpause", "memvid_mindmap_worker"])
-        incident.unlink(missing_ok=True)
-        rc_o, out_o = script("owner_reopen", "restart.sh")
-        rep["owner_reopen"] = {"rc": rc_o, "roles": roles(), "marker_a": readback(tok, d_a)}
-        chk["owner_reopen_ok"] = rc_o == 0 and probe() == "forwarded" \
-            and all(v.split() == [img, "running"] for v in rep["owner_reopen"]["roles"].values()) \
-            and rep["owner_reopen"]["marker_a"] == rep["marker_a"]["readback"]
+        new_aside = [p_.name for p_ in sorted(Path("/opt/memvid").glob("data.pre-restore-*")) if p_.name not in r["asides"]]
+        f = {"rc": rc_f, "probe": probe(), "incident": incident.read_text() if incident.exists() else "",
+             "marker": (data / "prestop" / "pre_stop").exists(), "roles": roles(), "new_aside": new_aside,
+             "state_text": state_file.read_text() if state_file.exists() else "",
+             "live_hash": live2, "aside_hash": tree_hash(Path("/opt/memvid") / new_aside[0]) if new_aside else None,
+             "lines": [l for l in out_f.splitlines() if "HOLD" in l or "ERROR" in l or "INCIDENT" in l][-8:]}
+        f["restart"] = restart("restart_after_failure")
+        rep["restore_failure"] = f
+        samp.phase = "owner_after_failure"
+        sh(["docker", "unpause", "memvid_backend"])
+        incident.unlink(missing_ok=True); state_file.unlink(missing_ok=True)
+        x = restart("owner_after_failure")
+        rep["owner_after_failure"] = {"restart_rc": x["rc"], "probe": x["probe"], "readback_a": readback(tok, d_a)}
+
+        # Both renames of the swap fail: mv refuses any move onto the data directory.
+        samp.phase = "rename_failure"
+        shim = Path("/opt/memvid-shim"); shim.mkdir(exist_ok=True)
+        (shim / "mv").write_text('#!/usr/bin/env bash\nfor x in "$@"; do last="$x"; done\n'
+                                 '[ "$last" = /opt/memvid/data ] && { echo "mv: refused by the lane" >&2; exit 1; }\n'
+                                 'exec /bin/mv "$@"\n')
+        os.chmod(shim / "mv", 0o755)
+        live3 = tree_hash(data)
+        known = {p_.name for p_ in Path("/opt/memvid").glob("data.pre-restore-*")}
+        env_saved = env["PATH"]; env["PATH"] = f"{shim}:{env_saved}"
+        rc_n, out_n = script("rename_failure", "restore.sh", str(archive), "--yes")
+        env["PATH"] = env_saved
+        na = [p_.name for p_ in sorted(Path("/opt/memvid").glob("data.pre-restore-*")) if p_.name not in known]
+        st_text = state_file.read_text() if state_file.exists() else ""
+        stages = [p_ for p_ in Path("/opt/memvid").glob(".restore-*") if p_.is_dir() and not p_.name.startswith(".restore-archive-")]
+        n = {"rc": rc_n, "data_missing": not data.exists(), "aside": na[0] if na else "", "state_text": st_text,
+             "staged_kept": any((p_ / "data").is_dir() and f"restored copy at {p_}/data" in st_text for p_ in stages),
+             "live_hash": live3, "aside_hash": tree_hash(Path("/opt/memvid") / na[0]) if na else None,
+             "lines": out_n.splitlines()[-6:]}
+        n["restart"] = restart("restart_after_rename_failure")
+        rep["rename_failure"] = n
+        samp.phase = "owner_after_rename"
+        if na and not data.exists():
+            os.rename(Path("/opt/memvid") / na[0], data)
+        state_file.unlink(missing_ok=True); incident.unlink(missing_ok=True)
+        x = restart("owner_after_rename")
+        rep["owner_after_rename"] = {"restart_rc": x["rc"], "probe": x["probe"], "readback_a": readback(tok, d_a)}
         rf = Path("/opt/memvid/deploy-receipts.log")
         rep["receipts"] = rf.read_text().splitlines() if rf.exists() else []
     except Exception as exc:
@@ -310,19 +369,20 @@ def main() -> None:
     finally:
         samp.stop_.set()
         rep["timeline"] = samp.events
-        sh(["docker", "unpause", "memvid_mindmap_worker"])
+        sh(["docker", "unpause", "memvid_backend"])
         sh(compose + ["down", "-v", "--remove-orphans"], env=env)
         sh(["docker", "rm", "-f", "m1restore_db"])
         if stub:
             stub.terminate()
+    rep["setup_checks"] = chk
+    chk = {**chk, **restore_gate.evaluate(rep)}
     rep["checks"] = chk
-    fails = [k for k, v in chk.items() if v is not True] + (["stopped"] if "stopped" in rep else [])
+    fails = [k for k, v in chk.items() if v is not True]
     rep["failures"] = fails
     rep["verdict"] = "pass" if not fails else "fail"
     rep["logs"] = logs
     Path(a.out).write_text(json.dumps(rep, indent=1))
-    print(json.dumps({"verdict": rep["verdict"], "failures": fails, "checks": chk,
-                      "marker_c": rep.get("marker_c", {}).get("disposition")}, indent=1))
+    print(json.dumps({"verdict": rep["verdict"], "failures": fails, "checks": chk}, indent=1))
     raise SystemExit(0 if rep["verdict"] == "pass" else 1)
 
 
