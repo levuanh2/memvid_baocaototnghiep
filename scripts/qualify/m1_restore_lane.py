@@ -262,6 +262,9 @@ def main() -> None:
             while the backend runs); a fresh clean report; only then the records go and
             restart.sh reopens. An unclean report keeps the HOLD (Dot Business 8003125064)."""
             res = {"pg_document_ids": doc_ids(), "report_before": report_offline(), "settled": {}}
+            # Diagnostic part, before anything is settled: held, records in place.
+            res["probe_while_unclean"] = probe()
+            res["record_present_while_unclean"] = state_file.exists()
             for d in (res["report_before"] or {}).get("documents", []):
                 if d["disposition"] == "retry_required":
                     c_, j_ = api_inside("DELETE", f"/api/documents/{d['document_id']}", token=tok)
@@ -340,6 +343,7 @@ def main() -> None:
             o["report_after_remediation"] = json.loads(out_rep)
         except Exception:
             o["report_after_remediation"] = None
+        o["pg_document_ids_after_remediation"] = doc_ids()
         o["probe_before_reopen"] = probe()
         if (o["report_after_remediation"] or {}).get("clean") is True:
             state_file.unlink()

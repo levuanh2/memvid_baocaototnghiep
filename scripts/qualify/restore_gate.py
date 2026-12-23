@@ -77,7 +77,10 @@ def _owner_reconciled(o, retry_ids, a_sid) -> bool:
         before, after = o["report_before"], o["report_after"]
         rb_docs = {d["document_id"]: d["disposition"] for d in before["documents"]}
         retry = {k for k, v in rb_docs.items() if v == "retry_required"}
-        return (_report_ok(before, o["pg_document_ids"]) and retry == set(retry_ids)
+        # Diagnostic: an unclean first report finds traffic held and the records in place.
+        diag = before["clean"] is True or (o["probe_while_unclean"] == "closed" and o["record_present_while_unclean"] is True)
+        return (_report_ok(before, o["pg_document_ids"]) and retry == set(retry_ids) and diag
+                and sorted(o["pg_document_ids_after"]) == sorted(o["pg_document_ids"])
                 and rb_docs.get(a_sid) == "index_metadata_present"
                 and set(o["settled"]) == retry and all(v == [200, "deleted"] for v in o["settled"].values())
                 and _report_ok(after, o["pg_document_ids_after"]) and after["clean"] is True
@@ -154,7 +157,11 @@ def evaluate(rep: dict, expect: dict | None = None) -> dict:
     old_ids = settle.get("old_c_embedding_ids") or []
     c["owner_settles_c_through_the_app"] = settle.get("delete_http") == 200 and settle.get("delete_status") == "deleted" \
         and len(old_ids) == 1 and settle.get("rows_after") == ["1"]
-    c["owner_fresh_report_clean_before_reopen"] = _report_ok(ar, list(adocs)) and ar.get("clean") is True \
+    # The fresh report is held against PostgreSQL's own document list, read separately
+    # (Personal Dot 6484400916).
+    c["owner_fresh_report_clean_before_reopen"] = _report_ok(ar, o.get("pg_document_ids_after_remediation") or []) \
+        and sorted(o.get("pg_document_ids_after_remediation") or []) == sorted(r.get("pg_document_ids") or []) \
+        and ar.get("clean") is True \
         and (adocs.get(cc.get("sid")) or {}).get("disposition") == "deleted" \
         and (adocs.get(a.get("sid")) or {}).get("disposition") == "index_metadata_present" \
         and len(old_ids) == 1 and o.get("probe_before_reopen") == "closed"

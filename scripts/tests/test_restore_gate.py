@@ -30,6 +30,7 @@ def recon(ids, before, settled, after):
                 "clean": counts["retry_required"] == 0}
     return {"pg_document_ids": list(ids), "report_before": report(before), "settled": dict(settled),
             "report_after": report(after), "pg_document_ids_after": list(ids), "probe_before_reopen": "closed",
+            "probe_while_unclean": "closed", "record_present_while_unclean": True,
             "restart_rc": 0, "probe": "forwarded", "readback_a": rb(A)}
 
 
@@ -70,6 +71,7 @@ def good():
                   "report_after_remediation": {"read_only": True, "counts": {"index_metadata_present": 1, "retry_required": 0, "deleted": 1, "no_chunks": 0},
                                                "id_reuse_rows": 0, "index_only_reuse_rows": 1, "duplicate_id_rows": 0, "clean": True,
                                                "documents": [doc_row(A, "index_metadata_present"), doc_row(C, "deleted", 1, ("1",))]},
+                  "pg_document_ids_after_remediation": [A, C],
                   "probe_before_reopen": "closed", "state_present_at_reopen": False,
                   "restart_rc": 0, "probe": "forwarded", "roles": roles, "readback_a": rb(A),
                   "c_retry": {"upload": 201, "sid": R, "marker": "mkc1234abcd", "readback": rb(R),
@@ -170,6 +172,16 @@ NEGATIVES = {
                                          "failure_owner_reconciles_every_id"),
     "failure_reopened_before_report": (mutate(["owner_after_failure", "probe_before_reopen"], "forwarded"),
                                        "failure_owner_reconciles_every_id"),
+    # Personal Dot 6484400916: the fresh report is held against an independent document list.
+    "fresh_report_drops_c_and_list": (lambda r: (r["owner"]["report_after_remediation"]["documents"].pop(1),
+                                                 r["owner"]["report_after_remediation"]["counts"].__setitem__("deleted", 0)),
+                                      "owner_fresh_report_clean_before_reopen"),
+    "failure_reopened_while_unclean": (mutate(["owner_after_failure", "probe_while_unclean"], "forwarded"),
+                                       "failure_owner_reconciles_every_id"),
+    "failure_record_removed_while_unclean": (mutate(["owner_after_failure", "record_present_while_unclean"], False),
+                                             "failure_owner_reconciles_every_id"),
+    "failure_document_list_changed": (mutate(["owner_after_failure", "pg_document_ids_after"], [A, C]),
+                                      "failure_owner_reconciles_every_id"),
     "rename_doc_missing_from_report": (lambda r: r["owner_after_rename"]["report_before"]["documents"].pop(1),
                                        "rename_failure_owner_reconciles_every_id"),
     "rename_unexpected_retry": (lambda r: r["owner_after_rename"]["report_before"]["documents"][2].__setitem__(
