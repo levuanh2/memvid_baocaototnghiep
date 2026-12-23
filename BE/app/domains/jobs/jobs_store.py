@@ -575,6 +575,28 @@ def mark_interrupted_jobs() -> None:
             conn.close()
 
 
+def list_interrupted_upload_reservations() -> list[tuple[str, str, str]]:
+    """Interrupted ingest is not resumable; retain reservation identity for startup.
+
+    Include drain-cut rows (the former process may have recorded interrupted
+    before it died) and rows left by a failed previous settlement. Broker-send
+    recovery owns its own markers and must not be bypassed.
+    """
+    init_db()
+    with _lock:
+        conn = get_conn()
+        try:
+            return [tuple(row) for row in conn.execute(
+                "SELECT job_id, user_id, usage_reservation_id FROM jobs "
+                "WHERE job_type='ingest' AND status='interrupted' "
+                "AND user_id IS NOT NULL AND usage_reservation_id IS NOT NULL "
+                "AND (error_code IS NULL OR error_code NOT IN "
+                "('send_uncertain','send_lost_finalizing','send_lost'))"
+            ).fetchall()]
+        finally:
+            conn.close()
+
+
 def list_active_jobs() -> list[tuple[str, str]]:
     """(job_id, job_type) cho các job chưa terminal — dùng cho reconcile queue-aware."""
     init_db()

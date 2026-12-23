@@ -328,7 +328,7 @@ def _live_job_ids() -> "set[str] | None":
         return None
 
 
-def reconcile_interrupted() -> dict:
+def reconcile_interrupted(*, thread_quiesced: bool = False) -> dict:
     """Mark orphaned active jobs interrupted on restart/shutdown — queue-aware.
 
     QUEUE_ENABLED=false -> today's behaviour: mark ALL active jobs interrupted
@@ -337,11 +337,19 @@ def reconcile_interrupted() -> dict:
                            RQ's queued/started/deferred registries. A live worker's
                            job (in StartedJobRegistry) and queued jobs are preserved.
                            If RQ is unreachable -> FAIL SAFE: touch nothing.
+    Thread reservation settlement additionally requires affirmative previous-process
+    quiescence (thread_quiesced). Default False: importing the app, a pre-stop
+    marker, or a single configured worker does not by itself establish that no
+    prior process still runs. An isolated controller can assert the argument
+    only after proving all previous upload workers stopped, while admission
+    stays closed. No current app startup caller supplies this proof.
     """
     from app.domains.jobs import jobs_store
     if not queue_enabled():
         lost = _claim_lost_sends_at_startup(jobs_store, live=None)
         jobs_store.mark_interrupted_jobs()      # skips rows still tagged send_uncertain
+        if thread_quiesced is True:
+            _settle_interrupted_uploads(jobs_store, live=None)
         keep = _still_uncertain(jobs_store)
         tai_lieu = _don_tai_lieu_ket(bo_qua=keep) if keep is not None else []
         _qlog("reconcile_mark_all", mode="disabled", tai_lieu=len(tai_lieu),
@@ -361,6 +369,7 @@ def reconcile_interrupted() -> dict:
                 interrupted.append(jid)
         except Exception:
             pass
+    _settle_interrupted_uploads(jobs_store, live=live)
     # `job_id == source_id` cho ingest, nên tập job còn sống dùng thẳng được làm tập
     # tài liệu KHÔNG được đụng tới: một worker đang chạy dở không bị web hạ xuống lỗi.
     # Tài liệu của job còn gắn send_uncertain cũng để cho send recovery; không đọc
@@ -372,6 +381,57 @@ def reconcile_interrupted() -> dict:
           documents_skipped=keep is None)
     return {"mode": "registry", "interrupted": interrupted, "live_count": len(live),
             "documents": tai_lieu, "send_lost": lost, "documents_skipped": keep is None}
+
+
+def _settle_interrupted_uploads(jobs_store, live: "set[str] | None") -> None:
+    """Startup only: settle the reservations of non-resumable interrupted uploads.
+
+    Thread-mode callers must already have established prior process exit.
+    Never do this in worker_exit/drain, where a
+    timed-out thread could still commit usage. Queue mode additionally checks
+    broker ownership, even if its registry snapshot missed a job. An unknown
+    broker outcome or unreadable ledger leaves the lease alone; the next
+    startup can retry, and normal lease expiry remains the safety net.
+    """
+    try:
+        rows = jobs_store.list_interrupted_upload_reservations()
+        if not rows:
+            return
+        from app.domains.usage import get_reservation, get_operation_usage, finalize_reservation
+    except Exception:
+        _qlog("reconcile_upload_usage_unavailable")
+        return
+    settled = pending = 0
+    for job_id, uid, reservation_id in rows:
+        if not uid or not reservation_id or (live is not None and job_id in live):
+            continue
+        try:
+            if live is not None and _job_exists(job_id):
+                continue  # RQ still owns it, including a possibly stale registry
+            row = jobs_store.get_job(job_id) or {}
+            if (row.get("status") != "interrupted" or row.get("job_type") != "ingest"
+                    or row.get("error_code") in ("send_uncertain", "send_lost_finalizing", "send_lost")
+                    or row.get("user_id") != uid or row.get("usage_reservation_id") != reservation_id):
+                continue
+            reservation = get_reservation(reservation_id, user_id=uid) or {}
+            if (reservation.get("status") != "reserved" or
+                    str(reservation.get("job_id")) != job_id or
+                    reservation.get("feature") != "upload" or reservation.get("operation") != "ingest"
+                    or reservation.get("lease_owner") != f"ingest:{job_id}"):
+                continue
+            usage = get_operation_usage(reservation_id, user_id=uid)
+            if usage is None:
+                pending += 1
+                continue
+            # Preserve prior metered attempts; do not fabricate usage for a
+            # provider call whose completion was lost when the process died.
+            # Existing terminal reservations are never reopened/overwritten.
+            if finalize_reservation(reservation_id, status="failed" if usage["total_tokens"] else "released"):
+                settled += 1
+        except Exception:
+            pending += 1
+    if settled or pending:
+        _qlog("reconcile_upload_usage", settled=settled, pending=pending)
 
 
 def _still_uncertain(jobs_store) -> "set[str] | None":
