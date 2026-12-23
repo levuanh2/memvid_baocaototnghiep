@@ -4,7 +4,9 @@ The sheet shows a random label id and the question text only: no route, rule, sc
 or v1/v2 result. The label-id to query-id mapping is written to a separate file so the annotator never
 needs it. Categories are defined independently of the router's rules.
 Usage: python -I addons/make_intent_sheet.py PRIVATE_INPUT_JSON PRIVATE_OUT_DIR [--seed 20261223]
-Then the filled CSV goes to rule_subgroups.py --human-labels ... --mapping ...
+Then the filled CSV goes to rule_subgroups.py --human-labels FILLED --mapping intent_label_mapping.json
+(the mapping carries the input and roster hashes, so a sheet made from another input or roster is refused).
+The sheet is an unfilled worksheet; it never goes to Git or any public place.
 """
 import argparse
 import csv
@@ -27,6 +29,14 @@ CATEGORIES = [
 ]
 
 
+def test_roster(data):
+    return sorted(k for k, v in data['final'].items() if v.get('split') == 'test')
+
+
+def roster_sha256(data):
+    return hashlib.sha256('\n'.join(test_roster(data)).encode()).hexdigest()
+
+
 def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument('input', type=Path)
@@ -35,14 +45,14 @@ def main(argv=None):
     a = p.parse_args(argv)
     raw = a.input.read_bytes()
     data = json.loads(raw)
-    test = sorted(k for k, v in data['final'].items() if v.get('split') == 'test')
+    test = test_roster(data)
     order = test[:]
     random.Random(a.seed).shuffle(order)
     a.out_dir.mkdir(parents=True, exist_ok=True)
     mapping = {f'L{i:03d}': k for i, k in enumerate(order, 1)}
     (a.out_dir / 'intent_label_mapping.json').write_text(json.dumps(dict(
-        input_sha256=hashlib.sha256(raw).hexdigest(), seed=a.seed, mapping=mapping), indent=1) + '\n', encoding='utf-8')
-    (a.out_dir / 'intent_label_mapping_only.json').write_text(json.dumps(mapping, indent=1) + '\n', encoding='utf-8')
+        input_sha256=hashlib.sha256(raw).hexdigest(), roster_sha256=roster_sha256(data), seed=a.seed,
+        taxonomy=[c for c, _ in CATEGORIES], mapping=mapping), indent=1) + '\n', encoding='utf-8')
     with (a.out_dir / 'intent_labeling_sheet.csv').open('w', newline='', encoding='utf-8-sig') as f:
         w = csv.writer(f)
         w.writerow(['label_id', 'question', 'intent', 'note'])
