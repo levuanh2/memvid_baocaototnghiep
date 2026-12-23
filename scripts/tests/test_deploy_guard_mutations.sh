@@ -75,7 +75,8 @@ run_mutation m1-roles-drained '  roles_stopped_cleanly || die' '  true || die' _
 run_mutation m1-armed-until-records '    log "ingress forwarding to the replacement again"' $'    log "ingress forwarding to the replacement again"\n    CONTROLLED=0' _lib.sh
 run_mutation m1-port-listing '2>/dev/null)" || die "cannot list who publishes 8080' '2>/dev/null)" || true "cannot list who publishes 8080' _lib.sh
 run_mutation m1-cutover-hold-claim $'      && ! running "$BACKEND_CONTAINER" && ! running "$WORKER_CONTAINER" \\\n' '' _lib.sh
-run_mutation m1-restart-identity '[ "$R_SHA" = "$HEAD_SHA" ] && [ -n "$RUN_IMG" ] && [ "$R_IMG" = "$RUN_IMG" ]' 'true' restart.sh
+# The recorded-image checks moved into select_recorded_image (shared by restart.sh and restore.sh).
+run_mutation m1-restart-identity '[ "$r_sha" = "$head_sha" ] && [ -n "$run_img" ] && [ "$r_img" = "$run_img" ]' 'true' _lib.sh
 run_mutation m1-rollback-artifact '[ -n "$ROLLBACK_REF" ] \' 'true \' rollback.sh
 run_mutation m1-first-cutover-authorization 'first_cutover_authorized() {' $'first_cutover_authorized() {\n  return 0' _lib.sh
 run_mutation m1-incident-refusal '  if [ -e "$INCIDENT_FILE" ]; then' '  if false; then' _lib.sh
@@ -90,7 +91,7 @@ run_mutation m1-role-identity '    if [ "$id" != "${WAS_ID[$k]}" ]; then' '    i
 run_mutation m1-records-pending '  if [ -e "$PENDING_FILE" ]; then' '  if false; then' _lib.sh
 run_mutation m1-pending-written '"${MEMVID_BACKEND_IMAGE:-local-build}" >"$PENDING_FILE" \' '"${MEMVID_BACKEND_IMAGE:-local-build}" >/dev/null \' _lib.sh
 run_mutation m1-pending-cleared '  rm -f "$PENDING_FILE" 2>/dev/null;' '  true;' _lib.sh
-run_mutation m1-restart-worker '[ -z "$W_IMG" ] || [ "$W_IMG" = "$R_IMG" ]' 'true' restart.sh
+run_mutation m1-restart-worker '[ -z "$w_img" ] || [ "$w_img" = "$r_img" ]' 'true' _lib.sh
 # Personal Dot 6470427875 / 7971897689: the stop recorded before it starts and verified after a
 # failed or interrupted run; absent roles; the handover record's own form.
 run_mutation m1-verify-intent $'  refuse_on_incident\n  verify_stop_intent\n' $'  refuse_on_incident\n' _lib.sh
