@@ -298,6 +298,8 @@ def check_published(dest: Path, report=None):
     hashes = report.get('file_sha256') or {}
     if not report.get('release_ready') or not hashes:
         return ['receipt is not release_ready']
+    if sorted(hashes) != expected_files(quality_only=False):
+        return ['receipt does not list exactly the full release inventory']
     targets = _targets(hashes, dest)
     problems = [f'missing {t.relative_to(dest)}' for t in targets.values() if not t.exists()]
     problems += [f'differs {t.relative_to(dest)}' for rel, t in targets.items() if t.exists() and sha(t) != hashes[rel]]

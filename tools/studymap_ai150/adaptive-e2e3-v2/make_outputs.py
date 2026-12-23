@@ -35,15 +35,16 @@ def setup():
     plt.rcParams.update({'font.family': 'DejaVu Sans', 'font.size': 9, 'axes.edgecolor': '#444444',
                          'axes.spines.top': False, 'axes.spines.right': False, 'figure.facecolor': 'white',
                          'axes.facecolor': 'white', 'savefig.facecolor': 'white', 'svg.fonttype': 'none',
-                         'axes.grid': True, 'grid.color': '#E6E6E6', 'grid.linewidth': .6, 'axes.axisbelow': True})
+                         'axes.grid': True, 'grid.color': '#E6E6E6', 'grid.linewidth': .6, 'axes.axisbelow': True,
+                         'svg.hashsalt': 'adaptive-e2e3-v2'})  # stable SVG ids across re-exports
     return plt
 
 
 def save(fig, folder, name):
     folder.mkdir(parents=True, exist_ok=True)
     fig.tight_layout()
-    fig.savefig(folder / f'{name}.svg')
-    fig.savefig(folder / f'{name}.png', dpi=300)
+    fig.savefig(folder / f'{name}.svg', metadata={'Date': None})
+    fig.savefig(folder / f'{name}.png', dpi=300, metadata={'Software': None})
 
 
 def figures(res, out):
@@ -216,6 +217,9 @@ def workbook(res, path):
                     vals.append(v)
             ws.append(vals)
         ws.freeze_panes = 'A2'
+    import datetime
+    stamp = datetime.datetime(2026, 1, 1)
+    wb.properties.created = wb.properties.modified = stamp  # stable workbook bytes across re-exports
     wb.save(path)
 
 

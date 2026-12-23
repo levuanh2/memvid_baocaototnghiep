@@ -32,7 +32,10 @@ python analyze_latency.py "$PRIVATE" "$STAGE/results" --B "$B_BOOT" --seed "$SEE
 python make_outputs.py "$PRIVATE" "$STAGE/results" "$STAGE/figures"
 python export_manifest.py "$PRIVATE" "$STAGE/results" "$STAGE/meta"
 python verify_results.py "$PRIVATE" "$STAGE" --input "$INPUT" --policy-root "$POLICY_ROOT"
-# publish only the verified files, by hash
-python release.py "$PRIVATE/verification.json" "$STAGE" "$here"
+# publish only the verified files, by hash. Keep $STAGE and the receipt until --check passes; if this step is
+# interrupted, resume it with exactly these inputs (do not rerun this script, which would build a new stage):
+echo "RESUME_PUBLISH: python release.py \"$STAGE.verification.json\" \"$STAGE\" \"$here\""
+cp "$PRIVATE/verification.json" "$STAGE.verification.json"
+python release.py "$STAGE.verification.json" "$STAGE" "$here"
 python release.py --check "$here"
 echo "V2_PUBLISHED from $STAGE: review results/, figures/, benchmark_manifest.json, environment.json before committing"

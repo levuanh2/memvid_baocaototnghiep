@@ -34,6 +34,11 @@ Máy cần: Linux x86-64 CPU, Python 3.12, khoảng 6 GB RAM trống, không dù
    thuộc một phiên. Khóa chạy gồm SHA-256 mã v2 và v1, pin mô hình, phiên bản thư viện, CPU và số luồng; đổi bất
    kỳ thứ nào thì runner từ chối tiếp tục và cần thư mục `PRIVATE` mới.
 
+   Nếu bước công bố cuối bị ngắt: giữ nguyên thư mục `stage.*` và biên nhận `stage.*.verification.json`, rồi chạy lại
+   đúng dòng `RESUME_PUBLISH` mà `run_all.sh` đã in (cùng biên nhận, cùng stage), sau đó
+   `python release.py --check .` phải in `PUBLICATION_COMPLETE`. Không chạy lại cả `run_all.sh` cho việc này: lần chạy mới
+   tạo stage mới và biên nhận mới, còn tệp đã chép từ lần trước sẽ bị từ chối nếu khác hash.
+
 4. Luồng CPU: mặc định như v1 (ONNX Runtime 6, torch 6, FAISS 1). Trên máy ít nhân hơn có thể đặt
    `ORT_THREADS`, `TORCH_THREADS`; giá trị dùng thật được ghi vào `environment.json` và mục
    `differences_from_v1` của manifest. Không chạy benchmark khác cùng lúc.
