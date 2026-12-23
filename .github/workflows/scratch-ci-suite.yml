@@ -1,0 +1,172 @@
+# TEMPORARY scratch workflow (Claude Duet, lead): the backend jobs of ci.yml, copied verbatim
+# except their needs/if gating, to run a candidate commit that ci.yml does not trigger on.
+name: scratch-ci-suite
+'on':
+  push:
+    branches:
+    - claude/scratch-ci-*
+permissions:
+  contents: read
+jobs:
+  backend-contracts-and-unit:
+    name: Backend Unit & Contract Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: BE
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+        cache: pip
+        cache-dependency-path: BE/requirements.txt
+    - name: Install dependencies
+      run: 'python -m pip install --upgrade pip
+
+        pip install -r requirements.txt
+
+        '
+    - name: Generate gRPC stubs
+      run: python scripts/build_proto.py
+    - name: Compile check (app.main)
+      run: python -m py_compile app/main.py
+    - name: Run fast contract & regression tests
+      run: python -m pytest -q tests/test_ci_contracts.py tests/test_ci_regressions.py
+    - name: "pip-audit (report only \u2014 pre-existing debt tracked, not gated here)"
+      run: "pip install --quiet pip-audit\npip-audit -r requirements.txt || echo \"::warning::pip-audit found pre-existing advisories \u2014 see docs/ci/CI_ARCHITECTURE.md \xA79\"\n"
+      continue-on-error: true
+  backend-integration-and-smoke:
+    name: Backend Integration Suite & Migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: studymap_test
+        ports:
+        - 5432:5432
+        options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+      postgres17:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+        - 5433:5432
+        options: --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+        - 6379:6379
+        options: --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 5s --health-retries 5
+    env:
+      SKIP_MODEL_LOAD: '1'
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/studymap_test
+      REDIS_URL: redis://localhost:6379/0
+      MEMVID_DISABLE_LC_DEFAULTS: '1'
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+        cache: pip
+        cache-dependency-path: BE/requirements.txt
+    - name: Install dependencies
+      working-directory: BE
+      run: 'python -m pip install --upgrade pip
+
+        pip install -r requirements.txt
+
+        '
+    - name: Generate gRPC stubs
+      working-directory: BE
+      run: python scripts/build_proto.py
+    - name: Run migrations
+      working-directory: BE
+      run: alembic upgrade head
+    - name: Run full backend test suite
+      working-directory: BE
+      run: python -m pytest -q --timeout=60 --timeout-method=thread --junitxml=reports/backend-junit.xml
+    - name: Role contract tests as the app role
+      working-directory: BE
+      env:
+        TEST_MIGRATION_DATABASE_URL: postgresql://postgres:postgres@localhost:5433/roles_test
+      run: "# `| tee` below: without pipefail a failing pytest would leave this step green.\nset -o pipefail\npython - <<'PY'\nimport sqlalchemy as sa\ne = sa.create_engine(\"postgresql+psycopg://postgres:postgres@localhost:5433/postgres\"\
+        ,\n                     isolation_level=\"AUTOCOMMIT\")\nwith e.connect() as c:\n    v = int(c.execute(sa.text(\"SHOW server_version_num\")).scalar())\n    assert v >= 170000, f\"role contract tests\
+        \ need PostgreSQL 17, got {v}\"\n    c.execute(sa.text(\"CREATE DATABASE roles_test\"))\n    for r in (\"studymap_app\", \"studymap_readonly\"):\n        c.execute(sa.text(f\"CREATE ROLE {r} LOGIN\
+        \ NOSUPERUSER NOCREATEDB NOCREATEROLE \"\n                          f\"NOINHERIT NOBYPASSRLS PASSWORD 'ci-{r}'\"))\n    # Supabase's Data API roles, so their tests run instead of skipping.\n   \
+        \ for r in (\"anon\", \"authenticated\", \"service_role\"):\n        extra = \" BYPASSRLS\" if r == \"service_role\" else \"\"\n        c.execute(sa.text(f\"CREATE ROLE {r} NOLOGIN{extra}\"))\n\
+        PY\nTEST_DATABASE_URL=\"$TEST_MIGRATION_DATABASE_URL\" python -m scripts.setup_test_db\nTEST_DATABASE_URL=\"$TEST_MIGRATION_DATABASE_URL\" python -m scripts.db_roles apply\nTEST_DATABASE_URL=postgresql://studymap_app:ci-studymap_app@localhost:5433/roles_test\
+        \ \\\nTEST_READONLY_DATABASE_URL=postgresql://studymap_readonly:ci-studymap_readonly@localhost:5433/roles_test \\\n  python -m pytest -q -rs --timeout=120 --timeout-method=thread tests/test_db_roles.py\
+        \ \\\n    tests/test_review_item_archive_guard.py tests/test_review_history_document_delete.py \\\n    tests/test_review_plan_archive.py tests/test_rollback_preflight.py | tee roles.out\n# A skipped\
+        \ role test proves nothing: none of tests/test_db_roles.py may skip here.\nif grep -E '^SKIPPED .*test_db_roles' roles.out; then\n  echo \"role contract tests skipped on CI\" >&2; exit 1\nfi\n"
+    - name: Restore drill on PostgreSQL 17 (synthetic data)
+      working-directory: BE
+      run: "set -o pipefail  # `| tee` below must not hide a failing pytest\nsudo apt-get update -qq\nsudo apt-get install -y -qq postgresql-common\nsudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh\
+        \ -y\nsudo apt-get install -y -qq postgresql-client-17\nexport PATH=/usr/lib/postgresql/17/bin:$PATH\npg_dump --version | grep -E ' 17\\.' || { echo \"pg_dump 17 is not first on PATH\" >&2; exit\
+        \ 1; }\nv=$(psql postgresql://postgres:postgres@localhost:5433/postgres -tAc 'SHOW server_version_num')\n[ \"$v\" -ge 170000 ] && [ \"$v\" -lt 180000 ] || { echo \"restore drill needs PostgreSQL\
+        \ 17, got $v\" >&2; exit 1; }\nTEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5433/postgres \\\n  python -m pytest -q -rs --timeout=120 --timeout-method=thread \\\n    --junitxml=reports/pg17-restore-drill.xml\
+        \ tests/test_pg_restore_drill_live.py | tee drill17.out\n# A skipped drill proves nothing.\nif grep -E '^SKIPPED' drill17.out; then\n  echo \"PostgreSQL 17 restore drill skipped on CI\" >&2; exit\
+        \ 1\nfi\n"
+    - name: Upload test report artifact
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: backend-junit-report
+        path: 'BE/reports/backend-junit.xml
+
+          BE/reports/pg17-restore-drill.xml
+
+          '
+        retention-days: 14
+    - name: Smoke boot under gunicorn + health check
+      working-directory: BE
+      env:
+        OLLAMA_HOST: ''
+        SKIP_MODEL_LOAD: '1'
+        DATABASE_URL: postgresql://postgres:postgres@localhost:5432/studymap_test
+      run: "gunicorn -w 1 -b 127.0.0.1:8080 --timeout 120 app.main:app &\npid=$!\nfor i in $(seq 1 30); do\n  if curl -fsS http://127.0.0.1:8080/health > /dev/null; then\n    echo \"up after ${i} tries\"\
+        \n    break\n  fi\n  sleep 2\ndone\ncurl -fsS http://127.0.0.1:8080/health\necho\nkill \"$pid\" || true\n"
+  deploy-script-tests:
+    name: Deploy script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+    - name: Run deploy pinning scenarios
+      run: bash scripts/tests/test_deploy_pinning.sh
+    - name: Prove deployment guards are covered
+      run: bash scripts/tests/test_deploy_guard_mutations.sh
+    - name: Backup and restore scenarios (EC2 data dir)
+      run: bash scripts/tests/test_backup_restore.sh
+    - name: Frontend deploy waits for the backend (D17)
+      run: bash scripts/tests/test_deploy_frontend.sh
+    - name: ShellCheck deploy scripts when available
+      run: "if command -v shellcheck >/dev/null 2>&1; then\n  shellcheck -x -S warning scripts/deploy_gate.sh scripts/deploy.sh scripts/deploy_remote.sh scripts/deploy_preflight.sh scripts/rollback.sh scripts/backup.sh\
+        \ scripts/restore.sh scripts/deploy_frontend.sh scripts/tests/test_deploy_frontend.sh scripts/tests/test_deploy_pinning.sh scripts/tests/test_deploy_guard_mutations.sh scripts/tests/test_backup_restore.sh\n\
+        else\n  echo \"::notice::shellcheck is not installed on this runner\"\nfi\n"
+  docker-build-test:
+    name: Docker Build Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci_build_only
+    steps:
+    - uses: actions/checkout@v4
+    - name: Docker build backend
+      run: docker build -t memvid-backend -f BE/Dockerfile ./BE
+    - name: Docker build frontend
+      run: docker build -t memvid-frontend -f FE/Dockerfile .
+    - name: Docker compose build
+      run: docker compose build
