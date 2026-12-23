@@ -12,7 +12,15 @@ Máy cần: Linux x86-64 CPU, Python 3.12, khoảng 6 GB RAM trống, không dù
      `BE/evaluation/round4_shadow.py`, `BE/evaluation/metrics.py`; runner kiểm SHA-256).
    - Môi trường ảo với `requirements.txt` (torch lấy từ index CPU của PyTorch).
 
-2. Chạy một lệnh, từ thư mục này:
+2. Kiểm tra nhanh trên dữ liệu bịa với mô hình thật (6 câu, 1 lần lặp, không báo số):
+
+   ```sh
+   MODELS=/private/models POLICY_ROOT=/path/to/integ bash smoke.sh
+   ```
+
+   Phải in `SMOKE_OK`. Lỗi ở bước này thì báo trên PR, không chạy tiếp.
+
+3. Chạy một lệnh, từ thư mục này:
 
    ```sh
    INPUT=/private/StudyMap_228_AI.json PRIVATE=/private/run-v2 MODELS=/private/models \
@@ -24,9 +32,9 @@ Máy cần: Linux x86-64 CPU, Python 3.12, khoảng 6 GB RAM trống, không dù
    Bị ngắt thì chạy lại đúng lệnh: hàng đã xong giữ nguyên, khóa trùng làm dừng lượt chạy.
    Mỗi đợt mới dùng một thư mục `PRIVATE` mới.
 
-3. Luồng CPU: mặc định như v1 (ONNX Runtime 6, torch 6, FAISS 1). Trên máy ít nhân hơn có thể đặt
+4. Luồng CPU: mặc định như v1 (ONNX Runtime 6, torch 6, FAISS 1). Trên máy ít nhân hơn có thể đặt
    `ORT_THREADS`, `TORCH_THREADS`; giá trị dùng thật được ghi vào `environment.json` và mục
    `differences_from_v1` của manifest. Không chạy benchmark khác cùng lúc.
 
-4. Không đưa lên Git: thư mục `PRIVATE`, tệp đầu vào, trọng số, log có nội dung câu hỏi.
+5. Không đưa lên Git: thư mục `PRIVATE`, tệp đầu vào, trọng số, log có nội dung câu hỏi.
    `verify_results.py --input` quét `results/` để chắc không có câu hỏi hay đoạn văn bản tài liệu.
