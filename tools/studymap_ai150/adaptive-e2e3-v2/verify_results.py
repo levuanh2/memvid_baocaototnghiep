@@ -271,8 +271,12 @@ def main(argv=None):
             if x is None:
                 pl_ok = False
                 break
+            adaptive_route = by[(x['query_id'], 'Adaptive')]['selected_route']
             pl_ok &= r['selected_route'] == x['selected_route'] and r['execution_order'] == x['execution_order'] and \
-                int(r['position_in_order']) == x['position_in_order'] and r['reranker_invoked'] == str(x['reranker_invoked'])
+                int(r['position_in_order']) == x['position_in_order'] and r['reranker_invoked'] == str(x['reranker_invoked']) and \
+                r['adaptive_route'] == adaptive_route and int(float(r['sequence'])) == x['sequence'] and \
+                int(float(r['reranker_batch_count'])) == x['reranker_batch_count'] and \
+                int(float(r['candidate_count'])) == x['candidate_count'] and r['success'] == str(x['success'])
             for k in ('routing_ms', 'bm25_ms', 'embedding_ms', 'dense_search_ms', 'fusion_ms', 'reranking_ms',
                       'unattributed_ms', 'total_latency_ms'):
                 a_, b_ = num(r[k]), x[k]

@@ -280,6 +280,30 @@ class PipelineTest(unittest.TestCase):
             release.publish(priv / 'verification.json', stage, fresh)
         self.assertEqual(sorted(p.name for p in fresh.rglob('*')), ['old.csv', 'results'])
 
+    def test_interrupted_publish_has_no_receipt_and_retry_completes(self):
+        import os as _os
+        import release
+        from unittest import mock
+        inp, priv, stage = self.full_stage()
+        self.assertTrue(self.verify(inp, priv, stage)['release_ready'])
+        dest = self.tmp / 'dest'
+        real = _os.replace
+        calls = {'n': 0}
+
+        def flaky(a, b):
+            calls['n'] += 1
+            if calls['n'] == 2:
+                raise OSError('injected')
+            return real(a, b)
+        with mock.patch.object(_os, 'replace', flaky):
+            with self.assertRaises(OSError):
+                release.publish(priv / 'verification.json', stage, dest)
+        self.assertFalse((dest / 'results' / 'verification.json').exists())
+        self.assertTrue(release.check_published(dest))  # not a publication
+        release.publish(priv / 'verification.json', stage, dest)  # retry
+        self.assertEqual(release.check_published(dest), [])
+        self.assertFalse(list(dest.rglob('*.publishing')))
+
     def edit_latency_csv(self, stage, fn):
         import csv as _csv
         p = stage / 'results' / 'per_query_latency.csv'
@@ -295,6 +319,8 @@ class PipelineTest(unittest.TestCase):
         cases = {
             'changed_id': lambda rows: [dict(rows[0], anon_id='q999')] + rows[1:],
             'duplicate_key': lambda rows: [rows[1]] + rows[1:],
+            'changed_sequence': lambda rows: [dict(rows[0], sequence='9999')] + rows[1:],
+            'changed_adaptive_route': lambda rows: [dict(rows[0], adaptive_route='FAST' if rows[0]['adaptive_route'] == 'QUALITY' else 'QUALITY')] + rows[1:],
             'balanced_timing': lambda rows: [dict(rows[0], total_latency_ms=str(float(rows[0]['total_latency_ms']) + 5)),
                                              dict(rows[1], total_latency_ms=str(float(rows[1]['total_latency_ms']) - 5))] + rows[2:],
         }

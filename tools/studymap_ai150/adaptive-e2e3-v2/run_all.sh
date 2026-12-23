@@ -4,8 +4,9 @@
 #   POLICY_ROOT=/path/to/integ-checkout bash tools/studymap_ai150/adaptive-e2e3-v2/run_all.sh
 # Resumable: run the same command again after an interruption; finished rows are kept, a latency
 # repetition left partial by an earlier session is abandoned and run again under a new id.
-# Outputs are staged in a fresh $PRIVATE/stage.* folder; release.py copies exactly the verified files
-# into this folder only when verify_results.py reports release_ready, and refuses stale destination files.
+# Outputs are staged in a fresh $PRIVATE/stage.* folder; release.py copies exactly the verified files into
+# this folder only when verify_results.py reports release_ready, writes the receipt last as a commit marker,
+# and refuses stale destination files. If publishing is interrupted, run the same command again.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 : "${INPUT:?}" "${PRIVATE:?}" "${MODELS:?}" "${POLICY_ROOT:?}"
@@ -33,4 +34,5 @@ python export_manifest.py "$PRIVATE" "$STAGE/results" "$STAGE/meta"
 python verify_results.py "$PRIVATE" "$STAGE" --input "$INPUT" --policy-root "$POLICY_ROOT"
 # publish only the verified files, by hash
 python release.py "$PRIVATE/verification.json" "$STAGE" "$here"
+python release.py --check "$here"
 echo "V2_PUBLISHED from $STAGE: review results/, figures/, benchmark_manifest.json, environment.json before committing"

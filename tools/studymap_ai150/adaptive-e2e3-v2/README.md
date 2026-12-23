@@ -45,8 +45,11 @@ environment), đòi đúng tập cột bắt buộc của mỗi bảng và kiể
 định danh ngắn, JSON nhỏ), định dạng PNG/SVG/XLSX, đối chiếu Excel với CSV, dựng lại các bảng chính
 từ từng hàng, ràng `run_id` với khóa chạy, phiên, đầu vào và số lần lặp, rồi ghi SHA-256 từng tệp. Chỉ khi
 `release_ready` là đúng, `release.py` mới chép đúng các tệp đã kiểm (không dùng wildcard), kiểm lại hash sau khi
-chép và từ chối nếu thư mục đích có tệp lạ. Mọi kiểm tra chạy trước lần ghi đầu tiên; tệp được ghi tên tạm rồi
-mới đổi tên, nên lỗi giữa chừng không để lại bản công bố dở. Công bố lại đúng bản đã kiểm là thao tác rỗng. Tệp lạ, cột lạ, câu hỏi hay đoạn tài liệu trong bất kỳ tệp nào làm
+chép và từ chối nếu thư mục đích có tệp lạ. Mọi kiểm tra chạy trước lần ghi đầu tiên. Biên nhận
+`results/verification.json` là dấu xác nhận và được ghi sau cùng: thư mục chưa có biên nhận, hoặc có tệp không khớp
+hash trong biên nhận, không phải bản công bố và không được commit (`python release.py --check .` phải in
+`PUBLICATION_COMPLETE`). Nếu công bố bị ngắt giữa chừng, chạy lại đúng lệnh: tệp tạm còn sót bị xóa, tệp đã khớp
+được giữ, phần còn thiếu được chép rồi mới ghi biên nhận. Công bố lại bản đã hoàn tất là thao tác rỗng. Tệp lạ, cột lạ, câu hỏi hay đoạn tài liệu trong bất kỳ tệp nào làm
 kiểm tra thất bại. Ảnh PNG chỉ kiểm được định dạng, kích thước và khối văn bản; nhãn trên hình do mã
 `make_outputs.py` cố định, không lấy từ câu hỏi. Bảng từng truy vấn công bố chỉ có mã ẩn danh, ý định và tuyến
 do chính sách suy ra từ câu hỏi, và điểm số; trạng thái nhãn, loại nhãn và tài liệu nguồn chỉ có trong bảng nhóm.

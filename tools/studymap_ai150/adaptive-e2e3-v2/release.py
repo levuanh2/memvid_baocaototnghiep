@@ -1,8 +1,8 @@
-"""Release boundary for v2: required inventory, typed schemas, format checks, hashes and publication.
+"""Release boundary for v2: required inventory, column domains, format checks, hashes and publication.
 
-Only the files in INVENTORY may leave the private directory, and only after verify_results.py has
-checked them. publish() copies exactly the verified files (no wildcard), checks their hashes after the
-copy and refuses to run when the destination already holds files that this release did not verify.
+Only the files in the inventory may leave the private directory, and only after verify_results.py has
+checked them. publish() copies exactly the verified files (no wildcard) and writes the receipt last as a
+commit marker; check_published() (or `python release.py --check DIR`) must pass before anything is committed.
 """
 from __future__ import annotations
 
@@ -233,52 +233,84 @@ def inventory(stage: Path, quality_only: bool):
     return problems, hashes
 
 
+def _targets(hashes, dest):
+    return {rel: dest / {'results': 'results', 'figures': 'figures', 'meta': '.'}[rel.split('/')[0]] / Path(rel).name
+            for rel in hashes}
+
+
 def publish(verification: Path, stage: Path, dest: Path):
-    """Copy exactly the verified files. Everything is checked before the first write; files are written to
-    temporary names and renamed only after all copies match their hashes. Re-publishing the same release
-    is a no-op; any other file in the destination stops the publish."""
+    """Copy exactly the verified files into dest, with a commit marker.
+
+    The receipt results/verification.json is the marker and is written last; a directory without it, or
+    whose files do not all match its hashes (check_published), is not a publication and must not be
+    committed. Everything is checked before the first write. An interrupted publish leaves no receipt;
+    running the same publish again removes leftover temporary files, keeps files that already match,
+    writes the rest and then the receipt. Re-publishing a complete release is a no-op."""
     import os
     report = json.loads(verification.read_text())
     if not report.get('release_ready'):
         raise SystemExit('verification is not release_ready; nothing published')
     hashes = dict(report['file_sha256'])
-    targets = {rel: dest / {'results': 'results', 'figures': 'figures', 'meta': '.'}[rel.split('/')[0]] / Path(rel).name
-               for rel in hashes}
+    targets = _targets(hashes, dest)
     receipt = dest / 'results' / 'verification.json'
     owned = {p.resolve() for p in targets.values()} | {receipt.resolve()}
+    leftovers = [p for d in (dest, dest / 'results', dest / 'figures') if d.exists()
+                 for p in d.iterdir() if p.is_file() and p.name.endswith('.publishing')]
     problems = [f'{rel} changed after verification' for rel in hashes if sha(stage / rel) != hashes[rel]]
     problems += [f'stale {p.relative_to(dest)}' for d in (dest / 'results', dest / 'figures') if d.exists()
-                 for p in d.iterdir() if p.is_file() and p.name != '.gitkeep' and p.resolve() not in owned]
+                 for p in d.iterdir() if p.is_file() and p.name != '.gitkeep' and not p.name.endswith('.publishing')
+                 and p.resolve() not in owned]
     problems += [f'{t.relative_to(dest)} holds another version' for rel, t in targets.items()
                  if t.exists() and sha(t) != hashes[rel]]
     if receipt.exists() and sha(receipt) != sha(verification):
         problems.append('results/verification.json holds another receipt')
     if problems:
         raise SystemExit('nothing published: ' + '; '.join(sorted(problems)[:10]))
-    todo = {rel: t for rel, t in targets.items() if not t.exists()}
-    temps = {}
-    try:
-        for rel, t in todo.items():
-            t.parent.mkdir(parents=True, exist_ok=True)
-            tmp = t.with_name(f'.{t.name}.publishing')
-            shutil.copyfile(stage / rel, tmp)
-            if sha(tmp) != hashes[rel]:
-                raise SystemExit(f'{rel} copy differs; nothing published')
-            temps[tmp] = t
-        if not receipt.exists():
-            receipt.parent.mkdir(parents=True, exist_ok=True)
-            tmp = receipt.with_name('.verification.json.publishing')
-            shutil.copyfile(verification, tmp)
-            temps[tmp] = receipt
-    except BaseException:
-        for tmp in temps:
-            tmp.unlink(missing_ok=True)
-        raise
-    for tmp, t in temps.items():
+    for p in leftovers:  # recovery from an interrupted publish of this release
+        p.unlink()
+    for rel, t in targets.items():
+        if t.exists():
+            continue
+        t.parent.mkdir(parents=True, exist_ok=True)
+        tmp = t.with_name(f'.{t.name}.publishing')
+        shutil.copyfile(stage / rel, tmp)
+        if sha(tmp) != hashes[rel]:
+            tmp.unlink()
+            raise SystemExit(f'{rel} copy differs; no receipt written')
         os.replace(tmp, t)
-    print('PUBLISHED', len(todo), 'new files,', len(targets) - len(todo), 'already identical; review before committing')
+    problems = check_published(dest, report)
+    if problems:
+        raise SystemExit('publish incomplete, no receipt written: ' + '; '.join(problems[:5]))
+    if not receipt.exists():
+        tmp = receipt.with_name('.verification.json.publishing')
+        shutil.copyfile(verification, tmp)
+        os.replace(tmp, receipt)  # commit marker, last
+    print('PUBLISHED with receipt;', len(targets), 'files match; review before committing')
+
+
+def check_published(dest: Path, report=None):
+    """Problems that keep dest from being a complete publication (empty list = complete)."""
+    receipt = dest / 'results' / 'verification.json'
+    if report is None:
+        if not receipt.exists():
+            return ['no receipt: not a publication']
+        report = json.loads(receipt.read_text())
+    hashes = report.get('file_sha256') or {}
+    if not report.get('release_ready') or not hashes:
+        return ['receipt is not release_ready']
+    targets = _targets(hashes, dest)
+    problems = [f'missing {t.relative_to(dest)}' for t in targets.values() if not t.exists()]
+    problems += [f'differs {t.relative_to(dest)}' for rel, t in targets.items() if t.exists() and sha(t) != hashes[rel]]
+    owned = {p.resolve() for p in targets.values()} | {receipt.resolve()}
+    problems += [f'extra {p.relative_to(dest)}' for d in (dest / 'results', dest / 'figures') if d.exists()
+                 for p in d.iterdir() if p.is_file() and p.name != '.gitkeep' and p.resolve() not in owned]
+    return problems
 
 
 if __name__ == '__main__':
     import sys
+    if sys.argv[1] == '--check':
+        found = check_published(Path(sys.argv[2]))
+        print('PUBLICATION_COMPLETE' if not found else 'NOT_PUBLISHED: ' + '; '.join(found))
+        raise SystemExit(1 if found else 0)
     publish(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]))
