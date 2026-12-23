@@ -777,8 +777,9 @@ jobs:
   deploy-script-tests:
     name: Deploy script tests
     runs-on: ubuntu-latest
-    # The guard check runs 68 mutations of the full pinning harness (about 90 s each), four at a
-    # time; 10 minutes cancelled it on the M1 branch (scratch runs 51435942165, 51435958943).
+    # The guard check runs every mutation of the full pinning harness (about 90 s each) plus
+    # unmutated controls, up to the runner's CPU count at a time; 10 minutes cancelled it on the
+    # M1 branch (scratch runs 51435942165, 51435958943).
     timeout-minutes: 35
     steps:
       - name: Checkout
@@ -788,7 +789,18 @@ jobs:
         run: bash scripts/tests/test_deploy_pinning.sh
 
       - name: Prove deployment guards are covered
+        env:
+          MUT_LOG_DIR: ${{ runner.temp }}/guard-mutation-logs
         run: bash scripts/tests/test_deploy_guard_mutations.sh
+
+      - name: Keep each mutant's harness log (fixture output only)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: guard-mutation-logs
+          path: ${{ runner.temp }}/guard-mutation-logs
+          if-no-files-found: warn
+          retention-days: 10
 
       - name: Backup and restore scenarios (EC2 data dir)
         run: bash scripts/tests/test_backup_restore.sh
