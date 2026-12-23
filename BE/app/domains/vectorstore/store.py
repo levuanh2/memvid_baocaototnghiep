@@ -512,9 +512,17 @@ def _chunk_id_floor() -> int:
     return top + 1 if top is not None else 0
 
 
-def _next_chunk_id(meta: Optional[Dict[str, Any]]) -> int:
+_INT64_MAX = 2**63 - 1
+
+
+def _next_chunk_id(meta: Optional[Dict[str, Any]], count: int) -> int:
+    """First id of a batch of `count` new chunks. The whole batch must fit in int64 (FAISS ids):
+    otherwise refuse before anything is written (Dot Business 8004044106)."""
     existing = [int(k) for k in (meta or {}) if isinstance(k, str) and k.isdigit()]
-    return max(max(existing) + 1 if existing else 0, _chunk_id_floor())
+    first = max(max(existing) + 1 if existing else 0, _chunk_id_floor())
+    if count > 0 and first + count - 1 > _INT64_MAX:
+        raise ValueError(f"{count} new chunk ids from {first} would pass the int64 range; nothing written")
+    return first
 
 
 @_index_writer
@@ -532,7 +540,7 @@ def append_chunks_to_lc_index(
         return []
 
     meta = _load_meta()
-    next_id = _next_chunk_id(meta)
+    next_id = _next_chunk_id(meta, len(chunks))
     ids = list(range(next_id, next_id + len(chunks)))
 
     now = datetime.now().isoformat()
@@ -857,7 +865,7 @@ def append_to_index(
 
     meta = _load_meta()
 
-    next_id = _next_chunk_id(meta)
+    next_id = _next_chunk_id(meta, len(chunks))
     ids = np.arange(next_id, next_id + len(chunks), dtype="int64")
 
     lech = check_index_identity(meta)

@@ -11,19 +11,25 @@ import pytest
 
 @pytest.fixture()
 def pg(can_db_test):
+    """Rows of its own only: nothing else in the test database is deleted (Dot Business
+    8004044106). The ids each test inserts sit above whatever the database already holds."""
     from sqlalchemy import text
     from app.db import get_engine
+    from app.domains.documents import repository
     eng = get_engine()
+    uid = str(uuid.uuid4())
     with eng.begin() as c:
-        c.execute(text("DELETE FROM document_chunks"))
-        uid = str(uuid.uuid4())
         c.execute(text("INSERT INTO users(id, full_name, email, password_hash, role) "
                        "VALUES (:id, 'Floor', :em, 'x', 'learner')"), {"id": uid, "em": f"floor-{uid}@example.invalid"})
-    yield eng, uid
-    with eng.begin() as c:
-        c.execute(text("DELETE FROM document_chunks"))
-        c.execute(text("DELETE FROM documents WHERE user_id = :u"), {"u": uid})
-        c.execute(text("DELETE FROM users WHERE id = :u"), {"u": uid})
+    base = repository.max_numeric_embedding_id()
+    try:
+        yield eng, uid, (base if base is not None else -1)
+    finally:
+        with eng.begin() as c:
+            c.execute(text("DELETE FROM document_chunks WHERE document_id IN "
+                           "(SELECT id FROM documents WHERE user_id = :u)"), {"u": uid})
+            c.execute(text("DELETE FROM documents WHERE user_id = :u"), {"u": uid})
+            c.execute(text("DELETE FROM users WHERE id = :u"), {"u": uid})
 
 
 def _doc(eng, uid, status, ids):
@@ -40,34 +46,37 @@ def _doc(eng, uid, status, ids):
 
 def test_empty_table(pg):
     from app.domains.documents import repository
+    _, _, base = pg
+    if base != -1:
+        pytest.skip("the test database already holds numeric chunk ids")
     assert repository.max_numeric_embedding_id() is None
 
 
 def test_soft_deleted_rows_keep_their_ids(pg):
     from app.domains.documents import repository
-    eng, uid = pg
-    _doc(eng, uid, "completed", ["3"])
-    _doc(eng, uid, "deleted", ["41"])
-    assert repository.max_numeric_embedding_id() == 41
+    eng, uid, base = pg
+    _doc(eng, uid, "completed", [str(base + 3)])
+    _doc(eng, uid, "deleted", [str(base + 41)])
+    assert repository.max_numeric_embedding_id() == base + 41
 
 
 def test_non_numeric_and_null_ids_are_ignored(pg):
     from app.domains.documents import repository
-    eng, uid = pg
-    _doc(eng, uid, "completed", ["7", "abc", "12a", "-5", None, ""])
-    assert repository.max_numeric_embedding_id() == 7
+    eng, uid, base = pg
+    _doc(eng, uid, "completed", [str(base + 7), "abc", "12a", "-5", None, ""])
+    assert repository.max_numeric_embedding_id() == base + 7
 
 
 def test_nineteen_digit_ids_inside_int64(pg):
     from app.domains.documents import repository
-    eng, uid = pg
-    _doc(eng, uid, "completed", ["9", str(2**63 - 1)])
+    eng, uid, base = pg
+    _doc(eng, uid, "completed", [str(base + 9), str(2**63 - 1)])
     assert repository.max_numeric_embedding_id() == 2**63 - 1
 
 
 def test_id_above_int64_is_refused(pg):
     from app.domains.documents import repository
-    eng, uid = pg
+    eng, uid, base = pg
     _doc(eng, uid, "completed", [str(2**63)])
     with pytest.raises(ValueError):
         repository.max_numeric_embedding_id()
@@ -93,8 +102,8 @@ def test_unreadable_database_raises_not_configured_error(can_db_test, monkeypatc
 def test_lc_path_numbers_above_postgres(pg, tmp_path, monkeypatch):
     from langchain_core.embeddings import Embeddings
     import app.domains.vectorstore.store as store
-    eng, uid = pg
-    _doc(eng, uid, "deleted", ["11"])
+    eng, uid, base = pg
+    _doc(eng, uid, "deleted", [str(base + 11)])
 
     class FakeEmb(Embeddings):
         def embed_documents(self, texts):
@@ -110,4 +119,4 @@ def test_lc_path_numbers_above_postgres(pg, tmp_path, monkeypatch):
     monkeypatch.setattr(store, "get_embeddings", lambda: FakeEmb())
     monkeypatch.setattr(store, "_skip_faiss_in_ci", lambda: False)
     ids = store.append_chunks_to_lc_index(["a", "b"], custom_metadata=[{"source_id": "s"}] * 2)
-    assert list(ids) == [12, 13]
+    assert list(ids) == [base + 12, base + 13]
