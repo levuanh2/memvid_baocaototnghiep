@@ -193,7 +193,8 @@ def workbook(res, path):
               ('Kiem_dinh', 'statistical_tests.csv'), ('Nhom', 'group_comparison.csv'), ('Loi_dinh_tuyen', 'routing_error_analysis.csv'),
               ('Phan_bo_dinh_tuyen', 'routing_distribution.csv'), ('Do_tre', 'latency_summary.csv'), ('Do_tre_KTC', 'latency_ci.csv'),
               ('Phan_ra', 'latency_breakdown.csv'), ('Chan_doan_do_tre', 'latency_diagnostics.csv'), ('V1_V2', 'v1_vs_v2.csv'),
-              ('Doi_chieu_nhom_v1', 'prior_group_recheck.csv'), ('Tung_truy_van', 'per_query_quality.csv')]
+              ('Doi_chieu_nhom_v1', 'prior_group_recheck.csv'), ('Nhay_tai_lieu', 'document_sensitivity.csv'),
+              ('Tung_truy_van', 'per_query_quality.csv')]
     for title, name in sheets:
         p = res / name
         if not p.exists():

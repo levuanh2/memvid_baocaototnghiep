@@ -39,10 +39,14 @@ cùng thứ hạng với hàm v1 trước khi đo lặp.
 | `run_all.sh` | Một lệnh cho máy có dữ liệu và mô hình |
 | `test_v2.py`, `make_synthetic_input.py` | Kiểm thử bằng dữ liệu bịa, chỉ để kiểm mã |
 
-**Ranh giới công bố.** `run_all.sh` ghi mọi đầu ra vào `$PRIVATE/stage` trước; chỉ khi `verify_results.py`
-trả `ok` mới chép sang `results/`, `figures/`, `benchmark_manifest.json`, `environment.json`. Tệp và cột được phép
-liệt kê trong `RELEASE_SCHEMA` (`v2common.py`); tệp lạ, cột lạ, câu hỏi hay đoạn tài liệu trong bất kỳ tệp nào
-(CSV, JSON, SVG, PNG, XLSX) làm kiểm tra thất bại. Bảng từng truy vấn công bố chỉ có mã ẩn danh, ý định và tuyến
+**Ranh giới công bố.** `run_all.sh` ghi mọi đầu ra vào một thư mục `$PRIVATE/stage.*` mới cho mỗi lượt.
+`verify_results.py` đòi đủ danh mục trong `release.py` (21 bảng và JSON, Excel, 8 cặp hình SVG+PNG, manifest và
+environment), kiểm cột và giá trị từng ô, định dạng PNG/SVG/XLSX, đối chiếu Excel với CSV, dựng lại các bảng chính
+từ từng hàng, ràng `run_id` với khóa chạy, phiên, đầu vào và số lần lặp, rồi ghi SHA-256 từng tệp. Chỉ khi
+`release_ready` là đúng, `release.py` mới chép đúng các tệp đã kiểm (không dùng wildcard), kiểm lại hash sau khi
+chép và từ chối nếu thư mục đích có tệp lạ. Tệp lạ, cột lạ, câu hỏi hay đoạn tài liệu trong bất kỳ tệp nào làm
+kiểm tra thất bại. Ảnh PNG chỉ kiểm được định dạng, kích thước và khối văn bản; nhãn trên hình do mã
+`make_outputs.py` cố định, không lấy từ câu hỏi. Bảng từng truy vấn công bố chỉ có mã ẩn danh, ý định và tuyến
 do chính sách suy ra từ câu hỏi, và điểm số; trạng thái nhãn, loại nhãn và tài liệu nguồn chỉ có trong bảng nhóm.
 
 **Phạm vi suy luận.** Khoảng tin cậy và kiểm định mô tả 123 truy vấn của 5 tài liệu này với nhãn AI đã được xem

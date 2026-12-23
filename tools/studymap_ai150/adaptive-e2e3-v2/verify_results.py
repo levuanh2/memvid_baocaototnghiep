@@ -17,7 +17,6 @@ import csv
 import hashlib
 import json
 import math
-import re
 import sys
 import zipfile
 from collections import Counter
@@ -25,12 +24,11 @@ from pathlib import Path
 
 import numpy as np
 
-from v2common import CONFIGS, METRICS, RELEASE_SCHEMA, read_jsonl, write_json
+from v2common import CONFIGS, METRICS, read_jsonl, write_json
 
 PRIVATE_FIELDS = ('relevant_ids', 'candidate_ids', 'top6_ids', 'relevance_labels', 'query_id', 'bm25_ids', 'dense_ids',
                   'candidate_scores', 'rerank_scores', 'gold_docs', 'gold_status', 'label_type', 'label_state',
                   'query_words', 'gold_document')
-META_FILES = {'benchmark_manifest.json', 'environment.json'}
 LABELS = {'recall_at_6': 'Recall@6', 'precision_at_6': 'Precision@6', 'mrr_at_6': 'MRR@6', 'ndcg_at_6': 'nDCG@6',
           'hit_at_6': 'Hit@6', 'top1_relevant': 'Top-1'}
 
@@ -202,44 +200,102 @@ def main(argv=None):
         checks['latency_rank_equals_quality'] = all(x['top6_ids'] == by[(x['query_id'], x['configuration'])]['top6_ids'] for x in lat)
         checks['latency_route_equals_quality'] = all(x['selected_route'] == by[(x['query_id'], x['configuration'])]['selected_route'] for x in lat)
         checks['stage_times_not_double_counted'] = all(x['unattributed_ms'] >= -1e-6 for x in lat)
+        stage_keys = ('routing_ms', 'bm25_ms', 'embedding_ms', 'dense_search_ms', 'fusion_ms', 'reranking_ms', 'total_latency_ms')
+        checks['latency_stage_times_finite_nonnegative'] = all(
+            x[k] is None or (isinstance(x[k], (int, float)) and math.isfinite(x[k]) and x[k] >= 0) for x in lat for k in stage_keys)
+        qrow = lambda x: by[(x['query_id'], x['configuration'])]
+        checks['latency_rows_bound_to_quality_rows'] = all(
+            x['input_sha256'] == run_lock['input_sha256'] and x['gold_status'] == qrow(x)['gold_status'] and
+            x['eligible'] == qrow(x)['eligible'] and x['candidate_ids'] == qrow(x)['candidate_ids'] and
+            x['relevant_ids'] == qrow(x)['relevant_ids'] and x['anon_id'] == qrow(x)['anon_id'] for x in lat)
+        checks['latency_reps_match_request'] = len(keep) == int(done.get('reps_requested', -1))
         notes['abandoned_repetitions'] = done.get('abandoned_repetitions', [])
     checks['single_run_id'] = len(run_ids) == 1
+    lock_digest = hashlib.sha256(json.dumps(run_lock, sort_keys=True, separators=(',', ':')).encode()).hexdigest()[:16]
+    checks['run_id_derived_from_run_lock'] = run_ids == {lock_digest}
+    sessions = [json.loads(l) for l in (a.private_dir / 'sessions.jsonl').read_text().splitlines() if l.strip()] \
+        if (a.private_dir / 'sessions.jsonl').exists() else []
+    logged = {e['session_id'] for e in sessions if e.get('event') == 'start' and e.get('run_id') == lock_digest}
+    used = {r['session_id'] for r in q} | ({x['session_id'] for x in lat} if not a.quality_only else set())
+    checks['row_sessions_in_session_log'] = bool(used) and used <= logged
+    # releasable tables reconstructed from rows with this file's own code
+    res_csv = lambda n: list(csv.DictReader((results / n).open(encoding='utf-8'))) if (results / n).exists() else []
+    pq = {r['anon_id']: r for r in res_csv('per_query_quality.csv')}
+    short = {'Fixed E2': 'E2', 'Fixed E3': 'E3', 'Adaptive': 'Adaptive'}
+    per_ok = len(pq) == 150
+    for x in qids:
+        rr = pq.get(by[(x, 'Adaptive')]['anon_id'])
+        if rr is None:
+            per_ok = False
+            break
+        for cfg in CONFIGS:
+            for k in METRICS:
+                v, cell = by[(x, cfg)][k], rr[f'{short[cfg]}_{k}']
+                per_ok &= (cell == '' if v is None else abs(float(cell) - v) < 1e-9)
+        per_ok &= rr['selected_route'] == by[(x, 'Adaptive')]['selected_route']
+    checks['per_query_quality_reconstructed'] = bool(per_ok)
+    gc = {(r['group'], r['metric']): r for r in res_csv('group_comparison.csv')}
+    grp_ok = True
+    for g, route in (('route_E2_FAST', 'FAST'), ('route_E3_QUALITY', 'QUALITY')):
+        d = [by[(x, 'Fixed E3')]['ndcg_at_6'] - by[(x, 'Fixed E2')]['ndcg_at_6'] for x in elig
+             if by[(x, 'Adaptive')]['selected_route'] == route]
+        r = gc.get((g, 'nDCG@6'))
+        grp_ok &= r is not None and int(r['n']) == len(d) and abs(float(r['mean_delta']) - sum(d) / len(d)) < 1e-9
+    checks['route_group_deltas_reconstructed'] = bool(grp_ok)
+    bc = {(r['comparison'], r['metric']): r for r in res_csv('bootstrap_ci.csv')}
+    b_ok = True
+    for x_cfg, y_cfg in (('Fixed E3', 'Fixed E2'), ('Adaptive', 'Fixed E3'), ('Adaptive', 'Fixed E2')):
+        d = [by[(x, x_cfg)]['ndcg_at_6'] - by[(x, y_cfg)]['ndcg_at_6'] for x in elig]
+        r = bc.get((f'{x_cfg} - {y_cfg}', 'nDCG@6'))
+        b_ok &= r is not None and abs(float(r['mean_diff']) - sum(d) / len(d)) < 1e-9 and \
+            float(r['ci95_low']) <= float(r['mean_diff']) <= float(r['ci95_high'])
+    checks['bootstrap_point_estimates_reconstructed'] = bool(b_ok)
+    if not a.quality_only:
+        ls = {(r['configuration'], r['group'], r['repetition']): r for r in res_csv('latency_summary.csv')}
+        l_ok = True
+        for cfg in CONFIGS:
+            v = sorted(x['total_latency_ms'] for x in lat if x['configuration'] == cfg)
+            r = ls.get((cfg, 'all', 'pooled'))
+            n = len(v)
+            med = (v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2) if n else None
+            l_ok &= r is not None and int(r['n']) == n and abs(float(r['mean']) - sum(v) / n) < 1e-6 and \
+                abs(float(r['p50']) - med) < 1e-6 and abs(float(r['p95']) - v[math.ceil(.95 * n) - 1]) < 1e-6
+        checks['latency_summary_reconstructed'] = bool(l_ok)
+        pl = res_csv('per_query_latency.csv')
+        checks['per_query_latency_reconstructed'] = len(pl) == len(lat) and \
+            abs(sum(float(r['total_latency_ms']) for r in pl) - sum(x['total_latency_ms'] for x in lat)) < 1e-3
+        # manifest and environment bound to this run
+        mpath, epath = a.stage_dir / 'meta' / 'benchmark_manifest.json', a.stage_dir / 'meta' / 'environment.json'
+        m_ok = mpath.exists() and epath.exists()
+        if m_ok:
+            man, env = json.loads(mpath.read_text()), json.loads(epath.read_text())
+            m_ok = man.get('run') == run_lock and man.get('input_sha256') == run_lock['input_sha256'] and \
+                sorted(man.get('latency_pass', {}).get('complete_repetitions', [])) == sorted(keep) and \
+                {e['session_id'] for e in man.get('sessions', [])} == {e['session_id'] for e in sessions} and \
+                man.get('synthetic') is False
+            fp = run_lock.get('environment', {})
+            m_ok &= bool(fp) and all(env.get(k) == v for k, v in fp.items())
+        checks['manifest_and_environment_bound_to_run'] = bool(m_ok)
 
-    # release: allowlist, schema and text scan over every staged file
+    # release inventory, typed schemas, formats, hashes, text scan
+    from release import inventory
+    problems, hashes = inventory(a.stage_dir, a.quality_only)
+    checks['release_inventory_complete_and_valid'] = not problems
+    notes['release_problems'] = problems
     texts = scan_texts(data)
     checks['text_scanner_loaded'] = len(texts) > 100
-    leaks, unknown, extra_cols = [], [], []
-    staged = [f for f in sorted(a.stage_dir.rglob('*')) if f.is_file()]
-    for f in staged:
-        rel = f.relative_to(a.stage_dir)
-        top = rel.parts[0]
-        if top == 'results':
-            if f.name not in RELEASE_SCHEMA:
-                unknown.append(str(rel))
-            elif f.suffix == '.csv':
-                with f.open(encoding='utf-8') as fh:
-                    head = next(csv.reader(fh), [])
-                extra_cols += [f'{rel}:{c}' for c in head if c not in RELEASE_SCHEMA[f.name]]
-        elif top == 'figures':
-            if f.suffix not in ('.svg', '.png') or not re.fullmatch(r'fig\d_[a-z0-9_]+', f.stem):
-                unknown.append(str(rel))
-        elif top == 'meta':
-            if f.name not in META_FILES:
-                unknown.append(str(rel))
-        else:
-            unknown.append(str(rel))
+    leaks = []
+    for rel in hashes:
+        f = a.stage_dir / rel
         content = file_text(f)
         leaks += [f'{rel}:text' for t in texts if t in content][:3]
-        if f.suffix in ('.json', '.xlsx', '.md', '.svg'):
+        if f.suffix in ('.json', '.xlsx', '.svg'):
             leaks += [f'{rel}:{fld}' for fld in PRIVATE_FIELDS if f'"{fld}"' in content or f'>{fld}<' in content]
-    checks['staged_files_in_release_allowlist'] = not unknown
-    checks['staged_columns_in_release_schema'] = not extra_cols
     checks['staged_files_free_of_private_text_and_fields'] = not leaks
-    if not a.quality_only:
-        checks['figures_present_8'] = len([f for f in staged if f.parent.name == 'figures' and f.suffix == '.svg']) >= 8
+    notes['png_scope'] = 'PNG checked for format, size and text chunks; pixels are rendered only from fixed labels in make_outputs.py'
     ok = all(checks.values())
-    report = dict(ok=ok, release_ready=ok and not a.quality_only, checks=checks, notes=notes,
-                  unknown_files=unknown[:20], extra_columns=extra_cols[:20], leaks=leaks[:20],
+    report = dict(ok=ok, release_ready=ok and not a.quality_only, checks=checks, notes=notes, leaks=leaks[:20],
+                  file_sha256=hashes if ok else {}, run_id=lock_digest,
                   scope='descriptive and exploratory: 5 documents, AI labels, Test set already seen in v1')
     write_json(a.private_dir / 'verification.json', report)
     print(json.dumps(report, indent=1))

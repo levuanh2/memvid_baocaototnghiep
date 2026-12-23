@@ -72,6 +72,9 @@ def fake_run(tmp, input_path, reps=5, partial_rep_from_other_session=False):
     rng = random.Random(1)
     priv = tmp / 'private'
     priv.mkdir()
+    run_lock = dict(input_sha256=lock['input_sha256'], synthetic=False, seed=1, warmup=0, sources={},
+                    environment=dict(python='3.12-test', threads=dict(onnxruntime_intra_op=6, torch=6, faiss_omp=1)))
+    run_id = runner.digest(run_lock)[:16]
     rows = {'quality': [], 'latency': []}
     for i, k in enumerate(queries):
         state, gold = labels[k]
@@ -98,7 +101,7 @@ def fake_run(tmp, input_path, reps=5, partial_rep_from_other_session=False):
                               embedding_ms=60 + 30 * rng.random(), dense_search_ms=.1, fusion_ms=.02,
                               reranking_ms=(4000 + 3000 * rng.random()) if rerank else None, unattributed_ms=.01)
                     rows[phase].append(dict(
-                        run_id='r1', session_id='s1', synthetic=False, phase=phase, repetition_id=rep, query_id=k,
+                        run_id=run_id, session_id='s1', synthetic=False, phase=phase, repetition_id=rep, query_id=k,
                         anon_id=f'q{i + 1:03d}', configuration=cfg, key=f'{phase}|{rep}|{k}|{cfg}',
                         execution_order='>'.join(perm), position_in_order=perm.index(cfg) + 1, sequence=i,
                         eligible=eligible, label_state=state, query_words=len(queries[k].split()),
@@ -118,10 +121,16 @@ def fake_run(tmp, input_path, reps=5, partial_rep_from_other_session=False):
         with (priv / f'{phase}.jsonl').open('w') as f:
             for r in rows[phase]:
                 f.write(json.dumps(r) + '\n')
-    (priv / 'run_lock.json').write_text(json.dumps(dict(input_sha256=lock['input_sha256'], synthetic=False)))
+    (priv / 'run_lock.json').write_text(json.dumps(run_lock))
+    (priv / 'input_lock.json').write_text(json.dumps(lock))
+    (priv / 'environment.json').write_text(json.dumps(dict(run_lock['environment'], packages={})))
+    with (priv / 'sessions.jsonl').open('w') as f:
+        for sid in ('s1', 'old'):
+            f.write(json.dumps(dict(session_id=sid, run_id=run_id, event='start', phase='all')) + '\n')
     (priv / 'quality_done.json').write_text(json.dumps(dict(equivalence_builds={'bm25': 1, 'dense': 1, 'rerank': 1})))
     (priv / 'latency_done.json').write_text(json.dumps(dict(
-        complete_repetitions=list(range(1, reps + 1)), abandoned_repetitions=[99] if partial_rep_from_other_session else [])))
+        complete_repetitions=list(range(1, reps + 1)), reps_requested=reps,
+        abandoned_repetitions=[99] if partial_rep_from_other_session else [])))
     return priv
 
 
@@ -176,6 +185,22 @@ class RunnerHelpersTest(unittest.TestCase):
             runner.latency_plan({'x': dict(repetition_id=1, session_id='b')}, 5, 2, 'b')
 
 
+def standin_figures(fig_dir):
+    """Valid but fabricated figure files (no matplotlib here): 1200x900 PNG and an SVG with a label."""
+    import struct
+    import zlib
+    import release
+    fig_dir.mkdir(parents=True, exist_ok=True)
+    w, h = 1200, 900
+    raw = b''.join(b'\x00' + b'\xff' * w for _ in range(h))
+    chunk = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+    png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 0, 0, 0, 0)) + \
+        chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
+    for name in release.FIGURES:
+        (fig_dir / f'{name}.png').write_bytes(png)
+        (fig_dir / f'{name}.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg"><text>test</text></svg>')
+
+
 @unittest.skipIf(ROOT is None, 'no integ checkout for the policy')
 class PipelineTest(unittest.TestCase):
     def setUp(self):
@@ -215,33 +240,72 @@ class PipelineTest(unittest.TestCase):
         self.assertTrue(rep['ok'], rep)
         self.assertFalse(rep['release_ready'])
 
-    def test_full_check_fails_without_figures_and_on_unknown_file(self):
+    def full_stage(self, **kw):
+        import export_manifest
+        import make_outputs
         inp = synthetic(self.tmp)
-        priv = fake_run(self.tmp, inp, partial_rep_from_other_session=True)
-        stage = self.tmp / 'stage'
-        rep = self.run_all(priv, stage, inp)
-        self.assertFalse(rep['ok'])
-        self.assertFalse(rep['checks']['figures_present_8'])
-        for k in ('latency_exact_grid', 'latency_one_session_per_rep', 'random_baseline_matches_closed_form',
-                  'route_recomputed_from_question_text', 'metrics_recomputed_independently',
-                  'staged_files_free_of_private_text_and_fields', 'staged_columns_in_release_schema'):
-            self.assertTrue(rep['checks'][k], k)
-        (stage / 'results' / 'notes.txt').write_text('x')
-        import verify_results
-        rep = verify_results.main([str(priv), str(stage), '--input', str(inp), '--policy-root', str(ROOT)])
-        self.assertFalse(rep['checks']['staged_files_in_release_allowlist'])
-
-    def test_leak_is_caught(self):
-        inp = synthetic(self.tmp)
-        priv = fake_run(self.tmp, inp)
+        priv = fake_run(self.tmp, inp, **kw)
         stage = self.tmp / 'stage'
         self.run_all(priv, stage, inp, quality_only=True)
-        q = json.loads(inp.read_text())['final']['T001']['query']
-        (stage / 'results' / 'latency_point.json').write_text(json.dumps({'x': q}, ensure_ascii=False))
-        import verify_results
-        rep = verify_results.main([str(priv), str(stage), '--input', str(inp), '--policy-root', str(ROOT), '--quality-only'])
-        self.assertFalse(rep['checks']['staged_files_free_of_private_text_and_fields'])
+        import analyze_latency
+        analyze_latency.main([str(priv), str(stage / 'results'), '--B', '500'])
+        a, b = make_outputs.rd(stage / 'results' / 'v1_vs_v2_quality.csv'), make_outputs.rd(stage / 'results' / 'v1_vs_v2_latency.csv')
+        c.write_csv(stage / 'results' / 'v1_vs_v2.csv', a + b)
+        make_outputs.workbook(stage / 'results', stage / 'results' / 'BANG_SO_LIEU_BAI_BAO.xlsx')
+        standin_figures(stage / 'figures')
+        export_manifest.main(priv, stage / 'results', stage / 'meta')
+        return inp, priv, stage
 
+    def verify(self, inp, priv, stage):
+        import verify_results
+        return verify_results.main([str(priv), str(stage), '--input', str(inp), '--policy-root', str(ROOT)])
+
+    def test_complete_fabricated_release_passes_and_publishes_exact_files(self):
+        import release
+        inp, priv, stage = self.full_stage(partial_rep_from_other_session=True)
+        rep = self.verify(inp, priv, stage)
+        self.assertTrue(rep['release_ready'], {k: v for k, v in rep['checks'].items() if not v} or rep['notes'])
+        dest = self.tmp / 'dest'
+        (dest / 'results').mkdir(parents=True)
+        release.publish(priv / 'verification.json', stage, dest)
+        self.assertEqual(len(list((dest / 'figures').iterdir())), 16)
+        (dest / 'results' / 'old.csv').write_text('x')
+        with self.assertRaises(SystemExit):
+            release.publish(priv / 'verification.json', stage, dest)
+
+    def test_placeholder_svgs_only_fail(self):
+        inp, priv, stage = self.full_stage()
+        for p in list((stage / 'figures').glob('*.png')) + [stage / 'results' / 'BANG_SO_LIEU_BAI_BAO.xlsx', stage / 'meta' / 'environment.json']:
+            p.unlink()
+        rep = self.verify(inp, priv, stage)
+        self.assertFalse(rep['release_ready'])
+        self.assertFalse(rep['checks']['release_inventory_complete_and_valid'])
+
+    def test_missing_table_fails(self):
+        inp, priv, stage = self.full_stage()
+        (stage / 'results' / 'per_query_latency.csv').unlink()
+        rep = self.verify(inp, priv, stage)
+        self.assertFalse(rep['ok'])
+        self.assertFalse(rep['checks']['per_query_latency_reconstructed'])
+
+    def test_latency_row_with_foreign_input_sha_fails(self):
+        inp, priv, stage = self.full_stage()
+        lines = (priv / 'latency.jsonl').read_text().splitlines()
+        row = json.loads(lines[5])
+        row['input_sha256'] = '0' * 64
+        lines[5] = json.dumps(row)
+        (priv / 'latency.jsonl').write_text('\n'.join(lines) + '\n')
+        rep = self.verify(inp, priv, stage)
+        self.assertFalse(rep['checks']['latency_rows_bound_to_quality_rows'])
+
+    def test_unknown_file_and_tampered_table_fail(self):
+        inp, priv, stage = self.full_stage()
+        (stage / 'results' / 'notes.txt').write_text('x')
+        p = stage / 'results' / 'latency_summary.csv'
+        p.write_text(p.read_text().replace(',all,pooled,', ',all,pooled,9', 1))
+        rep = self.verify(inp, priv, stage)
+        self.assertFalse(rep['checks']['release_inventory_complete_and_valid'])
+        self.assertFalse(rep['checks']['latency_summary_reconstructed'])
 
 if __name__ == '__main__':
     unittest.main()
