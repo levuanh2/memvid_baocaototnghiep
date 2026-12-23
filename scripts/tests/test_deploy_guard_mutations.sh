@@ -84,7 +84,7 @@ run_mutation m1-incident-refusal '  if [ -e "$INCIDENT_FILE" ]; then' '  if fals
 run_mutation m1-cstate-complete "      *) printf 'unknown\\n' ;;" "      *) printf 'stopped\\n' ;;" _lib.sh
 run_mutation m1-handover-required ' && handover_recorded && printf '"'"'ingress' ' && printf '"'"'ingress' _lib.sh
 run_mutation m1-unclean-durable '  if [ -e "$UNCLEAN_FILE" ]; then' '  if false; then' _lib.sh
-run_mutation m1-unclean-before-run '        if [ "$code" != 0 ] && ! {' '        if false && ! {' _lib.sh
+run_mutation m1-unclean-before-run '        if [ "$code" != 0 ] && ! reconciled "$id"; then' '        if false; then' _lib.sh
 run_mutation m1-role-present '    if [ "$st" != stopped ]; then' '    if false; then' _lib.sh
 run_mutation m1-role-identity '    if [ "$id" != "${WAS_ID[$k]}" ]; then' '    if false; then' _lib.sh
 run_mutation m1-records-pending '  if [ -e "$PENDING_FILE" ]; then' '  if false; then' _lib.sh
