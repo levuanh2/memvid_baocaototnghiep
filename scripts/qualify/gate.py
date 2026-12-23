@@ -34,7 +34,7 @@ COMMON = [
     "accepted_index_same_after_restart", "accepted_index_owner_scoped",
     "unclean_work_mid_flight", "unclean_work_held_and_recorded", "unclean_work_restart_refused",
     "unclean_work_reopened_after_ack", "unclean_job_interrupted", "unclean_no_replay",
-    "unclean_staged_input_same", "unclean_index_same_after_restart", "unclean_reservation_held_then_swept",
+    "unclean_staged_input_same", "unclean_index_found_before", "unclean_index_same_after_restart", "unclean_reservation_held_then_swept",
     "unclean_no_charge", "unclean_quota_held_then_restored", "unclean_only_closed_or_forwarded",
 ]
 REQUIRED = {

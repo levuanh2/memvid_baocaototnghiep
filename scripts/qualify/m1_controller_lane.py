@@ -599,7 +599,8 @@ controller_done
         chk["unclean_no_replay"] = ids2 == sorted(ids2) and len(nwf2) == 1 and nwf2[0]["id"] == nw2[0]["id"] \
             and all(non_warmup(acu[k]) == nw2 for k in ("provider_after_hold", "provider_after_restart"))
         chk["unclean_staged_input_same"] = len(staged_new2) == 1 and acu["staged_after"] == staged_new2
-        chk["unclean_index_same_after_restart"] = search_ok(ks_before, sid2, ku_mark) and search_ok(ks_after, sid2, ku_mark) \
+        chk["unclean_index_found_before"] = search_ok(ks_before, sid2, ku_mark)   # the precondition, on its own
+        chk["unclean_index_same_after_restart"] = search_ok(ks_after, sid2, ku_mark) \
             and acu["search_after_restart"]["results"] == acu["search_before_stop"]["results"]
         chk["unclean_reservation_held_then_swept"] = len(rb2) == 1 and len(ra2) == 1 and len(rs2) == 1 \
             and rb2[0][0] == ra2[0][0] == rs2[0][0] and rb2[0][1] == ra2[0][1] == "reserved" and rb2[0][3] == ra2[0][3] \
