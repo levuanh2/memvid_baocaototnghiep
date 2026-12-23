@@ -143,11 +143,13 @@ select_recorded_image restore
 [ "$(ingress_topology)" = ingress ] \
   || die "restore needs the ingress to own 8080 (topology: $(ingress_topology)); nothing changed"
 
-ARCHIVE_SHA="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
-state "restore started from $ARCHIVE (sha256 $ARCHIVE_SHA): restored data goes to $DATA_DIR, previous data to $ASIDE_NAME, the archive's controller state to $ARCHIVE_STATE" || die "could not write $RESTORE_STATE_FILE; nothing changed"
-
 log "withdrawing traffic and stopping the roles before the data swap"
 withdraw_before_mutation
+
+# The record outside the data directory, before the first move (after the withdrawal, which
+# itself refuses while such a record stands).
+ARCHIVE_SHA="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
+state "restore started from $ARCHIVE (sha256 $ARCHIVE_SHA): restored data goes to $DATA_DIR, previous data to $ASIDE_NAME, the archive's controller state to $ARCHIVE_STATE" || die "could not write $RESTORE_STATE_FILE; nothing changed"
 
 # The controller state stays the live host's; the archive's copy is set aside, unread.
 if [ -e "$STAGE/$DATA_NAME/prestop" ]; then
