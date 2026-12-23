@@ -349,6 +349,60 @@ def check_index_identity(meta: Optional[Dict[str, Any]] = None) -> Optional[str]
     return "; ".join(lech)
 
 
+def _require_legacy_positional_identity(idx, meta: Dict[str, Any]) -> None:
+    """Plain FAISS returns positions, not external IDs. Never map a positional hit
+    to a noncontiguous business ID or convert an LC index without its docstore."""
+    if isinstance(idx, faiss.IndexIDMap):
+        return
+    if not isinstance(meta, dict):
+        raise IndexIdentityMismatch("legacy positional index lacks metadata")
+    manifest = meta.get("__meta__", {})
+    if not isinstance(manifest, dict):
+        raise IndexIdentityMismatch("legacy positional index has malformed identity metadata")
+    backend = manifest.get("vector_backend")
+    if backend == "langchain_faiss":
+        raise IndexIdentityMismatch("LC index needs its docstore, not legacy positional fallback")
+    if "vector_backend" in manifest:
+        # The old plain positional format has no backend marker. No other
+        # explicitly labelled backend is supported by this conversion.
+        raise IndexIdentityMismatch("legacy positional index has unknown vector backend")
+    if "num_chunks" in manifest and (
+            type(manifest["num_chunks"]) is not int or manifest["num_chunks"] != idx.ntotal):
+        raise IndexIdentityMismatch("legacy positional index has malformed chunk count")
+    numeric_keys = [k for k in meta if isinstance(k, str) and k.isdigit()]
+    if (len(numeric_keys) != idx.ntotal
+            or any(not isinstance(meta.get(str(i)), dict) for i in range(idx.ntotal))):
+        raise IndexIdentityMismatch("legacy positional index has ambiguous chunk IDs")
+
+
+def _check_legacy_positional_file(idx, meta_path) -> None:
+    """Read metadata strictly only when physical positions would become IDs.
+
+    load_meta() intentionally converts parse/read failures to {}; that is not a
+    valid identity attestation, even for an empty index. Convert EVERY metadata
+    preflight failure into IndexIdentityMismatch, outside the destructive fallback
+    class in _load_index. Readers likewise refuse positional hits on invalid input.
+    """
+    if isinstance(idx, faiss.IndexIDMap):
+        return
+
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate metadata key")
+            result[key] = value
+        return result
+
+    try:
+        meta = json.loads(Path(meta_path).read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+        _require_legacy_positional_identity(idx, meta)
+    except IndexIdentityMismatch:
+        raise
+    except Exception as exc:
+        raise IndexIdentityMismatch("legacy positional index identity metadata unreadable or invalid") from exc
+
+
 @_index_writer
 def _load_index(dim: int):
     """
@@ -358,6 +412,16 @@ def _load_index(dim: int):
     if os.path.exists(INDEX_PATH):
         try:
             idx = faiss.read_index(INDEX_PATH)
+        except Exception as exc:
+            logger.warning("[vector_store] Cannot read existing index: %s. Creating new.", exc)
+            try:
+                os.remove(INDEX_PATH)
+            except OSError:
+                pass
+        else:
+            # Metadata preflight AND positional conversion are outside the
+            # destructive read-failure handler. Any failure leaves the old index.
+            _check_legacy_positional_file(idx, active_meta_path())
             actual_dim = idx.d
             print(f"[vector_store] _load_index: index.d={actual_dim} requested_dim={dim} ntotal={idx.ntotal}")
             if actual_dim != dim:
@@ -379,12 +443,6 @@ def _load_index(dim: int):
                 new_idx.add_with_ids(xb, ids)
                 return new_idx
             return idx
-        except Exception as exc:
-            logger.warning("[vector_store] Cannot read existing index: %s. Creating new.", exc)
-            try:
-                os.remove(INDEX_PATH)
-            except OSError:
-                pass
 
     base = faiss.IndexFlatL2(dim)
     return faiss.IndexIDMap(base)
@@ -949,6 +1007,7 @@ def search_index(query: str, k: int = 5) -> List[str]:
     
     try:
         idx = faiss.read_index(INDEX_PATH)
+        _check_legacy_positional_file(idx, active_meta_path())
     except Exception as exc:
         logger.error("[vector_store] Cannot read FAISS index: %s", exc)
         return []

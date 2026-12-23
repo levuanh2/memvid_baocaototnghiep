@@ -31,6 +31,9 @@ def main() -> int:
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--thuc-hien", action="store_true",
                    help="chạy thật; thiếu cờ này thì chỉ xem trước")
+    p.add_argument("--confirm-quiesced", action="store_true",
+                   help="xác nhận đã dừng mọi reader/writer/worker và giữ ingress đóng "
+                        "đến khi đối soát DB/index xong; không tự xác minh được")
     p.add_argument("--persist", action="store_true",
                    help="đẩy artifact lên kho object SAU khi thăng cấp cục bộ thành "
                         "công. Phải nêu TƯỜNG MINH — dựng lại index là việc cục bộ, "
@@ -38,6 +41,9 @@ def main() -> int:
     p.add_argument("--batch-size", type=int, default=64)
     p.add_argument("--keep-backup", type=int, default=3)
     args = p.parse_args()
+    if args.thuc_hien and not args.confirm_quiesced:
+        print("DỪNG: cần --confirm-quiesced trước khi dựng thật.", file=sys.stderr)
+        return 2
 
     from app.clients.llm_factory import embedding_identity, fpt_embedding_enabled
     from app.domains.vectorstore import rebuild as rb

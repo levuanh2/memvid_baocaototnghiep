@@ -53,9 +53,8 @@ def doc_chunks_tu_db(
 ) -> List[Dict[str, Any]]:
     """Trả về [{chunk_id, document_id, source_stem, text, ingest_origin}] theo thứ tự tất định.
 
-    Thứ tự phải tất định vì id FAISS được gán theo vị trí trong danh sách này: dựng
-    lại hai lần trên cùng dữ liệu phải cho cùng ánh xạ, nếu không thì `embedding_id`
-    đã ghi xuống DB ở lần trước trỏ sai chỗ.
+    Thứ tự phải tất định vì id nghiệp vụ được gán theo thứ tự trong danh sách này từ một mốc cấp phát mới.
+    Vị trí FAISS không phải là id nghiệp vụ.
 
     Hai callable được tiêm để test không cần Postgres — và cũng để module này không
     phụ thuộc cứng vào tầng repository.
@@ -171,7 +170,8 @@ FILE_CANONICAL = ("index.faiss", "index.pkl", "index.json")
 
 def _ghi_staging(thu_muc: Path, ban_ghi: List[Dict[str, Any]],
                  vecs: Sequence[Sequence[float]], dim: int,
-                 danh_tinh: Dict[str, Any], *, emb_obj: Any = None) -> None:
+                 danh_tinh: Dict[str, Any], *, emb_obj: Any = None,
+                 first_id: int = 0) -> None:
     """Ghi index ở ĐÚNG định dạng mà ứng dụng đọc — LangChain FAISS.
 
     Bản đầu của hàm này ghi `faiss.IndexIDMap` trần: đúng cho đường legacy, nhưng
@@ -184,15 +184,14 @@ def _ghi_staging(thu_muc: Path, ban_ghi: List[Dict[str, Any]],
     1. `FAISS.load_local` ghi `IndexFlatL2`, và `idx.search` trả về VỊ TRÍ trong
        index, không phải `chunk_id`. Nhánh legacy lại dùng số trả về ấy làm
        `chunk_id` để tra `_by_id`. Hai định dạng dùng CHUNG một tên file
-       `index.faiss` mà nghĩa của số bên trong thì khác nhau — trùng khớp được chỉ
-       vì rebuild đánh id 0..N-1 đúng theo thứ tự khoá trong `index.json`.
+       `index.faiss` mà nghĩa của số bên trong thì khác nhau — không được suy id nghiệp vụ từ vị trí FAISS.
     2. Nguy hiểm hơn: lần ingest KẾ TIẾP gọi `append_chunks_to_lc_index`, hàm này
        gọi `load_vectorstore()`, nhận None (vì thiếu `index.pkl`), rồi dựng một
        vectorstore MỚI chỉ từ các chunk mới và `save_local` đè lên `index.faiss`.
        Toàn bộ vector vừa dựng lại biến mất, còn `index.json` vẫn liệt kê chúng.
 
     Nên rebuild sinh ĐÚNG định dạng canonical, không dựa vào nhánh dự phòng.
-    `metadata` mang `chunk_id` = vị trí, khớp khoá `index.json` và khớp
+    `metadata` mang `chunk_id` = first_id + vị trí, khớp khoá `index.json` và khớp
     `document_chunks.embedding_id` sẽ ghi xuống Postgres.
     """
     from langchain_community.vectorstores import FAISS
@@ -209,14 +208,14 @@ def _ghi_staging(thu_muc: Path, ban_ghi: List[Dict[str, Any]],
         emb_obj = get_embeddings()
 
     cap = [(b["text"], [float(x) for x in v]) for b, v in zip(ban_ghi, vecs)]
-    metadatas = [{"chunk_id": i, "source_stem": b["source_stem"]}
+    metadatas = [{"chunk_id": first_id + i, "source_stem": b["source_stem"]}
                  for i, b in enumerate(ban_ghi)]
     vs = FAISS.from_embeddings(cap, emb_obj, metadatas=metadatas)
     vs.save_local(str(thu_muc))
 
     meta: Dict[str, Any] = {}
     for i, b in enumerate(ban_ghi):
-        meta[str(i)] = {"source_stem": b["source_stem"], "text": b["text"],
+        meta[str(first_id + i)] = {"source_stem": b["source_stem"], "text": b["text"],
                         "timestamp": datetime.now().isoformat()}
     meta["__meta__"] = {
         "version": "1.2",
@@ -367,12 +366,12 @@ def thang_cap(staging: Path, active: Path, *, keep: int = 3) -> Optional[Path]:
 
 # ── Ghi embedding_id ngược về Postgres ─────────────────────────────────────
 def ghi_embedding_id(ban_ghi: List[Dict[str, Any]],
-                     *, cap_nhat: Optional[Callable[[str, str], None]] = None) -> int:
-    """Gán id FAISS (vị trí trong `ban_ghi`) vào `document_chunks.embedding_id`.
+                     *, cap_nhat: Optional[Callable[[str, str], None]] = None,
+                     first_id: int = 0) -> int:
+    """Gán id nghiệp vụ (first_id + vị trí trong `ban_ghi`) vào `document_chunks.embedding_id`.
 
     Chạy SAU khi thăng cấp thành công. Trước đó thì DB sẽ trỏ vào một index chưa
-    phục vụ. Cập nhật MỘT cột, không xoá gì, và chạy lại được: cùng dữ liệu vào thì
-    cùng ánh xạ ra.
+    phục vụ. Cập nhật MỘT cột, không xoá gì; mốc cấp phát phải đúng với staging.
     """
     if cap_nhat is None:
         from app.domains.documents import repository as _docs
@@ -385,7 +384,7 @@ def ghi_embedding_id(ban_ghi: List[Dict[str, Any]],
                 "được kết quả FAISS về chunk.")
     n = 0
     for i, b in enumerate(ban_ghi):
-        cap_nhat(b["chunk_id"], str(i))
+        cap_nhat(b["chunk_id"], str(first_id + i))
         n += 1
     return n
 
@@ -406,7 +405,12 @@ def rebuild_index_tu_postgres(
 ) -> Dict[str, Any]:
     """A → B → C → D. Ném thì index đang phục vụ vẫn nguyên vẹn.
 
-    KHÔNG tự chạy ở bất kỳ đâu. Không có ngữ liệu thì KHÔNG đụng vào index hiện có —
+    KHÔNG tự chạy ở bất kỳ đâu. Caller phải giữ ingress đóng, mọi reader/writer
+    ngừng hoạt động suốt thời gian cấp ID, thăng cấp và đối soát DB/index:
+    khóa ingest thường không bao trùm công cụ bảo trì này. CLI yêu cầu xác nhận
+    riêng; xác nhận không tự chứng minh được môi trường đã quiesced.
+
+    Không có ngữ liệu thì KHÔNG đụng vào index hiện có —
     dựng lại thành index rỗng là cách xoá dữ liệu mà trông như thành công.
 
     MỌI chunk đi qua ALLOWLIST trước khi được embed — kể cả `ban_ghi` truyền sẵn.
@@ -441,11 +445,21 @@ def rebuild_index_tu_postgres(
                           if tho else
                           "không có chunk nào trong Postgres — giữ nguyên index hiện có")}
 
+    # Allocate once, before embedding or staging. Old PostgreSQL rows (including
+    # deleted/out-of-allowlist rows) may retain IDs absent from a restored index.
+    # Read the chosen active directory, not the process-global index override.
+    # An unreadable active manifest or a configured DB error must fail closed.
+    active_meta_path = active / "index.json"
+    active_meta = json.loads(active_meta_path.read_text(encoding="utf-8")) if active_meta_path.exists() else {}
+    if not isinstance(active_meta, dict):
+        raise RebuildError("active index metadata must be an object")
+    first_id = _store._next_chunk_id(active_meta, len(ban_ghi))
+
     vecs = sinh_vector([b["text"] for b in ban_ghi], embed=embed,
                        batch_size=batch_size, tien_do=tien_do)
     dim = kiem_vector(vecs)
 
-    _ghi_staging(staging, ban_ghi, vecs, dim, dt)
+    _ghi_staging(staging, ban_ghi, vecs, dim, dt, first_id=first_id)
     try:
         tham_dinh_staging(staging, so_chunk=len(ban_ghi), dim=dim, danh_tinh=dt)
     except Exception:
@@ -456,7 +470,7 @@ def rebuild_index_tu_postgres(
 
     so_db = 0
     if ghi_db:
-        so_db = ghi_embedding_id(ban_ghi, cap_nhat=cap_nhat_embedding_id)
+        so_db = ghi_embedding_id(ban_ghi, cap_nhat=cap_nhat_embedding_id, first_id=first_id)
 
     return {"promoted": True, "chunks": len(ban_ghi), "dim": dim,
             # Số chunk ĐỌC ĐƯỢC luôn được báo cùng số chunk ĐÃ INDEX. Chỉ báo số sau

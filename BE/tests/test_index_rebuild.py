@@ -404,6 +404,68 @@ def test_khong_co_staging_thi_keu(tmp_path):
 
 
 # ── Điều phối đầu-cuối ─────────────────────────────────────────────────────
+@pytest.fixture(autouse=True)
+def _isolated_rebuild_floor(monkeypatch):
+    """Private temp indexes: unrelated shared test DB rows do not own these IDs."""
+    from app.domains.vectorstore import store
+    monkeypatch.setattr(store, "_chunk_id_floor", lambda: 0)
+
+
+def test_rebuild_respects_postgres_and_active_index_floor(tmp_path, monkeypatch):
+    from app.domains.vectorstore import store
+    from langchain_community.vectorstores import FAISS
+    from langchain_core.embeddings import Embeddings
+    from app.clients import llm_factory
+
+    class FakeEmbeddings(Embeddings):
+        def embed_documents(self, texts):
+            return _embed_gia()(texts)
+
+        def embed_query(self, text):
+            return self.embed_documents([text])[0]
+
+    emb = FakeEmbeddings()
+    monkeypatch.setattr(llm_factory, "get_embeddings", lambda: emb)
+    active = tmp_path / "index"
+    active.mkdir()
+    (active / "index.json").write_text(json.dumps({"20": {"text": "old"}}))
+    monkeypatch.setattr(store, "_chunk_id_floor", lambda: 31)
+    db_ids = {}
+    bg = _ban_ghi(2)
+    rb.rebuild_index_tu_postgres(
+        allowlist=_cho_phep(), active_dir=active, ban_ghi=bg,
+        embed=_embed_gia(), danh_tinh=DT,
+        cap_nhat_embedding_id=lambda cid, eid: db_ids.__setitem__(cid, eid),
+    )
+    meta = json.loads((active / "index.json").read_text())
+    assert set(meta) - {"__meta__"} == {"31", "32"}
+    assert db_ids == {"c0": "31", "c1": "32"}
+    vs = FAISS.load_local(str(active), emb, allow_dangerous_deserialization=True)
+    for position, key in vs.index_to_docstore_id.items():
+        doc = vs.docstore.search(key)
+        assert doc.metadata["chunk_id"] == 31 + position
+        assert doc.page_content == bg[position]["text"]
+
+
+def test_rebuild_exhausted_floor_refuses_before_embedding_and_write(tmp_path, monkeypatch):
+    from app.domains.vectorstore import store
+
+    active = tmp_path / "index"
+    active.mkdir()
+    (active / "index.json").write_text(json.dumps({"20": {"text": "old"}}))
+    old = (active / "index.json").read_bytes()
+    monkeypatch.setattr(store, "_chunk_id_floor", lambda: 2**63)
+    def unexpected(*args):
+        pytest.fail("must refuse before embedding or DB writes")
+    with pytest.raises(ValueError, match="int64"):
+        rb.rebuild_index_tu_postgres(
+            allowlist=_cho_phep(), active_dir=active, ban_ghi=_ban_ghi(2),
+            embed=unexpected, danh_tinh=DT, cap_nhat_embedding_id=unexpected,
+        )
+    assert (active / "index.json").read_bytes() == old
+    assert not (tmp_path / "index_staging").exists()
+
+
 def test_dung_lai_day_du(tmp_path):
     active = tmp_path / "index"
     bg = _ban_ghi(5)
