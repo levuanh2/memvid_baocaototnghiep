@@ -36,8 +36,55 @@ WORKBOOK_SHEETS = {'Tong_hop': 'benchmark_summary.csv', 'Ngau_nhien': 'random_ba
 JSON_KEYS = {'benchmark_summary.json': {'summary', 'prior_group_recheck', 'n_queries', 'n_eligible', 'synthetic'},
              'random_baseline_hist.json': {'B', 'seed', 'design', 'hist'},
              'latency_point.json': {'point', 'reps', 'rank_mismatch', 'route_flips', 'rows'}}
-# a released text cell: a number, a boolean, a short identifier or method phrase, or a small JSON object/list
-_CELL = re.compile(r"[A-Za-z0-9_@.,:;+\-|()\[\]{}<>/='\" %&*^#!?]{0,160}")
+# Column domains. Every column listed in RELEASE_SCHEMA is required; anything else is refused.
+BOOL_COLS = {'eligible', 'match', 'adaptive_chose_lower', 'reranker_invoked'}
+TEXT_COLS = {'configuration', 'anon_id', 'detected_intent', 'selected_route', 'decision_reason', 'group', 'value', 'metric',
+             'item', 'design', 'comparison', 'role', 'method', 'quantity', 'kind', 'key', 'left_out_document',
+             'adaptive_route', 'execution_order', 'better_branch', 'repetition', 'note'}
+JSON_COLS = {'outcomes'}
+SPECIAL = {('benchmark_summary.csv', 'success'): 'int', ('routing_distribution.csv', 'eligible'): 'int', ('per_query_latency.csv', 'success'): 'bool',
+           ('prior_group_recheck.csv', 'prior'): 'json', ('prior_group_recheck.csv', 'v2'): 'json',
+           ('random_baseline_summary.csv', 'e2_budget'): 'count', ('bootstrap_ci.csv', 'n'): 'count',
+           ('statistical_tests.csv', 'n'): 'count', ('latency_diagnostics.csv', 'value'): 'number',
+           ('latency_diagnostics.csv', 'key'): 'text', ('v1_vs_v2_latency.csv', 'match'): 'boolnull',
+           ('v1_vs_v2.csv', 'match'): 'boolnull'}
+_TEXT = re.compile(r"[A-Za-z0-9_@.,:;+\-|()/=>' ]{1,120}")
+_COUNT = re.compile(r"\d+(\+\d+)?")
+
+
+def column_domain(file, col):
+    if (file, col) in SPECIAL:
+        return SPECIAL[(file, col)]
+    if col in BOOL_COLS:
+        return 'bool'
+    if col in TEXT_COLS:
+        return 'text'
+    if col in JSON_COLS:
+        return 'json'
+    return 'number'
+
+
+def cell_ok(domain, v):
+    if v == '':
+        return domain in ('number', 'text', 'json', 'int', 'boolnull')  # empty = not applicable
+    if domain in ('bool', 'boolnull'):
+        return v in ('True', 'False')
+    if domain == 'text':
+        return bool(_TEXT.fullmatch(v))
+    if domain == 'count':
+        return bool(_COUNT.fullmatch(v))
+    if domain == 'json':
+        try:
+            x = json.loads(v)
+        except ValueError:
+            return False
+        return isinstance(x, (dict, list, int, float, bool)) and len(v) <= 400 and all(
+            ord(ch) < 128 for ch in v)
+    try:
+        x = float(v)
+    except ValueError:
+        return False
+    return math.isfinite(x) and (domain != 'int' or x == int(x))
 
 
 def sha(path: Path):
@@ -53,31 +100,27 @@ def expected_files(quality_only: bool):
 
 
 def check_csv(path: Path):
-    problems = []
+    """Exact column set and a domain check on every cell (number, bool, count, identifier text or small JSON)."""
     with path.open(encoding='utf-8', newline='') as f:
         rows = list(csv.reader(f))
     if not rows:
         return ['empty']
     head, body = rows[0], rows[1:]
-    allowed = RELEASE_SCHEMA[path.name]
-    problems += [f'column {c}' for c in head if c not in allowed]
+    required = RELEASE_SCHEMA[path.name]
+    problems = [f'missing column {c}' for c in required if c not in head]
+    problems += [f'column {c}' for c in head if c not in required]
     if len(set(head)) != len(head):
         problems.append('duplicate columns')
     if not body:
         problems.append('no rows')
+    domains = [column_domain(path.name, c) for c in head]
     for i, r in enumerate(body, 2):
         if len(r) != len(head):
             problems.append(f'row {i} width')
             continue
-        for col, v in zip(head, r):
-            if not _CELL.fullmatch(v):
-                problems.append(f'row {i} {col}: disallowed text')
-            try:
-                x = float(v)
-                if not math.isfinite(x):
-                    problems.append(f'row {i} {col}: not finite')
-            except ValueError:
-                pass
+        for col, dom, v in zip(head, domains, r):
+            if not cell_ok(dom, v):
+                problems.append(f'row {i} {col}: not a {dom}')
     return problems[:10]
 
 
@@ -191,29 +234,49 @@ def inventory(stage: Path, quality_only: bool):
 
 
 def publish(verification: Path, stage: Path, dest: Path):
-    """Copy exactly the verified files; refuse stale or unverified destination files."""
+    """Copy exactly the verified files. Everything is checked before the first write; files are written to
+    temporary names and renamed only after all copies match their hashes. Re-publishing the same release
+    is a no-op; any other file in the destination stops the publish."""
+    import os
     report = json.loads(verification.read_text())
     if not report.get('release_ready'):
         raise SystemExit('verification is not release_ready; nothing published')
-    hashes = report['file_sha256']
+    hashes = dict(report['file_sha256'])
     targets = {rel: dest / {'results': 'results', 'figures': 'figures', 'meta': '.'}[rel.split('/')[0]] / Path(rel).name
                for rel in hashes}
-    owned = {p.resolve() for p in targets.values()}
-    stale = [str(p.relative_to(dest)) for d in (dest / 'results', dest / 'figures') if d.exists()
-             for p in d.iterdir() if p.is_file() and p.name != '.gitkeep' and p.resolve() not in owned]
-    if stale:
-        raise SystemExit('destination holds files this release did not verify: ' + ', '.join(sorted(stale)))
-    for rel, target in targets.items():
-        src = stage / rel
-        if sha(src) != hashes[rel]:
-            raise SystemExit(f'{rel} changed after verification')
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(src, target)
-        if sha(target) != hashes[rel]:
-            raise SystemExit(f'{rel} copy differs')
-    vt = dest / 'results' / 'verification.json'
-    shutil.copyfile(verification, vt)
-    print('PUBLISHED', len(targets), 'files + verification.json; review them before committing')
+    receipt = dest / 'results' / 'verification.json'
+    owned = {p.resolve() for p in targets.values()} | {receipt.resolve()}
+    problems = [f'{rel} changed after verification' for rel in hashes if sha(stage / rel) != hashes[rel]]
+    problems += [f'stale {p.relative_to(dest)}' for d in (dest / 'results', dest / 'figures') if d.exists()
+                 for p in d.iterdir() if p.is_file() and p.name != '.gitkeep' and p.resolve() not in owned]
+    problems += [f'{t.relative_to(dest)} holds another version' for rel, t in targets.items()
+                 if t.exists() and sha(t) != hashes[rel]]
+    if receipt.exists() and sha(receipt) != sha(verification):
+        problems.append('results/verification.json holds another receipt')
+    if problems:
+        raise SystemExit('nothing published: ' + '; '.join(sorted(problems)[:10]))
+    todo = {rel: t for rel, t in targets.items() if not t.exists()}
+    temps = {}
+    try:
+        for rel, t in todo.items():
+            t.parent.mkdir(parents=True, exist_ok=True)
+            tmp = t.with_name(f'.{t.name}.publishing')
+            shutil.copyfile(stage / rel, tmp)
+            if sha(tmp) != hashes[rel]:
+                raise SystemExit(f'{rel} copy differs; nothing published')
+            temps[tmp] = t
+        if not receipt.exists():
+            receipt.parent.mkdir(parents=True, exist_ok=True)
+            tmp = receipt.with_name('.verification.json.publishing')
+            shutil.copyfile(verification, tmp)
+            temps[tmp] = receipt
+    except BaseException:
+        for tmp in temps:
+            tmp.unlink(missing_ok=True)
+        raise
+    for tmp, t in temps.items():
+        os.replace(tmp, t)
+    print('PUBLISHED', len(todo), 'new files,', len(targets) - len(todo), 'already identical; review before committing')
 
 
 if __name__ == '__main__':

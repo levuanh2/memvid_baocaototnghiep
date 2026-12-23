@@ -41,10 +41,12 @@ cùng thứ hạng với hàm v1 trước khi đo lặp.
 
 **Ranh giới công bố.** `run_all.sh` ghi mọi đầu ra vào một thư mục `$PRIVATE/stage.*` mới cho mỗi lượt.
 `verify_results.py` đòi đủ danh mục trong `release.py` (21 bảng và JSON, Excel, 8 cặp hình SVG+PNG, manifest và
-environment), kiểm cột và giá trị từng ô, định dạng PNG/SVG/XLSX, đối chiếu Excel với CSV, dựng lại các bảng chính
+environment), đòi đúng tập cột bắt buộc của mỗi bảng và kiểm miền giá trị từng ô (số hữu hạn, đúng/sai, số đếm,
+định danh ngắn, JSON nhỏ), định dạng PNG/SVG/XLSX, đối chiếu Excel với CSV, dựng lại các bảng chính
 từ từng hàng, ràng `run_id` với khóa chạy, phiên, đầu vào và số lần lặp, rồi ghi SHA-256 từng tệp. Chỉ khi
 `release_ready` là đúng, `release.py` mới chép đúng các tệp đã kiểm (không dùng wildcard), kiểm lại hash sau khi
-chép và từ chối nếu thư mục đích có tệp lạ. Tệp lạ, cột lạ, câu hỏi hay đoạn tài liệu trong bất kỳ tệp nào làm
+chép và từ chối nếu thư mục đích có tệp lạ. Mọi kiểm tra chạy trước lần ghi đầu tiên; tệp được ghi tên tạm rồi
+mới đổi tên, nên lỗi giữa chừng không để lại bản công bố dở. Công bố lại đúng bản đã kiểm là thao tác rỗng. Tệp lạ, cột lạ, câu hỏi hay đoạn tài liệu trong bất kỳ tệp nào làm
 kiểm tra thất bại. Ảnh PNG chỉ kiểm được định dạng, kích thước và khối văn bản; nhãn trên hình do mã
 `make_outputs.py` cố định, không lấy từ câu hỏi. Bảng từng truy vấn công bố chỉ có mã ẩn danh, ý định và tuyến
 do chính sách suy ra từ câu hỏi, và điểm số; trạng thái nhãn, loại nhãn và tài liệu nguồn chỉ có trong bảng nhóm.

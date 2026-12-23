@@ -262,8 +262,22 @@ def main(argv=None):
                 abs(float(r['p50']) - med) < 1e-6 and abs(float(r['p95']) - v[math.ceil(.95 * n) - 1]) < 1e-6
         checks['latency_summary_reconstructed'] = bool(l_ok)
         pl = res_csv('per_query_latency.csv')
-        checks['per_query_latency_reconstructed'] = len(pl) == len(lat) and \
-            abs(sum(float(r['total_latency_ms']) for r in pl) - sum(x['total_latency_ms'] for x in lat)) < 1e-3
+        priv = {(x['anon_id'], x['configuration'], int(x['repetition_id'])): x for x in lat}
+        pub_keys = [(r['anon_id'], r['configuration'], int(float(r['repetition_id']))) for r in pl] if pl else []
+        pl_ok = len(pub_keys) == len(set(pub_keys)) == len(priv) and set(pub_keys) == set(priv)
+        num = lambda v: None if v == '' else float(v)
+        for r, key in zip(pl, pub_keys):
+            x = priv.get(key)
+            if x is None:
+                pl_ok = False
+                break
+            pl_ok &= r['selected_route'] == x['selected_route'] and r['execution_order'] == x['execution_order'] and \
+                int(r['position_in_order']) == x['position_in_order'] and r['reranker_invoked'] == str(x['reranker_invoked'])
+            for k in ('routing_ms', 'bm25_ms', 'embedding_ms', 'dense_search_ms', 'fusion_ms', 'reranking_ms',
+                      'unattributed_ms', 'total_latency_ms'):
+                a_, b_ = num(r[k]), x[k]
+                pl_ok &= (a_ is None and b_ is None) or (a_ is not None and b_ is not None and abs(a_ - b_) < 1e-6)
+        checks['per_query_latency_reconstructed'] = bool(pl_ok)
         # manifest and environment bound to this run
         mpath, epath = a.stage_dir / 'meta' / 'benchmark_manifest.json', a.stage_dir / 'meta' / 'environment.json'
         m_ok = mpath.exists() and epath.exists()

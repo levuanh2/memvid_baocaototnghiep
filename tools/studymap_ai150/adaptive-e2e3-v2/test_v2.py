@@ -269,9 +269,51 @@ class PipelineTest(unittest.TestCase):
         (dest / 'results').mkdir(parents=True)
         release.publish(priv / 'verification.json', stage, dest)
         self.assertEqual(len(list((dest / 'figures').iterdir())), 16)
-        (dest / 'results' / 'old.csv').write_text('x')
+        before = sorted(p.name for p in dest.rglob('*'))
+        release.publish(priv / 'verification.json', stage, dest)  # same release again: no-op
+        self.assertEqual(sorted(p.name for p in dest.rglob('*')), before)
+        # a stale file stops the publish before anything is written
+        fresh = self.tmp / 'dest2'
+        (fresh / 'results').mkdir(parents=True)
+        (fresh / 'results' / 'old.csv').write_text('x')
         with self.assertRaises(SystemExit):
-            release.publish(priv / 'verification.json', stage, dest)
+            release.publish(priv / 'verification.json', stage, fresh)
+        self.assertEqual(sorted(p.name for p in fresh.rglob('*')), ['old.csv', 'results'])
+
+    def edit_latency_csv(self, stage, fn):
+        import csv as _csv
+        p = stage / 'results' / 'per_query_latency.csv'
+        rows = list(_csv.DictReader(p.open()))
+        fields = list(rows[0])
+        rows = fn(rows)
+        with p.open('w', newline='') as f:
+            w = _csv.DictWriter(f, fields)
+            w.writeheader()
+            w.writerows(rows)
+
+    def test_per_query_latency_identity_and_fields_checked(self):
+        cases = {
+            'changed_id': lambda rows: [dict(rows[0], anon_id='q999')] + rows[1:],
+            'duplicate_key': lambda rows: [rows[1]] + rows[1:],
+            'balanced_timing': lambda rows: [dict(rows[0], total_latency_ms=str(float(rows[0]['total_latency_ms']) + 5)),
+                                             dict(rows[1], total_latency_ms=str(float(rows[1]['total_latency_ms']) - 5))] + rows[2:],
+        }
+        for name, fn in cases.items():
+            with self.subTest(name):
+                inp, priv, stage = self.full_stage()
+                self.edit_latency_csv(stage, fn)
+                rep = self.verify(inp, priv, stage)
+                self.assertFalse(rep['checks']['per_query_latency_reconstructed'], name)
+                shutil.rmtree(self.tmp)
+                self.tmp.mkdir()
+
+    def test_missing_required_column_is_refused(self):
+        import release
+        p = self.tmp / 'latency_ci.csv'
+        p.write_text('quantity,estimate\nE2 mean,1.0\n')
+        self.assertTrue(any(x.startswith('missing column') for x in release.check_csv(p)))
+        p.write_text(','.join(c.RELEASE_SCHEMA['latency_ci.csv']) + '\n' + ','.join(['E2 mean', 'abc'] + ['1'] * 7) + '\n')
+        self.assertTrue(any('not a number' in x for x in release.check_csv(p)))
 
     def test_placeholder_svgs_only_fail(self):
         inp, priv, stage = self.full_stage()
