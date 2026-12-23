@@ -27,6 +27,9 @@ COMMON = [
     "restart_refuses_other_checkout", "restart_reopens_after_gate",
     "stop_leaves_hold", "restart_after_stop_reopens", "stop_restart_only_closed_or_forwarded",
     "receipts_recorded",
+    "accepted_upload_forwarded", "accepted_work_mid_flight", "accepted_work_reopened", "accepted_job_settled",
+    "accepted_document_not_processing", "accepted_no_replay", "accepted_reservation_terminal_or_bounded",
+    "accepted_staged_input_kept",
 ]
 REQUIRED = {
     "legacy": ["legacy_serving_8080", "unauthorized_refused", "unauthorized_nothing_changed", "cutover_ok",

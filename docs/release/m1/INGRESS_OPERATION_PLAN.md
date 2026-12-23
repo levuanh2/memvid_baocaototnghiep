@@ -80,9 +80,14 @@ with fake data; it is not evidence about the real Cloudflare/EC2 path.
   image ID, and list the digest among the image's repository digests. A failed lane or gate fails the job, and
   the deploy job needs it.
   Its report is kept as the `m1-qualification` artifact for 30 days.
-- Not qualified by it: the EC2 host, Cloudflare, production data and its volume, and the
-  backend's own in-flight work (ingest, uploads, usage reservations, checkpoints) across an
-  unclean stop. The pull from GHCR inside `qualify` runs only on `main`, so it is first exercised
+- Accepted work: an owner upload accepted through the ingress and held mid-flight is carried
+  across a controlled change. After it the job reads `interrupted` and is not replayed, the
+  document is not left processing, the staged input stays, and the usage reservation is still
+  `reserved` for that job: it is not released on interruption, it stops counting when its
+  900 s lease ends, and the maintenance sweep then marks it `expired`.
+- Not qualified by it: the EC2 host, Cloudflare, production data and its volume, checkpoints,
+  RQ (`QUEUE_ENABLED=true`), Guided V3 jobs (off in production, QA allowlist only), and
+  accepted work across an unclean stop. The pull from GHCR inside `qualify` runs only on `main`, so it is first exercised
   by the release itself.
 - Record: the ledger records the commit; `/opt/memvid/deploy-receipts.log` records the commit,
   the digest and the image ID that web and worker run. A rollback uses that recorded digest.
