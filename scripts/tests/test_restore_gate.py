@@ -102,6 +102,19 @@ def mutate(path, value):
     return f
 
 
+def vanish(o, sid):
+    """Remove one document from both PostgreSQL lists and both reports, counters kept consistent."""
+    o["pg_document_ids"] = [i for i in o["pg_document_ids"] if i != sid]
+    o["pg_document_ids_after"] = [i for i in o["pg_document_ids_after"] if i != sid]
+    for k in ("report_before", "report_after"):
+        rep = o[k]
+        gone = [d for d in rep["documents"] if d["document_id"] == sid]
+        rep["documents"] = [d for d in rep["documents"] if d["document_id"] != sid]
+        for d in gone:
+            rep["counts"][d["disposition"]] -= 1
+    o["settled"].pop(sid, None)
+
+
 def swap_counts(r):
     r["restore"]["report"]["counts"] = {"index_metadata_present": 0, "retry_required": 2, "deleted": 0, "no_chunks": 0}
 
@@ -182,6 +195,17 @@ NEGATIVES = {
                                              "failure_owner_reconciles_every_id"),
     "failure_document_list_changed": (mutate(["owner_after_failure", "pg_document_ids_after"], [A, C]),
                                       "failure_owner_reconciles_every_id"),
+    # Personal Dot 6484894473: an accepted document must not disappear from both lists and reports.
+    "failure_old_c_vanishes": (lambda r: vanish(r["owner_after_failure"], C), "failure_owner_reconciles_every_id"),
+    "rename_old_c_vanishes": (lambda r: vanish(r["owner_after_rename"], C), "rename_failure_owner_reconciles_every_id"),
+    "rename_retry_vanishes": (lambda r: vanish(r["owner_after_rename"], R), "rename_failure_owner_reconciles_every_id"),
+    "failure_report_missing": (lambda r: r["owner_after_failure"].pop("report_before"), "failure_owner_reconciles_every_id"),
+    "failure_probe_missing": (lambda r: r["owner_after_failure"].pop("probe_before_reopen"), "failure_owner_reconciles_every_id"),
+    "failure_record_flag_missing": (lambda r: r["owner_after_failure"].pop("record_present_while_unclean"),
+                                    "failure_owner_reconciles_every_id"),
+    "failure_old_c_status_changed": (lambda r: [d.__setitem__("disposition", "no_chunks") for d in
+                                                r["owner_after_failure"]["report_before"]["documents"] if d["document_id"] == C]
+                                     and None, "failure_owner_reconciles_every_id"),
     "rename_doc_missing_from_report": (lambda r: r["owner_after_rename"]["report_before"]["documents"].pop(1),
                                        "rename_failure_owner_reconciles_every_id"),
     "rename_unexpected_retry": (lambda r: r["owner_after_rename"]["report_before"]["documents"][2].__setitem__(

@@ -69,25 +69,31 @@ def _clean_cycle(ev, image_roles, image) -> bool:
             and all((image_roles or {}).get(r, "").split() == [image, "running"] for r in ROLES))
 
 
-def _owner_reconciled(o, retry_ids, a_sid) -> bool:
-    """After a swap: a report on every PostgreSQL document, exactly the expected documents
-    retry_required and each settled through the application, a fresh clean report on every
-    document, the ingress closed until then, and only then the reopen with A read back."""
+def _owner_reconciled(o, expect_before, expect_after) -> bool:
+    """After a swap. expect_before / expect_after: every accepted document so far (A, C, C's
+    retry) with the disposition it must have in the first and the fresh report; the set must
+    be exactly PostgreSQL's own list, so no document may silently disappear (Personal Dot
+    6484894473). Each retry_required document is settled through the application; the ingress
+    stays closed and the records stay in place on the unclean report; the fresh report is clean;
+    only then the reopen, with A read back."""
     try:
+        if not expect_before or any(not k for k in expect_before):
+            return False
         before, after = o["report_before"], o["report_after"]
+        known = sorted(expect_before)
         rb_docs = {d["document_id"]: d["disposition"] for d in before["documents"]}
-        retry = {k for k, v in rb_docs.items() if v == "retry_required"}
-        # Diagnostic: an unclean first report finds traffic held and the records in place.
+        ra_docs = {d["document_id"]: d["disposition"] for d in after["documents"]}
+        retry = {k for k, v in expect_before.items() if v == "retry_required"}
+        a_sid = next(k for k, v in expect_before.items() if v == "index_metadata_present")
         diag = before["clean"] is True or (o["probe_while_unclean"] == "closed" and o["record_present_while_unclean"] is True)
-        return (_report_ok(before, o["pg_document_ids"]) and retry == set(retry_ids) and diag
-                and sorted(o["pg_document_ids_after"]) == sorted(o["pg_document_ids"])
-                and rb_docs.get(a_sid) == "index_metadata_present"
+        return (sorted(o["pg_document_ids"]) == known and sorted(o["pg_document_ids_after"]) == known
+                and _report_ok(before, known) and _report_ok(after, known)
+                and rb_docs == expect_before and ra_docs == expect_after and diag
                 and set(o["settled"]) == retry and all(v == [200, "deleted"] for v in o["settled"].values())
-                and _report_ok(after, o["pg_document_ids_after"]) and after["clean"] is True
-                and all(d["disposition"] == "deleted" for d in after["documents"] if d["document_id"] in retry)
-                and o["probe_before_reopen"] == "closed" and o["restart_rc"] == 0 and o["probe"] == "forwarded"
+                and after["clean"] is True and o["probe_before_reopen"] == "closed"
+                and o["restart_rc"] == 0 and o["probe"] == "forwarded"
                 and _good_readback(o["readback_a"], a_sid))
-    except (KeyError, TypeError):
+    except (KeyError, TypeError, StopIteration):
         return False
 
 
@@ -188,8 +194,13 @@ def evaluate(rep: dict, expect: dict | None = None) -> dict:
         and ("incident is recorded" in (fr.get("out") or "") or "awaits the owner's reconciliation" in (fr.get("out") or ""))
     # The second restore brings back the archive, which lacks C's retry: it must be reported
     # retry_required and settled before the reopen (Dot Business 8003125064).
-    c["failure_owner_reconciles_every_id"] = _owner_reconciled(rep.get("owner_after_failure") or {},
-                                                               [retry.get("sid")] if retry.get("sid") else ["missing"], a.get("sid"))
+    # Every document accepted so far, with the status it already has: A present, C deleted by its
+    # owner, C's retry absent from the re-restored archive (retry_required, then deleted).
+    ra, rc_, rr = a.get("sid"), cc.get("sid"), retry.get("sid")
+    c["failure_owner_reconciles_every_id"] = _owner_reconciled(
+        rep.get("owner_after_failure") or {},
+        {ra: "index_metadata_present", rc_: "deleted", rr: "retry_required"},
+        {ra: "index_metadata_present", rc_: "deleted", rr: "deleted"})
 
     n = rep.get("rename_failure") or {}
     st = n.get("state_text") or ""
@@ -201,7 +212,10 @@ def evaluate(rep: dict, expect: dict | None = None) -> dict:
     nr = n.get("restart") or {}
     c["rename_failure_restart_refused"] = nr.get("rc") not in (0, None) and "awaits the owner's reconciliation" in (nr.get("out") or "") \
         and nr.get("probe") == "closed"
-    c["rename_failure_owner_reconciles_every_id"] = _owner_reconciled(rep.get("owner_after_rename") or {}, [], a.get("sid"))
+    c["rename_failure_owner_reconciles_every_id"] = _owner_reconciled(
+        rep.get("owner_after_rename") or {},
+        {ra: "index_metadata_present", rc_: "deleted", rr: "deleted"},
+        {ra: "index_metadata_present", rc_: "deleted", rr: "deleted"})
     c["no_stop"] = "stopped" not in rep
     return c
 
