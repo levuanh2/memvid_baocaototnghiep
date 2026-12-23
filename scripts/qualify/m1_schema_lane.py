@@ -223,12 +223,15 @@ def main() -> None:
         sh(["docker", "run", "-d", "--name", "m1schema_db", "--network", "host", "-e", "POSTGRES_HOST_AUTH_METHOD=trust",
             "-e", f"POSTGRES_DB={DB}", "--tmpfs", "/var/lib/postgresql/data", a.postgres_ref,
             "-c", f"listen_addresses=127.0.0.1,{PG_HOST}"], check=True)
-        rep["pg_listen"] = sh(["docker", "exec", "m1schema_db", "psql", "-U", "postgres", "-tAc", "SHOW listen_addresses"]).stdout.strip()
         for _ in range(120):
             if sh(["docker", "exec", "m1schema_db", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", DB]).returncode == 0:
                 break
             time.sleep(1)
         time.sleep(2)
+        # Read after readiness, with its exit code (Personal Dot 6486111350): the setting the
+        # server actually runs with, recorded but not a gate check.
+        p_ = sh(["docker", "exec", "m1schema_db", "psql", "-U", "postgres", "-d", DB, "-tAc", "SHOW listen_addresses"])
+        rep["pg_listen"] = {"rc": p_.returncode, "value": p_.stdout.strip()}
         Path("/opt/memvid/env/.env").write_text("\n".join([
             f"DATABASE_URL={db_url}", "SUPABASE_URL=http://127.0.0.1:9", "SUPABASE_SECRET_KEY=dummy",
             "SUPABASE_STORAGE_BUCKET=dummy", "AUTH_SECRET=m1schema-throwaway-" + os.urandom(8).hex(),
