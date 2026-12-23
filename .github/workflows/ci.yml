@@ -777,7 +777,9 @@ jobs:
   deploy-script-tests:
     name: Deploy script tests
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The guard check runs 68 mutations of the full pinning harness (about 90 s each), four at a
+    # time; 10 minutes cancelled it on the M1 branch (scratch runs 51435942165, 51435958943).
+    timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@v4

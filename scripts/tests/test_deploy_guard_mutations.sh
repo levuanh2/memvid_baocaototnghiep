@@ -6,8 +6,22 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
+# Each mutation runs the harness in its own copy, so they run side by side (MUT_JOBS at a time,
+# default: the CPU count); a mutation that escapes still fails the whole script.
+MUT_JOBS="${MUT_JOBS:-$(nproc 2>/dev/null || echo 2)}"
+MUT_NAMES=()
+
+harness() { # harness <name>: run the real harness against the mutated copy, record the status
+  local copy="$TMP/$1" status
+  set +e
+  MEMVID_TEST_ROOT="$copy" bash "$copy/scripts/tests/test_deploy_pinning.sh" >"$copy/result.log" 2>&1
+  status=$?
+  set -e
+  printf '%s\n' "$status" >"$copy/status"
+}
+
 run_mutation() { # run_mutation <name> <expression> <replacement> [file under scripts/]
-  local name="$1" expression="$2" replacement="$3" target="${4:-deploy.sh}" copy status
+  local name="$1" expression="$2" replacement="$3" target="${4:-deploy.sh}" copy
   copy="$TMP/$name"
   mkdir -p "$copy"
   cp -R "$ROOT/scripts" "$copy/scripts"
@@ -21,15 +35,27 @@ new=sys.argv[3]
 if old not in s:
     raise SystemExit(f"mutation target absent: {old!r}")
 p.write_text(s.replace(old,new,1))' "$copy/scripts/$target" "$expression" "$replacement"
-  set +e
-  MEMVID_TEST_ROOT="$copy" bash "$copy/scripts/tests/test_deploy_pinning.sh" >"$copy/result.log" 2>&1
-  status=$?
-  set -e
-  if [ "$status" -eq 0 ]; then
-    printf 'FAIL: mutation %s escaped the harness\n' "$name" >&2
-    exit 1
-  fi
-  printf 'PASS: mutation %-24s made harness fail (exit %s)\n' "$name" "$status"
+  while [ "$(jobs -rp | wc -l)" -ge "$MUT_JOBS" ]; do sleep 0.2; done
+  harness "$name" &
+  MUT_NAMES+=("$name")
+}
+
+finish_mutations() {
+  local name status escaped=0
+  wait
+  for name in "${MUT_NAMES[@]}"; do
+    status="$(cat "$TMP/$name/status" 2>/dev/null || echo missing)"
+    if [ "$status" = 0 ]; then
+      printf 'FAIL: mutation %s escaped the harness\n' "$name" >&2
+      escaped=1
+    elif [ "$status" = missing ]; then
+      printf 'FAIL: mutation %s did not record a result\n' "$name" >&2
+      escaped=1
+    else
+      printf 'PASS: mutation %-24s made harness fail (exit %s)\n' "$name" "$status"
+    fi
+  done
+  [ "$escaped" = 0 ] || exit 1
 }
 
 run_mutation current-main-pre-build '    require_current_main "before build"' '    : # guard removed'
@@ -112,6 +138,8 @@ run_mutation rollback-archive-contract "| grep -x 'ARCHIVE_CONTRACT_VERSION = 1'
 
 
 # Frontend ordering (V9.6, D17): each guard in deploy_frontend.sh must be able to fail its harness.
+finish_mutations
+
 run_fe_mutation() { # run_fe_mutation <name> <expression> <replacement>
   local name="fe-$1" copy status
   copy="$TMP/$name"
