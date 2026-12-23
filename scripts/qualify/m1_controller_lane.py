@@ -332,11 +332,16 @@ controller_done
                   "binary search trees", "ocean tide prediction", "baroque violin making",
                   "glacier retreat measurement", "railway signal timing", "honeybee navigation",
                   "solar panel efficiency"]
+        # The second upload has its own subjects, so the two documents never tie in a search.
+        topics_k = ["coral reef bleaching", "printing press history", "lithium battery chemistry",
+                    "desert irrigation canals", "chess opening theory", "wind turbine blades",
+                    "migratory bird routes", "concrete curing time", "tea leaf fermentation",
+                    "satellite orbit decay"]
 
-        def doc_text(tag):
+        def doc_text(tag, subjects):
             # Distinct passages, each with its own marker word, so a search can be checked
             # against the exact passage it should find.
-            marks = {t: f"mk{tag}{i:02d}{os.urandom(3).hex()}" for i, t in enumerate(topics)}
+            marks = {t: f"mk{tag}{i:02d}{os.urandom(3).hex()}" for i, t in enumerate(subjects)}
             body = "\n\n".join(
                 f"Passage about {t}. The marker word for this passage is {m}. " + (
                     f"This passage explains {t} in plain terms, with {t} as its only subject. " * 12)
@@ -361,7 +366,7 @@ controller_done
         acc["quota_before_upload"] = quota(tok)
         staged_before = staged()
         c_up, j_up = api("POST", "/api/documents/upload", token=tok,
-                         files=(f"qualify-{a.run_id}.txt", (aw_doc := doc_text("a"))[0]))
+                         files=(f"qualify-{a.run_id}.txt", (aw_doc := doc_text("a", topics))[0]))
         sid = (j_up or {}).get("document_id") or (j_up or {}).get("source_id") or (j_up or {}).get("id")
         acc.update({"register": c_reg, "upload": c_up, "dispatch_state": (j_up or {}).get("dispatch_state"), "sid": sid})
         job_before = None
@@ -493,7 +498,7 @@ controller_done
         acu["unclean_before"] = unclean_f.exists()
         staged_before2 = staged()
         c_up2, j_up2 = api("POST", "/api/documents/upload", token=tok,
-                           files=(f"qualify-{a.run_id}-k.txt", (ku_doc := doc_text("k"))[0]))
+                           files=(f"qualify-{a.run_id}-k.txt", (ku_doc := doc_text("k", topics_k))[0]))
         sid2 = (j_up2 or {}).get("document_id") or (j_up2 or {}).get("source_id") or (j_up2 or {}).get("id")
         acu.update({"upload": c_up2, "sid": sid2})
         job_b2 = None
@@ -512,7 +517,7 @@ controller_done
         acu["reservation_before"] = psql(res_sql2)
         acu["usage_events_before"] = psql(ev_sql2)
         acu["provider_before_stop"] = calls(stub_log())
-        ku_topic = topics[6]; ku_mark = ku_doc[1][ku_topic]
+        ku_topic = topics_k[6]; ku_mark = ku_doc[1][ku_topic]
         ku_q = f"Passage about {ku_topic}. The marker word for this passage is {ku_mark}."
         ks_before = search(tok, ku_q)
         acu["search_before_stop"] = {k: v for k, v in ks_before.items() if k != "texts"}
