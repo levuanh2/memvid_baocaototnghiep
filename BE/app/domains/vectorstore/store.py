@@ -576,8 +576,15 @@ _INT64_MAX = 2**63 - 1
 def _next_chunk_id(meta: Optional[Dict[str, Any]], count: int) -> int:
     """First id of a batch of `count` new chunks. The whole batch must fit in int64 (FAISS ids):
     otherwise refuse before anything is written (Dot Business 8004044106)."""
+    return _next_chunk_id_from_floor(meta, count, _chunk_id_floor())
+
+
+def _next_chunk_id_from_floor(meta: Optional[Dict[str, Any]], count: int, floor: int) -> int:
+    """Shared pure calculation; fixture-only rebuild supplies an invented floor."""
+    if type(floor) is not int or floor < 0:
+        raise ValueError("invalid chunk id floor")
     existing = [int(k) for k in (meta or {}) if isinstance(k, str) and k.isdigit()]
-    first = max(max(existing) + 1 if existing else 0, _chunk_id_floor())
+    first = max(max(existing) + 1 if existing else 0, floor)
     if count > 0 and first + count - 1 > _INT64_MAX:
         raise ValueError(f"{count} new chunk ids from {first} would pass the int64 range; nothing written")
     return first

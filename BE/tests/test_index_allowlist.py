@@ -249,7 +249,7 @@ def test_rebuild_KHONG_index_khi_chua_duoc_cho_phep(tmp_path):
     active.mkdir()
     (active / "index.faiss").write_bytes(b"index-cu")
 
-    ra = rb.rebuild_index_tu_postgres(
+    ra = rb.rebuild_index_tu_postgres(fixture_only=True,
         active_dir=active, ban_ghi=_chunks("chua-duoc-phep", 5),
         embed=lambda t: [[1.0, 0.0, 0.0, 0.0]] * len(t),
         danh_tinh={"embedding_provider": "fpt",
@@ -267,7 +267,7 @@ def test_rebuild_KHONG_goi_embedding_cho_chunk_bi_chan(tmp_path):
     def _no(texts):
         raise AssertionError("không được gọi embedding cho chunk bị chặn")
 
-    ra = rb.rebuild_index_tu_postgres(
+    ra = rb.rebuild_index_tu_postgres(fixture_only=True,
         active_dir=tmp_path / "index", ban_ghi=_chunks("chan", 3), embed=_no,
         danh_tinh={"embedding_provider": "fpt", "embedding_model_name": "x",
                    "embedding_strategy": "api_pooled"},
@@ -278,7 +278,7 @@ def test_rebuild_KHONG_goi_embedding_cho_chunk_bi_chan(tmp_path):
 def test_rebuild_chi_index_phan_duoc_cho_phep(tmp_path):
     """Trộn hai tài liệu, chỉ một được phép — index phải chỉ có chunk của cái đó."""
     bg = _chunks("ok", 2) + _chunks("chan", 4)
-    ra = rb.rebuild_index_tu_postgres(
+    ra = rb.rebuild_index_tu_postgres(fixture_only=True,
         active_dir=tmp_path / "index", ban_ghi=bg,
         embed=lambda t: [[1.0, 0.0, 0.0, 0.0]] * len(t),
         danh_tinh={"embedding_provider": "fpt",

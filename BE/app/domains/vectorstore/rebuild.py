@@ -15,21 +15,19 @@ Bốn giai đoạn TÁCH BẠCH, đúng như tên gọi, vì trộn chúng lại
 Không bao giờ: xoá index hiện tại trước khi dựng xong; ghi đè một phần; trộn hai không
 gian vector; tự chạy chỉ vì FPT embedding đã được cấu hình.
 
-Đây là THƯ VIỆN. Không route nào gọi, không tiến trình khởi động nào gọi. Muốn chạy
-thì gọi tường minh — `scripts/rebuild_index_tu_postgres.py`.
-
-MỘT ĐIỀU PHẢI BIẾT TRƯỚC KHI DÙNG Ở PRODUCTION: `document_chunks.embedding_id` là cầu
-nối giữa id FAISS và khoá nghiệp vụ; `semantic_search` tra ngược qua nó. Chunk chưa
-từng được index có `embedding_id = NULL` (đúng tình trạng production hôm nay, vì
-`SKIP_MODEL_LOAD=1` bỏ qua đường ghi index). Nên dựng lại index BẮT BUỘC kèm một lượt
-ghi `embedding_id` xuống Postgres, nếu không thì index có vector mà không ai tra ngược
-được. Lượt ghi đó chạy SAU khi thăng cấp thành công, và là thao tác ghi DB duy nhất
-của module này — nó cập nhật một cột, không xoá gì.
+M1: dựng thật và PostgreSQL writeback BLOCKED. CLI chỉ xem trước.
+Fixture cô lập dùng ngữ liệu, embedding, danh tính, floor và callback được
+tiêm; không cho phép đổi configured active index. Pending marker chỉ giữ
+bằng chứng interruption của fixture, không phải maintenance lock hoặc bằng
+chứng atomicity. Cần controller được review giữ ingress đóng, khóa tất cả
+reader/writer, ràng buộc staging ↔ DB, giữ bản cũ, đối soát tất cả ID và
+chứng minh recovery/reopen an toàn trước khi cho phép dựng thật.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -370,23 +368,68 @@ def ghi_embedding_id(ban_ghi: List[Dict[str, Any]],
                      first_id: int = 0) -> int:
     """Gán id nghiệp vụ (first_id + vị trí trong `ban_ghi`) vào `document_chunks.embedding_id`.
 
-    Chạy SAU khi thăng cấp thành công. Trước đó thì DB sẽ trỏ vào một index chưa
-    phục vụ. Cập nhật MỘT cột, không xoá gì; mốc cấp phát phải đúng với staging.
+    Chỉ callback giả trong fixture cô lập; không ghi PostgreSQL thật.
+    Mốc cấp phát phải đúng với staging. Không chứng minh atomicity DB/index.
     """
     if cap_nhat is None:
-        from app.domains.documents import repository as _docs
-
-        cap_nhat = getattr(_docs, "set_chunk_embedding_id", None)
-        if cap_nhat is None:
-            raise RebuildError(
-                "repository chưa có `set_chunk_embedding_id` — không ghi ngược được "
-                "`embedding_id`, và thiếu nó thì `semantic_search` không tra ngược "
-                "được kết quả FAISS về chunk.")
+        raise RebuildError("real PostgreSQL writeback BLOCKED pending maintenance controller review")
     n = 0
     for i, b in enumerate(ban_ghi):
-        cap_nhat(b["chunk_id"], str(first_id + i))
+        if cap_nhat(b["chunk_id"], str(first_id + i)) is False:
+            raise RebuildError("fixture writeback reported failure")
         n += 1
     return n
+
+
+def _read_active_manifest(active: Path) -> Dict[str, Any]:
+    """Only a missing/empty directory is a new index; reject incomplete artifacts."""
+    if not active.exists():
+        return {}
+    if not active.is_dir():
+        raise RebuildError("active index path is not a directory")
+    if not any(active.iterdir()):
+        return {}
+    if any(not (active / f).is_file() or (active / f).is_symlink() for f in FILE_CANONICAL):
+        raise RebuildError("incomplete existing index: canonical files/manifest required")
+
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise RebuildError("duplicate active manifest key")
+            result[key] = value
+        return result
+
+    meta = json.loads((active / "index.json").read_text(encoding="utf-8"), object_pairs_hook=unique)
+    if not isinstance(meta, dict) or not isinstance(meta.get("__meta__"), dict):
+        raise RebuildError("active index metadata malformed")
+    ids = [k for k in meta if k != "__meta__"]
+    if (any(not k.isascii() or not k.isdigit() or str(int(k)) != k
+            or int(k) > 2**63 - 1 or not isinstance(meta[k], dict) for k in ids)
+            or meta["__meta__"].get("vector_backend") != "langchain_faiss"
+            or type(meta["__meta__"].get("num_chunks")) is not int
+            or meta["__meta__"]["num_chunks"] != len(ids)):
+        raise RebuildError("active descriptor cannot bind canonical chunk IDs")
+    return meta
+
+
+def _verify_fixture_mapping(path: Path, meta: Dict[str, Any], emb_obj: Any) -> None:
+    """Bind trusted disposable LC docstore to manifest before any fixture writeback."""
+    from langchain_community.vectorstores import FAISS
+    vs = FAISS.load_local(str(path), emb_obj, allow_dangerous_deserialization=True)
+    keys = {k for k in meta if k != "__meta__"}
+    if (vs.index.ntotal != len(keys)
+            or set(vs.index_to_docstore_id) != set(range(len(keys)))):
+        raise RebuildValidationError("fixture LC index/docstore cardinality mismatch")
+    seen = set()
+    for v in vs.index_to_docstore_id.values():
+        doc = vs.docstore.search(v)
+        cid = str(doc.metadata["chunk_id"])
+        if cid in seen or cid not in keys or doc.page_content != meta[cid]["text"]:
+            raise RebuildValidationError("fixture LC docstore identity mismatch")
+        seen.add(cid)
+    if seen != keys:
+        raise RebuildValidationError("fixture LC docstore IDs incomplete")
 
 
 # ── Điều phối ──────────────────────────────────────────────────────────────
@@ -402,8 +445,10 @@ def rebuild_index_tu_postgres(
     tien_do: Optional[Callable[[int, int], None]] = None,
     keep_backup: int = 3,
     allowlist: Optional[Dict[str, Dict[str, Any]]] = None,
+    fixture_only: bool = False,
+    fixture_floor: int = 0,
 ) -> Dict[str, Any]:
-    """A → B → C → D. Ném thì index đang phục vụ vẫn nguyên vẹn.
+    """A → B → C → D for disposable injected fixtures only; live rebuild BLOCKED. Ném thì index đang phục vụ vẫn nguyên vẹn.
 
     KHÔNG tự chạy ở bất kỳ đâu. Caller phải giữ ingress đóng, mọi reader/writer
     ngừng hoạt động suốt thời gian cấp ID, thăng cấp và đối soát DB/index:
@@ -418,21 +463,33 @@ def rebuild_index_tu_postgres(
     gọi nào truyền `ban_ghi` của riêng mình sẽ lách được, và lách được nghĩa là hàng
     rào không tồn tại. Lọc ở ĐÂY vì đây là chỗ duy nhất mọi đường dựng lại đi qua.
 
-    `allowlist=None` nghĩa là ĐỌC FILE THẬT và áp nó. Không có sentinel "bỏ qua kiểm
-    tra": test phải khai tường minh tài liệu nào được phép, y như production.
+    Fixture phải khai allowlist tường minh, không dùng cấu hình active thật
+    hoặc sentinel bỏ qua kiểm tra.
     """
     from app.domains.vectorstore import store as _ro_store
     _ro_store.refuse_writes("rebuild_index_tu_postgres")
-    from app.clients.llm_factory import embedding_identity
     from app.domains.vectorstore import allowlist as _al
     from app.domains.vectorstore import store as _store
 
-    active = Path(active_dir) if active_dir is not None else Path(_store.INDEX_DIR)
+    # No verified maintenance/reopen controller exists for a cross-store rebuild.
+    # Keep all real paths blocked even with operator --confirm-quiesced.
+    if (fixture_only is not True or active_dir is None or ban_ghi is None
+            or embed is None or danh_tinh is None or allowlist is None
+            or (ghi_db and cap_nhat_embedding_id is None)):
+        raise RebuildError("real rebuild BLOCKED pending reviewed maintenance/reconciliation controller")
+    active = Path(active_dir).resolve()
+    configured = Path(_store.INDEX_DIR).resolve()
+    if active == configured or active in configured.parents or configured in active.parents:
+        raise RebuildError("fixture must be disjoint from configured active index")
     staging = active.parent / f"{active.name}_staging"
-    dt = dict(danh_tinh) if danh_tinh is not None else embedding_identity()
-
-    if ban_ghi is None:
-        ban_ghi = doc_chunks_tu_db()
+    marker = active.parent / f"{active.name}_fixture-reconcile-pending"
+    for artifact in (staging, marker):
+        resolved = artifact.resolve()
+        if resolved == configured or configured in resolved.parents or resolved in configured.parents:
+            raise RebuildError("fixture artifact overlaps configured active index")
+    if marker.exists() or marker.is_symlink() or staging.exists() or staging.is_symlink():
+        raise RebuildError("fixture reconciliation/staging pending; retain all evidence, do not retry")
+    dt = dict(danh_tinh)
     tho = len(ban_ghi)
     ban_ghi = _al.loc_ban_ghi(ban_ghi, allowlist)
     if tho != len(ban_ghi):
@@ -449,28 +506,52 @@ def rebuild_index_tu_postgres(
     # deleted/out-of-allowlist rows) may retain IDs absent from a restored index.
     # Read the chosen active directory, not the process-global index override.
     # An unreadable active manifest or a configured DB error must fail closed.
-    active_meta_path = active / "index.json"
-    active_meta = json.loads(active_meta_path.read_text(encoding="utf-8")) if active_meta_path.exists() else {}
-    if not isinstance(active_meta, dict):
-        raise RebuildError("active index metadata must be an object")
-    first_id = _store._next_chunk_id(active_meta, len(ban_ghi))
+    active_meta = _read_active_manifest(active)
+    first_id = _store._next_chunk_id_from_floor(active_meta, len(ban_ghi), fixture_floor)
+    from langchain_core.embeddings import Embeddings
+
+    class FixtureEmbeddings(Embeddings):
+        def embed_documents(self, texts):
+            return embed(texts)
+
+        def embed_query(self, text):
+            return embed([text])[0]
+
+    emb_obj = FixtureEmbeddings()
+    if active_meta:
+        _verify_fixture_mapping(active, active_meta, emb_obj)
 
     vecs = sinh_vector([b["text"] for b in ban_ghi], embed=embed,
                        batch_size=batch_size, tien_do=tien_do)
     dim = kiem_vector(vecs)
 
-    _ghi_staging(staging, ban_ghi, vecs, dim, dt, first_id=first_id)
+    _ghi_staging(staging, ban_ghi, vecs, dim, dt, first_id=first_id, emb_obj=emb_obj)
     try:
         tham_dinh_staging(staging, so_chunk=len(ban_ghi), dim=dim, danh_tinh=dt)
+        staged_meta = _read_active_manifest(staging)
+        _verify_fixture_mapping(staging, staged_meta, emb_obj)
+        if any(staged_meta[str(first_id + i)]["text"] != b["text"] for i, b in enumerate(ban_ghi)):
+            raise RebuildValidationError("fixture staged allocation mapping mismatch")
     except Exception:
         shutil.rmtree(staging, ignore_errors=True)
         raise
 
-    backup = thang_cap(staging, active, keep=keep_backup)
-
+    # This marker is ONLY a test-fixture interruption receipt, not a production
+    # maintenance lock or reopen proof. Retain old active, staged files and
+    # intended mapping on interruption. Never rerun an unresolved fixture.
     so_db = 0
     if ghi_db:
+        with marker.open("x", encoding="utf-8") as f:
+            json.dump({"fixture_only": True, "desired": [
+                [b["chunk_id"], str(first_id + i)] for i, b in enumerate(ban_ghi)
+            ]}, f)
+            f.flush()
+            os.fsync(f.fileno())
         so_db = ghi_embedding_id(ban_ghi, cap_nhat=cap_nhat_embedding_id, first_id=first_id)
+
+    backup = thang_cap(staging, active, keep=keep_backup)
+    if ghi_db:
+        marker.unlink()
 
     return {"promoted": True, "chunks": len(ban_ghi), "dim": dim,
             # Số chunk ĐỌC ĐƯỢC luôn được báo cùng số chunk ĐÃ INDEX. Chỉ báo số sau
