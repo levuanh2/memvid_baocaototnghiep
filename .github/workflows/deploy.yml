@@ -119,21 +119,24 @@ jobs:
           sudo mkdir -p /opt/memvid/env /opt/memvid/data/index /opt/memvid/data/memory /opt/memvid/data/input_docs /opt/memvid/data/prestop /opt/memvid/backups
           sudo touch /opt/memvid/data/memory/checkpoints.sqlite
           sudo chown -R "$(id -u):$(id -g)" /opt/memvid
-      - name: Controller lane on the selected digest
+      - name: Controller lane on the selected digest, then the release gate
         run: |
           set -euo pipefail
-          # The lane runs from a copy; the workspace stays the verified commit, as on EC2.
+          python3 -I scripts/tests/test_qualify_gate.py
+          LEGACY_SHA="$(git rev-parse "$SHA^1")"
+          if git show "$LEGACY_SHA:docker-compose.prod.yml" | grep -qx '  ingress:'; then START=candidate; else START=legacy; fi
+          IMAGE_ID="$(docker image inspect "$REF" --format '{{.Id}}')"
+          echo "qualifying $REF ($IMAGE_ID) from $START layout $LEGACY_SHA"
+          # The lane and gate run from a copy; the workspace stays the verified commit, as on EC2.
           cp -R scripts/qualify "$RUNNER_TEMP/qualify"
+          lane_rc=0
           python3 -I "$RUNNER_TEMP/qualify/m1_controller_lane.py" --image "memvid-backend:$SHA" --postgres-ref "$POSTGRES_REF" \
-            --app-sha "$SHA" --legacy-sha "$(git rev-parse "$SHA^1")" --workspace "$GITHUB_WORKSPACE" \
-            --stub "$RUNNER_TEMP/qualify/llm_stub.py" --out "$RUNNER_TEMP/qualify.json" || true
-          python3 - "$RUNNER_TEMP/qualify.json" "$REF" <<'PY'
-          import json, sys
-          r = json.load(open(sys.argv[1]))
-          print(json.dumps({k: r[k] for k in r if k != "logs"}, indent=1)[:60000])
-          ok = r["verdict"] == "pass" and sys.argv[2] in r.get("image_inspected", "")
-          sys.exit(0 if ok else 1)
-          PY
+            --app-sha "$SHA" --legacy-sha "$LEGACY_SHA" --workspace "$GITHUB_WORKSPACE" \
+            --stub "$RUNNER_TEMP/qualify/llm_stub.py" --out "$RUNNER_TEMP/qualify.json" || lane_rc=$?
+          gate_rc=0
+          python3 -I "$RUNNER_TEMP/qualify/gate.py" "$RUNNER_TEMP/qualify.json" --sha "$SHA" --legacy-sha "$LEGACY_SHA" \
+            --start "$START" --image-id "$IMAGE_ID" --ref "$REF" || gate_rc=$?
+          [ "$lane_rc" = 0 ] && [ "$gate_rc" = 0 ] || { echo "::error::qualification failed (lane $lane_rc, gate $gate_rc)"; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

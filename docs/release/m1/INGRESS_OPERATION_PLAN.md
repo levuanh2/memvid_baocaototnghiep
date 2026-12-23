@@ -70,7 +70,11 @@ with fake data; it is not evidence about the real Cloudflare/EC2 path.
   pushed, checks its revision label, and runs `scripts/qualify/m1_controller_lane.py` on that
   image with this commit's compose file, scripts and pinned Caddy, on a throwaway runner with
   fake data (first cutover when the previous main has no ingress; otherwise from the candidate
-  behind the ingress; a SIGKILL during the stop and after the reopen). The deploy job needs it.
+  behind the ingress; a SIGKILL during the stop and after the reopen). `scripts/qualify/gate.py`
+  then decides, independently of the lane's own verdict: the report must name this commit and the
+  previous main's layout, list every scenario of that layout as true, and show the migration and
+  both roles in every phase on the digest's image ID. A failed lane or gate fails the job, and
+  the deploy job needs it.
   Its report is kept as the `m1-qualification` artifact for 30 days.
 - Not qualified by it: the EC2 host, Cloudflare, production data and its volume, and the
   backend's own in-flight work (ingest, uploads, usage reservations, checkpoints) across an

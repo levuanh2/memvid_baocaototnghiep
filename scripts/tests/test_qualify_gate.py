@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""scripts/qualify/gate.py refuses every report that is not a complete pass for this commit,
+layout and digest. Run by the release workflow's qualify job before the lane."""
+from __future__ import annotations
+
+import copy
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+GATE = os.path.join(ROOT, "scripts", "qualify", "gate.py")
+sys.path.insert(0, os.path.join(ROOT, "scripts", "qualify"))
+import gate  # noqa: E402
+
+SHA, LEG, IMG = "a" * 40, "b" * 40, "sha256:" + "c" * 64
+REF = "ghcr.io/x/memvid-backend@sha256:" + "d" * 64
+
+
+def good(start="candidate"):
+    chk = {k: True for k in gate.REQUIRED[start]}
+    chk["interrupt_stop_verified_then_reopened"] = True
+    return {"verdict": "pass", "failures": [], "app_sha": SHA, "legacy_compose_from": LEG,
+            "start_from": start, "checks": chk, "hold_worker_exit_code": "0",
+            "migration_image": IMG, "image_inspected": f'{IMG} ["{REF}"]',
+            "role_images": {ph: {"memvid_backend": IMG, "memvid_mindmap_worker": IMG} for ph in gate.PHASES}}
+
+
+def run(report, start="candidate", **over):
+    args = dict(sha=SHA, legacy_sha=LEG, start=start, image_id=IMG, ref=REF)
+    args.update(over)
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+        json.dump(report, f)
+    cmd = [sys.executable, "-I", GATE, f.name] + sum(([f"--{k.replace('_', '-')}", v] for k, v in args.items()), [])
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    os.unlink(f.name)
+    return p.returncode, p.stdout
+
+
+class Gate(unittest.TestCase):
+    def test_pass(self):
+        for start in ("candidate", "legacy"):
+            rc, out = run(good(start), start)
+            self.assertEqual(rc, 0, out)
+
+    def refused(self, r, start="candidate", **over):
+        rc, out = run(r, start, **over)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("GATE FAIL", out)
+
+    def test_each_refusal(self):
+        cases = []
+        r = good(); r["verdict"] = "fail"; cases.append(r)
+        r = good(); r["stopped"] = "RuntimeError: x"; cases.append(r)
+        r = good(); r["app_sha"] = "e" * 40; cases.append(r)
+        r = good(); r["legacy_compose_from"] = "e" * 40; cases.append(r)
+        r = good(); r["start_from"] = "legacy"; cases.append(r)
+        r = good(); del r["checks"]["hold_confirmed"]; cases.append(r)
+        r = good(); r["checks"]["hold_confirmed"] = False; cases.append(r)
+        r = good(); r["checks"]["extra_scenario"] = False; cases.append(r)
+        r = good(); del r["checks"]["interrupt_stop_verified_then_reopened"]; cases.append(r)
+        r = good(); r["checks"]["interrupt_stop_unclean_refused"] = True; cases.append(r)
+        r = good(); r["hold_worker_exit_code"] = "137"; cases.append(r)
+        r = good(); r["migration_image"] = "sha256:" + "f" * 64; cases.append(r)
+        r = good(); r["role_images"]["final"]["memvid_mindmap_worker"] = "sha256:" + "f" * 64; cases.append(r)
+        r = good(); del r["role_images"]["after_interrupts"]; cases.append(r)
+        r = good(); r["image_inspected"] = f"{IMG} []"; cases.append(r)
+        r = good(); r["image_inspected"] = "sha256:" + "f" * 64 + f' ["{REF}"]'; cases.append(r)
+        for r in cases:
+            self.refused(r)
+        self.refused(good("candidate"), "legacy")       # a candidate-start report for a first cutover
+        self.refused(good(), image_id="sha256:" + "f" * 64)
+
+    def test_unreadable(self):
+        p = subprocess.run([sys.executable, "-I", GATE, "/nonexistent.json", "--sha", SHA, "--legacy-sha", LEG,
+                            "--start", "candidate", "--image-id", IMG, "--ref", REF], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

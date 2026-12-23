@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Release gate on a qualification report (365-PD-003, Personal Dot 6472222961).
+
+Independent of the lane's own verdict: the deploy goes ahead only if the report is for this
+commit and this start layout, every scenario of that layout is present and true, nothing
+stopped the run, and the migration and every role in every recorded phase ran the image ID of
+the selected digest (no rebuild, no other local image).
+
+Usage: gate.py <report.json> --sha S --legacy-sha L --start legacy|candidate --image-id ID --ref REF
+Exit 0 only when every condition holds; prints each failed condition.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+COMMON = [
+    "routine_ok", "routine_no_pending_records", "routine_old_roles_exited_0",
+    "routine_only_closed_or_forwarded", "routine_forwarding",
+    "paused_role_refused", "missing_handover_refused", "pending_records_refused",
+    "restart_refuses_other_worker_image", "unverified_stop_checked_by_id", "refusals_kept_forwarding",
+    "interrupt_stop_left_intent", "interrupt_records_left_pending", "interrupt_records_refused",
+    "interrupt_records_reconciled_reopened", "interrupt_only_closed_or_forwarded",
+    "hold_receipts_refused", "hold_confirmed", "hold_no_forward_after_close",
+    "incident_recorded", "incident_blocks_withdrawal", "incident_blocks_restart", "ingress_down_refused",
+    "restart_refuses_other_checkout", "restart_reopens_after_gate",
+    "stop_leaves_hold", "restart_after_stop_reopens", "stop_restart_only_closed_or_forwarded",
+    "receipts_recorded",
+]
+REQUIRED = {
+    "legacy": ["legacy_serving_8080", "unauthorized_refused", "unauthorized_nothing_changed", "cutover_ok",
+               "cutover_recorded", "cutover_ingress_owns_8080", "cutover_forwarding",
+               "cutover_no_unknown_answers"] + COMMON,
+    "candidate": ["candidate_serving_through_ingress"] + COMMON,
+}
+# Exactly one of each pair, depending on how the roles actually ended.
+ONE_OF = [
+    ("interrupt_stop_verified_then_reopened", "interrupt_stop_unclean_refused"),
+]
+PHASES = ["after_start", "after_routine", "after_interrupts", "final"]
+
+
+def check(r: dict, a) -> list[str]:
+    bad = []
+    if r.get("verdict") != "pass":
+        bad.append(f"verdict {r.get('verdict')!r}")
+    if r.get("failures"):
+        bad.append(f"failures {r.get('failures')}")
+    if "stopped" in r:
+        bad.append(f"run stopped: {r['stopped']}")
+    if r.get("app_sha") != a.sha:
+        bad.append(f"app_sha {r.get('app_sha')!r} is not {a.sha}")
+    if r.get("legacy_compose_from") != a.legacy_sha:
+        bad.append(f"layout {r.get('legacy_compose_from')!r} is not {a.legacy_sha}")
+    if r.get("start_from") != a.start:
+        bad.append(f"start_from {r.get('start_from')!r} is not {a.start}")
+    chk = r.get("checks") or {}
+    for k in REQUIRED.get(a.start, ["unknown start"]):
+        if chk.get(k) is not True:
+            bad.append(f"scenario {k}: {chk.get(k, 'missing')!r}")
+    for pair in ONE_OF:
+        got = [k for k in pair if k in chk]
+        if len(got) != 1 or chk[got[0]] is not True:
+            bad.append(f"scenario one of {pair}: {[(k, chk.get(k)) for k in pair]}")
+    if r.get("hold_worker_exit_code") not in (None, "0") and chk.get("unclean_stop_remembered") is not True:
+        bad.append("worker stopped uncleanly in the hold but unclean_stop_remembered is not true")
+    false = [k for k, v in chk.items() if v is not True]
+    if false:
+        bad.append(f"checks not true: {false}")
+    if r.get("migration_image") != a.image_id:
+        bad.append(f"migration ran {r.get('migration_image')!r}, not {a.image_id}")
+    roles = r.get("role_images") or {}
+    for ph in PHASES:
+        seen = roles.get(ph)
+        if not seen:
+            bad.append(f"no role images recorded {ph}")
+            continue
+        for role, img in seen.items():
+            if img != a.image_id:
+                bad.append(f"{role} {ph} ran {img!r}, not {a.image_id}")
+    if a.ref not in (r.get("image_inspected") or ""):
+        bad.append(f"the image qualified does not carry the digest {a.ref}")
+    if not (r.get("image_inspected") or "").startswith(a.image_id + " "):
+        bad.append(f"the image qualified is not {a.image_id}")
+    return bad
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("report")
+    for k in ("--sha", "--legacy-sha", "--start", "--image-id", "--ref"):
+        ap.add_argument(k, required=True)
+    a = ap.parse_args()
+    try:
+        r = json.load(open(a.report))
+    except Exception as exc:  # no report is a failed qualification
+        print(f"GATE FAIL: no readable report ({type(exc).__name__})")
+        sys.exit(1)
+    bad = check(r, a)
+    for b in bad:
+        print("GATE FAIL:", b)
+    if bad:
+        sys.exit(1)
+    print(f"GATE PASS: {a.start} layout from {a.legacy_sha}, {len(r['checks'])} scenarios, "
+          f"migration and roles on {a.image_id} ({a.ref})")
+
+
+if __name__ == "__main__":
+    main()

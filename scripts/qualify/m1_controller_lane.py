@@ -111,6 +111,12 @@ def main() -> None:
         logs[name] = (p.stdout + p.stderr)[-6000:]
         return p.returncode, p.stdout + p.stderr
 
+    rep["role_images"] = {}
+
+    def roles_seen(tag):  # the image ID each role runs, for the release gate's digest check
+        rep["role_images"][tag] = {c: sh(["docker", "inspect", "--format", "{{.Image}}", c]).stdout.strip()
+                                   for c in ("memvid_backend", "memvid_mindmap_worker")}
+
     marker = Path("/opt/memvid/data/prestop/pre_stop")
     incident = Path("/opt/memvid/data/prestop/incident")
     cut = Path("/opt/memvid/data/prestop/ingress_owns_8080")
@@ -124,6 +130,7 @@ def main() -> None:
                 break
             time.sleep(1)
         time.sleep(2)
+        rep["migration_image"] = sh(["docker", "image", "inspect", a.image, "--format", "{{.Id}}"]).stdout.strip()
         sh(["docker", "run", "--rm", "--network", "host", "-e", "SKIP_DOTENV=1", "-e",
             f"TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:5432/{DB}", "--entrypoint", "python", a.image,
             "-m", "alembic", "upgrade", "head"], check=True)
@@ -217,6 +224,7 @@ def main() -> None:
             chk["candidate_serving_through_ingress"] = probe() == "forwarded"
             sh(["bash", "-c", f'printf "%s scratch-start %s ref=local-build image=%s\\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "{a.app_sha}" "$(docker inspect --format "{{{{.Image}}}}" memvid_backend)" >>/opt/memvid/deploy-receipts.log'])
             rep["cutover_seconds"] = None
+        roles_seen("after_start")
         samp.phase = "routine"
         rc, out = lib("routine", f"""
 trap 'rc=$?; [ $rc -ne 0 ] && hold_after_failure; exit $rc' EXIT
@@ -235,6 +243,7 @@ controller_done
 
         # Personal Dot 6468831704: incomplete states, a missing handover record, interrupted records
         # and a worker on another image are refused with nothing changed, on real Docker.
+        roles_seen("after_routine")
         samp.phase = "refusals"
         pending = Path("/opt/memvid/data/prestop/records_pending")
         sh(["docker", "pause", "memvid_mindmap_worker"], check=True)
@@ -331,6 +340,7 @@ kill -9 $$
         chk["interrupt_records_reconciled_reopened"] = rc == 0 and not pending.exists() and probe() == "forwarded"
         chk["interrupt_only_closed_or_forwarded"] = set(samp.seen("interrupt_stop")) | set(samp.seen("interrupt_records")) <= {"closed", "forwarded"}
 
+        roles_seen("after_interrupts")
         samp.phase = "hold"
         # An unrelated worker keeps heartbeating the whole time: it must not satisfy the receipt.
         other_stop = threading.Event()
@@ -406,6 +416,7 @@ hold_after_failure
         rc, out = script("restart_after_stop", "restart.sh")
         chk["restart_after_stop_reopens"] = rc == 0 and probe() == "forwarded" and not marker.exists()
         chk["stop_restart_only_closed_or_forwarded"] = set(samp.seen("stop")) | set(samp.seen("restart2")) <= {"closed", "forwarded"}
+        roles_seen("final")
         rf = Path("/opt/memvid/deploy-receipts.log")
         rep["receipts"] = rf.read_text().splitlines() if rf.exists() else []
         chk["receipts_recorded"] = any((" scratch-cutover " if start_from == "legacy" else " scratch-start ") in l for l in rep["receipts"]) \
@@ -429,6 +440,7 @@ hold_after_failure
     rep["logs"] = logs
     Path(a.out).write_text(json.dumps(rep, indent=1))
     print(json.dumps({"verdict": rep["verdict"], "failures": fails, "checks": chk}, indent=1))
+    raise SystemExit(0 if rep["verdict"] == "pass" else 1)
 
 
 if __name__ == "__main__":
