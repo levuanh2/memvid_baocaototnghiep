@@ -716,6 +716,8 @@ controller_done
         cmi["outcome"] = "exercised" if cmi["prerequisite_met"] else "NOT EXERCISED"
         chk["cut_mid_index_exercised"] = cmi["prerequisite_met"]
         if cmi["prerequisite_met"]:
+            t_restart = time.time()
+            cmi["restart_sh_started_at_ns"] = int(t_restart * 1e9)
             rc3, out3 = script("cut_mid_index_restart", "restart.sh")
             cmi["restart_rc"] = rc3
             t_after = time.time()
@@ -776,6 +778,8 @@ controller_done
                                "usage_events": psql(f"SELECT count(*) FROM usage_events WHERE job_id = '{sid4}'"),
                                "quota_after": quota(tok),
                                "search": {k: v for k, v in bs_again.items() if k != "texts"}}
+            cmi["old_usage_events_after_reupload"] = psql(ev_sql3)
+            cmi["old_reservation_after_reupload"] = psql(res_sql3)
             rb3 = [r_.split("|") for r_ in cmi["reservation_at_cut"]]
             ra3 = [r_.split("|") for r_ in cmi["reservation_after_restart"]]
             rs3 = [r_.split("|") for r_ in cmi["reservation_after_sweep"]]
@@ -785,8 +789,11 @@ controller_done
             starts = [e_ for e_ in cmi["container_events"] if e_["action"] == "start"]
             r4 = [r_.split("|") for r_ in cmi["reupload"]["reservation"]]
             q4 = cmi["reupload"]["quota_after"]
+            # Docker's own restart: a start between the die (exit 137) and the moment restart.sh began.
+            t_kill_ns = int(t_cut * 1e9)
             chk["cut_mid_index_killed"] = cmi["kill_rc"] == 0 and cmi["lock_released"] and len(die) >= 1 \
-                and die[0]["exitCode"] == "137" and any(int(st_["time"]) > int(die[0]["time"]) for st_ in starts)
+                and die[0]["exitCode"] == "137" and int(die[0]["time"]) >= t_kill_ns \
+                and any(int(die[0]["time"]) < int(st_["time"]) < cmi["restart_sh_started_at_ns"] for st_ in starts)
             chk["cut_mid_index_restarted"] = rc3 == 0 and probe() == "forwarded"
             chk["cut_mid_index_job_interrupted"] = c_ja3 == 200 and cmi["job_after"]["status"] == "interrupted"
             chk["cut_mid_index_document_error"] = c_sa3 == 200 and cmi["source_after"]["status"] == "error" \
@@ -798,7 +805,9 @@ controller_done
             chk["cut_mid_index_reservation_held_then_swept"] = len(rb3) == 1 and len(ra3) == 1 and len(rs3) == 1 \
                 and rb3[0][0] == ra3[0][0] == rs3[0][0] and rb3[0][1] == ra3[0][1] == "reserved" and rb3[0][3] == ra3[0][3] \
                 and cmi["sweep"]["rc"] == 0 and rs3[0][1] == "expired"
-            chk["cut_mid_index_no_charge"] = cmi["usage_events_at_cut"] == cmi["usage_events_after_sweep"] == ["0"]
+            chk["cut_mid_index_no_charge"] = cmi["usage_events_at_cut"] == cmi["usage_events_after_sweep"] \
+                == cmi["old_usage_events_after_reupload"] == ["0"] \
+                and [r_.split("|")[1] for r_ in cmi["old_reservation_after_reupload"]] == ["expired"]
             chk["cut_mid_index_quota_restored"] = all(q_["http"] == 200 for q_ in (qb3, qa3, qs3)) \
                 and qa3["reserved"] == qb3["reserved"] + int(rb3[0][2]) and qs3["reserved"] == qb3["reserved"] \
                 and qs3["used"] == qb3["used"]
