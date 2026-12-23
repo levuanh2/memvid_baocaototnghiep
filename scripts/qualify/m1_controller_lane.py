@@ -274,6 +274,63 @@ controller_done
         time.sleep(5)
         chk["refusals_kept_forwarding"] = set(samp.seen("refusals")) <= {"forwarded"} and probe() == "forwarded"
 
+        # Interrupted runs on the real stack (365-PD-001/002): the controller is killed (SIGKILL,
+        # no traps) during the stop, then after the reopen and before its records.
+        samp.phase = "interrupt_stop"
+        intent = Path("/opt/memvid/data/prestop/stop_intent")
+        body = f'set -euo pipefail\nsource "{ws}/scripts/_lib.sh"\nwithdraw_before_mutation\n'
+        pr = subprocess.Popen(["bash", "-c", body], cwd=ws, env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, start_new_session=True)
+        seen_stop = False
+        for line in pr.stdout:
+            if "stopping the old roles" in line:
+                seen_stop = True
+                break
+        time.sleep(0.5)
+        os.killpg(pr.pid, 9)
+        pr.wait()
+        rep["interrupt_stop_intent"] = intent.read_text() if intent.exists() else ""
+        chk["interrupt_stop_left_intent"] = seen_stop and intent.exists() and "memvid_mindmap_worker" in rep["interrupt_stop_intent"]
+        for _ in range(90):   # the daemon finishes the stop on its own
+            if all(sh(["docker", "inspect", "--format", "{{.State.Status}}", c]).stdout.strip() == "exited"
+                   for c in ("memvid_backend", "memvid_mindmap_worker")):
+                break
+            time.sleep(1)
+        rep["interrupt_stop_exit_codes"] = {c: sh(["docker", "inspect", "--format", "{{.State.ExitCode}}", c]).stdout.strip()
+                                            for c in ("memvid_backend", "memvid_mindmap_worker")}
+        rc, out = script("restart_after_interrupted_stop", "restart.sh")
+        if set(rep["interrupt_stop_exit_codes"].values()) == {"0"}:
+            chk["interrupt_stop_verified_then_reopened"] = rc == 0 and "earlier unverified stop checked" in out \
+                and not intent.exists() and probe() == "forwarded"
+        else:
+            unclean_f = Path("/opt/memvid/data/prestop/unclean_stop")
+            chk["interrupt_stop_unclean_refused"] = rc != 0 and "earlier stop did not end cleanly" in out and unclean_f.exists()
+            evs = [l.split()[2] for l in unclean_f.read_text().splitlines() if l.strip()] if unclean_f.exists() else []
+            with open("/opt/memvid/data/prestop/reconciled_stops", "a") as f:
+                f.write("".join(e + "\n" for e in evs))
+            unclean_f.unlink(missing_ok=True)
+            rc, out = script("restart_after_interrupted_stop_reconciled", "restart.sh")
+            chk["interrupt_stop_reopened_after_reconcile"] = rc == 0 and probe() == "forwarded"
+
+        samp.phase = "interrupt_records"
+        rc, out = lib("interrupt_records", f"""
+withdraw_before_mutation
+activate_replacement
+"{ws}/scripts/health.sh"
+reopen_traffic
+kill -9 $$
+""")
+        rep["records_pending_after_kill"] = pending.read_text() if pending.exists() else ""
+        chk["interrupt_records_left_pending"] = rc != 0 and pending.exists() and probe() == "forwarded"
+        rc, out = script("restart_with_pending", "restart.sh")
+        chk["interrupt_records_refused"] = rc != 0 and "records were not all written" in out and probe() == "forwarded"
+        # The owner's step (checklist, Records pending): compare, remove the file, run through the
+        # controller again so every record is written.
+        pending.unlink()
+        rc, out = script("restart_after_pending_reconciled", "restart.sh")
+        chk["interrupt_records_reconciled_reopened"] = rc == 0 and not pending.exists() and probe() == "forwarded"
+        chk["interrupt_only_closed_or_forwarded"] = set(samp.seen("interrupt_stop")) | set(samp.seen("interrupt_records")) <= {"closed", "forwarded"}
+
         samp.phase = "hold"
         # An unrelated worker keeps heartbeating the whole time: it must not satisfy the receipt.
         other_stop = threading.Event()
