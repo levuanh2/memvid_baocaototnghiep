@@ -182,7 +182,9 @@ r = json.load(open(sys.argv[1]))
 docs = r["documents"]
 assert r.get("read_only") is True and all(d["disposition"] in ("recovered", "retry_required", "no_chunks") for d in docs)
 assert sum(r["counts"].values()) == len(docs)
-print(f"reconciliation: {r['counts']} ({r['orphan_index_entries']} index entries no PostgreSQL chunk names)")
+assert isinstance(r.get("id_reuse_rows"), int)
+print(f"reconciliation: {r['counts']} ({r['orphan_index_entries']} index entries no PostgreSQL chunk names; "
+      f"{r['id_reuse_rows']} PostgreSQL chunk rows whose ids the next uploads would reuse)")
 PY
 wait_probe closed "${MEMVID_WITHDRAW_TIMEOUT_SEC:-10}" || die "the ingress is not answering its own 503 after the restore"
 record_receipt restore-held

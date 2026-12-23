@@ -79,6 +79,9 @@ def evaluate(rep: dict) -> dict:
         and sorted(docs) == sorted(r.get("pg_document_ids") or [])
     c["report_a_recovered_c_retry"] = (docs.get(a.get("sid")) or {}).get("disposition") == "recovered" \
         and (docs.get(cc.get("sid")) or {}).get("disposition") == "retry_required"
+    c["report_flags_c_id_reuse"] = isinstance(rpt.get("id_reuse_rows"), int) \
+        and (docs.get(cc.get("sid")) or {}).get("id_reuse_rows", 0) > 0 \
+        and rpt["id_reuse_rows"] == sum(d.get("id_reuse_rows", 0) for d in docs.values())
     c["held_bound_reader_a_reads_back"] = _good_readback(r.get("bound_readback_a"), a.get("sid")) \
         and r.get("bound_readback_before_writes") is True
     bb = r.get("b_attempt") or {}

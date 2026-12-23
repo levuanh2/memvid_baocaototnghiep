@@ -228,7 +228,14 @@ owner:
    from PostgreSQL (`python -m scripts.dung_lai_index_tu_postgres`, a separate step with its own
    yes); PostgreSQL and Storage are not restored by this script and keep their own cutoffs
    (docs/release/v9.5/BACKUP_RUNBOOK.md);
-3. removes `/opt/memvid/restore-awaiting-owner`, then runs `scripts/restart.sh`, which reopens.
+3. does not reopen while the report's `id_reuse_rows` is above 0: the index numbers new chunks
+   from its own maximum, so new uploads would reuse ids that PostgreSQL rows of the
+   `retry_required` documents still carry (scratch run 51393013024: a document uploaded again was
+   credited to the old one). Until the application numbers new chunks above every id PostgreSQL
+   holds, those rows are settled first (index rebuild from PostgreSQL, or the documents removed
+   with their chunk rows) and the report is run again
+   (`docker exec memvid_backend python -m scripts.restore_reconcile`);
+4. removes `/opt/memvid/restore-awaiting-owner`, then runs `scripts/restart.sh`, which reopens.
 
 If the record says `FAILED during the swap` and the data directory is missing, the previous data
 is at the path it names and the restored copy is kept in the staging directory it names: move
