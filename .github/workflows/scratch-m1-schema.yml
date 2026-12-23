@@ -1,0 +1,55 @@
+# TEMPORARY scratch workflow (Claude Duet, lead): schema-change qualification of the candidate
+# with fixture revisions built on this runner. Fake data, throwaway database. Not for merge.
+name: scratch-m1-schema
+on:
+  push:
+    branches: ["claude/scratch-m1-schema-*"]
+permissions:
+  contents: read
+env:
+  SHA: 57cc007c8d571a502edf010e80abebd28617b025
+  POSTGRES_REF: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+jobs:
+  schema:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build the candidate image
+        run: |
+          set -euo pipefail
+          [ "$(git rev-parse HEAD^)" = "$SHA" ] || { echo "::error::parent is not the candidate"; exit 1; }
+          ! git diff --name-only "$SHA" HEAD | grep -v -x '.github/workflows/scratch-m1-schema.yml'
+          git -c advice.detachedHead=false checkout -q --detach "$SHA"
+          docker build -q -t "memvid-backend:$SHA" --label "org.opencontainers.image.revision=$SHA" -f BE/Dockerfile ./BE
+          docker pull -q "$POSTGRES_REF"
+          docker pull -q "$(grep -oE 'caddy@sha256:[0-9a-f]{64}' docker-compose.prod.yml)"
+      - name: Schema lane and its checker
+        run: |
+          set -euo pipefail
+          sudo rm -rf /opt/memvid
+          sudo mkdir -p /opt/memvid/env /opt/memvid/data/index /opt/memvid/data/memory /opt/memvid/data/input_docs /opt/memvid/data/prestop /opt/memvid/backups
+          sudo touch /opt/memvid/data/memory/checkpoints.sqlite
+          sudo chown -R "$(id -u):$(id -g)" /opt/memvid
+          python3 -I scripts/tests/test_schema_gate.py
+          cp -R scripts/qualify "$RUNNER_TEMP/qualify"
+          IMAGE_ID="$(docker image inspect "memvid-backend:$SHA" --format '{{.Id}}')"
+          RUN_ID="${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}.schema"
+          lane_rc=0
+          python3 -I "$RUNNER_TEMP/qualify/m1_schema_lane.py" --image "memvid-backend:$SHA" --postgres-ref "$POSTGRES_REF" \
+            --app-sha "$SHA" --run-id "$RUN_ID" --workspace "$GITHUB_WORKSPACE" \
+            --stub "$RUNNER_TEMP/qualify/llm_stub.py" --out "$RUNNER_TEMP/schema.json" >/dev/null || lane_rc=$?
+          gate_rc=0
+          python3 -I "$RUNNER_TEMP/qualify/schema_gate.py" "$RUNNER_TEMP/schema.json" --sha "$SHA" --run-id "$RUN_ID" --image-id "$IMAGE_ID" || gate_rc=$?
+          python3 -c "import json,sys; r=json.load(open(sys.argv[1])); print('SCHEMA', json.dumps({k: r.get(k) for k in ('verdict','failures','stopped','head_a','image_a','image_b','image_c','preflight','pg_listen','selected','migrate_a_rc','version_after_a','roles_on_a','data_on_a','forward','abort','recover','receipts')})); print('SCHEMALOG', json.dumps({k: v[-2500:] for k, v in (r.get('logs') or {}).items()}))" "$RUNNER_TEMP/schema.json"
+          echo "schema lane_rc=$lane_rc gate_rc=$gate_rc"
+          [ "$lane_rc" = 0 ] && [ "$gate_rc" = 0 ]
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1-schema
+          path: ${{ runner.temp }}/schema.json
+          retention-days: 30
