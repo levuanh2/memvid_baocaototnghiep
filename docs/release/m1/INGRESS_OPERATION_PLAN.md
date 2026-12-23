@@ -65,9 +65,17 @@ with fake data; it is not evidence about the real Cloudflare/EC2 path.
   (RELEASE_DAY_CHECKLIST.md step 2).
 - Every deploy uses the image built once from the CI-verified commit, by digest; `deploy.sh`
   refuses it unless its `org.opencontainers.image.revision` label is that commit, and refuses to
-  build on the host unless break glass is set. Open point: that digest is built by `deploy.yml`
-  after CI from the same commit and Dockerfile as the scratch lanes, not promoted from them; the
-  lanes qualify the recipe and the commit, not the byte-identical artifact.
+  build on the host unless break glass is set.
+- Qualification of that digest: `deploy.yml`'s `qualify` job pulls the digest the `image` job
+  pushed, checks its revision label, and runs `scripts/qualify/m1_controller_lane.py` on that
+  image with this commit's compose file, scripts and pinned Caddy, on a throwaway runner with
+  fake data (first cutover when the previous main has no ingress; otherwise from the candidate
+  behind the ingress; a SIGKILL during the stop and after the reopen). The deploy job needs it.
+  Its report is kept as the `m1-qualification` artifact for 30 days.
+- Not qualified by it: the EC2 host, Cloudflare, production data and its volume, and the
+  backend's own in-flight work (ingest, uploads, usage reservations, checkpoints) across an
+  unclean stop. The pull from GHCR inside `qualify` runs only on `main`, so it is first exercised
+  by the release itself.
 - Record: the ledger records the commit; `/opt/memvid/deploy-receipts.log` records the commit,
   the digest and the image ID that web and worker run. A rollback uses that recorded digest.
 
