@@ -96,13 +96,20 @@ with fake data; it is not evidence about the real Cloudflare/EC2 path.
   record; after the restart the job reads `interrupted`, the provider call is not replayed, the
   staged input keeps its SHA-256, the same search returns the same results, the reservation is
   held and then swept, nothing is charged, and traffic was only closed or forwarded.
-- An upload cut inside its indexing: a test session locks `document_chunks`, so the ingest
-  waits at its chunk-row write in EmbedAndIndex (after the FAISS append reached the disk); the
-  web process is killed from the host as an OOM kill would, Docker restarts it and `restart.sh`
-  runs. Required: the job `interrupted` and the document `error`, no chunk row and no search hit
-  for it (its vectors stay in the FAISS file without rows and are dropped), the staged input
-  kept, its reservation held and then swept, no charge, no provider call, and the same file
-  uploaded again is indexed and found.
+- An upload cut after its FAISS append and before its chunk rows are committed (not a cut
+  before any indexing): a test session locks `document_chunks`, so the ingest waits at
+  `replace_chunks` in EmbedAndIndex. Before any signal the lane requires the lock held only by
+  the test, one waiting statement and it the chunk delete, the target the only document
+  processing, the FAISS file grown, the job running, no usage event and no provider call since
+  the upload; otherwise it records NOT EXERCISED and fails without a signal. The lock is always
+  released. The web process is then killed from the host as an OOM kill would (not the
+  controller's path); Docker restarts it, recorded by the container's die (exit 137) and start
+  events, and `restart.sh` runs. Required: the job `interrupted` and the document `error`, no
+  chunk row and no search hit for it (its vectors stay in the FAISS file without rows and are
+  dropped), the staged input kept, its reservation held and then swept, no charge, no provider
+  call since before the upload, and the same file uploaded again is a new document and job
+  that reaches `done`/`ready` with chunk rows, a committed reservation and usage, and is found.
+  This is no evidence of no outage: traffic is closed while the web is down.
 - Not qualified by it: the EC2 host, Cloudflare, production data and its volume, checkpoints,
   RQ (`QUEUE_ENABLED=true`), Guided V3 jobs (off in production, QA allowlist only), answers to
   a question (`/query`, which needs a real model to pass the evidence gate), and a schema change
