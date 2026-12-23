@@ -332,13 +332,17 @@ controller_done
             and all(v.split() == [img_b, "running"] for v in rep["recover"]["roles"].values()) \
             and rep["recover"]["version"] == [REV_B]
         chk["recover_old_data_readable"] = rb_r == rb_a
-        c2, j2 = api("POST", "/api/documents/upload", token=tok, files=(f"schema-{a.run_id}-2.txt", text.replace(marker, marker + "z")))
+        # Its own subject and marker, so it cannot tie with the document written on A.
+        marker2 = "mkt" + os.urandom(4).hex()
+        text2 = (f"Passage about glacier ice core sampling. The marker word for this passage is {marker2}. "
+                 + "This passage explains glacier ice core sampling in plain terms. " * 8 + "\nEnd.")
+        c2, j2 = api("POST", "/api/documents/upload", token=tok, files=(f"schema-{a.run_id}-2.txt", text2))
         sid2 = (j2 or {}).get("document_id") or (j2 or {}).get("id")
         for _ in range(120):
             if (api("GET", f"/sources/{sid2}/status", token=tok)[1] or {}).get("status") == "ready":
                 break
             time.sleep(2)
-        rb_n = readback(tok, sid2, marker + "z")
+        rb_n = readback(tok, sid2, marker2)
         rep["recover"]["new_upload"] = {"upload": c2, "sid": sid2, "readback": rb_n}
         chk["recover_new_upload_works"] = c2 in (200, 201, 202) and bool(sid2) \
             and rb_n == {"source": [200, "ready"], "search_http": 200, "top": [(sid2, True)]}
