@@ -96,6 +96,13 @@ with fake data; it is not evidence about the real Cloudflare/EC2 path.
   record; after the restart the job reads `interrupted`, the provider call is not replayed, the
   staged input keeps its SHA-256, the same search returns the same results, the reservation is
   held and then swept, nothing is charged, and traffic was only closed or forwarded.
+- An upload cut inside its indexing: a test session locks `document_chunks`, so the ingest
+  waits at its chunk-row write in EmbedAndIndex (after the FAISS append reached the disk); the
+  web process is killed from the host as an OOM kill would, Docker restarts it and `restart.sh`
+  runs. Required: the job `interrupted` and the document `error`, no chunk row and no search hit
+  for it (its vectors stay in the FAISS file without rows and are dropped), the staged input
+  kept, its reservation held and then swept, no charge, no provider call, and the same file
+  uploaded again is indexed and found.
 - Not qualified by it: the EC2 host, Cloudflare, production data and its volume, checkpoints,
   RQ (`QUEUE_ENABLED=true`), Guided V3 jobs (off in production, QA allowlist only), answers to
   a question (`/query`, which needs a real model to pass the evidence gate), and a schema change

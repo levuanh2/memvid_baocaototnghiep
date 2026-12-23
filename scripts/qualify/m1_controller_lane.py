@@ -738,15 +738,25 @@ controller_done
         qb3, qa3, qs3 = cbi["quota_before_upload"], cbi["quota_after_restart"], cbi["quota_after_sweep"]
         nw_cut = non_warmup(cbi["provider_at_cut"]); nw_after3 = non_warmup(cbi["provider_after_restart"])
         hit4 = [i_ for i_, r_ in enumerate(bs_again["results"]) if r_["document_id"] == sid4]
-        chk["cut_before_index_caught"] = cbi["lock_taken"] and bool(waiters) and c_up3 in (200, 201, 202) and bool(sid3) \
-            and c_jb3 == 200 and cbi["job_at_cut"]["status"] == "running" and cbi["job_at_cut"]["current_node"] == "EmbedAndIndex" \
-            and len(cbi["document_at_cut"]) == 1 and cbi["document_at_cut"][0].split("|")[1] == "processing"
+        # Where it waits: the chunk-row write of EmbedAndIndex (replace_chunks deletes then
+        # inserts the document's rows), after the FAISS append reached the disk. The jobs API
+        # does not expose current_node, so the waiting statement and the index file show it.
+        fb = cbi["index_files_before"].get("index.faiss"); fc = cbi["index_files_at_cut"].get("index.faiss")
+        cbi["faiss_grew_before_cut"] = bool(fb and fc and fc[0] > fb[0])
+        chk["cut_before_index_caught"] = cbi["lock_taken"] and c_up3 in (200, 201, 202) and bool(sid3) \
+            and len(waiters) == 1 and waiters[0].startswith("DELETE FROM document_chunks WHERE document_chunks.document_i") \
+            and cbi["faiss_grew_before_cut"] and c_jb3 == 200 and cbi["job_at_cut"]["status"] == "running" \
+            and len(cbi["document_at_cut"]) == 1 and cbi["document_at_cut"][0].split("|")[1] == "processing" \
+            and cbi["usage_events_at_cut"] == ["0"] and not non_warmup(cbi["provider_at_cut"])
         chk["cut_before_index_killed"] = cbi["kill_rc"] == 0 and cbi["lock_released"] and cbi["backend_same_container"] \
             and cbi["backend_restarted_by_docker"]
         chk["cut_before_index_restarted"] = rc3 == 0 and probe() == "forwarded"
         chk["cut_before_index_job_interrupted"] = c_ja3 == 200 and cbi["job_after"]["status"] == "interrupted"
         chk["cut_before_index_document_error"] = c_sa3 == 200 and cbi["source_after"]["status"] == "error" \
             and len(cbi["document_after"]) == 1 and cbi["document_after"][0].split("|")[1] == "error"
+        # The FAISS file still holds the cut upload's vectors (no rebuild); the search drops
+        # vectors that have no chunk row, so none of them is returned.
+        cbi["faiss_kept_orphan_vectors"] = cbi["index_files_after"].get("index.faiss") == cbi["index_files_at_cut"].get("index.faiss")
         chk["cut_before_index_nothing_indexed"] = cbi["chunks_after"] == ["0"] and bs_after["http"] == 200 \
             and all(r_["document_id"] != sid3 for r_ in bs_after["results"])
         chk["cut_before_index_no_provider_call"] = nw_after3 == nw_cut
