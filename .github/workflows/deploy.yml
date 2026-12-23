@@ -77,10 +77,74 @@ jobs:
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
           echo "pushed $ref (revision $SHA)"
 
+  # 365-PD-003: the controller is qualified on the very digest the deploy will run, on a
+  # throwaway runner (fake data, pinned Caddy, this commit's compose file and scripts), before
+  # any host is touched. No pass, no deploy.
+  qualify:
+    name: Qualify the controller on the selected digest
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    if: needs.image.result == 'success'
+    permissions:
+      contents: read
+      packages: read
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha }}
+      REF: ${{ needs.image.outputs.ref }}
+      POSTGRES_REF: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+    steps:
+      - name: Checkout the verified commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Pull the selected digest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          [ "$(git rev-parse HEAD)" = "$SHA" ] || { echo "::error::checkout is not the verified SHA"; exit 1; }
+          [[ "$REF" =~ ^ghcr\.io/[a-z0-9._-]+/memvid-backend@sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad image ref"; exit 1; }
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker pull -q "$REF"
+          [ "$(docker image inspect "$REF" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$SHA" ] \
+            || { echo "::error::image revision is not $SHA"; exit 1; }
+          docker tag "$REF" "memvid-backend:$SHA"
+          docker image inspect "memvid-backend:$SHA" --format 'qualifying {{.Id}} {{json .RepoDigests}}'
+          docker pull -q "$POSTGRES_REF"
+          docker pull -q "$(grep -oE 'caddy@sha256:[0-9a-f]{64}' docker-compose.prod.yml)"
+          sudo mkdir -p /opt/memvid/env /opt/memvid/data/index /opt/memvid/data/memory /opt/memvid/data/input_docs /opt/memvid/data/prestop /opt/memvid/backups
+          sudo touch /opt/memvid/data/memory/checkpoints.sqlite
+          sudo chown -R "$(id -u):$(id -g)" /opt/memvid
+      - name: Controller lane on the selected digest
+        run: |
+          set -euo pipefail
+          # The lane runs from a copy; the workspace stays the verified commit, as on EC2.
+          cp -R scripts/qualify "$RUNNER_TEMP/qualify"
+          python3 -I "$RUNNER_TEMP/qualify/m1_controller_lane.py" --image "memvid-backend:$SHA" --postgres-ref "$POSTGRES_REF" \
+            --app-sha "$SHA" --legacy-sha "$(git rev-parse "$SHA^1")" --workspace "$GITHUB_WORKSPACE" \
+            --stub "$RUNNER_TEMP/qualify/llm_stub.py" --out "$RUNNER_TEMP/qualify.json" || true
+          python3 - "$RUNNER_TEMP/qualify.json" "$REF" <<'PY'
+          import json, sys
+          r = json.load(open(sys.argv[1]))
+          print(json.dumps({k: r[k] for k in r if k != "logs"}, indent=1)[:60000])
+          ok = r["verdict"] == "pass" and sys.argv[2] in r.get("image_inspected", "")
+          sys.exit(0 if ok else 1)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1-qualification
+          path: ${{ runner.temp }}/qualify.json
+          retention-days: 30
+
   deploy:
     name: Deploy backend to EC2
-    needs: image
-    # No deploy without the image built once from this commit.
+    needs: [image, qualify]
+    # No deploy without the image built once from this commit and qualified on this digest.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
@@ -96,6 +160,7 @@ jobs:
     # conclusion is only 'success' when every job in that run succeeded.
     if: >
       needs.image.result == 'success' &&
+      needs.qualify.result == 'success' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.event == 'push'
