@@ -69,11 +69,15 @@ with fake data; it is not evidence about the real Cloudflare/EC2 path.
 - Qualification of that digest: `deploy.yml`'s `qualify` job pulls the digest the `image` job
   pushed, checks its revision label, and runs `scripts/qualify/m1_controller_lane.py` on that
   image with this commit's compose file, scripts and pinned Caddy, on a throwaway runner with
-  fake data (first cutover when the previous main has no ingress; otherwise from the candidate
-  behind the ingress; a SIGKILL during the stop and after the reopen). `scripts/qualify/gate.py`
-  then decides, independently of the lane's own verdict: the report must name this commit and the
-  previous main's layout, list every scenario of that layout as true, and show the migration and
-  both roles in every phase on the digest's image ID. A failed lane or gate fails the job, and
+  fake data, from both starts on every release: the newest pre-ingress layout in main's history
+  (first cutover) and this commit behind its own ingress, since CI cannot see which one EC2 runs;
+  a SIGKILL during the stop and after the reopen in both. In both, the roles before the first
+  change run this same image, not the artifact that was deployed before. `scripts/qualify/gate.py`
+  then decides, independently of the lane's own verdict: the report must belong to this run and
+  attempt, name this commit, start and layout, list every scenario of that start as true, record
+  the hold worker's exit code (non-zero needs the unclean-stop refusal), show the migration
+  container's own image and exit 0, show exactly web and worker in every phase on the digest's
+  image ID, and list the digest among the image's repository digests. A failed lane or gate fails the job, and
   the deploy job needs it.
   Its report is kept as the `m1-qualification` artifact for 30 days.
 - Not qualified by it: the EC2 host, Cloudflare, production data and its volume, and the

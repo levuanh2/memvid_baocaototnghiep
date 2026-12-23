@@ -6,7 +6,7 @@ commit and this start layout, every scenario of that layout is present and true,
 stopped the run, and the migration and every role in every recorded phase ran the image ID of
 the selected digest (no rebuild, no other local image).
 
-Usage: gate.py <report.json> --sha S --legacy-sha L --start legacy|candidate --image-id ID --ref REF
+Usage: gate.py <report.json> --sha S --legacy-sha L --start legacy|candidate --image-id ID --ref REF --run-id R
 Exit 0 only when every condition holds; prints each failed condition.
 """
 from __future__ import annotations
@@ -39,6 +39,7 @@ ONE_OF = [
     ("interrupt_stop_verified_then_reopened", "interrupt_stop_unclean_refused"),
 ]
 PHASES = ["after_start", "after_routine", "after_interrupts", "final"]
+ROLES = {"memvid_backend", "memvid_mindmap_worker"}
 
 
 def check(r: dict, a) -> list[str]:
@@ -49,6 +50,8 @@ def check(r: dict, a) -> list[str]:
         bad.append(f"failures {r.get('failures')}")
     if "stopped" in r:
         bad.append(f"run stopped: {r['stopped']}")
+    if r.get("run_id") != a.run_id:
+        bad.append(f"run_id {r.get('run_id')!r} is not this run {a.run_id}")
     if r.get("app_sha") != a.sha:
         bad.append(f"app_sha {r.get('app_sha')!r} is not {a.sha}")
     if r.get("legacy_compose_from") != a.legacy_sha:
@@ -63,33 +66,41 @@ def check(r: dict, a) -> list[str]:
         got = [k for k in pair if k in chk]
         if len(got) != 1 or chk[got[0]] is not True:
             bad.append(f"scenario one of {pair}: {[(k, chk.get(k)) for k in pair]}")
-    if r.get("hold_worker_exit_code") not in (None, "0") and chk.get("unclean_stop_remembered") is not True:
-        bad.append("worker stopped uncleanly in the hold but unclean_stop_remembered is not true")
+    code = r.get("hold_worker_exit_code")
+    if not (isinstance(code, str) and code.isdigit()):
+        bad.append(f"hold worker exit code {code!r} is not a recorded exit code")
+    elif code != "0" and chk.get("unclean_stop_remembered") is not True:
+        bad.append(f"worker exited {code} in the hold but unclean_stop_remembered is not true")
     false = [k for k, v in chk.items() if v is not True]
     if false:
         bad.append(f"checks not true: {false}")
     if r.get("migration_image") != a.image_id:
         bad.append(f"migration ran {r.get('migration_image')!r}, not {a.image_id}")
+    if r.get("migration_exit_code") != "0":
+        bad.append(f"migration exit code {r.get('migration_exit_code')!r}")
     roles = r.get("role_images") or {}
     for ph in PHASES:
         seen = roles.get(ph)
         if not seen:
             bad.append(f"no role images recorded {ph}")
             continue
+        if set(seen) != ROLES:
+            bad.append(f"{ph} records roles {sorted(seen)}, not exactly {sorted(ROLES)}")
         for role, img in seen.items():
             if img != a.image_id:
                 bad.append(f"{role} {ph} ran {img!r}, not {a.image_id}")
-    if a.ref not in (r.get("image_inspected") or ""):
-        bad.append(f"the image qualified does not carry the digest {a.ref}")
-    if not (r.get("image_inspected") or "").startswith(a.image_id + " "):
-        bad.append(f"the image qualified is not {a.image_id}")
+    digests = r.get("repo_digests")
+    if not isinstance(digests, list) or a.ref not in digests:
+        bad.append(f"the image qualified does not carry the digest {a.ref} (repo digests {digests!r})")
+    if r.get("image_id") != a.image_id:
+        bad.append(f"the image qualified is {r.get('image_id')!r}, not {a.image_id}")
     return bad
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("report")
-    for k in ("--sha", "--legacy-sha", "--start", "--image-id", "--ref"):
+    for k in ("--sha", "--legacy-sha", "--start", "--image-id", "--ref", "--run-id"):
         ap.add_argument(k, required=True)
     a = ap.parse_args()
     try:

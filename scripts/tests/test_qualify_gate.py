@@ -18,6 +18,7 @@ import gate  # noqa: E402
 
 SHA, LEG, IMG = "a" * 40, "b" * 40, "sha256:" + "c" * 64
 REF = "ghcr.io/x/memvid-backend@sha256:" + "d" * 64
+RUN = "123.1.first-cutover"
 
 
 def good(start="candidate"):
@@ -25,12 +26,13 @@ def good(start="candidate"):
     chk["interrupt_stop_verified_then_reopened"] = True
     return {"verdict": "pass", "failures": [], "app_sha": SHA, "legacy_compose_from": LEG,
             "start_from": start, "checks": chk, "hold_worker_exit_code": "0",
-            "migration_image": IMG, "image_inspected": f'{IMG} ["{REF}"]',
+            "migration_image": IMG, "migration_exit_code": "0", "image_id": IMG, "repo_digests": [REF],
+            "run_id": RUN,
             "role_images": {ph: {"memvid_backend": IMG, "memvid_mindmap_worker": IMG} for ph in gate.PHASES}}
 
 
 def run(report, start="candidate", **over):
-    args = dict(sha=SHA, legacy_sha=LEG, start=start, image_id=IMG, ref=REF)
+    args = dict(sha=SHA, legacy_sha=LEG, start=start, image_id=IMG, ref=REF, run_id=RUN)
     args.update(over)
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
         json.dump(report, f)
@@ -41,6 +43,11 @@ def run(report, start="candidate", **over):
 
 
 class Gate(unittest.TestCase):
+    def test_exit_receipt_nonzero_needs_reconciliation(self):
+        r = good(); r["hold_worker_exit_code"] = "137"; r["checks"]["unclean_stop_remembered"] = True
+        rc, out = run(r)
+        self.assertEqual(rc, 0, out)
+
     def test_pass(self):
         for start in ("candidate", "legacy"):
             rc, out = run(good(start), start)
@@ -67,8 +74,20 @@ class Gate(unittest.TestCase):
         r = good(); r["migration_image"] = "sha256:" + "f" * 64; cases.append(r)
         r = good(); r["role_images"]["final"]["memvid_mindmap_worker"] = "sha256:" + "f" * 64; cases.append(r)
         r = good(); del r["role_images"]["after_interrupts"]; cases.append(r)
-        r = good(); r["image_inspected"] = f"{IMG} []"; cases.append(r)
-        r = good(); r["image_inspected"] = "sha256:" + "f" * 64 + f' ["{REF}"]'; cases.append(r)
+        r = good(); r["repo_digests"] = []; cases.append(r)
+        r = good(); r["image_id"] = "sha256:" + "f" * 64; cases.append(r)
+        # Personal Dot 6472490886: five reports that the first gate let through.
+        r = good(); del r["role_images"]["final"]["memvid_mindmap_worker"]; cases.append(r)
+        r = good(); del r["role_images"]["after_start"]["memvid_backend"]; cases.append(r)
+        r = good(); r["role_images"]["after_routine"] = {"memvid_ingress": IMG}; cases.append(r)
+        r = good(); del r["hold_worker_exit_code"]; cases.append(r)
+        r = good(); r["repo_digests"] = [REF + "x"]; cases.append(r)
+        r = good(); r["repo_digests"] = f'["{REF}"]'; cases.append(r)
+        r = good(); r["hold_worker_exit_code"] = "exited"; cases.append(r)
+        r = good(); r["migration_exit_code"] = "1"; cases.append(r)
+        r = good(); del r["migration_exit_code"]; cases.append(r)
+        r = good(); r["run_id"] = "122.1.first-cutover"; cases.append(r)
+        r = good(); del r["run_id"]; cases.append(r)
         for r in cases:
             self.refused(r)
         self.refused(good("candidate"), "legacy")       # a candidate-start report for a first cutover
@@ -76,7 +95,8 @@ class Gate(unittest.TestCase):
 
     def test_unreadable(self):
         p = subprocess.run([sys.executable, "-I", GATE, "/nonexistent.json", "--sha", SHA, "--legacy-sha", LEG,
-                            "--start", "candidate", "--image-id", IMG, "--ref", REF], capture_output=True, text=True)
+                            "--start", "candidate", "--image-id", IMG, "--ref", REF, "--run-id", RUN],
+                           capture_output=True, text=True)
         self.assertEqual(p.returncode, 1)
 
 

@@ -79,13 +79,20 @@ jobs:
 
   # 365-PD-003: the controller is qualified on the very digest the deploy will run, on a
   # throwaway runner (fake data, pinned Caddy, this commit's compose file and scripts), before
-  # any host is touched. No pass, no deploy.
+  # any host is touched, from both starts on every release: the newest pre-ingress layout of
+  # main's history (first cutover) and this commit behind its own ingress, because CI cannot see
+  # which one EC2 runs. In both, the roles before the first change run this same image, not the
+  # artifact deployed before. No pass of both, no deploy.
   qualify:
-    name: Qualify the controller on the selected digest
+    name: Qualify the controller on the selected digest (${{ matrix.start }})
     needs: image
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     if: needs.image.result == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        start: [legacy, candidate]
     permissions:
       contents: read
       packages: read
@@ -123,24 +130,34 @@ jobs:
         run: |
           set -euo pipefail
           python3 -I scripts/tests/test_qualify_gate.py
-          LEGACY_SHA="$(git rev-parse "$SHA^1")"
-          if git show "$LEGACY_SHA:docker-compose.prod.yml" | grep -qx '  ingress:'; then START=candidate; else START=legacy; fi
+          START="${{ matrix.start }}"
+          if [ "$START" = legacy ]; then
+            # The newest first-parent ancestor whose compose file has no ingress service.
+            LEGACY_SHA=""
+            for c in $(git rev-list --first-parent "$SHA"); do
+              git show "$c:docker-compose.prod.yml" 2>/dev/null | grep -qx '  ingress:' || { LEGACY_SHA="$c"; break; }
+            done
+            [ -n "$LEGACY_SHA" ] || { echo "::error::no pre-ingress layout in the history"; exit 1; }
+          else
+            LEGACY_SHA="$SHA"
+          fi
+          RUN_ID="${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}.${START}"
           IMAGE_ID="$(docker image inspect "$REF" --format '{{.Id}}')"
           echo "qualifying $REF ($IMAGE_ID) from $START layout $LEGACY_SHA"
           # The lane and gate run from a copy; the workspace stays the verified commit, as on EC2.
           cp -R scripts/qualify "$RUNNER_TEMP/qualify"
           lane_rc=0
           python3 -I "$RUNNER_TEMP/qualify/m1_controller_lane.py" --image "memvid-backend:$SHA" --postgres-ref "$POSTGRES_REF" \
-            --app-sha "$SHA" --legacy-sha "$LEGACY_SHA" --workspace "$GITHUB_WORKSPACE" \
+            --app-sha "$SHA" --legacy-sha "$LEGACY_SHA" --start "$START" --run-id "$RUN_ID" --workspace "$GITHUB_WORKSPACE" \
             --stub "$RUNNER_TEMP/qualify/llm_stub.py" --out "$RUNNER_TEMP/qualify.json" || lane_rc=$?
           gate_rc=0
           python3 -I "$RUNNER_TEMP/qualify/gate.py" "$RUNNER_TEMP/qualify.json" --sha "$SHA" --legacy-sha "$LEGACY_SHA" \
-            --start "$START" --image-id "$IMAGE_ID" --ref "$REF" || gate_rc=$?
+            --start "$START" --image-id "$IMAGE_ID" --ref "$REF" --run-id "$RUN_ID" || gate_rc=$?
           [ "$lane_rc" = 0 ] && [ "$gate_rc" = 0 ] || { echo "::error::qualification failed (lane $lane_rc, gate $gate_rc)"; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: m1-qualification
+          name: m1-qualification-${{ matrix.start }}
           path: ${{ runner.temp }}/qualify.json
           retention-days: 30
 

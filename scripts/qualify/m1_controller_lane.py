@@ -80,12 +80,17 @@ class Sampler(threading.Thread):
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    for k in ("--image", "--postgres-ref", "--app-sha", "--legacy-sha", "--workspace", "--out", "--stub"):
+    for k in ("--image", "--postgres-ref", "--app-sha", "--legacy-sha", "--workspace", "--out", "--stub", "--run-id"):
         ap.add_argument(k, required=True)
+    # legacy: start from --legacy-sha's compose file (a layout without the ingress, first cutover);
+    # candidate: start from this commit's own compose file behind the ingress.
+    ap.add_argument("--start", required=True, choices=("legacy", "candidate"))
     a = ap.parse_args()
     ws = Path(a.workspace).resolve()
     img = sh(["docker", "image", "inspect", a.image, "--format", "{{.Id}} {{json .RepoDigests}}"]).stdout.strip()
-    rep: dict = {"image_inspected": img,"record": "M1 controller qualification on real Docker (runner only, fake data)",
+    img_id, _, digests = img.partition(" ")
+    rep: dict = {"image_inspected": img, "image_id": img_id, "repo_digests": json.loads(digests or "null"),
+                 "run_id": a.run_id,"record": "M1 controller qualification on real Docker (runner only, fake data)",
                  "not_a_claim_about": ["Cloudflare", "EC2", "production", "deploy.sh end to end"],
                  "app_sha": a.app_sha, "legacy_compose_from": a.legacy_sha,
                  "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
@@ -130,10 +135,15 @@ def main() -> None:
                 break
             time.sleep(1)
         time.sleep(2)
-        rep["migration_image"] = sh(["docker", "image", "inspect", a.image, "--format", "{{.Id}}"]).stdout.strip()
-        sh(["docker", "run", "--rm", "--network", "host", "-e", "SKIP_DOTENV=1", "-e",
-            f"TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:5432/{DB}", "--entrypoint", "python", a.image,
-            "-m", "alembic", "upgrade", "head"], check=True)
+        # The migration container is kept until its own identity and exit status are read.
+        mig = sh(["docker", "run", "--name", "m1ctl_migration", "--network", "host", "-e", "SKIP_DOTENV=1", "-e",
+                  f"TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:5432/{DB}", "--entrypoint", "python", a.image,
+                  "-m", "alembic", "upgrade", "head"])
+        rep["migration_image"] = sh(["docker", "inspect", "--format", "{{.Image}}", "m1ctl_migration"]).stdout.strip()
+        rep["migration_exit_code"] = sh(["docker", "inspect", "--format", "{{.State.ExitCode}}", "m1ctl_migration"]).stdout.strip()
+        sh(["docker", "rm", "-f", "m1ctl_migration"])
+        if mig.returncode or rep["migration_exit_code"] != "0":
+            raise RuntimeError("migration failed: " + mig.stderr[-600:])
         stub = subprocess.Popen(["python3", "-I", a.stub], env=dict(os.environ, STUB_PORT="11434"),
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         db_url = f"postgresql://postgres@172.17.0.1:5432/{DB}"
@@ -149,10 +159,14 @@ def main() -> None:
         Path("/opt/memvid/env/migration.env").write_text("MIGRATION_DATABASE_URL=dummy-not-used\n")
         os.chmod("/opt/memvid/env/migration.env", 0o600)
         legacy_text = sh(["git", "-C", str(ws), "show", f"{a.legacy_sha}:docker-compose.prod.yml"], check=True).stdout
-        # A release from a layout that already has the ingress starts from the candidate itself:
-        # the first-cutover phases apply only to the one release that hands 8080 over.
-        start_from = "legacy" if "\n  ingress:\n" not in legacy_text else "candidate"
+        # The release workflow qualifies both starts on every release. In both, the roles that run
+        # before the first controlled change are this same candidate image, not the artifact that
+        # was deployed before (reported as preexisting_roles_image).
+        start_from = a.start
+        if start_from == "legacy" and "\n  ingress:\n" in legacy_text:
+            raise RuntimeError(f"--start legacy needs a layout without the ingress; {a.legacy_sha} has it")
         rep["start_from"] = start_from
+        rep["preexisting_roles_image"] = "candidate"
         if start_from == "legacy":
             # legacy layout: the base commit's compose file in the same project directory
             legacy = ws / "docker-compose.legacy-scratch.yml"
