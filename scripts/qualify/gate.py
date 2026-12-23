@@ -30,7 +30,12 @@ COMMON = [
     "accepted_upload_forwarded", "accepted_work_mid_flight", "accepted_work_graceful", "accepted_job_interrupted",
     "accepted_source_index_ready", "accepted_no_replay", "accepted_staged_input_same",
     "accepted_reservation_held_for_lease", "accepted_no_charge", "accepted_quota_held_then_restored",
-    "accepted_sweep_expired_it",
+    "accepted_sweep_expired_it", "accepted_search_no_provider_call", "accepted_index_found_before",
+    "accepted_index_same_after_restart", "accepted_index_owner_scoped",
+    "unclean_work_mid_flight", "unclean_work_held_and_recorded", "unclean_work_restart_refused",
+    "unclean_work_reopened_after_ack", "unclean_job_interrupted", "unclean_no_replay",
+    "unclean_staged_input_same", "unclean_index_same_after_restart", "unclean_reservation_held_then_swept",
+    "unclean_no_charge", "unclean_quota_held_then_restored", "unclean_only_closed_or_forwarded",
 ]
 REQUIRED = {
     "legacy": ["legacy_serving_8080", "unauthorized_refused", "unauthorized_nothing_changed", "cutover_ok",

@@ -328,13 +328,40 @@ controller_done
             c_, j_ = api("GET", "/usage/me", token=tok_)
             return {"http": c_, "used": (j_ or {}).get("used"), "reserved": (j_ or {}).get("reserved")}
 
+        topics = ["volcanic soil minerals", "medieval trade routes", "photosynthesis in algae",
+                  "binary search trees", "ocean tide prediction", "baroque violin making",
+                  "glacier retreat measurement", "railway signal timing", "honeybee navigation",
+                  "solar panel efficiency"]
+
+        def doc_text(tag):
+            # Distinct passages, each with its own marker word, so a search can be checked
+            # against the exact passage it should find.
+            marks = {t: f"mk{tag}{i:02d}{os.urandom(3).hex()}" for i, t in enumerate(topics)}
+            body = "\n\n".join(
+                f"Passage about {t}. The marker word for this passage is {m}. " + (
+                    f"This passage explains {t} in plain terms, with {t} as its only subject. " * 12)
+                for t, m in marks.items())
+            return body + "\nEnd.", marks
+
+        def search(tok_, q_):
+            c_, j_ = api("POST", "/api/search", token=tok_, body={"query": q_, "top_k": 3})
+            rs = (j_ or {}).get("results") or []
+            return {"http": c_, "results": [{"document_id": r_.get("document_id"), "chunk_id": r_.get("chunk_id"),
+                                             "score": r_.get("score"), "text_head": (r_.get("text") or "")[:120]}
+                                            for r_ in rs],
+                    "texts": [r_.get("text") or "" for r_ in rs]}
+
+        def search_ok(res_, sid_, mark_):
+            return res_["http"] == 200 and bool(res_["results"]) and res_["results"][0]["document_id"] == sid_ \
+                and mark_ in res_["texts"][0]
+
         pw = "qualify-" + os.urandom(6).hex()
         c_reg, j_reg = api("POST", "/auth/register", body={"email": f"owner-{a.run_id}@example.invalid", "password": pw})
         tok = (j_reg or {}).get("token")
         acc["quota_before_upload"] = quota(tok)
         staged_before = staged()
         c_up, j_up = api("POST", "/api/documents/upload", token=tok,
-                         files=(f"qualify-{a.run_id}.txt", ("Synthetic qualification document. " * 1500) + "End."))
+                         files=(f"qualify-{a.run_id}.txt", (aw_doc := doc_text("a"))[0]))
         sid = (j_up or {}).get("document_id") or (j_up or {}).get("source_id") or (j_up or {}).get("id")
         acc.update({"register": c_reg, "upload": c_up, "dispatch_state": (j_up or {}).get("dispatch_state"), "sid": sid})
         job_before = None
@@ -353,6 +380,11 @@ controller_done
         acc["reservation_before"] = psql(res_sql)
         acc["usage_events_before"] = psql(ev_sql)
         acc["provider_before_stop"] = calls(stub_log())
+        aw_topic = topics[3]; aw_mark = aw_doc[1][aw_topic]
+        aw_q = f"Passage about {aw_topic}. The marker word for this passage is {aw_mark}."
+        s_before = search(tok, aw_q)
+        acc["search_before_stop"] = {k: v for k, v in s_before.items() if k != "texts"}
+        acc["provider_after_search"] = calls(stub_log())
         hook = 'curl -s http://127.0.0.1:11434/__stub/stats > /opt/memvid/aw_{0}.json'
         rc, out = lib("accepted_work_change", f"""
 trap 'rc=$?; [ $rc -ne 0 ] && hold_after_failure; exit $rc' EXIT
@@ -392,6 +424,11 @@ controller_done
                             "error_code": (job_after or {}).get("error_code"), "current_node": (job_after or {}).get("current_node")}
         acc["source_after"] = {"http": c_sa, "status": (src_after or {}).get("status")}
         acc["quota_after_reopen"] = quota(tok)
+        s_after = search(tok, aw_q)
+        acc["search_after_reopen"] = {k: v for k, v in s_after.items() if k != "texts"}
+        c_o, j_o = api("POST", "/auth/register", body={"email": f"other-{a.run_id}@example.invalid", "password": pw + "x"})
+        s_other = search((j_o or {}).get("token"), aw_q)
+        acc["search_other_owner"] = {"register": c_o, **{k: v for k, v in s_other.items() if k != "texts"}}
         api("POST", "/__stub/release", base="http://127.0.0.1:11434")
         time.sleep(10)                                   # a replay would call the provider here
         acc["provider_final"] = calls(stub_log())
@@ -433,8 +470,133 @@ controller_done
         chk["accepted_quota_held_then_restored"] = all(q_["http"] == 200 for q_ in (qb, qh, qa, qs)) \
             and qh["reserved"] > qb["reserved"] and qa["reserved"] == qh["reserved"] \
             and qs["reserved"] == qb["reserved"] and qs["used"] == qb["used"]
+        chk["accepted_search_no_provider_call"] = acc["provider_after_search"] == acc["provider_before_stop"]
+        chk["accepted_index_found_before"] = search_ok(s_before, sid, aw_mark)
+        chk["accepted_index_same_after_restart"] = search_ok(s_after, sid, aw_mark) \
+            and acc["search_after_reopen"]["results"] == acc["search_before_stop"]["results"]
+        chk["accepted_index_owner_scoped"] = c_o in (200, 201) and s_other["http"] == 200 and s_other["results"] == []
         chk["accepted_sweep_expired_it"] = acc["sweep"]["rc"] == 0 and len(res_s) == 1 and res_s[0][0] == res_b[0][0] \
             and res_s[0][1] == "expired"
+        # Accepted work across a forced stop: the same, but the web is killed (SIGKILL) as the
+        # controller stops it. Required: the controller holds and records the unclean stop, a
+        # restart is refused until the owner acknowledges it, then the job reads `interrupted`
+        # (startup marks active jobs), the provider call is not replayed, the staged input and
+        # the index survive (the same search finds the passage), the reservation is held and
+        # then swept, nothing is charged, and traffic was only closed or forwarded.
+        samp.phase = "accepted_unclean"
+        acu = rep["accepted_unclean"] = {}
+        stub.terminate(); stub.wait(10)
+        stub = subprocess.Popen(["python3", "-I", a.stub], env=dict(os.environ, STUB_PORT="11434", STUB_HOLD="1"),
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(1)
+        unclean_f = Path("/opt/memvid/data/prestop/unclean_stop")
+        acu["unclean_before"] = unclean_f.exists()
+        staged_before2 = staged()
+        c_up2, j_up2 = api("POST", "/api/documents/upload", token=tok,
+                           files=(f"qualify-{a.run_id}-k.txt", (ku_doc := doc_text("k"))[0]))
+        sid2 = (j_up2 or {}).get("document_id") or (j_up2 or {}).get("source_id") or (j_up2 or {}).get("id")
+        acu.update({"upload": c_up2, "sid": sid2})
+        job_b2 = None
+        for _ in range(120):
+            c_jb2, job_b2 = api("GET", f"/api/jobs/{sid2}", token=tok)
+            if any(e.get("held_at") for e in stub_log()) and (job_b2 or {}).get("status") == "running":
+                break
+            time.sleep(1)
+        staged_new2 = {k: v for k, v in staged().items() if k not in staged_before2}
+        acu["staged_input"] = staged_new2
+        acu["job_before_stop"] = {"http": c_jb2, "status": (job_b2 or {}).get("status")}
+        acu["quota_while_held"] = quota(tok)
+        res_sql2 = (f"SELECT id, status, reserved_tokens, expires_at FROM usage_reservations "
+                    f"WHERE job_id = '{sid2}' ORDER BY created_at")
+        ev_sql2 = f"SELECT count(*) FROM usage_events WHERE job_id = '{sid2}'"
+        acu["reservation_before"] = psql(res_sql2)
+        acu["usage_events_before"] = psql(ev_sql2)
+        acu["provider_before_stop"] = calls(stub_log())
+        ku_topic = topics[6]; ku_mark = ku_doc[1][ku_topic]
+        ku_q = f"Passage about {ku_topic}. The marker word for this passage is {ku_mark}."
+        ks_before = search(tok, ku_q)
+        acu["search_before_stop"] = {k: v for k, v in ks_before.items() if k != "texts"}
+        rc, out = lib("accepted_unclean_change", f"""
+trap 'rc=$?; [ $rc -ne 0 ] && hold_after_failure; exit $rc' EXIT
+( for i in $(seq 1 1200); do [ -f "$DATA_DIR/prestop/stop_intent" ] && break; sleep 0.05; done
+  docker kill -s KILL memvid_backend >/dev/null 2>&1 ) &
+withdraw_before_mutation
+activate_replacement
+"{ws}/scripts/health.sh"
+reopen_traffic
+record_receipt scratch-accepted-unclean
+controller_done
+""")
+        acu["controller_rc"] = rc
+        acu["controller_lines"] = [l for l in out.splitlines() if "UNCLEAN" in l or "graceful" in l or "nothing migrated" in l][-6:]
+        acu["backend_exit_code"] = sh(["docker", "inspect", "--format", "{{.State.ExitCode}}", "memvid_backend"]).stdout.strip()
+        acu["unclean_stop_record"] = unclean_f.read_text() if unclean_f.exists() else ""
+        acu["ingress_after_hold"] = probe()
+        acu["provider_after_hold"] = calls(stub_log())
+        rc_r, out_r = script("accepted_unclean_restart_refused", "restart.sh")
+        acu["restart_refused_rc"] = rc_r
+        refused = rc_r != 0 and "unclean stop is recorded" in out_r and probe() != "forwarded"
+        # The owner's acknowledgement (checklist, Unclean stop), then a restart.
+        evs2 = [l.split()[2] for l in acu["unclean_stop_record"].splitlines() if l.strip()]
+        with open("/opt/memvid/data/prestop/reconciled_stops", "a") as f:
+            f.write("".join(e + "\n" for e in evs2))
+        unclean_f.unlink(missing_ok=True)
+        rc_a, out_a = script("accepted_unclean_restart", "restart.sh")
+        acu["restart_rc"] = rc_a
+        acu["provider_after_restart"] = calls(stub_log())
+        job_a2 = src_a2 = None
+        for _ in range(60):
+            c_ja2, job_a2 = api("GET", f"/api/jobs/{sid2}", token=tok)
+            c_sa2, src_a2 = api("GET", f"/sources/{sid2}/status", token=tok)
+            if (job_a2 or {}).get("status") not in (None, "queued", "pending", "running"):
+                break
+            time.sleep(2)
+        acu["job_after"] = {"http": c_ja2, "status": (job_a2 or {}).get("status"),
+                            "error_code": (job_a2 or {}).get("error_code")}
+        acu["source_after"] = {"http": c_sa2, "status": (src_a2 or {}).get("status")}
+        acu["quota_after_restart"] = quota(tok)
+        ks_after = search(tok, ku_q)
+        acu["search_after_restart"] = {k: v for k, v in ks_after.items() if k != "texts"}
+        api("POST", "/__stub/release", base="http://127.0.0.1:11434")
+        time.sleep(10)
+        acu["provider_final"] = calls(stub_log())
+        acu["staged_after"] = {k: staged().get(k) for k in staged_new2}
+        acu["reservation_after_restart"] = psql(res_sql2)
+        acu["usage_events_after"] = psql(ev_sql2)
+        sweep2 = sh(compose + ["exec", "-T", "backend", "python", "-I", "-c",
+                               "import sys; sys.path.insert(0, '/app'); from datetime import datetime, timedelta, timezone; "
+                               "from app.domains.usage.metering import reconcile_stale_reservations as r; "
+                               "print(r(now=datetime.now(timezone.utc) + timedelta(seconds=901)))"], env=env)
+        acu["sweep"] = {"rc": sweep2.returncode, "expired": sweep2.stdout.strip()[-20:]}
+        acu["reservation_after_sweep"] = psql(res_sql2)
+        acu["quota_after_sweep"] = quota(tok)
+        acu["usage_events_after_sweep"] = psql(ev_sql2)
+        nw2 = non_warmup(acu["provider_before_stop"])
+        nwf2 = non_warmup(acu["provider_final"])
+        ids2 = [c_["id"] for c_ in acu["provider_final"]]
+        rb2 = [r_.split("|") for r_ in acu["reservation_before"]]
+        ra2 = [r_.split("|") for r_ in acu["reservation_after_restart"]]
+        rs2 = [r_.split("|") for r_ in acu["reservation_after_sweep"]]
+        qh2, qa2, qs2 = acu["quota_while_held"], acu["quota_after_restart"], acu["quota_after_sweep"]
+        chk["unclean_work_mid_flight"] = c_up2 in (200, 201, 202) and bool(sid2) and not acu["unclean_before"] \
+            and c_jb2 == 200 and acu["job_before_stop"]["status"] == "running" and len(nw2) == 1 and nw2[0]["held"]
+        chk["unclean_work_held_and_recorded"] = rc != 0 and acu["backend_exit_code"] == "137" \
+            and "memvid_backend" in acu["unclean_stop_record"] and acu["ingress_after_hold"] != "forwarded"
+        chk["unclean_work_restart_refused"] = refused
+        chk["unclean_work_reopened_after_ack"] = rc_a == 0 and probe() == "forwarded"
+        chk["unclean_job_interrupted"] = c_ja2 == 200 and acu["job_after"]["status"] == "interrupted"
+        chk["unclean_no_replay"] = ids2 == sorted(ids2) and len(nwf2) == 1 and nwf2[0]["id"] == nw2[0]["id"] \
+            and all(non_warmup(acu[k]) == nw2 for k in ("provider_after_hold", "provider_after_restart"))
+        chk["unclean_staged_input_same"] = len(staged_new2) == 1 and acu["staged_after"] == staged_new2
+        chk["unclean_index_same_after_restart"] = search_ok(ks_before, sid2, ku_mark) and search_ok(ks_after, sid2, ku_mark) \
+            and acu["search_after_restart"]["results"] == acu["search_before_stop"]["results"]
+        chk["unclean_reservation_held_then_swept"] = len(rb2) == 1 and len(ra2) == 1 and len(rs2) == 1 \
+            and rb2[0][0] == ra2[0][0] == rs2[0][0] and rb2[0][1] == ra2[0][1] == "reserved" and rb2[0][3] == ra2[0][3] \
+            and acu["sweep"]["rc"] == 0 and rs2[0][1] == "expired"
+        chk["unclean_no_charge"] = acu["usage_events_before"] == acu["usage_events_after"] == acu["usage_events_after_sweep"] == ["0"]
+        chk["unclean_quota_held_then_restored"] = all(q_["http"] == 200 for q_ in (qh2, qa2, qs2)) \
+            and qa2["reserved"] == qh2["reserved"] and qs2["reserved"] == qb["reserved"] and qs2["used"] == qb["used"]
+        chk["unclean_only_closed_or_forwarded"] = set(samp.seen("accepted_unclean")) <= {"closed", "forwarded"}
         stub.terminate(); stub.wait(10)
         stub = subprocess.Popen(["python3", "-I", a.stub], env=dict(os.environ, STUB_PORT="11434"),
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

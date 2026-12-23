@@ -87,10 +87,19 @@ with fake data; it is not evidence about the real Cloudflare/EC2 path.
   its path with the same SHA-256; the job's reservation still `reserved` with the same expiry
   and the owner's quota still held (it is not released on interruption); no usage event for the
   job; then the maintenance sweep, run at a time past the 900 s lease, marks it `expired` and
-  the quota returns. A non-graceful stop fails this check.
+  the quota returns. A non-graceful stop fails this check. The same owner search
+  (`/api/search`, no provider call) finds the uploaded passage by its marker word before the
+  stop and returns the same results after the reopen; another owner's search returns nothing.
+- Accepted work across a forced stop: a second upload held the same way, and the web killed
+  (SIGKILL) as the controller stops it. Required: the controller holds with the unclean stop
+  recorded and traffic not forwarded; a restart is refused until the owner acknowledges the
+  record; after the restart the job reads `interrupted`, the provider call is not replayed, the
+  staged input keeps its SHA-256, the same search returns the same results, the reservation is
+  held and then swept, nothing is charged, and traffic was only closed or forwarded.
 - Not qualified by it: the EC2 host, Cloudflare, production data and its volume, checkpoints,
-  RQ (`QUEUE_ENABLED=true`), Guided V3 jobs (off in production, QA allowlist only), and
-  accepted work across an unclean stop. The pull from GHCR inside `qualify` runs only on `main`, so it is first exercised
+  RQ (`QUEUE_ENABLED=true`), Guided V3 jobs (off in production, QA allowlist only), answers to
+  a question (`/query`, which needs a real model to pass the evidence gate), and a schema change
+  between versions. The pull from GHCR inside `qualify` runs only on `main`, so it is first exercised
   by the release itself.
 - Record: the ledger records the commit; `/opt/memvid/deploy-receipts.log` records the commit,
   the digest and the image ID that web and worker run. A rollback uses that recorded digest.
