@@ -214,6 +214,9 @@ INCIDENT_FILE="$DATA_DIR/prestop/incident"
 UNCLEAN_FILE="$DATA_DIR/prestop/unclean_stop"
 RECONCILED_FILE="$DATA_DIR/prestop/reconciled_stops"
 PENDING_FILE="$DATA_DIR/prestop/records_pending"
+# Written before the controller stops the roles, removed once their stop is verified: a stop
+# that failed or was interrupted is verified on the next run instead of forgotten.
+STOP_INTENT_FILE="$DATA_DIR/prestop/stop_intent"
 CUTOVER_FILE="${MEMVID_CUTOVER_FILE:-$DATA_DIR/prestop/ingress_owns_8080}"
 RECEIPTS_FILE="${MEMVID_DEPLOY_RECEIPTS:-/opt/memvid/deploy-receipts.log}"
 INGRESS_URL="${MEMVID_INGRESS_URL:-http://127.0.0.1:8080}"
@@ -280,6 +283,13 @@ publishes_8080() {
 #   down          no ingress container, no handover, no backend or worker running
 #   unknown       anything else: Docker or a container query does not answer, an ingress container
 #                 exists without the handover file (an interrupted first cutover), ports unclear.
+# The handover record is a regular file holding exactly the UTC time the controller wrote; any
+# other entry at that path is not a handover (and still blocks a first cutover).
+handover_recorded() {
+  [ -f "$CUTOVER_FILE" ] && [ ! -L "$CUTOVER_FILE" ] \
+    && grep -qxE '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' "$CUTOVER_FILE"
+}
+
 ingress_topology() {
   local i b w
   docker info >/dev/null 2>&1 || { printf 'unknown\n'; return; }
@@ -288,10 +298,10 @@ ingress_topology() {
   case "$i" in
     # A running ingress without the handover record is an interrupted first cutover: not a state
     # the regular path may act on (RELEASE_DAY_CHECKLIST.md, Interrupted first cutover).
-    running) [ "$(publishes_8080 "$INGRESS_CONTAINER")" = yes ] && [ -e "$CUTOVER_FILE" ] && printf 'ingress\n' || printf 'unknown\n'; return ;;
-    stopped) [ -e "$CUTOVER_FILE" ] && printf 'ingress-down\n' || printf 'unknown\n'; return ;;
+    running) [ "$(publishes_8080 "$INGRESS_CONTAINER")" = yes ] && handover_recorded && printf 'ingress\n' || printf 'unknown\n'; return ;;
+    stopped) handover_recorded && printf 'ingress-down\n' || printf 'unknown\n'; return ;;
   esac
-  [ -e "$CUTOVER_FILE" ] && { printf 'ingress-down\n'; return; }
+  handover_recorded && { printf 'ingress-down\n'; return; }
   if [ "$b" = running ]; then
     [ "$(publishes_8080 "$BACKEND_CONTAINER")" = yes ] && printf 'legacy\n' || printf 'unknown\n'
     return
@@ -312,9 +322,10 @@ record_unclean() { # record_unclean <role> <container-id> <what was seen>
 
 # Before the stop: a role that is already stopped must have ended with code 0, or be a container
 # the owner has reconciled (its id in $RECONCILED_FILE). Fills WAS_RUNNING/WAS_ID with the roles
-# this run will stop. Usage: roles_before_stop
+# this run will stop. A role absent outside topology `down` is recorded too, unless the owner
+# reconciled it (`absent:<role>` in $RECONCILED_FILE, used once). Usage: roles_before_stop <topology>
 roles_before_stop() {
-  local c st code id
+  local c st code id topo="$1"
   WAS_RUNNING=(); WAS_ID=()
   for c in "$BACKEND_CONTAINER" "$WORKER_CONTAINER"; do
     st="$(cstate "$c")"
@@ -329,7 +340,17 @@ roles_before_stop() {
           record_unclean "$c" "$id" "already stopped before this run with exit code $code"
           die "$c is stopped with exit code $code and was never reconciled; nothing stopped or migrated"
         fi ;;
-      absent) log "$c absent before the stop" ;;
+      absent)
+        if [ "$topo" = down ]; then
+          log "$c absent before the stop (no roles on this host yet)"
+        elif [ -f "$RECONCILED_FILE" ] && grep -qxF "absent:$c" "$RECONCILED_FILE"; then
+          grep -vxF "absent:$c" "$RECONCILED_FILE" >"$RECONCILED_FILE.tmp" || true
+          mv "$RECONCILED_FILE.tmp" "$RECONCILED_FILE" || die "could not update $RECONCILED_FILE; nothing stopped or migrated"
+          log "$c absent before the stop, reconciled by the owner"
+        else
+          record_unclean "$c" "absent:$c" "absent before this run"
+          die "$c is absent and was never reconciled; nothing stopped or migrated"
+        fi ;;
       *) die "state of $c unknown before the stop; nothing stopped or migrated" ;;
     esac
   done
@@ -410,16 +431,37 @@ first_cutover_authorized() {
   [ "$(env_value MEMVID_INGRESS_FIRST_CUTOVER)" = 1 ] && [ ! -e "$CUTOVER_FILE" ]
 }
 
+# A stop recorded by an earlier run that never verified it (the run failed or was killed during
+# the stop): each container it names, by id, must now be exited with code 0; otherwise it is
+# recorded as an unclean stop and nothing goes on, unless the owner reconciled that container.
+verify_stop_intent() {
+  [ -e "$STOP_INTENT_FILE" ] || return 0
+  docker info >/dev/null 2>&1 || die "an unverified stop is recorded in $STOP_INTENT_FILE and Docker does not answer; nothing changed"
+  local role id seen bad=0
+  while read -r role id; do
+    [ -n "${role:-}" ] || continue
+    if [ -f "$RECONCILED_FILE" ] && grep -qxF "$id" "$RECONCILED_FILE"; then
+      log "$role $id from an unverified stop: reconciled by the owner"; continue
+    fi
+    seen="$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "$id" 2>/dev/null || printf 'gone')"
+    [ "$seen" = "exited 0" ] || { record_unclean "$role" "$id" "found $seen after an unverified stop"; bad=1; }
+  done <"$STOP_INTENT_FILE"
+  [ "$bad" = 0 ] || die "an earlier stop did not end cleanly (recorded in $UNCLEAN_FILE); nothing changed"
+  rm -f "$STOP_INTENT_FILE"
+  log "an earlier unverified stop checked: every role it stopped exited 0"
+}
+
 # Before any database or container change: take traffic off and stop the old roles, so no old
 # runtime ever runs against a migrated schema. Refuses (nothing changed) on every state it does
 # not recognise.
 withdraw_before_mutation() {
-  local topo probe
+  local topo probe stop_rc=0
   refuse_on_incident
+  verify_stop_intent
   topo="$(ingress_topology)"
   case "$topo" in
     ingress)
-      roles_before_stop
+      roles_before_stop "$topo"
       CONTROLLED=1
       touch "$PRESTOP_MARKER"
       wait_probe closed "${MEMVID_WITHDRAW_TIMEOUT_SEC:-10}" \
@@ -436,7 +478,7 @@ withdraw_before_mutation() {
       if [ "$topo" = down ] && [ "$probe" != unreachable ]; then
         die "no ingress and no backend running but 8080 answers '$probe'; nothing changed"
       fi
-      roles_before_stop
+      roles_before_stop "$topo"
       CONTROLLED=1
       FIRST_CUTOVER=1
       touch "$PRESTOP_MARKER"
@@ -447,8 +489,17 @@ withdraw_before_mutation() {
       ;;
   esac
   log "stopping the old roles before any migration (graceful, stop_grace_period): ${WAS_RUNNING[*]:-none running}"
-  compose stop backend mindmap-worker
+  local k
+  : >"$STOP_INTENT_FILE" || die "could not record the stop in $STOP_INTENT_FILE; nothing stopped or migrated"
+  for k in "${!WAS_RUNNING[@]}"; do
+    printf '%s %s\n' "${WAS_RUNNING[$k]}" "${WAS_ID[$k]}" >>"$STOP_INTENT_FILE" \
+      || die "could not record the stop in $STOP_INTENT_FILE; nothing stopped or migrated"
+  done
+  compose stop backend mindmap-worker || stop_rc=$?
+  # Verified whatever compose returned; the intent goes only once every stopped role is accounted for.
   roles_stopped_cleanly || die "old roles not seen stopped by a graceful exit (recorded in $UNCLEAN_FILE); nothing migrated"
+  rm -f "$STOP_INTENT_FILE"
+  [ "$stop_rc" = 0 ] || die "compose stop returned $stop_rc although every role it stopped exited 0; HOLD kept, nothing migrated"
   if [ "$FIRST_CUTOVER" = 1 ]; then
     wait_probe unreachable "${MEMVID_PORT_RELEASE_TIMEOUT_SEC:-30}" || die "8080 still answers after the legacy backend stopped (last: ${PROBE_LAST:-none})"
   fi
@@ -525,7 +576,7 @@ print(rc, rb.get("reason") or "-", hc, hb_.get("revision") or "-", "heartbeat=" 
   log "reopen receipts met: web and worker running $want_img, fresh worker heartbeat, web on $APP_BUILD_SHA held only by the marker"
   # Durable until every record is written (controller_done), so an interrupted run that leaves
   # traffic open with records missing is refused later instead of trusted (365-PD-002).
-  printf '%s %s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$APP_BUILD_SHA" "$want_img" >"$PENDING_FILE" \
+  printf '%s %s %s ref=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$APP_BUILD_SHA" "$want_img" "${MEMVID_BACKEND_IMAGE:-local-build}" >"$PENDING_FILE" \
     || die "could not record the pending reopen in $PENDING_FILE; HOLD kept"
   rm -f "$PRESTOP_MARKER"
   if wait_probe forwarded "${MEMVID_FORWARD_TIMEOUT_SEC:-10}"; then

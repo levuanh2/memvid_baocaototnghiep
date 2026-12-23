@@ -115,7 +115,8 @@ would share one limit. Treat it as a failed release (rollback below).
 | `first cutover is not authorized`, `topology … is not one this controller may change` | nothing changed, old backend serving | fix the cause, rerun |
 | `withdrawal not observed`, then `INCIDENT recorded` | marker present, old roles still running, nothing stopped or migrated | check the ingress (below) |
 | `old roles not seen stopped by a graceful exit` | HOLD (INCIDENT on the first cutover), nothing migrated, recorded in `unclean_stop` | Unclean stop (below), then `scripts/restart.sh` |
-| `stopped with exit code … and was never reconciled`, `an unclean stop is recorded` | nothing changed; every run refuses until reconciled | Unclean stop (below) |
+| `stopped with exit code … and was never reconciled`, `is absent and was never reconciled`, `an earlier stop did not end cleanly`, `an unclean stop is recorded` | nothing changed; every run refuses until reconciled | Unclean stop (below) |
+| `compose stop returned …` | HOLD, nothing migrated | check Docker, then `scripts/restart.sh` |
 | `records were not all written` | nothing changed; every run refuses | Records pending (below) |
 | `topology 'unknown'` with the ingress running and no `ingress_owns_8080` | nothing changed | Interrupted first cutover (below) |
 | backup gate refused | nothing changed | fix the backup, rerun |
@@ -133,34 +134,60 @@ curl -s -D - -m 3 http://127.0.0.1:8080/health | head -5
 sudo rm /opt/memvid/data/prestop/incident && cd /opt/memvid/app && sudo scripts/restart.sh
 ```
 
-Unclean stop (owner only): a role did not end by its own graceful exit, so Guided jobs it held
-may be half done. Each line of the file is time, role, container id, what was seen.
+Unclean stop (owner only): a role did not end by its own graceful exit, or a role was absent, or
+a stop was interrupted and a role it stopped did not exit 0. Each line of the file is time, role,
+container id (or `absent:<role>`), what was seen. This step does not repair anything: it records
+what was in flight, so the owner decides with the facts. Nothing here is automatic.
 
 ```bash
 cat /opt/memvid/data/prestop/unclean_stop
 docker logs --tail 200 memvid_mindmap_worker      # or memvid_backend, as the line says
-# Guided jobs still leased by that container (read only); ID12 = first 12 characters of its id.
-# They return to the queue once their lease (15 minutes) expires: wait until this prints [].
+```
+
+What restarting the roles does with work that was in flight, from the code at this head:
+- Guided mindmap jobs held by that worker stay `running` until a worker runs again; the next
+  worker claims a `running` job only once its lease (15 minutes from its last heartbeat) has
+  expired (`claim_next_job`, `BE/app/domains/jobs/guided_store.py`). With every role stopped
+  nothing changes, so there is nothing to wait for.
+- Backend jobs (ingest, chat, upload) with `QUEUE_ENABLED=false` are all marked `interrupted`
+  when the backend starts (`reconcile_interrupted`, `BE/app/jobs/queue.py`), except sends whose
+  outcome is still unknown, which the send recovery settles during normal service; staged inputs
+  stay, and the document asks the user to upload again.
+- Not established here: that every staged input, usage reservation and checkpoint of an unclean
+  stop is settled. That accounting is still open for the release (365-PD-001/003), so an unclean
+  stop on release day is a reason to stop and investigate, not to clear the file.
+
+Read-only list of what was in flight, for the release notes (ID12 = first 12 characters of the
+container id from the file):
+
+```bash
 cd /opt/memvid/app && sudo docker compose -f docker-compose.prod.yml --env-file /opt/memvid/env/.env \
   run --rm --no-deps backend python -c "import sys; sys.path.insert(0, '/app'); from sqlalchemy import text; \
 from app.domains.jobs import guided_store as g; c = g._get_engine().connect(); \
-print(c.execute(text(\"SELECT job_id, lease_expires_at FROM guided_mindmap_jobs WHERE status = 'running' \
-AND lease_owner LIKE :w\"), {'w': 'mindmap-worker:ID12:%'}).fetchall())"
-# Then mark those containers reconciled and go on:
+print(c.execute(text(\"SELECT job_id, status, lease_owner, lease_expires_at FROM guided_mindmap_jobs \
+WHERE status = 'running'\")).fetchall())"
+```
+
+Only when the owner accepts that state, record the decision in the release notes, then mark
+those containers reconciled and go on (an `absent:<role>` line is used once):
+
+```bash
 awk '{print $3}' /opt/memvid/data/prestop/unclean_stop | sudo tee -a /opt/memvid/data/prestop/reconciled_stops
 sudo rm /opt/memvid/data/prestop/unclean_stop && sudo scripts/restart.sh
 ```
 
 Records pending (owner only): a run reopened traffic and was stopped before it wrote the handover,
-the ledger and the receipt. The file holds time, commit, image.
+the ledger and the receipt. The file holds time, commit, image ID and the registry reference.
 
 ```bash
 cat /opt/memvid/data/prestop/records_pending
 tail -n 3 /opt/memvid/deploy-receipts.log; tail -n 3 /opt/memvid/deployments.log
 docker inspect --format '{{.Name}} {{.Image}} {{.State.Status}}' memvid_backend memvid_mindmap_worker
-# When the running image is the pending one: remove the file and deploy that same commit again,
-# which writes every record through the controller.
-sudo rm /opt/memvid/data/prestop/records_pending && sudo scripts/deploy.sh <commit from the file>
+# When the running image is the pending one: remove the file and deploy that same commit again
+# with the same registry reference, which writes every record through the controller.
+read -r _ SHA _ REF </opt/memvid/data/prestop/records_pending; REF="${REF#ref=}"; echo "$SHA $REF"
+sudo rm /opt/memvid/data/prestop/records_pending && cd /opt/memvid/app \
+  && sudo MEMVID_BACKEND_IMAGE="$REF" scripts/deploy.sh "$SHA"
 ```
 
 Interrupted first cutover (owner only): the ingress runs but `ingress_owns_8080` was never
@@ -170,6 +197,7 @@ handle any pending records and deploy:
 
 ```bash
 date -u '+%Y-%m-%dT%H:%M:%SZ' | sudo tee /opt/memvid/data/prestop/ingress_owns_8080
+# The controller accepts only a regular file holding exactly that one UTC time line.
 ```
 
 If the legacy backend still publishes 8080, stop the ingress (`docker compose stop ingress`) and

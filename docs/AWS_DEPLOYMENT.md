@@ -59,7 +59,9 @@ HOLD (marker `/opt/memvid/data/prestop/pre_stop` present, proxy seen answering i
 INCIDENT (`/opt/memvid/data/prestop/incident`: a HOLD could not be confirmed). Two more records
 outlive a run and make every later deploy, restart and rollback refuse until the owner
 reconciles them: `unclean_stop` (a role that did not end by its own graceful exit) and
-`records_pending` (a run stopped after reopening traffic, before its records). The backend
+`records_pending` (a run stopped after reopening traffic, before its records). A third,
+`stop_intent`, is written before the roles are stopped and checked by the next run if the stop
+never finished. The backend
 mounts the marker directory read-only; startup never clears the marker.
 
 A deploy, in order:

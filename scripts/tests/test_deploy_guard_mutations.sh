@@ -82,15 +82,22 @@ run_mutation m1-incident-refusal '  if [ -e "$INCIDENT_FILE" ]; then' '  if fals
 # Personal Dot 6468831704 / 7968472561: complete states only, unclean stops remembered, identity,
 # interrupted records, the worker in restart.
 run_mutation m1-cstate-complete "      *) printf 'unknown\\n' ;;" "      *) printf 'stopped\\n' ;;" _lib.sh
-run_mutation m1-handover-required ' && [ -e "$CUTOVER_FILE" ] && printf '"'"'ingress' ' && printf '"'"'ingress' _lib.sh
+run_mutation m1-handover-required ' && handover_recorded && printf '"'"'ingress' ' && printf '"'"'ingress' _lib.sh
 run_mutation m1-unclean-durable '  if [ -e "$UNCLEAN_FILE" ]; then' '  if false; then' _lib.sh
 run_mutation m1-unclean-before-run '        if [ "$code" != 0 ] && ! {' '        if false && ! {' _lib.sh
 run_mutation m1-role-present '    if [ "$st" != stopped ]; then' '    if false; then' _lib.sh
 run_mutation m1-role-identity '    if [ "$id" != "${WAS_ID[$k]}" ]; then' '    if false; then' _lib.sh
 run_mutation m1-records-pending '  if [ -e "$PENDING_FILE" ]; then' '  if false; then' _lib.sh
-run_mutation m1-pending-written '"$want_img" >"$PENDING_FILE" \' '"$want_img" >/dev/null \' _lib.sh
+run_mutation m1-pending-written '"${MEMVID_BACKEND_IMAGE:-local-build}" >"$PENDING_FILE" \' '"${MEMVID_BACKEND_IMAGE:-local-build}" >/dev/null \' _lib.sh
 run_mutation m1-pending-cleared '  rm -f "$PENDING_FILE" 2>/dev/null;' '  true;' _lib.sh
 run_mutation m1-restart-worker '[ -z "$W_IMG" ] || [ "$W_IMG" = "$R_IMG" ]' 'true' restart.sh
+# Personal Dot 6470427875 / 7971897689: the stop recorded before it starts and verified after a
+# failed or interrupted run; absent roles; the handover record's own form.
+run_mutation m1-verify-intent $'  refuse_on_incident\n  verify_stop_intent\n' $'  refuse_on_incident\n' _lib.sh
+run_mutation m1-intent-record '"${WAS_RUNNING[$k]}" "${WAS_ID[$k]}" >>"$STOP_INTENT_FILE"' '"${WAS_RUNNING[$k]}" "${WAS_ID[$k]}" >/dev/null' _lib.sh
+run_mutation m1-stop-rc 'compose stop backend mindmap-worker || stop_rc=$?' 'compose stop backend mindmap-worker || true' _lib.sh
+run_mutation m1-absent-reconcile '        if [ "$topo" = down ]; then' '        if true; then' _lib.sh
+run_mutation m1-handover-form "    && grep -qxE '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' \"\$CUTOVER_FILE\"" '    && true' _lib.sh
 run_mutation m1-registry-required '  die "no selected image' '  compose build; : "no selected image'
 run_mutation m1-rollback-floor "grep -qx '  ingress:'" 'true' rollback.sh
 run_mutation m1-restart-controller $'\nwithdraw_before_mutation\ncompose up -d' $'\ncompose stop backend mindmap-worker\ncompose up -d' restart.sh

@@ -90,7 +90,7 @@ reset_controls() {
   unset CI_SUCCESS_SHAS CI_MODE TEST_HOOK_PHASE TEST_HOOK_ACTION TEST_MOVE_SHA TEST_FAIL_PHASE TEST_FAIL_CODE \
     TEST_PREFLIGHT_OUTPUT TEST_PREFLIGHT_CODE TEST_GATE_CODE TEST_INGRESS TEST_REOPEN TEST_IMAGE_REVISION
   rm -f "$DATA_DIR/prestop/pre_stop" "$DATA_DIR/prestop/incident" "$DATA_DIR/prestop/unclean_stop" \
-    "$DATA_DIR/prestop/reconciled_stops" "$DATA_DIR/prestop/records_pending"
+    "$DATA_DIR/prestop/reconciled_stops" "$DATA_DIR/prestop/records_pending" "$DATA_DIR/prestop/stop_intent"
   topology_ingress
 }
 
@@ -100,7 +100,7 @@ topology_ingress() {
   rm -rf "$STATE_DIR"; mkdir -p "$STATE_DIR"
   : >"$STATE_DIR/memvid_ingress"; : >"$STATE_DIR/memvid_backend"; : >"$STATE_DIR/memvid_mindmap_worker"
   printf '%s\n' "${A_SHA:-}" >"$STATE_DIR/sha"
-  mkdir -p "$DATA_DIR/prestop"; : >"$DATA_DIR/prestop/ingress_owns_8080"
+  mkdir -p "$DATA_DIR/prestop"; printf '2026-01-01T00:00:00Z\n' >"$DATA_DIR/prestop/ingress_owns_8080"
 }
 topology_legacy() {
   rm -rf "$STATE_DIR"; mkdir -p "$STATE_DIR"
@@ -290,6 +290,13 @@ if [[ "$args" =~ compose.*\ stop\ backend\ mindmap-worker$ ]]; then
   # TEST_STOP vanish: the worker is removed during the stop; replaced: another container takes its name.
   [ "${TEST_STOP:-}" = vanish ] && rm -f "$TEST_STATE/stopped_memvid_mindmap_worker" "$TEST_STATE/id_memvid_mindmap_worker"
   [ "${TEST_STOP:-}" = replaced ] && printf 'other-container\n' >"$TEST_STATE/id_memvid_mindmap_worker"
+  # fail-vanish: compose stop fails after the backend disappeared (Personal Dot 7971897689);
+  # interrupt: the controller is killed during the stop, after the roles stopped.
+  if [ "${TEST_STOP:-}" = fail-vanish ]; then
+    rm -f "$TEST_STATE/stopped_memvid_backend" "$TEST_STATE/id_memvid_backend"; exit 1
+  fi
+  [ "${TEST_STOP:-}" = interrupt ] && kill -9 "$PPID"
+  [ "${TEST_STOP:-}" = fail-clean ] && exit 1
   exit 0
 fi
 if [[ "$args" =~ compose.*\ up\ -d\ --no-deps\ backend\ mindmap-worker$ ]]; then
@@ -306,9 +313,17 @@ if [ "$phase" = up ]; then
 fi
 if [ "${1:-}" = inspect ] && [ "${2:-}" = --format ]; then
   name="${4:-}"
+  # Inspect by container id (the controller's stop intent): resolve it to the container's name.
+  for f in "$TEST_STATE"/id_*; do
+    [ -e "$f" ] && [ "$(cat "$f")" = "$name" ] && { name="${f##*/id_}"; break; }
+  done
   [ "${TEST_DOCKER:-}" = inspect-fail ] && exit 1
   [ "$(st "$name")" = absent ] && exit 1
   case "$3" in
+    '{{.State.Status}} {{.State.ExitCode}}')
+      if [ "$(st "$name")" = running ]; then printf 'running 0\n'
+      elif [ "$name" = memvid_mindmap_worker ] && [ -n "${TEST_WORKER_EXIT:-}" ]; then printf 'exited %s\n' "$TEST_WORKER_EXIT"
+      else printf 'exited 0\n'; fi ;;
     '{{.State.Status}}')
       # TEST_STATUS=<name>=<status> (paused, restarting, ...) for an existing container.
       if [ "${TEST_STATUS%%=*}" = "$name" ]; then printf '%s\n' "${TEST_STATUS#*=}"
@@ -532,7 +547,7 @@ TEST_RECEIPTS="$TMP/receipts-as-dir" run_deploy 1 "$A_SHA"
 [ -e "$DATA_DIR/prestop/pre_stop" ] || fail "receipt write failure left traffic open"
 grep -q 'HOLD confirmed after the failure' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "receipt write failure: no confirmed HOLD"; }
 # Traffic was reopened and the records are incomplete: the pending record stays for the owner.
-grep -q ' sha256:img0$' "$DATA_DIR/prestop/records_pending" 2>/dev/null || fail "receipt write failure after reopen left no pending record"
+grep -q " sha256:img0 ref=$DIGEST_REF\$" "$DATA_DIR/prestop/records_pending" 2>/dev/null || fail "receipt write failure after reopen left no pending record"
 grep -q 'ingress forwarding to the replacement again' "$OUTPUT" || fail "scenario did not reach the reopen"
 pass "a failed port listing stops the cutover; a handover or receipt write failing after reopen returns to a confirmed HOLD (365-PD-001/002)"
 reset_controls
@@ -621,6 +636,74 @@ grep -q 'records were not all written' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "a
 expect_status 1 base_env bash "$SERVER/scripts/restart.sh"
 grep -q 'records were not all written' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "a pending record did not stop restart"; }
 pass "a reopen whose records were not all written is remembered and refuses every later run until reconciled (365-PD-002)"
+
+# Personal Dot 6470427875 / 7971897689: the stop is recorded before it starts, so a stop that
+# fails or is interrupted is verified on the next run; an absent role is not silently accepted;
+# only the controller's own handover record counts.
+INTENT="$DATA_DIR/prestop/stop_intent"
+reset_controls
+TEST_STOP=fail-vanish run_deploy 1 "$A_SHA"
+assert_not_called 'scripts.run_migrations'
+grep -q 'memvid_backend .* absent after the stop' "$UNCLEAN" || { cat "$OUTPUT" >&2; fail "a failed stop that lost the backend was not recorded"; }
+: >"$DOCKER_LOG"
+run_deploy 1 "$A_SHA"
+grep -q 'an unclean stop is recorded' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "the run after a failed stop went on"; }
+nothing_changed
+reset_controls
+TEST_STOP=fail-clean run_deploy 1 "$A_SHA"
+grep -q 'compose stop returned 1 although every role it stopped exited 0' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "a failed compose stop went on to the migration"; }
+assert_not_called 'scripts.run_migrations'
+[ -e "$DATA_DIR/prestop/pre_stop" ] || fail "no HOLD after a failed compose stop"
+pass "compose stop failing: recorded unclean if a role disappeared (the next run refuses), HOLD and no migration even when every role exited 0 (365-PD-001)"
+
+reset_controls
+TEST_STOP=interrupt run_deploy 137 "$A_SHA"
+[ -s "$INTENT" ] || fail "a stop killed half way left no stop record"
+grep -q '^memvid_mindmap_worker ' "$INTENT" || fail "the stop record does not name the worker"
+assert_not_called 'scripts.run_migrations'
+: >"$DOCKER_LOG"
+TEST_WORKER_EXIT=137 run_deploy 1 "$A_SHA"
+grep -q 'memvid_mindmap_worker .* found exited 137 after an unverified stop' "$UNCLEAN" || { cat "$OUTPUT" >&2; fail "a role killed during an interrupted stop was not recorded"; }
+nothing_changed
+# Reconciled by the owner: the next run accepts that container and goes on.
+awk '{print $3}' "$UNCLEAN" >>"$RECONCILED"; rm -f "$UNCLEAN"
+: >"$DOCKER_LOG"
+TEST_WORKER_EXIT=137 run_deploy 0 "$A_SHA"
+grep -q 'from an unverified stop: reconciled by the owner' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "a reconciled container from an unverified stop was not accepted"; }
+[ ! -e "$INTENT" ] || fail "stop record left after the reconciled run"
+reset_controls
+TEST_STOP=interrupt run_deploy 137 "$A_SHA"
+: >"$DOCKER_LOG"
+run_deploy 0 "$A_SHA"
+grep -q 'earlier unverified stop checked' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "a clean interrupted stop was not verified"; }
+[ ! -e "$INTENT" ] || fail "stop record left after verification"
+pass "a stop interrupted half way is verified on the next run: recorded unclean if a role did not exit 0, otherwise the run goes on (365-PD-001)"
+
+reset_controls
+rm -f "$STATE_DIR/memvid_mindmap_worker" "$STATE_DIR/id_memvid_mindmap_worker"
+run_deploy 1 "$A_SHA"
+grep -q 'memvid_mindmap_worker is absent and was never reconciled' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "an absent worker was accepted"; }
+nothing_changed
+awk '{print $3}' "$UNCLEAN" >>"$RECONCILED"; rm -f "$UNCLEAN"
+: >"$DOCKER_LOG"
+run_deploy 0 "$A_SHA"
+! grep -qx 'absent:memvid_mindmap_worker' "$RECONCILED" || fail "the absent reconciliation was not used up"
+pass "an absent role outside a fresh host is recorded and refused until the owner reconciles it, once (365-PD-001)"
+
+for junk in empty dir text; do
+  reset_controls
+  rm -f "$DATA_DIR/prestop/ingress_owns_8080"
+  case "$junk" in
+    empty) : >"$DATA_DIR/prestop/ingress_owns_8080" ;;
+    dir) mkdir "$DATA_DIR/prestop/ingress_owns_8080" ;;
+    text) printf 'yes\n' >"$DATA_DIR/prestop/ingress_owns_8080" ;;
+  esac
+  run_deploy 1 "$A_SHA"
+  nothing_changed
+  grep -q "ingress topology 'unknown'" "$OUTPUT" || { cat "$OUTPUT" >&2; fail "$junk handover entry accepted"; }
+  rm -rf "$DATA_DIR/prestop/ingress_owns_8080"
+done
+pass "only the controller's own handover record counts: an empty file, a directory or other text is unknown (365-PD-001)"
 reset_controls
 TEST_INGRESS=no-forward
 run_deploy 1 "$A_SHA"
