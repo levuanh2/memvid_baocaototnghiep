@@ -700,6 +700,7 @@ controller_done
                 pid3 = sh(["docker", "inspect", "--format", "{{.State.Pid}}", "memvid_backend"]).stdout.strip()
                 id_before3 = sh(["docker", "inspect", "--format", "{{.Id}}", "memvid_backend"]).stdout.strip()
                 cmi["backend_id"] = id_before3
+                cmi["backend_started_at_before"] = sh(["docker", "inspect", "--format", "{{.State.StartedAt}}", "memvid_backend"]).stdout.strip()
                 t_cut = time.time()
                 cmi["kill_at"] = datetime.now(timezone.utc).isoformat()
                 cmi["kill_rc"] = sh(["sudo", "-n", "kill", "-9", pid3]).returncode
@@ -716,6 +717,15 @@ controller_done
         cmi["outcome"] = "exercised" if cmi["prerequisite_met"] else "NOT EXERCISED"
         chk["cut_mid_index_exercised"] = cmi["prerequisite_met"]
         if cmi["prerequisite_met"]:
+            # Wait for Docker's own restart (the container's StartedAt changes) before restart.sh,
+            # so the two restarts are told apart by time.
+            started_before3 = cmi["backend_started_at_before"]
+            for _ in range(60):
+                if sh(["docker", "inspect", "--format", "{{.State.StartedAt}}", "memvid_backend"]).stdout.strip() != started_before3:
+                    break
+                time.sleep(0.5)
+            cmi["docker_restarted_before_restart_sh"] = \
+                sh(["docker", "inspect", "--format", "{{.State.StartedAt}}", "memvid_backend"]).stdout.strip() != started_before3
             t_restart = time.time()
             cmi["restart_sh_started_at_ns"] = int(t_restart * 1e9)
             rc3, out3 = script("cut_mid_index_restart", "restart.sh")
