@@ -76,9 +76,9 @@ def main(private_dir: Path, results: Path):
     # 2. anonymised per-query quality (no text, no chunk or label ids)
     per_query = []
     for i, m in enumerate(meta):
-        rec = dict(anon_id=m['anon_id'], eligible=m['eligible'], gold_status=m['gold_status'], detected_intent=m['intent'],
-                   selected_route=m['route'], decision_reason=m['reason'],
-                   gold_document='+'.join(aliases[d] for d in m['gold_docs']) or None, label_type=m['label_type'])
+        # Release boundary: no gold status, label type or document alias per query (those stay in group tables).
+        rec = dict(anon_id=m['anon_id'], eligible=m['eligible'], detected_intent=m['intent'],
+                   selected_route=m['route'], decision_reason=m['reason'])
         for c in CONFIGS:
             for metric in METRICS:
                 v = t[c][metric][i]
@@ -142,8 +142,7 @@ def main(private_dir: Path, results: Path):
                            ndcg_E2=float(e2), ndcg_E3=float(e3), delta_ndcg=float(e3 - e2),
                            first_relevant_rank_E2=first(r2['top6_ids']), first_relevant_rank_E3=first(r3['top6_ids']),
                            relevant_in_pool=len(gold & set(r2['candidate_ids'])), relevant_total=len(gold),
-                           relevant_in_top6_E2=len(gold & set(r2['top6_ids'])), relevant_in_top6_E3=len(gold & set(r3['top6_ids'])),
-                           gold_document='+'.join(aliases[d] for d in m['gold_docs'])))
+                           relevant_in_top6_E2=len(gold & set(r2['top6_ids'])), relevant_in_top6_E3=len(gold & set(r3['top6_ids']))))
     errors.sort(key=lambda r: (not r['adaptive_chose_lower'], -abs(r['delta_ndcg'])))
     write_csv(results / 'routing_error_analysis.csv', errors)
 

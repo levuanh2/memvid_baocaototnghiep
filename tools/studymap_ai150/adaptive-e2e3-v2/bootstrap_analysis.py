@@ -103,6 +103,17 @@ def main(argv=None):
     grp = [f for f in tests if f['comparison'] == 'gain difference between route groups' and f['role'] == 'secondary']
     for f, adj in zip(grp, holm([f['p_value'] for f in grp])):
         f['p_holm_secondary'] = adj
+    # Document-cluster sensitivity: leave one Test document out (only 5 clusters, so no cluster CI).
+    from v2common import doc_alias
+    aliases = doc_alias(meta)
+    sens = []
+    for d, alias in list(aliases.items()) + [(None, 'none')]:
+        keep = eligible & np.array([d is None or d not in m['gold_docs'] for m in meta])
+        for x, y in PAIRS:
+            dd = (t[x][PRIMARY] - t[y][PRIMARY])[keep]
+            sens.append(dict(left_out_document=alias, comparison=f'{x} - {y}', metric=LABEL[PRIMARY], n=int(keep.sum()),
+                             mean_diff=float(dd.mean())))
+    write_csv(a.results / 'document_sensitivity.csv', sens)
     write_csv(a.results / 'bootstrap_ci.csv', rows)
     write_csv(a.results / 'statistical_tests.csv', tests)
     for r in rows:

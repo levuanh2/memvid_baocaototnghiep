@@ -39,5 +39,16 @@ cùng thứ hạng với hàm v1 trước khi đo lặp.
 | `run_all.sh` | Một lệnh cho máy có dữ liệu và mô hình |
 | `test_v2.py`, `make_synthetic_input.py` | Kiểm thử bằng dữ liệu bịa, chỉ để kiểm mã |
 
+**Ranh giới công bố.** `run_all.sh` ghi mọi đầu ra vào `$PRIVATE/stage` trước; chỉ khi `verify_results.py`
+trả `ok` mới chép sang `results/`, `figures/`, `benchmark_manifest.json`, `environment.json`. Tệp và cột được phép
+liệt kê trong `RELEASE_SCHEMA` (`v2common.py`); tệp lạ, cột lạ, câu hỏi hay đoạn tài liệu trong bất kỳ tệp nào
+(CSV, JSON, SVG, PNG, XLSX) làm kiểm tra thất bại. Bảng từng truy vấn công bố chỉ có mã ẩn danh, ý định và tuyến
+do chính sách suy ra từ câu hỏi, và điểm số; trạng thái nhãn, loại nhãn và tài liệu nguồn chỉ có trong bảng nhóm.
+
+**Phạm vi suy luận.** Khoảng tin cậy và kiểm định mô tả 123 truy vấn của 5 tài liệu này với nhãn AI đã được xem
+ở v1; không phải kết quả trên tập giữ lại hay khả năng khái quát. `document_sensitivity.csv` bỏ lần lượt từng tài
+liệu để xem mức nhạy theo cụm tài liệu. Bước tái chạy mô phỏng trong `verify_results.py` chỉ kiểm khả năng tái lập;
+phép kiểm độc lập là trung bình và phương sai đóng của lấy mẫu không hoàn lại.
+
 Chỉ thư mục `results/`, `figures/` và các tệp metadata được đưa lên Git. Câu hỏi, văn bản tài liệu,
 ID đoạn, nhãn chi tiết và tệp JSONL từng hàng nằm trong thư mục riêng tư.

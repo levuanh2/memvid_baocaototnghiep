@@ -29,8 +29,10 @@ Máy cần: Linux x86-64 CPU, Python 3.12, khoảng 6 GB RAM trống, không dù
 
    Thứ tự: kiểm thử → lượt chất lượng → phân tích, mô phỏng, bootstrap → đo lặp độ trễ
    (150 × 3 × 5 = 2.250 lượt) → phân tích độ trễ → biểu đồ, Excel → manifest → kiểm tra độc lập.
-   Bị ngắt thì chạy lại đúng lệnh: hàng đã xong giữ nguyên, khóa trùng làm dừng lượt chạy.
-   Mỗi đợt mới dùng một thư mục `PRIVATE` mới.
+   Bị ngắt thì chạy lại đúng lệnh: hàng đã xong giữ nguyên, khóa trùng làm dừng lượt chạy. Một lần lặp độ trễ
+   dang dở của phiên trước bị bỏ (ghi trong `sessions.jsonl`) và chạy lại dưới mã lặp mới, để mỗi lần lặp chỉ
+   thuộc một phiên. Khóa chạy gồm SHA-256 mã v2 và v1, pin mô hình, phiên bản thư viện, CPU và số luồng; đổi bất
+   kỳ thứ nào thì runner từ chối tiếp tục và cần thư mục `PRIVATE` mới.
 
 4. Luồng CPU: mặc định như v1 (ONNX Runtime 6, torch 6, FAISS 1). Trên máy ít nhân hơn có thể đặt
    `ORT_THREADS`, `TORCH_THREADS`; giá trị dùng thật được ghi vào `environment.json` và mục

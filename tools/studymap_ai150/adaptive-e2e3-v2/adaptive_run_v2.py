@@ -351,6 +351,64 @@ def environment(args):
     return env
 
 
+def code_hashes():
+    """SHA-256 of the v2 code and the v1 modules it imports; part of the run lock."""
+    names = sorted(p for p in HERE.glob('*.py') if not p.name.startswith('test_'))
+    out = {p.name: sha(p.read_bytes()) for p in names}
+    out.update({f'../{n}': sha((TOOL / n).read_bytes()) for n in ('benchmark.py', 'neural.py', 'stages.py')})
+    return out
+
+
+def fingerprint(env):
+    """Environment facts that must not change between sessions of one run."""
+    keys = ('python', 'machine', 'cpu_model', 'logical_cpus', 'affinity_cpus', 'physical_cores', 'ram_gib',
+            'cgroup_cpu_max', 'cgroup_memory_max', 'packages', 'threads', 'inference')
+    return {k: env.get(k) for k in keys}
+
+
+def policy_decisions(queries, choose_profile):
+    """Route every query from its text alone. No label, status or retrieval result is an input."""
+    return {k: choose_profile(q, source_count=None) for k, q in queries.items()}
+
+
+def latency_plan(ck_rows, reps, n_queries, session_id):
+    """Pick repetition ids so that `reps` repetitions are complete and each comes from one session.
+
+    A repetition left partial by an earlier session is abandoned (its rows stay in the file, marked by
+    the session log) and a new repetition id is run, so no repetition mixes warm states.
+    Returns (ids to run, complete ids, abandoned ids)."""
+    per = {}
+    for r in ck_rows.values():
+        per.setdefault(r['repetition_id'], []).append(r)
+    complete, abandoned = [], []
+    for rep, rows in sorted(per.items()):
+        sessions = {r['session_id'] for r in rows}
+        if len(rows) == n_queries * 3 and len(sessions) == 1:
+            complete.append(rep)
+        elif session_id not in sessions:
+            abandoned.append(rep)
+        else:
+            raise ValueError(f'repetition {rep} is partial in the current session')
+    todo, nxt = [], max(per, default=0) + 1
+    while len(complete) + len(todo) < reps:
+        todo.append(nxt)
+        nxt += 1
+    return todo, complete[:reps], abandoned
+
+
+class Once:
+    """Build an expensive object the first time it is asked for, never again."""
+
+    def __init__(self):
+        self.items, self.builds = {}, Counter()
+
+    def get(self, name, factory):
+        if name not in self.items:
+            self.items[name] = factory()
+            self.builds[name] += 1
+        return self.items[name]
+
+
 def run(args):
     offline()
     synthetic = args.synthetic
@@ -366,19 +424,33 @@ def run(args):
     neural.check('0')
     neural.check('1')
     import torch
-    torch.set_num_threads(args.torch_threads)
     out = args.private_dir
     out.mkdir(parents=True, exist_ok=True)
     os.chmod(out, 0o700)
+    env = environment(args)
     run_lock = dict(lock_digest=digest(lock), input_sha256=lock['input_sha256'], synthetic=synthetic,
-                    seed=args.seed, reps=args.reps, warmup=args.warmup, sources=sources,
-                    threads=[args.ort_threads, args.torch_threads, args.faiss_threads])
+                    seed=args.seed, warmup=args.warmup, sources=sources, code_sha256=code_hashes(),
+                    model_pins={k: v for k, v in neural.PINS.items() if k[0] in '01'},
+                    environment=fingerprint(env), limit=args.limit)
     run_id = digest(run_lock)[:16]
     lock_path = out / 'run_lock.json'
     if lock_path.exists():
-        require(json.loads(lock_path.read_text()) == run_lock, 'private dir holds another run; use a new directory')
+        old = json.loads(lock_path.read_text())
+        changed = sorted(k for k in set(old) | set(run_lock) if old.get(k) != run_lock.get(k))
+        require(not changed, f'private dir holds a run with different {changed}; use a new directory')
     else:
         lock_path.write_text(json.dumps(run_lock, sort_keys=True, indent=2) + '\n')
+    session_id = digest([run_id, os.getpid(), perf_counter_ns(), random.random()])[:12]
+    sessions = out / 'sessions.jsonl'
+
+    def log_session(**event):
+        with sessions.open('a', encoding='utf-8') as f:
+            f.write(json.dumps(dict(session_id=session_id, run_id=run_id, **event), sort_keys=True) + '\n')
+            f.flush()
+            os.fsync(f.fileno())
+
+    import time
+    log_session(event='start', phase=args.phase, utc=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), pid=os.getpid())
     (out / 'input_lock.json').write_text(json.dumps(lock, sort_keys=True, indent=2) + '\n')
     (out / 'dataset_facts.json').write_text(json.dumps(facts, sort_keys=True, indent=2) + '\n')
 
@@ -390,25 +462,22 @@ def run(args):
     torch.set_num_threads(args.torch_threads)  # neural.classifier sets 6; restore the run setting
     rerank = reranker_scored(corpus, predict)
     stages = (bm25, embed, dsearch, rerank)
-    env = environment(args)
     env['torch_get_num_threads'] = torch.get_num_threads()
+    (out / f'environment-{session_id}.json').write_text(json.dumps(env, sort_keys=True, indent=2) + '\n')
     (out / 'environment.json').write_text(json.dumps(env, sort_keys=True, indent=2) + '\n')
 
     keys = list(queries)
     anon = {k: f'q{i:03d}' for i, k in enumerate(keys, 1)}
-    policy = {k: choose_profile(queries[k], source_count=None) for k in keys}  # offline, label-free, untimed
-    docs_of = {}
-    for k in keys:
-        state, gold = labels[k]
-        ds = sorted({chunk_docs[i - 1] for i in gold})
-        docs_of[k] = ds
+    policy = policy_decisions(queries, choose_profile)  # offline, label-free, untimed
+    docs_of = {k: sorted({chunk_docs[i - 1] for i in labels[k][1]}) for k in keys}
 
     def base_row(phase, rep, k, config, order, position, seq):
         state, gold = labels[k]
-        return dict(run_id=run_id, synthetic=synthetic, phase=phase, repetition_id=rep, query_id=k,
-                    anon_id=anon[k], configuration=config, key=f'{phase}|{rep}|{k}|{config}',
+        return dict(run_id=run_id, session_id=session_id, synthetic=synthetic, phase=phase, repetition_id=rep,
+                    query_id=k, anon_id=anon[k], configuration=config, key=f'{phase}|{rep}|{k}|{config}',
                     execution_order='>'.join(order), position_in_order=position, sequence=seq,
-                    eligible=state == 'eligible', label_state=state, query_words=len(queries[k].split()), gold_status=statuses[k], label_type=qtypes[k],
+                    eligible=state == 'eligible', label_state=state, query_words=len(queries[k].split()),
+                    gold_status=statuses[k], label_type=qtypes[k], input_sha256=lock['input_sha256'],
                     relevant_ids=gold, relevance_labels={str(i): 1 for i in gold}, gold_docs=docs_of[k],
                     policy_intent=policy[k].intent, policy_route=policy[k].profile, policy_reason=policy[k].reason,
                     triggered_rule=policy[k].reason, triggered_rule_index=RULES.index(policy[k].reason) + 1)
@@ -429,53 +498,67 @@ def run(args):
         ck.add(row)
         return row
 
+    selected = keys[:args.limit] if args.limit else keys
     phases = ['quality', 'latency'] if args.phase == 'all' else [args.phase]
     if 'quality' in phases:
         ck = Checkpoint(out / 'quality.jsonl', run_id)
         warm_count = warm(args.warmup, 'quality')
+        once = Once()
         seq = 0
-        for i, k in enumerate(keys[:args.limit] if args.limit else keys):
+        for i, k in enumerate(selected):
             order = PERMUTATIONS[i % 6]
             for pos, config in enumerate(order, 1):
                 seq += 1
                 if f'quality|0|{k}|{config}' in ck:
                     continue
-                row = one('quality', 0, k, config, order, pos, seq, ck)
+                one('quality', 0, k, config, order, pos, seq, ck)
             rows = {c: ck.rows[f'quality|0|{k}|{c}'] for c in CONFIGS}
-            check_equivalence(k, queries[k], rows, corpus, policy[k])
+            check_equivalence(k, queries[k], rows, corpus, policy[k], once, args)
             if (i + 1) % 10 == 0:
                 print('quality', i + 1, flush=True)
+        require(all(n == 1 for n in once.builds.values()), 'v1 reference objects were built more than once')
         (out / 'quality_done.json').write_text(json.dumps(dict(run_id=run_id, warmup_retrievals=warm_count,
-                                                                rows=len(ck.rows)), indent=2) + '\n')
+                                                                rows=len(ck.rows), equivalence_builds=dict(once.builds),
+                                                                sessions=sorted({r['session_id'] for r in ck.rows.values()})),
+                                                           indent=2) + '\n')
+        log_session(event='quality_done', rows=len(ck.rows))
     if 'latency' in phases:
         ck = Checkpoint(out / 'latency.jsonl', run_id)
-        meta = dict(run_id=run_id, warmups={}, seeds={})
-        selected = keys[:args.limit] if args.limit else keys
-        for rep in range(1, args.reps + 1):
-            meta['warmups'][rep] = warm(args.warmup, f'latency{rep}')
+        todo, complete, abandoned = latency_plan(ck.rows, args.reps, len(selected), session_id)
+        if abandoned:
+            log_session(event='abandoned_repetitions', repetitions=abandoned)
+        done_path = out / 'latency_done.json'
+        meta = json.loads(done_path.read_text()) if done_path.exists() else dict(run_id=run_id, warmups={}, seeds={})
+        for rep in todo:
+            meta['warmups'][str(rep)] = warm(args.warmup, f'latency{rep}')
             rng = random.Random(f'{args.seed}:{rep}')
             order_keys = list(selected)
             rng.shuffle(order_keys)
-            meta['seeds'][rep] = f'{args.seed}:{rep}'
+            meta['seeds'][str(rep)] = f'{args.seed}:{rep}'
             seq = 0
             for i, k in enumerate(order_keys):
                 order = PERMUTATIONS[(i + rep) % 6]
                 for pos, config in enumerate(order, 1):
                     seq += 1
-                    if f'latency|{rep}|{k}|{config}' in ck:
-                        continue
                     one('latency', rep, k, config, order, pos, seq, ck)
                 if (i + 1) % 25 == 0:
                     print('latency rep', rep, i + 1, flush=True)
-        (out / 'latency_done.json').write_text(json.dumps(dict(meta, rows=len(ck.rows)), indent=2) + '\n')
+            complete.append(rep)
+            log_session(event='repetition_done', repetition=rep)
+        meta.update(rows=len(ck.rows), complete_repetitions=sorted(complete), abandoned_repetitions=sorted(
+            set(meta.get('abandoned_repetitions', [])) | set(abandoned)), reps_requested=args.reps)
+        done_path.write_text(json.dumps(meta, indent=2, sort_keys=True) + '\n')
+    log_session(event='end')
     print('V2_RUN_DONE', run_id, flush=True)
 
 
-def check_equivalence(k, query, rows, corpus, decision):
+def check_equivalence(k, query, rows, corpus, decision, once, args):
     """Instrumented stages must equal the v1 functions and the three configurations must share one pool."""
     import benchmark
+    import faiss
     import neural
     import stages as v1stages
+    import torch
     e2, e3, ad = rows['Fixed E2'], rows['Fixed E3'], rows['Adaptive']
     if not all(r['success'] for r in rows.values()):
         return
@@ -484,16 +567,20 @@ def check_equivalence(k, query, rows, corpus, decision):
     twin = e2 if ad['selected_route'] == 'FAST' else e3
     require(ad['top6_ids'] == twin['top6_ids'], f'{k}: adaptive rank differs from chosen branch')
     require(e2['top6_ids'] == e2['candidate_ids'][:K])
-    lex = check_equivalence.cache.setdefault('bm25', benchmark.bm25(corpus))
+
+    def restore(obj):
+        # v1 factories set their own thread counts; put the run settings back.
+        faiss.omp_set_num_threads(args.faiss_threads)
+        torch.set_num_threads(args.torch_threads)
+        return obj
+    lex = once.get('bm25', lambda: benchmark.bm25(corpus))
     require(lex(query) == e2['bm25_ids'], f'{k}: bm25 differs from v1')
-    v1dense = check_equivalence.cache.setdefault('dense', neural.dense(corpus))
+    v1dense = once.get('dense', lambda: restore(neural.dense(corpus)))
     require(v1dense(query) == e2['dense_ids'], f'{k}: dense differs from v1')
     require(v1stages.rrf(e2['bm25_ids'], e2['dense_ids']) == e2['candidate_ids'], f'{k}: rrf differs from v1')
-    v1rerank = check_equivalence.cache.setdefault('rerank', neural.reranker(corpus))
+    v1rerank = once.get('rerank', lambda: restore(neural.reranker(corpus)))
     require(v1rerank(query, e3['candidate_ids']) == e3['top6_ids'], f'{k}: rerank differs from v1')
 
-
-check_equivalence.cache = {}
 
 
 def main(argv=None):

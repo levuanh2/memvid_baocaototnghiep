@@ -9,6 +9,7 @@ Usage: python analyze_latency.py PRIVATE_DIR RESULTS_DIR [--B 10000] [--seed 202
 from __future__ import annotations
 
 import argparse
+import json
 from collections import defaultdict
 from pathlib import Path
 
@@ -26,8 +27,13 @@ def main(argv=None):
     p.add_argument('--B', type=int, default=10000)
     p.add_argument('--seed', type=int, default=20261222)
     a = p.parse_args(argv)
-    rows = [r for r in read_jsonl(a.private_dir / 'latency.jsonl') if r['phase'] == 'latency']
-    reps = sorted({r['repetition_id'] for r in rows})
+    done = json.loads((a.private_dir / 'latency_done.json').read_text())
+    keep = set(done['complete_repetitions'])
+    allrows = [r for r in read_jsonl(a.private_dir / 'latency.jsonl') if r['phase'] == 'latency']
+    rows = [r for r in allrows if r['repetition_id'] in keep]
+    reps = sorted(keep)
+    for rep in reps:
+        require(len({r['session_id'] for r in rows if r['repetition_id'] == rep}) == 1, f'repetition {rep} mixes sessions')
     qids = sorted({r['query_id'] for r in rows}, key=lambda q: next(r['anon_id'] for r in rows if r['query_id'] == q))
     require(len(qids) == 150 and len(reps) >= 5, f'{len(qids)} queries, {len(reps)} repetitions')
     require(len(rows) == 150 * 3 * len(reps), f'{len(rows)} rows')
@@ -46,7 +52,7 @@ def main(argv=None):
                               execution_order=r['execution_order'], position_in_order=r['position_in_order'],
                               sequence=r['sequence'], **{k: r[k] for k in STAGES}, total_latency_ms=r['total_latency_ms'],
                               reranker_invoked=r['reranker_invoked'], reranker_batch_count=r['reranker_batch_count'],
-                              candidate_count=r['candidate_count'], query_words=r.get('query_words'), success=r['success']))
+                              candidate_count=r['candidate_count'], success=r['success']))
     write_csv(a.results / 'per_query_latency.csv', per_query)
 
     summary = []
@@ -144,6 +150,7 @@ def main(argv=None):
             if sv.any():
                 diag.append(dict(kind=f'{st}_p95_over_p50', configuration=c, key='pooled',
                                  value=float(np.sort(sv.ravel())[int(np.ceil(.95 * sv.size)) - 1] / np.median(sv)), n=sv.size))
+    diag.append(dict(kind='abandoned_repetitions', configuration='all', key='ids', value=len(done.get('abandoned_repetitions', [])), n=len(allrows) - len(rows)))
     diag.append(dict(kind='rank_mismatch_vs_quality_pass', configuration='all', key='rows', value=mismatched, n=len(rows)))
     diag.append(dict(kind='adaptive_route_flips_across_reps', configuration='Adaptive', key='rows', value=route_flips, n=150 * len(reps)))
     write_csv(a.results / 'latency_diagnostics.csv', diag)

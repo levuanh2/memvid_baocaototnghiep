@@ -1,6 +1,6 @@
 """Write the public benchmark_manifest.json and environment.json for v2 (metadata only, no rows).
 
-Usage: python export_manifest.py PRIVATE_DIR RESULTS_DIR V2_DIR
+Usage: python export_manifest.py PRIVATE_DIR RESULTS_DIR META_OUT_DIR
 """
 from __future__ import annotations
 
@@ -22,7 +22,8 @@ def sha(p: Path):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
-def main(private_dir: Path, results: Path, v2: Path):
+def main(private_dir: Path, results: Path, meta_out: Path):
+    v2 = Path(__file__).resolve().parent
     load = lambda n: json.loads((private_dir / n).read_text()) if (private_dir / n).exists() else None
     run_lock, input_lock, env = load('run_lock.json'), load('input_lock.json'), load('environment.json')
     qd, ld, facts = load('quality_done.json'), load('latency_done.json'), load('dataset_facts.json')
@@ -41,6 +42,11 @@ def main(private_dir: Path, results: Path, v2: Path):
             differences.append(dict(item='threads (ORT intra, torch, FAISS)', v1=[6, 6, 1],
                                     v2=[t['onnxruntime_intra_op'], t['torch'], t['faiss_omp']]))
         differences.append(dict(item='hardware', v1=v1.get('hardware'), v2=env.get('cpu_model')))
+    sessions = []
+    if (private_dir / 'sessions.jsonl').exists():
+        sessions = [json.loads(l) for l in (private_dir / 'sessions.jsonl').read_text().splitlines() if l.strip()]
+    manifest_sessions = [dict(session_id=e['session_id'], event=e['event'], utc=e.get('utc'), phase=e.get('phase'),
+                              repetition=e.get('repetition'), repetitions=e.get('repetitions')) for e in sessions]
     differences.append(dict(item='warm-up', v1='none (model/index load only)', v2=f'{run_lock["warmup"]} queries x 3 configurations per phase/repetition' if run_lock else None))
     differences.append(dict(item='latency measurement', v1='one elapsed interval per query x configuration, one pass',
                             v2='perf_counter_ns per stage and in total, 1 quality pass + repeated latency passes'))
@@ -55,7 +61,7 @@ def main(private_dir: Path, results: Path, v2: Path):
         code_sha256={p.name: sha(p) for p in sorted(v2.glob('*.py')) if p.name != 'export_manifest.py'} |
                     {f'../{n}': sha(tool / n) for n in ('benchmark.py', 'neural.py', 'stages.py')},
         model_revisions=v1['model_revisions'], model_pins=v1['model_pins'],
-        differences_from_v1=differences,
+        differences_from_v1=differences, sessions=manifest_sessions,
         analysis=dict(primary_metric='nDCG@6', random_routing_B=None, bootstrap_B=None, permutations=None))
     for name, key in (('random_baseline_summary.csv', 'random_routing_B'),):
         p = results / name
@@ -71,9 +77,9 @@ def main(private_dir: Path, results: Path, v2: Path):
         import csv
         perms = {r['permutations'] for r in csv.DictReader(p.open()) if r['permutations']}
         manifest['analysis']['permutations'] = sorted(int(x) for x in perms)
-    write_json(v2 / 'benchmark_manifest.json', manifest)
+    write_json(meta_out / 'benchmark_manifest.json', manifest)
     if env:
-        write_json(v2 / 'environment.json', env)
+        write_json(meta_out / 'environment.json', env)
     print('manifest written; differences from v1:', len(differences))
 
 

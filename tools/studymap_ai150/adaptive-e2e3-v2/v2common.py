@@ -152,3 +152,43 @@ def doc_alias(meta):
             if d not in names:
                 names.append(d)
     return {d: f'D{i}' for i, d in enumerate(names, 1)}
+
+
+# Release boundary: the only files and columns that may leave the private directory.
+_Q = [f'{c}_{m}' for c in ('E2', 'E3', 'Adaptive') for m in METRICS] + [f'delta_E3_E2_{m}' for m in METRICS]
+RELEASE_SCHEMA = {
+    'benchmark_summary.csv': ['configuration', 'n_total', 'n_eligible', *METRICS, 'reranked_queries', 'reranker_batches',
+                              'reranker_pairs', 'fast', 'quality', 'success', 'errors', 'outcomes'],
+    'per_query_quality.csv': ['anon_id', 'eligible', 'detected_intent', 'selected_route', 'decision_reason', *_Q],
+    'routing_distribution.csv': ['group', 'value', 'total', 'eligible', 'other'],
+    'group_comparison.csv': ['group', 'metric', 'n', 'improved', 'worsened', 'unchanged', 'mean_delta', 'median_delta',
+                             'sd_delta', 'ci95_normal_low', 'ci95_normal_high', 'sum_delta', 'E2_value', 'E3_value', 'Adaptive_value'],
+    'routing_error_analysis.csv': ['anon_id', 'detected_intent', 'decision_reason', 'selected_route', 'better_branch',
+                                   'adaptive_chose_lower', 'ndcg_E2', 'ndcg_E3', 'delta_ndcg', 'first_relevant_rank_E2',
+                                   'first_relevant_rank_E3', 'relevant_in_pool', 'relevant_total', 'relevant_in_top6_E2',
+                                   'relevant_in_top6_E3'],
+    'v1_vs_v2_quality.csv': ['configuration', 'metric', 'v1', 'v2', 'abs_diff', 'rel_diff', 'match'],
+    'v1_vs_v2_latency.csv': ['configuration', 'metric', 'v1', 'v2', 'abs_diff', 'rel_diff', 'match', 'note'],
+    'v1_vs_v2.csv': ['configuration', 'metric', 'v1', 'v2', 'abs_diff', 'rel_diff', 'match', 'note'],
+    'prior_group_recheck.csv': ['item', 'prior', 'v2', 'match'],
+    'random_baseline_summary.csv': ['design', 'metric', 'B', 'seed', 'n_eligible', 'e2_budget', 'sim_mean', 'sim_median', 'sim_sd',
+                                    'sim_p2_5', 'sim_p97_5', 'sim_mean_ci95_low', 'sim_mean_ci95_high', 'theory_expectation',
+                                    'theory_minus_sim', 'fixed_e2', 'fixed_e3', 'adaptive', 'adaptive_minus_sim_mean',
+                                    'share_ge_adaptive', 'p_tail_mc', 'p_tail_mc_se', 'adaptive_percentile'],
+    'bootstrap_ci.csv': ['comparison', 'metric', 'role', 'n', 'mean_diff', 'ci95_low', 'ci95_high', 'B', 'seed', 'method',
+                         'effect_size_dz', 'count_diff'],
+    'statistical_tests.csv': ['comparison', 'metric', 'role', 'n', 'mean_diff', 'p_value', 'method', 'permutations',
+                              'nonzero_pairs', 'discordant_x_only', 'discordant_y_only', 'p_holm_secondary'],
+    'document_sensitivity.csv': ['left_out_document', 'comparison', 'metric', 'n', 'mean_diff'],
+    'per_query_latency.csv': ['anon_id', 'configuration', 'repetition_id', 'selected_route', 'adaptive_route', 'execution_order',
+                              'position_in_order', 'sequence', *STAGES, 'total_latency_ms', 'reranker_invoked',
+                              'reranker_batch_count', 'candidate_count', 'success'],
+    'latency_summary.csv': ['configuration', 'group', 'repetition', 'n', 'mean', 'sd', 'min', 'p50', 'p90', 'p95', 'p99', 'max',
+                            'total', 'p95_over_p50', 'reranked_queries', 'total_per_pass_ms'],
+    'latency_breakdown.csv': ['configuration', 'group', 'n_rows', 'mean_total_ms', *[f'{s}_{k}' for s in STAGES for k in ('mean', 'share')],
+                              'reranker_batches_per_pass', 'reranker_pairs_per_pass'],
+    'latency_ci.csv': ['quantity', 'estimate', 'ci95_low', 'ci95_high', 'B', 'method', 'relative', 'relative_ci95_low', 'relative_ci95_high'],
+    'latency_diagnostics.csv': ['kind', 'configuration', 'key', 'value', 'n'],
+    'benchmark_summary.json': None, 'random_baseline_hist.json': None, 'latency_point.json': None, 'verification.json': None,
+    'BANG_SO_LIEU_BAI_BAO.xlsx': None,
+}
