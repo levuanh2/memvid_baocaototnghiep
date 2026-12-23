@@ -612,6 +612,31 @@ controller_done() {
   CONTROLLED=0
 }
 
+# What to start again is what the last receipt says is running, never just the checkout: a
+# failed deploy can leave another commit checked out. The receipt, the backend container (running
+# or stopped), the worker and the checkout must agree, and the local image must be the recorded
+# one; sets APP_BUILD_SHA and BACKEND_IMAGE, or refuses with nothing changed. Used by restart.sh
+# and restore.sh.
+select_recorded_image() { # select_recorded_image <restart|restore>
+  local r_sha r_img run_sha run_img w_img head_sha
+  read -r _ r_sha _ _ r_img <<<"$(last_receipt)" || true
+  r_img="${r_img#image=}"
+  run_sha="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$BACKEND_CONTAINER" 2>/dev/null | sed -n 's/^APP_BUILD_SHA=//p')"
+  run_img="$(docker inspect --format '{{.Image}}' "$BACKEND_CONTAINER" 2>/dev/null || true)"
+  w_img="$(docker inspect --format '{{.Image}}' "$WORKER_CONTAINER" 2>/dev/null || true)"
+  head_sha="$(git -C "$REPO_ROOT" rev-parse HEAD)"
+  [ -n "${r_sha:-}" ] && [ "$r_sha" = "$run_sha" ] && [ "$r_sha" = "$head_sha" ] && [ -n "$run_img" ] && [ "$r_img" = "$run_img" ] \
+    || die "$1 refused: last receipt (${r_sha:-none} ${r_img:-none}), running backend (${run_sha:-none} ${run_img:-none}) and checkout ($head_sha) disagree; deploy instead; nothing changed"
+  [ -z "$w_img" ] || [ "$w_img" = "$r_img" ] \
+    || die "$1 refused: the worker container runs $w_img, not the recorded $r_img; deploy instead; nothing changed"
+  APP_BUILD_SHA="$r_sha"
+  export APP_BUILD_SHA
+  BACKEND_IMAGE="memvid-backend:$APP_BUILD_SHA"
+  export BACKEND_IMAGE
+  [ "$(docker image inspect "$BACKEND_IMAGE" --format '{{.Id}}' 2>/dev/null || true)" = "$r_img" ] \
+    || die "local image $BACKEND_IMAGE is not the recorded $r_img; nothing changed"
+}
+
 last_receipt() { # the last receipt line, or nothing
   [ -f "$RECEIPTS_FILE" ] && tail -n 1 "$RECEIPTS_FILE"
 }
