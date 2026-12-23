@@ -353,16 +353,28 @@ def owners_for_stems(stems: Iterable[str]) -> Dict[str, set]:
     return out
 
 
+INT64_MAX = 2**63 - 1
+
+
 def max_numeric_embedding_id() -> Optional[int]:
-    """Largest numeric `document_chunks.embedding_id`, or None when there is none. Every row
-    counts, a soft-deleted document's included: its id stays taken. Raises DatabaseNotConfigured
-    when no database is configured."""
-    from sqlalchemy import BigInteger, cast, func
+    """Largest numeric `document_chunks.embedding_id` (digits only), or None when there is none.
+
+    Every row counts, a soft-deleted document's included: its id stays taken. Ids that are not
+    all digits are not FAISS ids and are ignored. A numeric id above the int64 range FAISS ids
+    live in is refused (ValueError), not skipped, so no allocation goes ahead on a maximum it
+    cannot represent. Raises DatabaseNotConfigured when no database is configured.
+    """
+    from sqlalchemy import Numeric, cast, func
     with session_scope() as s:
-        return s.execute(
-            select(func.max(cast(DocumentChunk.embedding_id, BigInteger)))
-            .where(DocumentChunk.embedding_id.op("~")("^[0-9]{1,18}$"))
+        top = s.execute(
+            select(func.max(cast(DocumentChunk.embedding_id, Numeric)))
+            .where(DocumentChunk.embedding_id.op("~")("^[0-9]+$"))
         ).scalar()
+    if top is None:
+        return None
+    if top > INT64_MAX:
+        raise ValueError(f"document_chunks holds an embedding_id above the int64 range ({top}); refusing to number chunks")
+    return int(top)
 
 
 def chunk_owner_by_embedding(embedding_id: Any) -> tuple:

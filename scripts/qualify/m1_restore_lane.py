@@ -245,6 +245,38 @@ def main() -> None:
             rc_, out_ = script(name, "restart.sh")
             return {"rc": rc_, "out": out_[-1500:], "probe": probe()}
 
+        def report_offline():
+            # The read-only report from a throwaway container on the restored index, mounted
+            # read-only, so it runs whether or not the roles are up.
+            out_ = sh(["docker", "run", "--rm", "--env-file", "/opt/memvid/env/.env",
+                       "-v", "/opt/memvid/data/index:/app/index:ro", sel,
+                       "python", "-m", "scripts.restore_reconcile"]).stdout
+            try:
+                return json.loads(out_)
+            except Exception:
+                return None
+
+        def owner_reconcile(name):
+            """After every actual swap: a report on every PostgreSQL document; each retry_required
+            one settled through the application (its owner's delete via the bound reader, only
+            while the backend runs); a fresh clean report; only then the records go and
+            restart.sh reopens. An unclean report keeps the HOLD (Dot Business 8003125064)."""
+            res = {"pg_document_ids": doc_ids(), "report_before": report_offline(), "settled": {}}
+            for d in (res["report_before"] or {}).get("documents", []):
+                if d["disposition"] == "retry_required":
+                    c_, j_ = api_inside("DELETE", f"/api/documents/{d['document_id']}", token=tok)
+                    res["settled"][d["document_id"]] = [c_, (j_ or {}).get("status")]
+            res["report_after"] = report_offline()
+            res["pg_document_ids_after"] = doc_ids()
+            res["probe_before_reopen"] = probe()
+            if (res["report_after"] or {}).get("clean") is True:
+                state_file.unlink(missing_ok=True); incident.unlink(missing_ok=True)
+                x_ = restart(name)
+                res.update({"restart_rc": x_["rc"], "probe": x_["probe"], "readback_a": readback(tok, d_a)})
+            else:
+                res.update({"restart_rc": None, "probe": probe(), "blocked": True})
+            return res
+
         # A, then the backup, then C.
         d_a = doc(tok, "lighthouse lens grinding", "a")
         rep["marker_a"] = {**d_a, "readback": readback(tok, d_a)}
@@ -352,9 +384,8 @@ def main() -> None:
         rep["restore_failure"] = f
         samp.phase = "owner_after_failure"
         sh(["docker", "unpause", "memvid_backend"])
-        incident.unlink(missing_ok=True); state_file.unlink(missing_ok=True)
-        x = restart("owner_after_failure")
-        rep["owner_after_failure"] = {"restart_rc": x["rc"], "probe": x["probe"], "readback_a": readback(tok, d_a)}
+        time.sleep(2)
+        rep["owner_after_failure"] = owner_reconcile("owner_after_failure")
 
         # Both renames of the swap fail: mv refuses any move onto the data directory.
         samp.phase = "rename_failure"
@@ -380,9 +411,7 @@ def main() -> None:
         samp.phase = "owner_after_rename"
         if na and not data.exists():
             os.rename(Path("/opt/memvid") / na[0], data)
-        state_file.unlink(missing_ok=True); incident.unlink(missing_ok=True)
-        x = restart("owner_after_rename")
-        rep["owner_after_rename"] = {"restart_rc": x["rc"], "probe": x["probe"], "readback_a": readback(tok, d_a)}
+        rep["owner_after_rename"] = owner_reconcile("owner_after_rename")
         rf = Path("/opt/memvid/deploy-receipts.log")
         rep["receipts"] = rf.read_text().splitlines() if rf.exists() else []
     except Exception as exc:

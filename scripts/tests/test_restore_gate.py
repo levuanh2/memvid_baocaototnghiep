@@ -20,6 +20,19 @@ def rb(sid, marker_top=True, chunks="1"):
     return {"source": [200, "ready"], "search_http": 200, "hits": [sid], "marker_top": marker_top, "chunks": [chunks]}
 
 
+def recon(ids, before, settled, after):
+    def report(disp):
+        docs = [{"document_id": i, "disposition": disp.get(i, "index_metadata_present"), "id_reuse_rows": 0,
+                 "index_only_reuse_rows": 0, "duplicate_id_rows": 0} for i in ids]
+        counts = {k: sum(1 for d in docs if d["disposition"] == k)
+                  for k in ("index_metadata_present", "retry_required", "deleted", "no_chunks")}
+        return {"read_only": True, "documents": docs, "counts": counts, "id_reuse_rows": 0, "duplicate_id_rows": 0,
+                "clean": counts["retry_required"] == 0}
+    return {"pg_document_ids": list(ids), "report_before": report(before), "settled": dict(settled),
+            "report_after": report(after), "pg_document_ids_after": list(ids), "probe_before_reopen": "closed",
+            "restart_rc": 0, "probe": "forwarded", "readback_a": rb(A)}
+
+
 def good():
     roles = {r: f"{IMG} running" for r in restore_gate.ROLES}
     ev = [{"t": 1, "action": "die", "name": "memvid_mindmap_worker", "exitCode": "0"},
@@ -66,13 +79,14 @@ def good():
                                         "previous data at /opt/memvid/data.pre-restore-2; nothing reopened",
                             "state_text": "t FAILED after the swap (exit 1)", "live_hash": "h2", "aside_hash": "h2",
                             "restart": {"rc": 1, "out": "an ingress incident is recorded", "probe": "closed"}},
-        "owner_after_failure": {"restart_rc": 0, "probe": "forwarded", "readback_a": rb(A)},
+        "owner_after_failure": recon([A, C, R], {R: "retry_required", C: "deleted"}, {R: [200, "deleted"]},
+                                     {R: "deleted", C: "deleted"}),
         "rename_failure": {"rc": 1, "data_missing": True, "aside": "data.pre-restore-3", "staged_kept": True,
                            "state_text": "t FAILED during the swap (exit 1): /opt/memvid/data is MISSING; previous data at "
                                          "/opt/memvid/data.pre-restore-3; restored copy at /opt/memvid/.restore-Ab12Cd/data",
                            "live_hash": "h3", "aside_hash": "h3",
                            "restart": {"rc": 1, "out": "a restore awaits the owner's reconciliation", "probe": "closed"}},
-        "owner_after_rename": {"restart_rc": 0, "probe": "forwarded", "readback_a": rb(A)},
+        "owner_after_rename": recon([A, C, R], {R: "deleted", C: "deleted"}, {}, {R: "deleted", C: "deleted"}),
         "timeline": [[1, "restore", "forwarded"], [2, "restore", "closed"], [3, "owner", "closed"], [4, "owner", "forwarded"],
                      [5, "restore_failure", "forwarded"], [6, "restore_failure", "closed"]],
     }
@@ -146,6 +160,20 @@ NEGATIVES = {
     "rename_stage_dropped": (mutate(["rename_failure", "staged_kept"], False), "rename_failure_recorded_outside_data"),
     "rename_restart_allowed": (mutate(["rename_failure", "restart", "rc"], 0), "rename_failure_restart_refused"),
     "preflight_missing_key": (lambda r: r["preflight"].pop("no_containers"), "preflight"),
+    # Dot Business 8003125064: after the second restore, C's retry missing while A is unchanged.
+    "failure_retry_missing_a_unchanged": (lambda r: r["owner_after_failure"]["report_before"]["documents"].pop(2),
+                                          "failure_owner_reconciles_every_id"),
+    "failure_retry_called_present": (lambda r: r["owner_after_failure"]["report_before"]["documents"][2].__setitem__(
+        "disposition", "index_metadata_present"), "failure_owner_reconciles_every_id"),
+    "failure_reopen_without_settling": (mutate(["owner_after_failure", "settled"], {}), "failure_owner_reconciles_every_id"),
+    "failure_reopen_on_unclean_report": (lambda r: r["owner_after_failure"]["report_after"].__setitem__("clean", False),
+                                         "failure_owner_reconciles_every_id"),
+    "failure_reopened_before_report": (mutate(["owner_after_failure", "probe_before_reopen"], "forwarded"),
+                                       "failure_owner_reconciles_every_id"),
+    "rename_doc_missing_from_report": (lambda r: r["owner_after_rename"]["report_before"]["documents"].pop(1),
+                                       "rename_failure_owner_reconciles_every_id"),
+    "rename_unexpected_retry": (lambda r: r["owner_after_rename"]["report_before"]["documents"][2].__setitem__(
+        "disposition", "retry_required"), "rename_failure_owner_reconciles_every_id"),
 }
 
 

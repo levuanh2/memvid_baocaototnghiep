@@ -69,6 +69,25 @@ def _clean_cycle(ev, image_roles, image) -> bool:
             and all((image_roles or {}).get(r, "").split() == [image, "running"] for r in ROLES))
 
 
+def _owner_reconciled(o, retry_ids, a_sid) -> bool:
+    """After a swap: a report on every PostgreSQL document, exactly the expected documents
+    retry_required and each settled through the application, a fresh clean report on every
+    document, the ingress closed until then, and only then the reopen with A read back."""
+    try:
+        before, after = o["report_before"], o["report_after"]
+        rb_docs = {d["document_id"]: d["disposition"] for d in before["documents"]}
+        retry = {k for k, v in rb_docs.items() if v == "retry_required"}
+        return (_report_ok(before, o["pg_document_ids"]) and retry == set(retry_ids)
+                and rb_docs.get(a_sid) == "index_metadata_present"
+                and set(o["settled"]) == retry and all(v == [200, "deleted"] for v in o["settled"].values())
+                and _report_ok(after, o["pg_document_ids_after"]) and after["clean"] is True
+                and all(d["disposition"] == "deleted" for d in after["documents"] if d["document_id"] in retry)
+                and o["probe_before_reopen"] == "closed" and o["restart_rc"] == 0 and o["probe"] == "forwarded"
+                and _good_readback(o["readback_a"], a_sid))
+    except (KeyError, TypeError):
+        return False
+
+
 def evaluate(rep: dict, expect: dict | None = None) -> dict:
     """expect: the run's own identity, obtained by the caller outside the receipt
     (app_sha, run_id, image)."""
@@ -160,9 +179,10 @@ def evaluate(rep: dict, expect: dict | None = None) -> dict:
     fr = f.get("restart") or {}
     c["failure_restart_refused"] = fr.get("rc") not in (0, None) and fr.get("probe") == "closed" \
         and ("incident is recorded" in (fr.get("out") or "") or "awaits the owner's reconciliation" in (fr.get("out") or ""))
-    of = rep.get("owner_after_failure") or {}
-    c["failure_owner_reopen"] = of.get("restart_rc") == 0 and of.get("probe") == "forwarded" \
-        and _good_readback(of.get("readback_a"), a.get("sid"))
+    # The second restore brings back the archive, which lacks C's retry: it must be reported
+    # retry_required and settled before the reopen (Dot Business 8003125064).
+    c["failure_owner_reconciles_every_id"] = _owner_reconciled(rep.get("owner_after_failure") or {},
+                                                               [retry.get("sid")] if retry.get("sid") else ["missing"], a.get("sid"))
 
     n = rep.get("rename_failure") or {}
     st = n.get("state_text") or ""
@@ -174,9 +194,7 @@ def evaluate(rep: dict, expect: dict | None = None) -> dict:
     nr = n.get("restart") or {}
     c["rename_failure_restart_refused"] = nr.get("rc") not in (0, None) and "awaits the owner's reconciliation" in (nr.get("out") or "") \
         and nr.get("probe") == "closed"
-    on = rep.get("owner_after_rename") or {}
-    c["rename_failure_owner_recovers"] = on.get("restart_rc") == 0 and on.get("probe") == "forwarded" \
-        and _good_readback(on.get("readback_a"), a.get("sid"))
+    c["rename_failure_owner_reconciles_every_id"] = _owner_reconciled(rep.get("owner_after_rename") or {}, [], a.get("sid"))
     c["no_stop"] = "stopped" not in rep
     return c
 

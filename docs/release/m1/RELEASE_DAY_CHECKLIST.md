@@ -242,6 +242,13 @@ owner:
    the report is run again (`docker exec memvid_backend python -m scripts.restore_reconcile`);
 4. removes `/opt/memvid/restore-awaiting-owner`, then runs `scripts/restart.sh`, which reopens.
 
+The floor only stops new reuse: ids that two rows already carry (`duplicate_id_rows`) stay wrong
+until they are settled, and the report is not clean while any remain. The same report and the
+same settling come after EVERY actual swap, a failed restore's recovery included, before any
+reopen; with the roles stopped the report runs from a throwaway container on the index mounted
+read-only (`docker run --rm --env-file /opt/memvid/env/.env -v /opt/memvid/data/index:/app/index:ro
+<recorded image> python -m scripts.restore_reconcile`).
+
 If the record says `FAILED during the swap` and the data directory is missing, the previous data
 is at the path it names and the restored copy is kept in the staging directory it names: move
 the previous data back to `/opt/memvid/data` (or the restored copy, after reconciling), remove

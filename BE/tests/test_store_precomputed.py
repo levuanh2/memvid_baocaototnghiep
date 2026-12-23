@@ -7,6 +7,14 @@ import numpy as np
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _fresh_index_numbering(monkeypatch):
+    # These private indexes are numbered from 0; the PostgreSQL floor has its own tests
+    # (test_chunk_id_floor*.py).
+    import app.domains.vectorstore.store as vs
+    monkeypatch.setattr(vs, "_chunk_id_floor", lambda: 0)
+
+
 def _patch_paths(vs, tmp_path):
     vs.META_PATH = str(tmp_path / "index.json")
     vs.INDEX_PATH = str(tmp_path / "index.faiss")

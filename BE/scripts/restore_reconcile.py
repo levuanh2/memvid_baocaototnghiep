@@ -67,7 +67,7 @@ def main() -> int:
 
     numeric = [int(k) for k in index_ids if k.lstrip("-").isdigit()]
     next_index_id = max(numeric) + 1 if numeric else 0
-    pg_numeric = [int(e) for e in all_ids if e.isdigit() and len(e) <= 18]
+    pg_numeric = [int(e) for e in all_ids if e.isdigit()]
     next_id = max(next_index_id, max(pg_numeric) + 1 if pg_numeric else 0)
     rows, counts = [], {"index_metadata_present": 0, "retry_required": 0, "deleted": 0, "no_chunks": 0}
     for doc_id, status, chunks, emb in docs:
