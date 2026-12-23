@@ -311,6 +311,10 @@ ingress_topology() {
 }
 
 cid() { docker inspect --format '{{.Id}}' "$1" 2>/dev/null; }
+# One stop of one container: its id and when it finished. The owner's reconciliation names this,
+# so it never excuses a later stop of the same container. Usage: stop_event <name-or-id>
+stop_event() { docker inspect --format '{{.Id}}@{{.State.FinishedAt}}' "$1" 2>/dev/null; }
+reconciled() { [ -n "$1" ] && [ -f "$RECONCILED_FILE" ] && grep -qxF "$1" "$RECONCILED_FILE"; }
 
 # A role that did not end by its own graceful exit is remembered until the owner reconciles it,
 # so a later run cannot pass it just because it is already stopped (365-PD-001).
@@ -335,8 +339,8 @@ roles_before_stop() {
         WAS_RUNNING+=("$c"); WAS_ID+=("$id") ;;
       stopped)
         code="$(docker inspect --format '{{.State.ExitCode}}' "$c" 2>/dev/null || printf 'unknown')"
-        id="$(cid "$c" || true)"
-        if [ "$code" != 0 ] && ! { [ -n "$id" ] && [ -f "$RECONCILED_FILE" ] && grep -qxF "$id" "$RECONCILED_FILE"; }; then
+        id="$(stop_event "$c" || true)"
+        if [ "$code" != 0 ] && ! reconciled "$id"; then
           record_unclean "$c" "$id" "already stopped before this run with exit code $code"
           die "$c is stopped with exit code $code and was never reconciled; nothing stopped or migrated"
         fi ;;
@@ -371,7 +375,7 @@ roles_stopped_cleanly() {
       record_unclean "$c" "${WAS_ID[$k]}" "replaced during the stop by ${id:-unknown}"; ok=1; continue
     fi
     code="$(docker inspect --format '{{.State.ExitCode}}' "$c" 2>/dev/null || printf 'unknown')"
-    [ "$code" = 0 ] || { record_unclean "$c" "$id" "stopped with exit code $code, not a graceful drain"; ok=1; }
+    [ "$code" = 0 ] || { record_unclean "$c" "$(stop_event "$c" || printf '%s' "$id")" "stopped with exit code $code, not a graceful drain"; ok=1; }
   done
   return "$ok"
 }
@@ -437,14 +441,15 @@ first_cutover_authorized() {
 verify_stop_intent() {
   [ -e "$STOP_INTENT_FILE" ] || return 0
   docker info >/dev/null 2>&1 || die "an unverified stop is recorded in $STOP_INTENT_FILE and Docker does not answer; nothing changed"
-  local role id seen bad=0
+  local role id ev seen bad=0
   while read -r role id; do
     [ -n "${role:-}" ] || continue
-    if [ -f "$RECONCILED_FILE" ] && grep -qxF "$id" "$RECONCILED_FILE"; then
-      log "$role $id from an unverified stop: reconciled by the owner"; continue
+    ev="$(stop_event "$id" || printf '%s@gone' "$id")"
+    if reconciled "$ev"; then
+      log "$role $ev from an unverified stop: reconciled by the owner"; continue
     fi
     seen="$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "$id" 2>/dev/null || printf 'gone')"
-    [ "$seen" = "exited 0" ] || { record_unclean "$role" "$id" "found $seen after an unverified stop"; bad=1; }
+    [ "$seen" = "exited 0" ] || { record_unclean "$role" "$ev" "found $seen after an unverified stop"; bad=1; }
   done <"$STOP_INTENT_FILE"
   [ "$bad" = 0 ] || die "an earlier stop did not end cleanly (recorded in $UNCLEAN_FILE); nothing changed"
   rm -f "$STOP_INTENT_FILE"

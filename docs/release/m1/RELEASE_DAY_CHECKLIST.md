@@ -136,7 +136,8 @@ sudo rm /opt/memvid/data/prestop/incident && cd /opt/memvid/app && sudo scripts/
 
 Unclean stop (owner only): a role did not end by its own graceful exit, or a role was absent, or
 a stop was interrupted and a role it stopped did not exit 0. Each line of the file is time, role,
-container id (or `absent:<role>`), what was seen. This step does not repair anything: it records
+that stop (`<container id>@<time it finished>`, or `absent:<role>`), what was seen. A
+reconciliation names that one stop, so a later stop of the same container is checked again. This step does not repair anything: it records
 what was in flight, so the owner decides with the facts. Nothing here is automatic.
 
 ```bash

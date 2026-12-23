@@ -76,7 +76,7 @@ base_env() {
     TEST_FAIL_PHASE="${TEST_FAIL_PHASE:-}" TEST_FAIL_CODE="${TEST_FAIL_CODE:-75}" \
     TEST_PREFLIGHT_OUTPUT="${TEST_PREFLIGHT_OUTPUT-archive_schema=0 history_topics=0 guard=0}" \
     TEST_PREFLIGHT_CODE="${TEST_PREFLIGHT_CODE:-0}" TEST_GATE_CODE="${TEST_GATE_CODE:-0}" \
-    TEST_DOCKER="${TEST_DOCKER:-}" TEST_STOP="${TEST_STOP:-}" TEST_WORKER_EXIT="${TEST_WORKER_EXIT:-}" TEST_STATUS="${TEST_STATUS:-}" TEST_RUN_IMAGE="${TEST_RUN_IMAGE:-}" \
+    TEST_DOCKER="${TEST_DOCKER:-}" TEST_STOP="${TEST_STOP:-}" TEST_WORKER_EXIT="${TEST_WORKER_EXIT:-}" TEST_STATUS="${TEST_STATUS:-}" TEST_FINISHED="${TEST_FINISHED:-}" TEST_RUN_IMAGE="${TEST_RUN_IMAGE:-}" \
     MEMVID_CUTOVER_FILE="${TEST_CUTOVER_FILE:-$DATA_DIR/prestop/ingress_owns_8080}" TEST_INGRESS="${TEST_INGRESS:-}" TEST_REOPEN="${TEST_REOPEN:-}" TEST_IMAGE_REVISION="${TEST_IMAGE_REVISION:-}" \
     MEMVID_WITHDRAW_TIMEOUT_SEC="${MEMVID_WITHDRAW_TIMEOUT_SEC:-1}" MEMVID_REOPEN_TIMEOUT_SEC="${MEMVID_REOPEN_TIMEOUT_SEC:-1}" \
     MEMVID_FORWARD_TIMEOUT_SEC=1 MEMVID_PORT_RELEASE_TIMEOUT_SEC=1 MEMVID_DEPLOY_RECEIPTS="${TEST_RECEIPTS:-$RECEIPTS_FILE}" \
@@ -337,6 +337,9 @@ if [ "${1:-}" = inspect ] && [ "${2:-}" = --format ]; then
       [ "${TEST_RUN_IMAGE:-}" ] && [ "$name" = memvid_backend ] && img="$TEST_RUN_IMAGE"
       printf '%s\n' "$img" ;;
     '{{.State.StartedAt}}') printf '2026-12-22T10:00:00.123456789Z\n' ;;
+    '{{.Id}}@{{.State.FinishedAt}}')
+      [ -e "$TEST_STATE/id_$name" ] || printf '%s-seed\n' "$name" >"$TEST_STATE/id_$name"
+      printf '%s@%s\n' "$(cat "$TEST_STATE/id_$name")" "${TEST_FINISHED:-2026-12-22T10:05:00Z}" ;;
     '{{.Id}}')
       [ -e "$TEST_STATE/id_$name" ] || printf '%s-seed\n' "$name" >"$TEST_STATE/id_$name"
       cat "$TEST_STATE/id_$name" ;;
@@ -582,6 +585,13 @@ grep -q 'an unclean stop is recorded' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "se
 assert_not_called 'compose .* stop '
 # The owner reconciles that container's Guided jobs, then marks it reconciled (checklist).
 awk '{print $3}' "$UNCLEAN" >>"$RECONCILED"; rm -f "$UNCLEAN"
+# The owner's reconciliation names that one stop: a later stop of the same container is not excused.
+rm -f "$STATE_DIR/memvid_mindmap_worker"; : >"$STATE_DIR/stopped_memvid_mindmap_worker"
+: >"$DOCKER_LOG"
+TEST_FINISHED=2026-12-22T11:00:00Z TEST_WORKER_EXIT=137 expect_status 1 base_env bash "$SERVER/scripts/restart.sh"
+grep -q 'exit code 137 and was never reconciled' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "a reconciliation excused a later stop of the same container"; }
+assert_not_called 'compose .* stop '
+rm -f "$UNCLEAN"
 TEST_WORKER_EXIT=137 expect_status 0 base_env bash "$SERVER/scripts/restart.sh"
 grep -q 'reopen receipts met' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "restart after reconciliation did not reopen"; }
 pass "a role that died before the run is refused and recorded; refused again on the next run; accepted only once its container is reconciled (365-PD-001)"
