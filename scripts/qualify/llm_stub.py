@@ -54,7 +54,8 @@ class H(BaseHTTPRequestHandler):
         with L:
             S["calls"] += 1
             S["first_call_at"] = S["first_call_at"] or time.time()
-            entry = {"t": time.time(), "path": self.path, "model": req.get("model"), "prompt_head": head}
+            entry = {"id": S["calls"], "t": time.time(), "path": self.path, "model": req.get("model"),
+                     "prompt_head": head, "warmup": head == "Hi"}
             S["log"].append(entry)
         if HOLD and head != "Hi" and not RELEASE.is_set():
             with L:

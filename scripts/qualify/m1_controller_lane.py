@@ -25,6 +25,7 @@ Phases (a sampler classifies what answers on 127.0.0.1:8080 every 0.2 s througho
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -260,11 +261,21 @@ controller_done
 
         # Personal Dot 6468831704: incomplete states, a missing handover record, interrupted records
         # and a worker on another image are refused with nothing changed, on real Docker.
-        # Accepted work across a controlled change (365-PD-001/003 recovery): an owner upload is
+        # Accepted work across a controlled change (Personal Dot 6474082355): an owner upload is
         # accepted through the ingress and held mid-flight at the test provider; the controller
-        # then withdraws, stops, replaces and reopens. The job must be settled, not replayed; the
-        # document must not stay processing; no usage reservation may stay reserved; the staged
-        # input stays. Guided mindmap jobs are not exercised here.
+        # then withdraws, stops, replaces and reopens, gracefully. Recorded and required:
+        # - provider calls, append-only by id, at each point: before the stop, after the stop,
+        #   after the replacement started, after the reopen, and 10 s after the provider is
+        #   released; the only non-warm-up call in the whole phase is the one the job made;
+        # - authorized 200 readbacks of the exact job and source: the job `interrupted`, the
+        #   source `index_ready` (the held call is the summary after indexing);
+        # - the staged input at its original path with the same SHA-256;
+        # - the job's own reservation before and after, the owner's quota before the upload,
+        #   while held and after, the usage events for that job (no charge), then the maintenance
+        #   sweep run at a time past the lease: the reservation `expired`, the quota back.
+        # A non-graceful stop fails this phase (accepted_work_graceful); it is recorded and only
+        # then reconciled so the later phases can run. Thread mode only: not RQ, Guided V3 or
+        # checkpoints, and no schema change.
         samp.phase = "accepted_work"
         acc = rep["accepted_work"] = {}
         stub.terminate(); stub.wait(10)
@@ -297,93 +308,133 @@ controller_done
             except Exception:
                 return code, None
 
-        def stub_stats():
-            return api("GET", "/__stub/stats", base="http://127.0.0.1:11434")[1] or {}
+        def stub_log():
+            return (api("GET", "/__stub/stats", base="http://127.0.0.1:11434")[1] or {}).get("log", [])
 
-        def staged_count():
-            return sum(1 for p_ in Path("/opt/memvid/data/input_docs").rglob("*") if p_.is_file())
+        def calls(log_):
+            return [{"id": e.get("id"), "warmup": e.get("warmup"), "held": bool(e.get("held_at"))} for e in log_]
 
-        staged_before = staged_count()
+        def staged():
+            out_ = {}
+            for p_ in Path("/opt/memvid/data/input_docs").rglob("*"):
+                if p_.is_file():
+                    out_[str(p_)] = hashlib.sha256(p_.read_bytes()).hexdigest()
+            return out_
+
+        def psql(sql):
+            return sh(["docker", "exec", "m1ctl_db", "psql", "-U", "postgres", "-d", DB, "-tAc", sql]).stdout.strip().splitlines()
+
+        def quota(tok_):
+            c_, j_ = api("GET", "/usage/me", token=tok_)
+            return {"http": c_, "used": (j_ or {}).get("used"), "reserved": (j_ or {}).get("reserved")}
+
         pw = "qualify-" + os.urandom(6).hex()
         c_reg, j_reg = api("POST", "/auth/register", body={"email": f"owner-{a.run_id}@example.invalid", "password": pw})
         tok = (j_reg or {}).get("token")
+        acc["quota_before_upload"] = quota(tok)
+        staged_before = staged()
         c_up, j_up = api("POST", "/api/documents/upload", token=tok,
                          files=(f"qualify-{a.run_id}.txt", ("Synthetic qualification document. " * 1500) + "End."))
         sid = (j_up or {}).get("document_id") or (j_up or {}).get("source_id") or (j_up or {}).get("id")
         acc.update({"register": c_reg, "upload": c_up, "dispatch_state": (j_up or {}).get("dispatch_state"), "sid": sid})
         job_before = None
         for _ in range(120):
-            st_ = stub_stats()
-            _, job_before = api("GET", f"/api/jobs/{sid}", token=tok)
-            if st_.get("held", 0) >= 1 and (job_before or {}).get("status") == "running":
+            c_jb, job_before = api("GET", f"/api/jobs/{sid}", token=tok)
+            if any(e.get("held_at") for e in stub_log()) and (job_before or {}).get("status") == "running":
                 break
             time.sleep(1)
-        acc["held_before_stop"] = stub_stats().get("held", 0)
-        acc["job_before_stop"] = {k: (job_before or {}).get(k) for k in ("status", "current_node", "error_code")}
-        calls_before = stub_stats().get("calls", 0)
+        staged_new = {k: v for k, v in staged().items() if k not in staged_before}
+        acc["staged_input"] = staged_new
+        acc["job_before_stop"] = {"http": c_jb, "status": (job_before or {}).get("status")}
+        acc["quota_while_held"] = quota(tok)
+        res_sql = (f"SELECT id, status, reserved_tokens, expires_at FROM usage_reservations "
+                   f"WHERE job_id = '{sid}' ORDER BY created_at")
+        ev_sql = f"SELECT count(*) FROM usage_events WHERE job_id = '{sid}'"
+        acc["reservation_before"] = psql(res_sql)
+        acc["usage_events_before"] = psql(ev_sql)
+        acc["provider_before_stop"] = calls(stub_log())
+        hook = 'curl -s http://127.0.0.1:11434/__stub/stats > /opt/memvid/aw_{0}.json'
         rc, out = lib("accepted_work_change", f"""
 trap 'rc=$?; [ $rc -ne 0 ] && hold_after_failure; exit $rc' EXIT
 withdraw_before_mutation
+{hook.format("after_stop")}
 activate_replacement
+{hook.format("after_start")}
 "{ws}/scripts/health.sh"
 reopen_traffic
+{hook.format("after_reopen")}
 record_receipt scratch-accepted-work
 controller_done
 """)
+        for k in ("after_stop", "after_start", "after_reopen"):
+            f_ = Path(f"/opt/memvid/aw_{k}.json")
+            acc[f"provider_{k}"] = calls(json.loads(f_.read_text()).get("log", [])) if f_.exists() else None
         acc["controller_rc"] = rc
-        acc["backend_exit_code_after_stop"] = [l for l in out.splitlines() if "not a graceful drain" in l or "UNCLEAN" in l][-3:]
+        acc["controller_stop_lines"] = [l for l in out.splitlines() if "stopping the old roles" in l or "graceful" in l or "UNCLEAN" in l][-6:]
+        graceful = rc == 0 and "not a graceful drain" not in out and "UNCLEAN" not in out
+        acc["outcome"] = "graceful" if graceful else "not graceful"
         unclean_aw = Path("/opt/memvid/data/prestop/unclean_stop")
-        if rc != 0 and unclean_aw.exists():
-            # A role that did not drain within its grace period is the real result here: record it,
-            # reconcile it as the owner would, and reopen so the later phases can run.
-            acc["unclean_stop"] = unclean_aw.read_text()
+        if not graceful and unclean_aw.exists():
+            acc["unclean_stop_record"] = unclean_aw.read_text()     # kept before any acknowledgement
             evs = [l.split()[2] for l in unclean_aw.read_text().splitlines() if l.strip()]
             with open("/opt/memvid/data/prestop/reconciled_stops", "a") as f:
                 f.write("".join(e + "\n" for e in evs))
             unclean_aw.unlink()
-            rc, out = script("accepted_work_restart", "restart.sh")
-            acc["restart_after_reconcile_rc"] = rc
-        t_change_done = time.time()
+            acc["restart_after_reconcile_rc"] = script("accepted_work_restart", "restart.sh")[0]
         job_after = src_after = None
         for _ in range(60):
-            _, job_after = api("GET", f"/api/jobs/{sid}", token=tok)
-            _, src_after = api("GET", f"/sources/{sid}/status", token=tok)
+            c_ja, job_after = api("GET", f"/api/jobs/{sid}", token=tok)
+            c_sa, src_after = api("GET", f"/sources/{sid}/status", token=tok)
             if (job_after or {}).get("status") not in (None, "queued", "pending", "running"):
                 break
             time.sleep(2)
-        calls_after_restart = stub_stats().get("calls", 0)
+        acc["job_after"] = {"http": c_ja, "status": (job_after or {}).get("status"),
+                            "error_code": (job_after or {}).get("error_code"), "current_node": (job_after or {}).get("current_node")}
+        acc["source_after"] = {"http": c_sa, "status": (src_after or {}).get("status")}
+        acc["quota_after_reopen"] = quota(tok)
         api("POST", "/__stub/release", base="http://127.0.0.1:11434")
-        time.sleep(10)                                   # a replay would call the provider again here
-        log_ = stub_stats().get("log", [])
-        acc["provider_calls"] = {"before_change": calls_before, "after_restart": calls_after_restart,
-                                 "ten_s_after_release": stub_stats().get("calls", 0),
-                                 "non_warmup_after_change": [e for e in log_ if e.get("prompt_head") != "Hi"
-                                                             and e.get("t", 0) > t_change_done]}
-        acc["job_after"] = {k: (job_after or {}).get(k) for k in ("status", "current_node", "error_code")}
-        acc["source_after"] = (src_after or {}).get("status")
-        res = sh(["docker", "exec", "m1ctl_db", "psql", "-U", "postgres", "-d", DB, "-tAc",
-                  "SELECT status, coalesce(job_id, '-'), round(extract(epoch FROM expires_at - created_at)), "
-                  "expires_at > now() FROM usage_reservations ORDER BY created_at"]).stdout.strip()
-        acc["usage_reservations"] = res.splitlines()   # status|job|lease seconds|still live
-        acc["staged_files"] = {"before": staged_before, "after": staged_count()}
-        held_calls = [e for e in log_ if e.get("held_at")]
+        time.sleep(10)                                   # a replay would call the provider here
+        acc["provider_final"] = calls(stub_log())
+        acc["staged_after"] = {k: staged().get(k) for k in staged_new}
+        acc["reservation_after_reopen"] = psql(res_sql)
+        acc["usage_events_after"] = psql(ev_sql)
+        # The maintenance sweep at a time past the lease, on this throwaway database.
+        sweep = sh(compose + ["exec", "-T", "backend", "python", "-I", "-c",
+                              "import sys; sys.path.insert(0, '/app'); from datetime import datetime, timedelta, timezone; "
+                              "from app.domains.usage.metering import reconcile_stale_reservations as r; "
+                              "print(r(now=datetime.now(timezone.utc) + timedelta(seconds=901)))"], env=env)
+        acc["sweep"] = {"rc": sweep.returncode, "expired": sweep.stdout.strip()[-20:]}
+        acc["reservation_after_sweep"] = psql(res_sql)
+        acc["quota_after_sweep"] = quota(tok)
+        acc["usage_events_after_sweep"] = psql(ev_sql)
+
+        def non_warmup(cs):
+            return [c_ for c_ in (cs or []) if not c_["warmup"]]
+        nw_final = non_warmup(acc["provider_final"])
+        ids = [c_["id"] for c_ in acc["provider_final"]]
+        res_b = [r_.split("|") for r_ in acc["reservation_before"]]
+        res_a = [r_.split("|") for r_ in acc["reservation_after_reopen"]]
+        res_s = [r_.split("|") for r_ in acc["reservation_after_sweep"]]
+        qb, qh, qa, qs = (acc[k] for k in ("quota_before_upload", "quota_while_held", "quota_after_reopen", "quota_after_sweep"))
         chk["accepted_upload_forwarded"] = c_reg in (200, 201) and c_up in (200, 201, 202) and bool(sid)
-        chk["accepted_work_mid_flight"] = acc["held_before_stop"] >= 1 and acc["job_before_stop"]["status"] == "running"
-        chk["accepted_work_reopened"] = rc == 0 and probe() == "forwarded"
-        chk["accepted_job_settled"] = acc["job_after"]["status"] in ("interrupted", "error", "done")
-        chk["accepted_document_not_processing"] = acc["source_after"] not in (None, "processing", "pending", "queued")
-        acc["held_calls"] = len(held_calls)
-        chk["accepted_no_replay"] = not acc["provider_calls"]["non_warmup_after_change"]
-        # Found on the real stack: an interrupted ingest leaves its reservation `reserved`; it is not
-        # released on interruption, and stops counting once its lease ends, when the maintenance
-        # sweep marks it expired. Checked here: every reservation is terminal, or reserved for this
-        # job with a lease of at most 900 s (the default), so the hold on the quota is bounded.
-        rows = [l.split("|") for l in acc["usage_reservations"] if l.strip()]
-        acc["reservation_left_reserved"] = [r for r in rows if r[0] == "reserved"]
-        chk["accepted_reservation_terminal_or_bounded"] = bool(rows) and all(
-            r[0] in ("committed", "released", "expired", "failed", "overage")
-            or (r[0] == "reserved" and r[1] == str(sid) and r[2].isdigit() and int(r[2]) <= 900) for r in rows)
-        chk["accepted_staged_input_kept"] = acc["staged_files"]["after"] >= acc["staged_files"]["before"] + 1
+        chk["accepted_work_mid_flight"] = c_jb == 200 and acc["job_before_stop"]["status"] == "running" \
+            and len(non_warmup(acc["provider_before_stop"])) == 1 and non_warmup(acc["provider_before_stop"])[0]["held"]
+        chk["accepted_work_graceful"] = graceful and probe() == "forwarded"
+        chk["accepted_job_interrupted"] = c_ja == 200 and acc["job_after"]["status"] == "interrupted"
+        chk["accepted_source_index_ready"] = c_sa == 200 and acc["source_after"]["status"] == "index_ready"
+        chk["accepted_no_replay"] = ids == sorted(ids) and len(nw_final) == 1 \
+            and all(acc[k] is not None and non_warmup(acc[k]) == non_warmup(acc["provider_before_stop"])
+                    for k in ("provider_after_stop", "provider_after_start", "provider_after_reopen")) \
+            and nw_final[0]["id"] == non_warmup(acc["provider_before_stop"])[0]["id"]
+        chk["accepted_staged_input_same"] = len(staged_new) == 1 and acc["staged_after"] == staged_new
+        chk["accepted_reservation_held_for_lease"] = len(res_b) == 1 and len(res_a) == 1 and res_b[0][0] == res_a[0][0] \
+            and res_b[0][1] == res_a[0][1] == "reserved" and res_b[0][3] == res_a[0][3]
+        chk["accepted_no_charge"] = acc["usage_events_before"] == acc["usage_events_after"] == acc["usage_events_after_sweep"] == ["0"]
+        chk["accepted_quota_held_then_restored"] = all(q_["http"] == 200 for q_ in (qb, qh, qa, qs)) \
+            and qh["reserved"] > qb["reserved"] and qa["reserved"] == qh["reserved"] \
+            and qs["reserved"] == qb["reserved"] and qs["used"] == qb["used"]
+        chk["accepted_sweep_expired_it"] = acc["sweep"]["rc"] == 0 and len(res_s) == 1 and res_s[0][0] == res_b[0][0] \
+            and res_s[0][1] == "expired"
         stub.terminate(); stub.wait(10)
         stub = subprocess.Popen(["python3", "-I", a.stub], env=dict(os.environ, STUB_PORT="11434"),
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

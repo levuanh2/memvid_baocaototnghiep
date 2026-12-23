@@ -80,11 +80,14 @@ with fake data; it is not evidence about the real Cloudflare/EC2 path.
   image ID, and list the digest among the image's repository digests. A failed lane or gate fails the job, and
   the deploy job needs it.
   Its report is kept as the `m1-qualification` artifact for 30 days.
-- Accepted work: an owner upload accepted through the ingress and held mid-flight is carried
-  across a controlled change. After it the job reads `interrupted` and is not replayed, the
-  document is not left processing, the staged input stays, and the usage reservation is still
-  `reserved` for that job: it is not released on interruption, it stops counting when its
-  900 s lease ends, and the maintenance sweep then marks it `expired`.
+- Accepted work, thread mode: an owner upload accepted through the ingress and held mid-flight
+  at the test provider is carried across a graceful controlled change. Required: one provider
+  call in the whole phase (no replay at stop, start, reopen or after release); the job
+  `interrupted` and the source `index_ready` on authorized 200 readbacks; the staged input at
+  its path with the same SHA-256; the job's reservation still `reserved` with the same expiry
+  and the owner's quota still held (it is not released on interruption); no usage event for the
+  job; then the maintenance sweep, run at a time past the 900 s lease, marks it `expired` and
+  the quota returns. A non-graceful stop fails this check.
 - Not qualified by it: the EC2 host, Cloudflare, production data and its volume, checkpoints,
   RQ (`QUEUE_ENABLED=true`), Guided V3 jobs (off in production, QA allowlist only), and
   accepted work across an unclean stop. The pull from GHCR inside `qualify` runs only on `main`, so it is first exercised
