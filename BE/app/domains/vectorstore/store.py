@@ -493,6 +493,30 @@ def load_vectorstore(use_cache: bool = False) -> Optional[FAISS]:
     return vs
 
 
+def _chunk_id_floor() -> int:
+    """First id above every numeric `document_chunks.embedding_id` in PostgreSQL.
+
+    The index alone does not know every id in use: after an EC2 data restore, PostgreSQL still
+    holds the rows of documents accepted after the archive, with ids the restored index lacks.
+    Numbering from the index's own maximum reused them, so two rows carried one id and search
+    credited a new upload to the old document (M1 #365, scratch runs 51393013024, 51394128432).
+    No database configured (offline tools, tests without TEST_DATABASE_URL): 0. Any other error
+    propagates, so the append is refused rather than numbered blind.
+    """
+    from app.db import DatabaseNotConfigured
+    from app.domains.documents import repository as _docs
+    try:
+        top = _docs.max_numeric_embedding_id()
+    except DatabaseNotConfigured:
+        return 0
+    return top + 1 if top is not None else 0
+
+
+def _next_chunk_id(meta: Optional[Dict[str, Any]]) -> int:
+    existing = [int(k) for k in (meta or {}) if isinstance(k, str) and k.isdigit()]
+    return max(max(existing) + 1 if existing else 0, _chunk_id_floor())
+
+
 @_index_writer
 def append_chunks_to_lc_index(
     chunks: List[str],
@@ -508,11 +532,7 @@ def append_chunks_to_lc_index(
         return []
 
     meta = _load_meta()
-    existing_ids: List[int] = []
-    for k in (meta or {}).keys():
-        if isinstance(k, str) and k.isdigit():
-            existing_ids.append(int(k))
-    next_id = max(existing_ids) + 1 if existing_ids else 0
+    next_id = _next_chunk_id(meta)
     ids = list(range(next_id, next_id + len(chunks)))
 
     now = datetime.now().isoformat()
@@ -837,11 +857,7 @@ def append_to_index(
 
     meta = _load_meta()
 
-    existing_ids: List[int] = []
-    for k in (meta or {}).keys():
-        if isinstance(k, str) and k.isdigit():
-            existing_ids.append(int(k))
-    next_id = max(existing_ids) + 1 if existing_ids else 0
+    next_id = _next_chunk_id(meta)
     ids = np.arange(next_id, next_id + len(chunks), dtype="int64")
 
     lech = check_index_identity(meta)

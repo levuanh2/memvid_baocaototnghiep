@@ -353,6 +353,18 @@ def owners_for_stems(stems: Iterable[str]) -> Dict[str, set]:
     return out
 
 
+def max_numeric_embedding_id() -> Optional[int]:
+    """Largest numeric `document_chunks.embedding_id`, or None when there is none. Every row
+    counts, a soft-deleted document's included: its id stays taken. Raises DatabaseNotConfigured
+    when no database is configured."""
+    from sqlalchemy import BigInteger, cast, func
+    with session_scope() as s:
+        return s.execute(
+            select(func.max(cast(DocumentChunk.embedding_id, BigInteger)))
+            .where(DocumentChunk.embedding_id.op("~")("^[0-9]{1,18}$"))
+        ).scalar()
+
+
 def chunk_owner_by_embedding(embedding_id: Any) -> tuple:
     """V9.3 security: (found, owner) for the chunk a global FAISS id points at, from the
     chunk's own row (`document_chunks.embedding_id` -> `documents.user_id`).

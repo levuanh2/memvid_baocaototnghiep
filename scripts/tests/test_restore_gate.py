@@ -26,9 +26,9 @@ def good():
           {"t": 2, "action": "die", "name": "memvid_backend", "exitCode": "0"},
           {"t": 3, "action": "start", "name": "memvid_backend", "exitCode": None},
           {"t": 4, "action": "start", "name": "memvid_mindmap_worker", "exitCode": None}]
-    def doc_row(sid, disp, reuse=0, ids=("0",)):
-        return {"document_id": sid, "disposition": disp, "id_reuse_rows": reuse, "duplicate_id_rows": 0,
-                "embedding_ids": list(ids)}
+    def doc_row(sid, disp, old=0, ids=("0",)):
+        return {"document_id": sid, "disposition": disp, "id_reuse_rows": 0, "index_only_reuse_rows": old,
+                "duplicate_id_rows": 0, "embedding_ids": list(ids)}
     return {
         "image": IMG, "app_sha": EXPECT["app_sha"], "run_id": EXPECT["run_id"],
         "preflight": {k: True for k in restore_gate.PREFLIGHT},
@@ -43,8 +43,9 @@ def good():
                     "cut_before": "2026-12-23T09:00:00Z\n", "cut_after": "2026-12-23T09:00:00Z\n",
                     "archive_cut": "2026-12-23T09:00:00Z\n", "archive_state": [".restore-archive-prestop-1"],
                     "asides": ["data.pre-restore-1"], "live_hash": "h1", "aside_hash": "h1",
-                    "report": {"read_only": True, "counts": {"index_metadata_present": 1, "retry_required": 1, "no_chunks": 0},
-                               "id_reuse_rows": 1, "duplicate_id_rows": 0, "clean": False,
+                    "report": {"read_only": True, "counts": {"index_metadata_present": 1, "retry_required": 1, "deleted": 0, "no_chunks": 0},
+                               "id_reuse_rows": 0, "index_only_reuse_rows": 1, "duplicate_id_rows": 0, "clean": False,
+                               "next_index_id": 1, "next_id": 2,
                                "documents": [doc_row(A, "index_metadata_present"), doc_row(C, "retry_required", 1, ("1",))]},
                     "pg_document_ids": [A, C], "bound_readback_a": rb(A), "bound_readback_before_writes": True,
                     "bound_readback_c": {"source": [200, "ready"], "search_http": 200, "hits": [A], "marker_top": False, "chunks": ["1"]},
@@ -52,14 +53,14 @@ def good():
                     "restart_while_held": {"rc": 1, "out": "a restore awaits the owner's reconciliation", "probe": "closed"}},
         "owner": {"dispositions": {A: "index_metadata_present", C: "retry_required"}, "first_report_clean": False,
                   "reopen_blocked_by_report": True, "probe_while_blocked": "closed", "state_present_while_blocked": True,
-                  "fixture_remediation": {"old_c_embedding_ids": ["1"], "applied_to": "runner"},
-                  "report_after_remediation": {"read_only": True, "counts": {"index_metadata_present": 1, "retry_required": 0, "no_chunks": 1},
-                                               "id_reuse_rows": 0, "duplicate_id_rows": 0, "clean": True,
-                                               "documents": [doc_row(A, "index_metadata_present"), doc_row(C, "no_chunks", 0, ())]},
+                  "owner_settles_c": {"old_c_embedding_ids": ["1"], "delete_http": 200, "delete_status": "deleted", "rows_after": ["1"]},
+                  "report_after_remediation": {"read_only": True, "counts": {"index_metadata_present": 1, "retry_required": 0, "deleted": 1, "no_chunks": 0},
+                                               "id_reuse_rows": 0, "index_only_reuse_rows": 1, "duplicate_id_rows": 0, "clean": True,
+                                               "documents": [doc_row(A, "index_metadata_present"), doc_row(C, "deleted", 1, ("1",))]},
                   "probe_before_reopen": "closed", "state_present_at_reopen": False,
                   "restart_rc": 0, "probe": "forwarded", "roles": roles, "readback_a": rb(A),
                   "c_retry": {"upload": 201, "sid": R, "marker": "mkc1234abcd", "readback": rb(R),
-                              "embedding_ids": ["1"], "rows_per_id": {"1": 1}}},
+                              "embedding_ids": ["2"], "rows_per_id": {"2": 1}}},
         "restore_failure": {"rc": 1, "probe": "closed", "marker": True, "new_aside": ["data.pre-restore-2"],
                             "incident": "t restore stopped after the data swap: restored data in /opt/memvid/data, "
                                         "previous data at /opt/memvid/data.pre-restore-2; nothing reopened",
@@ -86,7 +87,7 @@ def mutate(path, value):
 
 
 def swap_counts(r):
-    r["restore"]["report"]["counts"] = {"index_metadata_present": 0, "retry_required": 2, "no_chunks": 0}
+    r["restore"]["report"]["counts"] = {"index_metadata_present": 0, "retry_required": 2, "deleted": 0, "no_chunks": 0}
 
 
 NEGATIVES = {
@@ -118,8 +119,12 @@ NEGATIVES = {
                            "report_every_document_disposed"),
     "c_called_present": (lambda r: r["restore"]["report"]["documents"][1].__setitem__("disposition", "index_metadata_present"),
                          "report_a_present_c_retry"),
-    "id_reuse_not_flagged": (lambda r: r["restore"]["report"]["documents"][1].__setitem__("id_reuse_rows", 0),
-                             "report_flags_c_id_reuse_not_clean"),
+    "id_reuse_present": (lambda r: (r["restore"]["report"]["documents"][1].__setitem__("id_reuse_rows", 1),
+                                    r["restore"]["report"].__setitem__("id_reuse_rows", 1)),
+                         "report_c_unclean_without_reuse"),
+    "next_id_not_above_index": (mutate(["restore", "report", "next_id"], 1), "report_c_unclean_without_reuse"),
+    "settled_by_row_deletion": (mutate(["owner", "owner_settles_c", "rows_after"], ["0"]), "owner_settles_c_through_the_app"),
+    "delete_refused": (mutate(["owner", "owner_settles_c", "delete_http"], 404), "owner_settles_c_through_the_app"),
     "held_c_readback_absent": (lambda r: r["restore"].pop("bound_readback_c"), "held_bound_reader_c_missing_from_search"),
     "held_c_still_found": (mutate(["restore", "bound_readback_c", "hits"], [C]), "held_bound_reader_c_missing_from_search"),
     "bound_reader_after_writes": (mutate(["restore", "bound_readback_before_writes"], False), "held_bound_reader_a_reads_back"),
@@ -132,7 +137,9 @@ NEGATIVES = {
     "reopen_with_record_present": (mutate(["owner", "state_present_at_reopen"], True), "owner_reopens_only_after_clean_report"),
     "retry_not_found": (mutate(["owner", "c_retry", "readback", "hits"], []), "owner_c_retry_own_identity"),
     "retry_credited_to_old_c": (mutate(["owner", "c_retry", "readback", "hits"], [C, A]), "owner_c_retry_own_identity"),
-    "retry_id_shared": (mutate(["owner", "c_retry", "rows_per_id"], {"1": 2}), "owner_c_retry_own_identity"),
+    "retry_id_shared": (mutate(["owner", "c_retry", "rows_per_id"], {"2": 2}), "owner_c_retry_own_identity"),
+    "retry_reuses_old_c_id": (lambda r: r["owner"]["c_retry"].update({"embedding_ids": ["1"], "rows_per_id": {"1": 1}}),
+                              "owner_c_retry_own_identity"),
     "archive_state_restored": (mutate(["restore", "cut_after"], "2026-12-22T00:00:00Z\n"), "restore_kept_live_controller_state"),
     "failure_no_incident": (mutate(["restore_failure", "incident"], ""), "failure_held_with_incident"),
     "rename_no_record": (mutate(["rename_failure", "state_text"], ""), "rename_failure_recorded_outside_data"),

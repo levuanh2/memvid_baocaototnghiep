@@ -221,7 +221,8 @@ Deploy, restart, rollback and another restore refuse while that file exists.
 The report is read-only (`BE/scripts/restore_reconcile.py`): every PostgreSQL document gets
 `index_metadata_present` (every chunk id is a key of the restored `index.json`; metadata
 membership only, not proof that vectors, text or the document agree: check with a read), `retry_required` (PostgreSQL has chunks
-the restored index lacks, typically accepted after the archive was taken) or `no_chunks`. The
+the restored index lacks, typically accepted after the archive was taken), `deleted` or
+`no_chunks`. The
 owner:
 
 1. reads the report; no document may be left without a disposition;
@@ -230,14 +231,15 @@ owner:
    yes); PostgreSQL and Storage are not restored by this script and keep their own cutoffs
    (docs/release/v9.5/BACKUP_RUNBOOK.md);
 3. does not reopen unless the report says `clean: true`: no `retry_required` document, no
-   `id_reuse_rows` and no `duplicate_id_rows`. The index numbers new chunks from its own maximum,
-   so new uploads would reuse ids that PostgreSQL rows of `retry_required` documents still carry
+   `id_reuse_rows` and no `duplicate_id_rows`. A `retry_required` document is settled through
+   the application while traffic is held, never by deleting rows: its owner's delete
+   (`DELETE /api/documents/<id>`, a soft delete; the report then says `deleted`), after which it
+   can be uploaded again once traffic reopens. New chunk ids start above every id PostgreSQL
+   holds (`store._next_chunk_id`, #365), so the deleted document's ids are never handed out
+   again; `index_only_reuse_rows` shows how many the numbering before #365 would have reused
    (scratch runs 51393013024 and 51394128432: a document uploaded again was credited to the old
-   one). Re-enabling uploads after a restore with such rows is BLOCKED until the application
-   numbers new chunks above every id PostgreSQL holds, or a reviewed remediation exists; no
-   production rows are deleted and no production index is rebuilt for this without its own yes.
-   After any remediation the report is run again
-   (`docker exec memvid_backend python -m scripts.restore_reconcile`);
+   one). An index rebuild from PostgreSQL is a separate step with its own yes. After any change
+   the report is run again (`docker exec memvid_backend python -m scripts.restore_reconcile`);
 4. removes `/opt/memvid/restore-awaiting-owner`, then runs `scripts/restart.sh`, which reopens.
 
 If the record says `FAILED during the swap` and the data directory is missing, the previous data

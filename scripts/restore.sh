@@ -180,7 +180,7 @@ python3 - "$REPORT" <<'PY' || die "the reconciliation report is not complete; HO
 import json, sys
 r = json.load(open(sys.argv[1]))
 docs = r["documents"]
-assert r.get("read_only") is True and all(d["disposition"] in ("index_metadata_present", "retry_required", "no_chunks") for d in docs)
+assert r.get("read_only") is True and all(d["disposition"] in ("index_metadata_present", "retry_required", "deleted", "no_chunks") for d in docs)
 assert isinstance(r.get("clean"), bool) and isinstance(r.get("duplicate_id_rows"), int)
 assert sum(r["counts"].values()) == len(docs)
 assert isinstance(r.get("id_reuse_rows"), int)

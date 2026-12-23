@@ -14,7 +14,7 @@ import sys
 
 PREFLIGHT = ("github_hosted", "opt_memvid_fresh", "no_containers", "port_5432_free")
 ROLES = ("memvid_backend", "memvid_mindmap_worker")
-DISPOSITIONS = ("index_metadata_present", "retry_required", "no_chunks")
+DISPOSITIONS = ("index_metadata_present", "retry_required", "deleted", "no_chunks")
 
 
 def _good_readback(rb, sid) -> bool:
@@ -107,8 +107,13 @@ def evaluate(rep: dict, expect: dict | None = None) -> dict:
     c["report_every_document_disposed"] = _report_ok(rpt, r.get("pg_document_ids") or [])
     c["report_a_present_c_retry"] = (docs.get(a.get("sid")) or {}).get("disposition") == "index_metadata_present" \
         and (docs.get(cc.get("sid")) or {}).get("disposition") == "retry_required"
-    c["report_flags_c_id_reuse_not_clean"] = (docs.get(cc.get("sid")) or {}).get("id_reuse_rows", 0) > 0 \
-        and rpt.get("clean") is False
+    # C's ids are not handed out again (the application numbers above every PostgreSQL id), and
+    # the numbering before #365 would have reused them; C alone keeps the report unclean.
+    c["report_c_unclean_without_reuse"] = rpt.get("clean") is False and rpt.get("id_reuse_rows") == 0 \
+        and rpt.get("duplicate_id_rows") == 0 \
+        and (docs.get(cc.get("sid")) or {}).get("index_only_reuse_rows", 0) > 0 \
+        and isinstance(rpt.get("next_id"), int) and isinstance(rpt.get("next_index_id"), int) \
+        and rpt["next_id"] > rpt["next_index_id"]
     hc = r.get("bound_readback_c") or {}
     c["held_bound_reader_c_missing_from_search"] = hc.get("source") == [200, "ready"] and hc.get("search_http") == 200 \
         and cc.get("sid") not in (hc.get("hits") or []) and hc.get("chunks") == ["1"]
@@ -126,9 +131,12 @@ def evaluate(rep: dict, expect: dict | None = None) -> dict:
         and o.get("probe_while_blocked") == "closed" and o.get("state_present_while_blocked") is True
     ar = o.get("report_after_remediation") or {}
     adocs = {d.get("document_id"): d for d in ar.get("documents") or []}
-    old_ids = (o.get("fixture_remediation") or {}).get("old_c_embedding_ids") or []
+    settle = o.get("owner_settles_c") or {}
+    old_ids = settle.get("old_c_embedding_ids") or []
+    c["owner_settles_c_through_the_app"] = settle.get("delete_http") == 200 and settle.get("delete_status") == "deleted" \
+        and len(old_ids) == 1 and settle.get("rows_after") == ["1"]
     c["owner_fresh_report_clean_before_reopen"] = _report_ok(ar, list(adocs)) and ar.get("clean") is True \
-        and (adocs.get(cc.get("sid")) or {}).get("disposition") == "no_chunks" \
+        and (adocs.get(cc.get("sid")) or {}).get("disposition") == "deleted" \
         and (adocs.get(a.get("sid")) or {}).get("disposition") == "index_metadata_present" \
         and len(old_ids) == 1 and o.get("probe_before_reopen") == "closed"
     c["owner_reopens_only_after_clean_report"] = o.get("state_present_at_reopen") is False and o.get("restart_rc") == 0 \
@@ -139,7 +147,8 @@ def evaluate(rep: dict, expect: dict | None = None) -> dict:
     rids = retry.get("embedding_ids") or []
     c["owner_c_retry_own_identity"] = _upload_ok(retry) and retry["sid"] not in (a.get("sid"), cc.get("sid")) \
         and retry.get("marker") == cc.get("marker") and _good_readback(retry.get("readback"), retry["sid"]) \
-        and len(rids) == 1 and retry.get("rows_per_id") == {rids[0]: 1}
+        and len(rids) == 1 and retry.get("rows_per_id") == {rids[0]: 1} \
+        and len(old_ids) == 1 and rids[0].isdigit() and old_ids[0].isdigit() and int(rids[0]) > int(old_ids[0])
 
     f = rep.get("restore_failure") or {}
     new = (f.get("new_aside") or [None])[0]

@@ -288,20 +288,21 @@ def main() -> None:
         r["restart_while_held"] = restart("restart_while_held")
         rep["restore"] = r
 
-        # The owner. Diagnostic first: with ids a new upload would reuse, the report is not clean
-        # and the owner does not reopen (Dot Business 8002185723). Then a FIXTURE-ONLY remediation
-        # on this runner's throwaway PostgreSQL (C's chunk rows removed, C marked deleted), a fresh
-        # report that must be clean, and only then the reopen and C's retry. Not a production step:
-        # in production the retry stays BLOCKED until new ids never reuse a PostgreSQL id.
+        # The owner. Diagnostic first: C is retry_required, so the report is not clean and the owner
+        # does not reopen (Dot Business 8002185723). Then the owner settles C through the
+        # application while traffic is held: its owner's delete through the bound reader (a soft
+        # delete; the rows and their ids stay taken). A fresh report must be clean before the
+        # reopen; C's retry must get an id above every PostgreSQL id, held by one row.
         samp.phase = "owner"
         rpt = r["report"] or {"documents": []}
         o = {"dispositions": {d["document_id"]: d["disposition"] for d in rpt["documents"]},
              "first_report_clean": rpt.get("clean"), "reopen_blocked_by_report": rpt.get("clean") is not True,
              "probe_while_blocked": probe(), "state_present_while_blocked": state_file.exists()}
         old_c_ids = psql(f"SELECT embedding_id FROM document_chunks WHERE document_id = '{d_c['sid']}' ORDER BY embedding_id")
-        o["fixture_remediation"] = {"old_c_embedding_ids": old_c_ids, "applied_to": f"runner PostgreSQL {DB} (fake data)"}
-        psql(f"DELETE FROM document_chunks WHERE document_id = '{d_c['sid']}'")
-        psql(f"UPDATE documents SET status = 'deleted' WHERE id = '{d_c['sid']}'")
+        c_del, j_del = api_inside("DELETE", f"/api/documents/{d_c['sid']}", token=tok)
+        o["owner_settles_c"] = {"old_c_embedding_ids": old_c_ids, "delete_http": c_del,
+                                "delete_status": (j_del or {}).get("status"),
+                                "rows_after": psql(f"SELECT count(*) FROM document_chunks WHERE document_id = '{d_c['sid']}'")}
         out_rep = sh(["docker", "exec", "memvid_backend", "python", "-m", "scripts.restore_reconcile"]).stdout
         try:
             o["report_after_remediation"] = json.loads(out_rep)
