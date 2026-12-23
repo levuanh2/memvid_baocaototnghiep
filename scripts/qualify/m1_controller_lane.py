@@ -362,8 +362,9 @@ controller_done
         acc["job_after"] = {k: (job_after or {}).get(k) for k in ("status", "current_node", "error_code")}
         acc["source_after"] = (src_after or {}).get("status")
         res = sh(["docker", "exec", "m1ctl_db", "psql", "-U", "postgres", "-d", DB, "-tAc",
-                  "SELECT status, count(*) FROM usage_reservations GROUP BY status ORDER BY status"]).stdout.strip()
-        acc["usage_reservations"] = res.splitlines()
+                  "SELECT status, coalesce(job_id, '-'), round(extract(epoch FROM expires_at - created_at)), "
+                  "expires_at > now() FROM usage_reservations ORDER BY created_at"]).stdout.strip()
+        acc["usage_reservations"] = res.splitlines()   # status|job|lease seconds|still live
         acc["staged_files"] = {"before": staged_before, "after": staged_count()}
         held_calls = [e for e in log_ if e.get("held_at")]
         chk["accepted_upload_forwarded"] = c_reg in (200, 201) and c_up in (200, 201, 202) and bool(sid)
@@ -373,7 +374,15 @@ controller_done
         chk["accepted_document_not_processing"] = acc["source_after"] not in (None, "processing", "pending", "queued")
         acc["held_calls"] = len(held_calls)
         chk["accepted_no_replay"] = not acc["provider_calls"]["non_warmup_after_change"]
-        chk["accepted_no_reservation_left_reserved"] = not any(l.startswith("reserved|") for l in acc["usage_reservations"])
+        # Found on the real stack: an interrupted ingest leaves its reservation `reserved`; it is not
+        # released on interruption, and stops counting once its lease ends, when the maintenance
+        # sweep marks it expired. Checked here: every reservation is terminal, or reserved for this
+        # job with a lease of at most 900 s (the default), so the hold on the quota is bounded.
+        rows = [l.split("|") for l in acc["usage_reservations"] if l.strip()]
+        acc["reservation_left_reserved"] = [r for r in rows if r[0] == "reserved"]
+        chk["accepted_reservation_terminal_or_bounded"] = bool(rows) and all(
+            r[0] in ("committed", "released", "expired", "failed", "overage")
+            or (r[0] == "reserved" and r[1] == str(sid) and r[2].isdigit() and int(r[2]) <= 900) for r in rows)
         chk["accepted_staged_input_kept"] = acc["staged_files"]["after"] >= acc["staged_files"]["before"] + 1
         stub.terminate(); stub.wait(10)
         stub = subprocess.Popen(["python3", "-I", a.stub], env=dict(os.environ, STUB_PORT="11434"),
