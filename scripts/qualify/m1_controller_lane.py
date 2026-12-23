@@ -496,6 +496,7 @@ controller_done
         time.sleep(1)
         unclean_f = Path("/opt/memvid/data/prestop/unclean_stop")
         acu["unclean_before"] = unclean_f.exists()
+        acu["quota_before_upload"] = quota(tok)
         staged_before2 = staged()
         c_up2, j_up2 = api("POST", "/api/documents/upload", token=tok,
                            files=(f"qualify-{a.run_id}-k.txt", (ku_doc := doc_text("k", topics_k))[0]))
@@ -521,6 +522,7 @@ controller_done
         ku_q = f"Passage about {ku_topic}. The marker word for this passage is {ku_mark}."
         ks_before = search(tok, ku_q)
         acu["search_before_stop"] = {k: v for k, v in ks_before.items() if k != "texts"}
+        acu["backend_id_before"] = sh(["docker", "inspect", "--format", "{{.Id}}", "memvid_backend"]).stdout.strip()
         rc, out = lib("accepted_unclean_change", f"""
 trap 'rc=$?; [ $rc -ne 0 ] && hold_after_failure; exit $rc' EXIT
 ( for i in $(seq 1 1200); do [ -f "$DATA_DIR/prestop/stop_intent" ] && break; sleep 0.05; done
@@ -540,7 +542,8 @@ controller_done
         acu["provider_after_hold"] = calls(stub_log())
         rc_r, out_r = script("accepted_unclean_restart_refused", "restart.sh")
         acu["restart_refused_rc"] = rc_r
-        refused = rc_r != 0 and "unclean stop is recorded" in out_r and probe() != "forwarded"
+        acu["ingress_at_refusal"] = probe()
+        refused = rc_r != 0 and "unclean stop is recorded" in out_r and acu["ingress_at_refusal"] == "closed"
         # The owner's acknowledgement (checklist, Unclean stop), then a restart.
         evs2 = [l.split()[2] for l in acu["unclean_stop_record"].splitlines() if l.strip()]
         with open("/opt/memvid/data/prestop/reconciled_stops", "a") as f:
@@ -582,11 +585,14 @@ controller_done
         rb2 = [r_.split("|") for r_ in acu["reservation_before"]]
         ra2 = [r_.split("|") for r_ in acu["reservation_after_restart"]]
         rs2 = [r_.split("|") for r_ in acu["reservation_after_sweep"]]
-        qh2, qa2, qs2 = acu["quota_while_held"], acu["quota_after_restart"], acu["quota_after_sweep"]
+        qb2, qh2, qa2, qs2 = (acu[k] for k in ("quota_before_upload", "quota_while_held", "quota_after_restart", "quota_after_sweep"))
         chk["unclean_work_mid_flight"] = c_up2 in (200, 201, 202) and bool(sid2) and not acu["unclean_before"] \
             and c_jb2 == 200 and acu["job_before_stop"]["status"] == "running" and len(nw2) == 1 and nw2[0]["held"]
         chk["unclean_work_held_and_recorded"] = rc != 0 and acu["backend_exit_code"] == "137" \
-            and "memvid_backend" in acu["unclean_stop_record"] and acu["ingress_after_hold"] != "forwarded"
+            and acu["unclean_stop_record"].count("\n") == 1 \
+            and acu["unclean_stop_record"].split()[1] == "memvid_backend" and bool(acu["backend_id_before"]) \
+            and acu["unclean_stop_record"].split()[2].startswith(acu["backend_id_before"] + "@") \
+            and "exit code 137" in acu["unclean_stop_record"] and acu["ingress_after_hold"] == "closed"
         chk["unclean_work_restart_refused"] = refused
         chk["unclean_work_reopened_after_ack"] = rc_a == 0 and probe() == "forwarded"
         chk["unclean_job_interrupted"] = c_ja2 == 200 and acu["job_after"]["status"] == "interrupted"
@@ -599,8 +605,9 @@ controller_done
             and rb2[0][0] == ra2[0][0] == rs2[0][0] and rb2[0][1] == ra2[0][1] == "reserved" and rb2[0][3] == ra2[0][3] \
             and acu["sweep"]["rc"] == 0 and rs2[0][1] == "expired"
         chk["unclean_no_charge"] = acu["usage_events_before"] == acu["usage_events_after"] == acu["usage_events_after_sweep"] == ["0"]
-        chk["unclean_quota_held_then_restored"] = all(q_["http"] == 200 for q_ in (qh2, qa2, qs2)) \
-            and qa2["reserved"] == qh2["reserved"] and qs2["reserved"] == qb["reserved"] and qs2["used"] == qb["used"]
+        chk["unclean_quota_held_then_restored"] = all(q_["http"] == 200 for q_ in (qb2, qh2, qa2, qs2)) \
+            and qh2["reserved"] > qb2["reserved"] and qh2["reserved"] == int(rb2[0][2]) + qb2["reserved"] \
+            and qa2["reserved"] == qh2["reserved"] and qs2["reserved"] == qb2["reserved"] and qs2["used"] == qb2["used"]
         chk["unclean_only_closed_or_forwarded"] = set(samp.seen("accepted_unclean")) <= {"closed", "forwarded"}
         stub.terminate(); stub.wait(10)
         stub = subprocess.Popen(["python3", "-I", a.stub], env=dict(os.environ, STUB_PORT="11434"),
