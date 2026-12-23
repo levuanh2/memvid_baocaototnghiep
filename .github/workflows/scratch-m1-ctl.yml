@@ -1,0 +1,82 @@
+# TEMPORARY scratch workflow (Claude Duet, lead): one image, pushed to a registry container on
+# this runner and pulled back by digest, qualified from both starts in sequence with deploy.yml's
+# qualify steps (lane, gate, --ref). No external registry write. Fake data. Not for merge.
+name: scratch-m1-ctl
+on:
+  push:
+    branches: ["claude/scratch-m1-ctl-*"]
+permissions:
+  contents: read
+env:
+  SHA: de432b4578a733fd1d551ac6451e8f3cfc6e02c8
+  POSTGRES_REF: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build once, push to a runner-local registry, pull back by digest
+        id: img
+        run: |
+          set -euo pipefail
+          [ "$(git rev-parse HEAD^)" = "$SHA" ] || { echo "::error::parent is not the candidate"; exit 1; }
+          ! git diff --name-only "$SHA" HEAD | grep -v -x '.github/workflows/scratch-m1-ctl.yml'
+          git -c advice.detachedHead=false checkout -q --detach "$SHA"
+          docker run -d --name reg -p 127.0.0.1:5000:5000 registry:2 >/dev/null
+          docker build -q -t "localhost:5000/memvid-backend:$SHA" --label "org.opencontainers.image.revision=$SHA" -f BE/Dockerfile ./BE
+          docker push -q "localhost:5000/memvid-backend:$SHA"
+          ref="$(docker image inspect "localhost:5000/memvid-backend:$SHA" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep '@sha256:' | head -1)"
+          docker image rm -f "localhost:5000/memvid-backend:$SHA" >/dev/null
+          docker pull -q "$ref"
+          [ "$(docker image inspect "$ref" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$SHA" ]
+          docker tag "$ref" "memvid-backend:$SHA"
+          docker pull -q "$POSTGRES_REF"
+          docker pull -q "$(grep -oE 'caddy@sha256:[0-9a-f]{64}' docker-compose.prod.yml)"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+      - name: Both starts in sequence, one digest
+        env:
+          REF: ${{ steps.img.outputs.ref }}
+        run: |
+          set -euo pipefail
+          python3 -I scripts/tests/test_qualify_gate.py
+          IMAGE_ID="$(docker image inspect "$REF" --format '{{.Id}}')"
+          cp -R scripts/qualify "$RUNNER_TEMP/qualify"
+          fail=0
+          for START in legacy candidate; do
+            sudo rm -rf /opt/memvid
+            sudo mkdir -p /opt/memvid/env /opt/memvid/data/index /opt/memvid/data/memory /opt/memvid/data/input_docs /opt/memvid/data/prestop /opt/memvid/backups
+            sudo touch /opt/memvid/data/memory/checkpoints.sqlite
+            sudo chown -R "$(id -u):$(id -g)" /opt/memvid
+            git -c advice.detachedHead=false checkout -q --detach "$SHA"
+            if [ "$START" = legacy ]; then
+              LEGACY_SHA=""
+              for c in $(git rev-list --first-parent "$SHA"); do
+                git show "$c:docker-compose.prod.yml" 2>/dev/null | grep -qx '  ingress:' || { LEGACY_SHA="$c"; break; }
+              done
+            else
+              LEGACY_SHA="$SHA"
+            fi
+            RUN_ID="${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}.${START}"
+            echo "qualifying $REF ($IMAGE_ID) from $START layout $LEGACY_SHA"
+            lane_rc=0
+            python3 -I "$RUNNER_TEMP/qualify/m1_controller_lane.py" --image "memvid-backend:$SHA" --postgres-ref "$POSTGRES_REF" \
+              --app-sha "$SHA" --legacy-sha "$LEGACY_SHA" --start "$START" --run-id "$RUN_ID" --ref "$REF" --workspace "$GITHUB_WORKSPACE" \
+              --stub "$RUNNER_TEMP/qualify/llm_stub.py" --out "$RUNNER_TEMP/qualify-$START.json" >/dev/null || lane_rc=$?
+            gate_rc=0
+            python3 -I "$RUNNER_TEMP/qualify/gate.py" "$RUNNER_TEMP/qualify-$START.json" --sha "$SHA" --legacy-sha "$LEGACY_SHA" \
+              --start "$START" --image-id "$IMAGE_ID" --ref "$REF" --run-id "$RUN_ID" || gate_rc=$?
+            python3 -c "import json,sys; r=json.load(open(sys.argv[1])); print(r['start_from'], r['verdict'], r['failures'], r['receipts'][-2:], r['records_pending_after_kill']); print('ACCEPTED', json.dumps(r.get('accepted_work'))); print('UNCLEANW', json.dumps(r.get('accepted_unclean'))); print('CUTMI', json.dumps(r.get('cut_mid_index'))); print('ACCLOG', json.dumps({k: (r.get('logs') or {}).get(k, '')[-1500:] for k in ('accepted_work_change', 'accepted_unclean_change', 'accepted_unclean_restart_refused', 'accepted_unclean_restart', 'cut_mid_index_restart')}))" "$RUNNER_TEMP/qualify-$START.json"
+            echo "$START lane_rc=$lane_rc gate_rc=$gate_rc"
+            [ "$lane_rc" = 0 ] && [ "$gate_rc" = 0 ] || fail=1
+          done
+          exit $fail
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1-qualification
+          path: ${{ runner.temp }}/qualify-*.json
+          retention-days: 30
