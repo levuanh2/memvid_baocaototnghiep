@@ -96,3 +96,87 @@ def test_faiss_that_su_nem_loi_rong_neu_khong_co_guard(tmp_path):
     with pytest.raises(AssertionError) as e:
         idx.search(np.random.rand(1, 1024).astype("float32"), 3)
     assert str(e.value).strip() == "", "faiss đổi hành vi — xem lại lời giải thích ở guard"
+
+
+def test_legacy_positional_identity_closed_and_conversion_preserves_file(tmp_path, monkeypatch):
+    from app.domains.vectorstore import store
+
+    path = tmp_path / "index.faiss"
+    idx = faiss.IndexFlatL2(2)
+    idx.add(np.array([[1., 0.], [0., 1.]], dtype="float32"))
+    faiss.write_index(idx, str(path))
+    meta_path = tmp_path / "index.json"
+    contiguous = {"0": {"text": "a"}, "1": {"text": "b"}}
+    meta_path.write_text(json.dumps(contiguous))
+    r = HybridRetriever(index_path=path, meta_path=meta_path)
+    assert r._load_faiss_index(expected_dim=2).ntotal == 2
+
+    monkeypatch.setattr(store, "INDEX_PATH", str(path))
+    monkeypatch.setattr(store, "active_meta_path", lambda: str(meta_path))
+    original = path.read_bytes()
+    for meta in ({"31": {"text": "a"}, "32": {"text": "b"}},
+                 {**contiguous, "__meta__": {"vector_backend": "langchain_faiss"}}):
+        meta_path.write_text(json.dumps(meta))
+        with pytest.raises(store.IndexIdentityMismatch):
+            r._load_faiss_index(expected_dim=2)
+        with pytest.raises(store.IndexIdentityMismatch):
+            store._load_index(2)
+        assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize("meta_bytes", [
+    None,                           # absent
+    b"{invalid json",
+    b"\xff",                      # invalid UTF-8
+    b"[]", b"null",
+    b'{"0":{"text":"a"},"1":{"text":"b"},"__meta__":null}',
+    b'{"0":{"text":"a"},"1":{"text":"b"},"__meta__":"malformed"}',
+    b'{"0":{"text":"a"},"1":{"text":"b"},"__meta__":{"vector_backend":[]}}',
+    b'{"0":{"text":"a"},"1":{"text":"b"},"__meta__":{"vector_backend":"unknown"}}',
+    b'{"0":{"text":"a"},"1":{"text":"b"},"__meta__":{"num_chunks":1}}',
+    b'{"0":{"text":"a"},"1":{"text":"b"},"__meta__":{"num_chunks":"2"}}',
+    b'{"0":null,"1":{"text":"b"}}',
+    b'{"0":{"text":"a"},"0":{"text":"other"},"1":{"text":"b"}}',
+])
+def test_invalid_positional_manifest_never_deletes_existing_index(tmp_path, monkeypatch, meta_bytes):
+    from app.domains.vectorstore import store
+
+    path = tmp_path / "index.faiss"
+    idx = faiss.IndexFlatL2(2)
+    idx.add(np.array([[1., 0.], [0., 1.]], dtype="float32"))
+    faiss.write_index(idx, str(path))
+    manifest = tmp_path / "index.json"
+    if meta_bytes is not None:
+        manifest.write_bytes(meta_bytes)
+    monkeypatch.setattr(store, "INDEX_PATH", str(path))
+    monkeypatch.setattr(store, "active_meta_path", lambda: str(manifest))
+    original = path.read_bytes()
+    original_manifest = manifest.read_bytes() if manifest.exists() else None
+    for dim in (2, 3):
+        # Even a dimension mismatch must not trigger replacement/deletion after
+        # a failed positional identity check.
+        with pytest.raises(store.IndexIdentityMismatch):
+            store._load_index(dim)
+        assert path.read_bytes() == original
+        assert (manifest.read_bytes() if manifest.exists() else None) == original_manifest
+
+    r = HybridRetriever(index_path=path, meta_path=manifest)
+    with pytest.raises(store.IndexIdentityMismatch):
+        r._load_faiss_index(expected_dim=2)
+    assert path.read_bytes() == original
+
+
+def test_unreadable_positional_manifest_refuses_even_empty_index(tmp_path, monkeypatch):
+    from app.domains.vectorstore import store
+
+    path = tmp_path / "index.faiss"
+    faiss.write_index(faiss.IndexFlatL2(2), str(path))
+    # Directory is an unreadable-as-file manifest on every OS, unlike chmod.
+    manifest = tmp_path / "index.json"
+    manifest.mkdir()
+    monkeypatch.setattr(store, "INDEX_PATH", str(path))
+    monkeypatch.setattr(store, "active_meta_path", lambda: str(manifest))
+    original = path.read_bytes()
+    with pytest.raises(store.IndexIdentityMismatch):
+        store._load_index(3)
+    assert path.read_bytes() == original
