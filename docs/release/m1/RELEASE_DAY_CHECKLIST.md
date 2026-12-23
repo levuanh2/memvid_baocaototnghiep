@@ -219,7 +219,8 @@ state set aside, and the reconciliation report `/opt/memvid/restore-reconcile-<s
 Deploy, restart, rollback and another restore refuse while that file exists.
 
 The report is read-only (`BE/scripts/restore_reconcile.py`): every PostgreSQL document gets
-`recovered` (all its chunks are in the restored index), `retry_required` (PostgreSQL has chunks
+`index_metadata_present` (every chunk id is a key of the restored `index.json`; metadata
+membership only, not proof that vectors, text or the document agree: check with a read), `retry_required` (PostgreSQL has chunks
 the restored index lacks, typically accepted after the archive was taken) or `no_chunks`. The
 owner:
 
@@ -228,12 +229,14 @@ owner:
    from PostgreSQL (`python -m scripts.dung_lai_index_tu_postgres`, a separate step with its own
    yes); PostgreSQL and Storage are not restored by this script and keep their own cutoffs
    (docs/release/v9.5/BACKUP_RUNBOOK.md);
-3. does not reopen while the report's `id_reuse_rows` is above 0: the index numbers new chunks
-   from its own maximum, so new uploads would reuse ids that PostgreSQL rows of the
-   `retry_required` documents still carry (scratch run 51393013024: a document uploaded again was
-   credited to the old one). Until the application numbers new chunks above every id PostgreSQL
-   holds, those rows are settled first (index rebuild from PostgreSQL, or the documents removed
-   with their chunk rows) and the report is run again
+3. does not reopen unless the report says `clean: true`: no `retry_required` document, no
+   `id_reuse_rows` and no `duplicate_id_rows`. The index numbers new chunks from its own maximum,
+   so new uploads would reuse ids that PostgreSQL rows of `retry_required` documents still carry
+   (scratch runs 51393013024 and 51394128432: a document uploaded again was credited to the old
+   one). Re-enabling uploads after a restore with such rows is BLOCKED until the application
+   numbers new chunks above every id PostgreSQL holds, or a reviewed remediation exists; no
+   production rows are deleted and no production index is rebuilt for this without its own yes.
+   After any remediation the report is run again
    (`docker exec memvid_backend python -m scripts.restore_reconcile`);
 4. removes `/opt/memvid/restore-awaiting-owner`, then runs `scripts/restart.sh`, which reopens.
 

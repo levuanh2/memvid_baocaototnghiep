@@ -248,9 +248,10 @@ def main() -> None:
         # A, then the backup, then C.
         d_a = doc(tok, "lighthouse lens grinding", "a")
         rep["marker_a"] = {**d_a, "readback": readback(tok, d_a)}
+        backup_started = datetime.now(timezone.utc).isoformat()
         rc_b, out_b = script("backup", "backup.sh")
         archives = sorted(Path("/opt/memvid/backups").glob("memvid-data-*.tar.gz"))
-        rep["backup"] = {"rc": rc_b, "finished": datetime.now(timezone.utc).isoformat(),
+        rep["backup"] = {"rc": rc_b, "started": backup_started, "finished": datetime.now(timezone.utc).isoformat(),
                          "archives": [p_.name for p_ in archives]}
         if rc_b or len(archives) != 1:
             raise RuntimeError("backup failed: " + out_b[-600:])
@@ -287,18 +288,37 @@ def main() -> None:
         r["restart_while_held"] = restart("restart_while_held")
         rep["restore"] = r
 
-        # The owner: every document in the report gets its disposition; C is retried as a new upload.
+        # The owner. Diagnostic first: with ids a new upload would reuse, the report is not clean
+        # and the owner does not reopen (Dot Business 8002185723). Then a FIXTURE-ONLY remediation
+        # on this runner's throwaway PostgreSQL (C's chunk rows removed, C marked deleted), a fresh
+        # report that must be clean, and only then the reopen and C's retry. Not a production step:
+        # in production the retry stays BLOCKED until new ids never reuse a PostgreSQL id.
         samp.phase = "owner"
         rpt = r["report"] or {"documents": []}
-        disp = {d["document_id"]: d["disposition"] for d in rpt["documents"]}
-        o = {"dispositions": disp}
-        state_file.unlink()
+        o = {"dispositions": {d["document_id"]: d["disposition"] for d in rpt["documents"]},
+             "first_report_clean": rpt.get("clean"), "reopen_blocked_by_report": rpt.get("clean") is not True,
+             "probe_while_blocked": probe(), "state_present_while_blocked": state_file.exists()}
+        old_c_ids = psql(f"SELECT embedding_id FROM document_chunks WHERE document_id = '{d_c['sid']}' ORDER BY embedding_id")
+        o["fixture_remediation"] = {"old_c_embedding_ids": old_c_ids, "applied_to": f"runner PostgreSQL {DB} (fake data)"}
+        psql(f"DELETE FROM document_chunks WHERE document_id = '{d_c['sid']}'")
+        psql(f"UPDATE documents SET status = 'deleted' WHERE id = '{d_c['sid']}'")
+        out_rep = sh(["docker", "exec", "memvid_backend", "python", "-m", "scripts.restore_reconcile"]).stdout
+        try:
+            o["report_after_remediation"] = json.loads(out_rep)
+        except Exception:
+            o["report_after_remediation"] = None
+        o["probe_before_reopen"] = probe()
+        if (o["report_after_remediation"] or {}).get("clean") is True:
+            state_file.unlink()
         o["state_present_at_reopen"] = state_file.exists()
         x = restart("owner_reopen")
         o.update({"restart_rc": x["rc"], "probe": x["probe"], "roles": roles(), "readback_a": readback(tok, d_a)})
-        if disp.get(d_c["sid"]) == "retry_required":
+        if x["rc"] == 0:
             retry = doc(tok, d_c["topic"], "c", marker=d_c["marker"])
             o["c_retry"] = {**retry, "readback": readback(tok, retry)}
+            ids = psql(f"SELECT embedding_id FROM document_chunks WHERE document_id = '{retry['sid']}'")
+            o["c_retry"]["embedding_ids"] = ids
+            o["c_retry"]["rows_per_id"] = {i: int((psql(f"SELECT count(*) FROM document_chunks WHERE embedding_id = '{i}'") or ["0"])[0]) for i in ids}
         rep["owner"] = o
 
         # Failure: a second restore whose backend fails health (paused once it starts again).
@@ -375,7 +395,7 @@ def main() -> None:
         if stub:
             stub.terminate()
     rep["setup_checks"] = chk
-    chk = {**chk, **restore_gate.evaluate(rep)}
+    chk = {**chk, **restore_gate.evaluate(rep, {"app_sha": a.app_sha, "run_id": a.run_id, "image": img})}
     rep["checks"] = chk
     fails = [k for k, v in chk.items() if v is not True]
     rep["failures"] = fails

@@ -17,8 +17,8 @@
 # A restore never reopens traffic itself (Dot Business 8001225770, Personal Dot 6483533350). The
 # EC2 data comes back from one moment while PostgreSQL keeps everything accepted since, so after
 # the roles start on the restored data and pass health, a read-only one-shot
-# (BE/scripts/restore_reconcile.py) gives every document a disposition: recovered, retry_required
-# or no_chunks. The HOLD stays, and $RESTORE_STATE_FILE (outside the data directory) names the
+# (BE/scripts/restore_reconcile.py) gives every document a disposition: index_metadata_present,
+# retry_required or no_chunks. The HOLD stays, and $RESTORE_STATE_FILE (outside the data directory) names the
 # archive, both data copies and the report; deploy, restart, rollback and restore refuse until the
 # owner has settled every document and removed it, then restart.sh reopens.
 #
@@ -149,7 +149,7 @@ withdraw_before_mutation
 # The record outside the data directory, before the first move (after the withdrawal, which
 # itself refuses while such a record stands).
 ARCHIVE_SHA="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
-state "restore started from $ARCHIVE (sha256 $ARCHIVE_SHA): restored data goes to $DATA_DIR, previous data to $ASIDE_NAME, the archive's controller state to $ARCHIVE_STATE" || die "could not write $RESTORE_STATE_FILE; nothing changed"
+state "restore started from $ARCHIVE (sha256 $ARCHIVE_SHA): restored data goes to $DATA_DIR, previous data to $ASIDE_NAME, the archive's controller state to $ARCHIVE_STATE; staged copy at $STAGE/$DATA_NAME" || die "could not write $RESTORE_STATE_FILE; nothing changed"
 
 # The controller state stays the live host's; the archive's copy is set aside, unread.
 if [ -e "$STAGE/$DATA_NAME/prestop" ]; then
@@ -180,14 +180,16 @@ python3 - "$REPORT" <<'PY' || die "the reconciliation report is not complete; HO
 import json, sys
 r = json.load(open(sys.argv[1]))
 docs = r["documents"]
-assert r.get("read_only") is True and all(d["disposition"] in ("recovered", "retry_required", "no_chunks") for d in docs)
+assert r.get("read_only") is True and all(d["disposition"] in ("index_metadata_present", "retry_required", "no_chunks") for d in docs)
+assert isinstance(r.get("clean"), bool) and isinstance(r.get("duplicate_id_rows"), int)
 assert sum(r["counts"].values()) == len(docs)
 assert isinstance(r.get("id_reuse_rows"), int)
 print(f"reconciliation: {r['counts']} ({r['orphan_index_entries']} index entries no PostgreSQL chunk names; "
-      f"{r['id_reuse_rows']} PostgreSQL chunk rows whose ids the next uploads would reuse)")
+      f"{r['id_reuse_rows']} PostgreSQL chunk rows whose ids the next uploads would reuse; "
+      f"{r['duplicate_id_rows']} rows whose id another row carries; clean={r['clean']})")
 PY
 wait_probe closed "${MEMVID_WITHDRAW_TIMEOUT_SEC:-10}" || die "the ingress is not answering its own 503 after the restore"
 record_receipt restore-held
-state "restore HELD: the roles run on the restored data, traffic closed; reconciliation report $REPORT; previous data at $ASIDE. The owner settles every retry_required document, then removes this file and runs scripts/restart.sh to reopen"
+state "restore HELD: the roles run on the restored data, traffic closed; reconciliation report $REPORT; previous data at $ASIDE. The owner reopens only on a report with clean=true: settle every retry_required document and every reused or duplicate id, run the report again, then remove this file and run scripts/restart.sh"
 controller_done
 log "restore held — traffic stays closed until the owner reconciles: $RESTORE_STATE_FILE (report $REPORT; previous data at $ASIDE)"
