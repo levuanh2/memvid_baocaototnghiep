@@ -286,7 +286,7 @@ publishes_8080() {
 # The handover record is a regular file holding exactly the UTC time the controller wrote; any
 # other entry at that path is not a handover (and still blocks a first cutover).
 handover_recorded() {
-  [ -f "$CUTOVER_FILE" ] && [ ! -L "$CUTOVER_FILE" ] \
+  [ -f "$CUTOVER_FILE" ] && [ ! -L "$CUTOVER_FILE" ] && [ "$(wc -l <"$CUTOVER_FILE")" -eq 1 ] \
     && grep -qxE '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' "$CUTOVER_FILE"
 }
 

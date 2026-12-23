@@ -99,6 +99,7 @@ run_mutation m1-stop-rc 'compose stop backend mindmap-worker || stop_rc=$?' 'com
 run_mutation m1-absent-reconcile '        if [ "$topo" = down ]; then' '        if true; then' _lib.sh
 run_mutation m1-handover-form "    && grep -qxE '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' \"\$CUTOVER_FILE\"" '    && true' _lib.sh
 run_mutation m1-stop-event "stop_event() { docker inspect --format '{{.Id}}@{{.State.FinishedAt}}'" "stop_event() { docker inspect --format '{{.Id}}'" _lib.sh
+run_mutation m1-handover-one-line '[ "$(wc -l <"$CUTOVER_FILE")" -eq 1 ]' 'true' _lib.sh
 run_mutation m1-registry-required '  die "no selected image' '  compose build; : "no selected image'
 run_mutation m1-rollback-floor "grep -qx '  ingress:'" 'true' rollback.sh
 run_mutation m1-restart-controller $'\nwithdraw_before_mutation\ncompose up -d' $'\ncompose stop backend mindmap-worker\ncompose up -d' restart.sh
