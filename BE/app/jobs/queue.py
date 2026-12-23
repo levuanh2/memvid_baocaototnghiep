@@ -328,7 +328,7 @@ def _live_job_ids() -> "set[str] | None":
         return None
 
 
-def reconcile_interrupted(*, thread_quiesced: bool = False) -> dict:
+def reconcile_interrupted(*, workers_quiesced: bool = False) -> dict:
     """Mark orphaned active jobs interrupted on restart/shutdown — queue-aware.
 
     QUEUE_ENABLED=false -> today's behaviour: mark ALL active jobs interrupted
@@ -337,18 +337,24 @@ def reconcile_interrupted(*, thread_quiesced: bool = False) -> dict:
                            RQ's queued/started/deferred registries. A live worker's
                            job (in StartedJobRegistry) and queued jobs are preserved.
                            If RQ is unreachable -> FAIL SAFE: touch nothing.
-    Thread reservation settlement additionally requires affirmative previous-process
-    quiescence (thread_quiesced). Default False: importing the app, a pre-stop
-    marker, or a single configured worker does not by itself establish that no
-    prior process still runs. An isolated controller can assert the argument
-    only after proving all previous upload workers stopped, while admission
-    stays closed. No current app startup caller supplies this proof.
+    Upload reservation settlement in EITHER mode requires affirmative
+    worker quiescence (workers_quiesced). Default False: importing the app,
+    a pre-stop marker, one configured worker, registry absence, and even a
+    missing broker Job cannot prove that an old provider attempt cannot still
+    commit. Only an isolated controller which has stopped ALL previous
+    upload execution and blocked new admission (including broker dispatch)
+    may supply this proof. No current runtime caller supplies it; the True
+    branch is exercised only by isolated tests. Otherwise retain the lease:
+    metering.reserve defaults to 900s since reservation (or last lease renewal);
+    quota totals exclude it when expires_at <= now, independently of whether
+    its status has been explicitly reconciled to expired. Already metered
+    attempts remain charged. No atomic cross-SQLite/PostgreSQL claim.
     """
     from app.domains.jobs import jobs_store
     if not queue_enabled():
         lost = _claim_lost_sends_at_startup(jobs_store, live=None)
         jobs_store.mark_interrupted_jobs()      # skips rows still tagged send_uncertain
-        if thread_quiesced is True:
+        if workers_quiesced is True:
             _settle_interrupted_uploads(jobs_store, live=None)
         keep = _still_uncertain(jobs_store)
         tai_lieu = _don_tai_lieu_ket(bo_qua=keep) if keep is not None else []
@@ -369,7 +375,8 @@ def reconcile_interrupted(*, thread_quiesced: bool = False) -> dict:
                 interrupted.append(jid)
         except Exception:
             pass
-    _settle_interrupted_uploads(jobs_store, live=live)
+    if workers_quiesced is True:
+        _settle_interrupted_uploads(jobs_store, live=live)
     # `job_id == source_id` cho ingest, nên tập job còn sống dùng thẳng được làm tập
     # tài liệu KHÔNG được đụng tới: một worker đang chạy dở không bị web hạ xuống lỗi.
     # Tài liệu của job còn gắn send_uncertain cũng để cho send recovery; không đọc
@@ -386,12 +393,13 @@ def reconcile_interrupted(*, thread_quiesced: bool = False) -> dict:
 def _settle_interrupted_uploads(jobs_store, live: "set[str] | None") -> None:
     """Startup only: settle the reservations of non-resumable interrupted uploads.
 
-    Thread-mode callers must already have established prior process exit.
-    Never do this in worker_exit/drain, where a
-    timed-out thread could still commit usage. Queue mode additionally checks
-    broker ownership, even if its registry snapshot missed a job. An unknown
-    broker outcome or unreadable ledger leaves the lease alone; the next
-    startup can retry, and normal lease expiry remains the safety net.
+    Caller must already prove that all previous upload workers are quiesced
+    and new admission/dispatch is blocked, in either transport mode.
+    These sequential reads and the metering write are NOT a cross-store fence.
+    Queue ownership checks are further conservative exclusions only, not proof
+    of quiescence. Never do this in worker_exit/drain. An unknown broker outcome
+    or unreadable ledger leaves the lease alone; retry only at another proven
+    quiescent point. Normal lease expiry remains the safety net.
     """
     try:
         rows = jobs_store.list_interrupted_upload_reservations()
