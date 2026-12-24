@@ -243,8 +243,26 @@ def test_a_public_pick_is_bound_to_its_pair(route, client):
     assert scope.public_registry.documents == ((DOC_B, 1, "pub_b"),)
 
 
+def test_a_public_document_id_is_the_stable_selector(route, client):
+    be, graph, use, calls = route
+    assert _ask(client, [DOC_B, "pub_b", DOC_B]).status_code == 202
+    scope = _scope_of(graph)[1]
+    assert scope.source_stems == ("pub_b",)
+    assert scope.public_registry.documents == ((DOC_B, 1, "pub_b"),)
+
+
+def test_a_legacy_stem_is_only_a_compatibility_locator(route, client):
+    """Pinned boundary: a stem selects a document only when it names exactly one public
+    document of this snapshot; UUID-shaped text is never read as a stem."""
+    be, graph, use, calls = route
+    assert _ask(client, ["pub_a"]).status_code == 202
+    assert _scope_of(graph)[1].public_registry.documents == ((DOC_A, 3, "pub_a"),)
+
+
 @pytest.mark.parametrize("sources", [
-    ["private_c"], ["pub_a", "private_c"], ["no-such-document"], [7], [DOC_A],
+    ["private_c"], ["pub_a", "private_c"], ["no-such-document"], [7],
+    [DOC_A.upper()], ["00000000-0000-0000-0000-0000000000ff"],      # not a public document_id
+    ["{" + DOC_A + "}"], [DOC_A.replace("-", "")],                     # non-canonical UUID text
     [""], ["   "], [None], ["pub_a", ""], ["pub_a", None],      # malformed entries are refused,
     "pub_a", "", 0, False, {"pub_a": 1},                       # never dropped into "no selection"
 ])
@@ -310,3 +328,12 @@ def test_derived_artifacts_stay_unavailable_to_the_new_principal(route, sources)
         err = be._ensure_owned_sources(sources, None)
     assert err is not None and err[1] == 403
     assert calls == []  # refused without reading the registry
+
+
+def test_uuid_shaped_text_is_never_read_as_a_stem(route, client):
+    be, graph, use, calls = route
+    odd = "00000000-0000-0000-0000-0000000000cc"
+    use(PublicSnapshot(4, (PublicDocument(DOC_A, 2, odd),)))
+    r = _ask(client, [odd])
+    assert r.status_code == 403 and r.get_json() == {"error": "forbidden_source"}
+    _no_graph(graph)

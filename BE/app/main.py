@@ -1780,6 +1780,15 @@ def _resolve_owned_query_sources(raw_sources, user_id: Optional[str]):
     return norm, None
 
 
+def _looks_like_uuid(value: str) -> bool:
+    import uuid
+    try:
+        uuid.UUID(value)
+        return True
+    except (ValueError, AttributeError, TypeError):
+        return False
+
+
 def _resolve_public_query_sources(raw_sources):
     """SEC-04 S3: the anonymous principal's sources, from ONE registry snapshot.
 
@@ -1787,7 +1796,8 @@ def _resolve_public_query_sources(raw_sources):
     the snapshot's PublicDocument entries; `stems` are their legacy stems for the
     retriever, or the no-owned sentinel when the selection is empty (retrieval returns
     []). Absent or empty list -> every public document of the snapshot. Any other value
-    must be a list of non-empty strings, each naming exactly one public document; a
+    must be a list of non-empty strings, each a public document_id (canonical UUID) or the
+    legacy stem of exactly one public document (compatibility locator); a
     malformed or non-public pick is 403 `forbidden_source` before retrieval, never
     dropped into "no selection". A denied registry (unreadable or inconsistent) refuses
     every request with 403."""
@@ -1800,11 +1810,21 @@ def _resolve_public_query_sources(raw_sources):
     elif not isinstance(raw_sources, (list, tuple)):
         return None, forbidden, snapshot, None
     else:
+        # Selection is by document: a canonical public document_id (UUID text) is the
+        # stable selector. A legacy stem is accepted only as a compatibility locator for
+        # today's clients, when it names exactly one public document of this snapshot
+        # (the registry already denies ambiguous stems); stems are derived after
+        # selection. Personal Dot judges the stem locator before any activation.
+        by_id = {d.document_id: d for d in snapshot.documents}
         by_stem = {d.legacy_stem: d for d in snapshot.documents}
         picked = []
         for item in raw_sources:
-            stem = _normalize_video_stem(item) if isinstance(item, str) and item.strip() else ""
-            doc = by_stem.get(stem) if stem else None
+            doc = None
+            if isinstance(item, str) and item.strip():
+                doc = by_id.get(item)
+                if doc is None and not _looks_like_uuid(item):
+                    stem = _normalize_video_stem(item)
+                    doc = by_stem.get(stem) if stem else None
             if doc is None:
                 return None, forbidden, snapshot, None
             if doc not in picked:
