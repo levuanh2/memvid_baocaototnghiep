@@ -19,6 +19,12 @@ Scope shapes (see docs/research/modular-rag/round3/AUTHORIZED-SCOPE-INTEGRATION.
 
 An empty scope allows nothing; protected all_sources allows only the listed owned stems;
 public all_sources (auth off) allows the corpus, as it did before Round 3.
+
+SEC-04 S4: with the anonymous public scope on (SEC04_ANONYMOUS_PUBLIC_SCOPE, default off),
+an auth-off query is enumerated from the S2 public registry instead: stems = the verified
+public stems the route resolved (or none), all_sources=False, public_generation = the
+registry generation. It never takes the public all_sources (corpus) shape, so `allows()`
+is membership only, and an empty or unreadable registry allows nothing.
 """
 from __future__ import annotations
 
@@ -48,7 +54,9 @@ def _is_sentinel_list(sources: Sequence[Any]) -> bool:
 
 
 def build_query_scope(*, user_id: Optional[str], raw_sources: Sequence[Any] | None,
-                      resolved_sources: Sequence[str], auth_protected: bool) -> AuthorizedScope:
+                      resolved_sources: Sequence[str], auth_protected: bool,
+                      public_generation: Optional[int] = None,
+                      public_registry: bool = False) -> AuthorizedScope:
     """Build the scope from what the route has ALREADY verified.
 
     `resolved_sources` is the output of the route's ownership check, never the client
@@ -72,6 +80,21 @@ def build_query_scope(*, user_id: Optional[str], raw_sources: Sequence[Any] | No
             raise ValueError("protected scope resolved to no stems and no sentinel")
         return AuthorizedScope.from_authorized(user_id, resolved, all_sources=not picked,
                                                auth_protected=True)
+    if public_registry:
+        # SEC-04 S4. The route resolved `resolved_sources` against one registry snapshot
+        # (its generation is passed in); the sentinel means that snapshot allowed nothing.
+        if user_id is not None:
+            raise ValueError("the anonymous public scope has no user")
+        if public_generation is None:
+            # Unreadable registry: nothing, never the corpus.
+            return AuthorizedScope.from_authorized(None, [], all_sources=False,
+                                                   auth_protected=False)
+        stems = [] if _is_sentinel_list(resolved) else resolved
+        return AuthorizedScope.from_authorized(None, stems, all_sources=False,
+                                               auth_protected=False,
+                                               public_generation=public_generation)
+    if public_generation is not None:
+        raise ValueError("public_generation without the anonymous public scope")
     # Auth off: the cache scope stays "public", as the route already does. The client
     # list is not ownership-checked here, so keep the query running as before Round 3
     # for odd entries ("", null, names that canonicalize to nothing): they are dropped

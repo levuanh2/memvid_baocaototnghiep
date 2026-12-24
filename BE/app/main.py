@@ -1393,6 +1393,29 @@ def _auth_protect_enabled() -> bool:
     return (os.getenv("AUTH_PROTECT_APP_APIS", "false") or "").strip().lower() in ("1", "true", "yes", "on")
 
 
+def _sec04_public_scope_enabled() -> bool:
+    """SEC-04 S3/S4, default off. Only with auth off: the anonymous principal then sees
+    the S2 public registry's documents and nothing else, instead of the legacy corpus.
+    Off keeps the pre-SEC-04 open behaviour unchanged. Nothing enables it by default and
+    no production setting turns it on (anonymous serving stays off until S5-S7 and the
+    release gates)."""
+    if _auth_protect_enabled():
+        return False
+    return (os.getenv("SEC04_ANONYMOUS_PUBLIC_SCOPE", "false") or "").strip().lower() in (
+        "1", "true", "yes", "on")
+
+
+def _anonymous_public_snapshot():
+    """(generation, public stems) from one S2 registry read; (None, empty) when the
+    registry is unreadable or inconsistent. Stems only address the legacy retriever;
+    the registry's (document_id, revision) set is what grants them."""
+    from app.domains.documents.public_registry import read_public_registry
+    snapshot = read_public_registry()
+    if snapshot.generation is None:
+        return None, frozenset()
+    return snapshot.generation, frozenset(d.legacy_stem for d in snapshot.documents)
+
+
 def _current_user_id() -> Optional[str]:
     """Resolve the caller's user_id from the Bearer token, or None. Fail-safe:
     any error → None (never raises into a route)."""
@@ -1743,6 +1766,9 @@ def _resolve_owned_query_sources(raw_sources, user_id: Optional[str]):
       * raw empty   → all owned stems (or the NO-OWNED sentinel → retrieval returns [])
       * raw present → every requested stem must be owned, else 403; returns the
         canonicalized owned subset. Never falls back to the global corpus."""
+    if _sec04_public_scope_enabled():
+        resolved, err, _generation = _resolve_public_query_sources(raw_sources)
+        return resolved, err
     if not _auth_protect_enabled():
         if raw_sources:
             return list(raw_sources), None
@@ -1757,6 +1783,27 @@ def _resolve_owned_query_sources(raw_sources, user_id: Optional[str]):
     return norm, None
 
 
+def _resolve_public_query_sources(raw_sources):
+    """SEC-04 S3: the anonymous principal's sources, from ONE registry snapshot.
+
+    Returns (resolved, error_response|None, generation). Nothing picked -> every public
+    stem, or the no-owned sentinel when there is none (retrieval returns []). Picked ->
+    every pick must be a public stem, else 403 `forbidden_source`, before retrieval.
+    An unreadable registry (generation None) allows nothing and refuses every pick."""
+    generation, public = _anonymous_public_snapshot()
+    raw = [s for s in (raw_sources or []) if s]
+    if not raw:
+        return (sorted(public) if public else list(_NO_OWNED_SOURCES)), None, generation
+    norm = []
+    for item in raw:
+        stem = _normalize_video_stem(item) if isinstance(item, str) else ""
+        if generation is None or not stem or stem not in public:
+            return None, (jsonify({"error": "forbidden_source"}), 403), generation
+        if stem not in norm:
+            norm.append(stem)
+    return norm, None, generation
+
+
 def _ensure_owned_sources(source_names: list, user_id: Optional[str]):
     """Phase D — derived-artifact generation (summary/mindmap) source gate.
 
@@ -1765,6 +1812,13 @@ def _ensure_owned_sources(source_names: list, user_id: Optional[str]):
     caller with zero owned sources) → 403. collect_mindmap_input already filters the
     global index to this allowlist, so a validated subset never leaks another user's
     chunks. Returns an error response, or None when allowed."""
+    if _sec04_public_scope_enabled():
+        # SEC-04 S3: derived artifacts for the anonymous principal only from public
+        # documents; nothing picked or a non-public pick is refused.
+        resolved, err, _generation = _resolve_public_query_sources(source_names)
+        if err or not source_names or not resolved or resolved == list(_NO_OWNED_SOURCES):
+            return err or (jsonify({"error": "forbidden_source"}), 403)
+        return None
     if not _auth_protect_enabled():
         return None
     owned = owned_stems(user_id)
@@ -5114,7 +5168,14 @@ def query():
         return jsonify({'error': 'Missing query'}), 400
 
     raw_selected_sources = list(selected_sources) if isinstance(selected_sources, (list, tuple)) else []
-    selected_sources, src_err = _resolve_owned_query_sources(selected_sources, q_uid)
+    public_scope = _sec04_public_scope_enabled()
+    public_generation = None
+    if public_scope:
+        # One registry snapshot both resolves the picks and stamps the scope.
+        selected_sources, src_err, public_generation = _resolve_public_query_sources(
+            selected_sources)
+    else:
+        selected_sources, src_err = _resolve_owned_query_sources(selected_sources, q_uid)
     if src_err:
         return src_err
     # Round 3 PR-R3-02: the ONE place a query scope is built, after authentication,
@@ -5124,7 +5185,8 @@ def query():
         query_scope = build_query_scope(
             user_id=q_uid if _auth_protect_enabled() else None,
             raw_sources=raw_selected_sources, resolved_sources=selected_sources,
-            auth_protected=_auth_protect_enabled())
+            auth_protected=_auth_protect_enabled(),
+            public_registry=public_scope, public_generation=public_generation)
     except (TypeError, ValueError) as exc:
         logging.warning("[QUERY_SCOPE] refused exception=%s", type(exc).__name__)
         return jsonify({"error": "forbidden_source"}), 403

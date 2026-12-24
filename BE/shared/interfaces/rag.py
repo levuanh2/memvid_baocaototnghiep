@@ -39,6 +39,9 @@ class AuthorizedScope:
     all_sources: bool
     auth_protected: bool
     cache_scope: str
+    # SEC-04 S4: the public catalog generation an anonymous scope was enumerated from
+    # (S2 registry snapshot). None for every other scope; absent from JSON when None.
+    public_generation: int | None = None
     _token: InitVar[object] = field(default=None, repr=False, kw_only=True)
 
     def __post_init__(self, _token: object) -> None:
@@ -55,6 +58,7 @@ class AuthorizedScope:
     def from_authorized(
         cls, user_id: str | None, stems: Sequence[str], *, all_sources: bool,
         auth_protected: bool, cache_scope: str | None = None,
+        public_generation: int | None = None,
     ) -> AuthorizedScope:
         """Use only after the caller has verified ownership of every supplied stem."""
         if type(all_sources) is not bool or type(auth_protected) is not bool:
@@ -80,8 +84,15 @@ class AuthorizedScope:
         expected_cache_scope = user_id if user_id is not None else "public"
         if cache_scope is not None and cache_scope != expected_cache_scope:
             raise ValueError("cache_scope must match the verified user scope")
+        if public_generation is not None:
+            # Only an enumerated anonymous scope comes from the public registry: never a
+            # user scope and never the legacy public corpus shape.
+            if type(public_generation) is not int or public_generation < 0:
+                raise ValueError("public_generation must be a non-negative int or None")
+            if user_id is not None or auth_protected or all_sources:
+                raise ValueError("public_generation is only for an enumerated anonymous scope")
         return cls(user_id, tuple(normalized), all_sources, auth_protected,
-                   expected_cache_scope, _token=_TRUSTED)
+                   expected_cache_scope, public_generation, _token=_TRUSTED)
 
     def allows(self, stem: str) -> bool:
         if not isinstance(stem, str):
@@ -94,9 +105,12 @@ class AuthorizedScope:
         return (self.all_sources and not self.auth_protected) or canonical in self.source_stems
 
     def to_dict(self) -> dict[str, Any]:
-        return {"user_id": self.user_id, "source_stems": list(self.source_stems),
-                "all_sources": self.all_sources, "auth_protected": self.auth_protected,
-                "cache_scope": self.cache_scope}
+        out = {"user_id": self.user_id, "source_stems": list(self.source_stems),
+               "all_sources": self.all_sources, "auth_protected": self.auth_protected,
+               "cache_scope": self.cache_scope}
+        if self.public_generation is not None:
+            out["public_generation"] = self.public_generation
+        return out
 
     def to_json(self) -> str:
         return json.dumps(self.to_dict(), ensure_ascii=False)
@@ -106,15 +120,18 @@ class AuthorizedScope:
         """Revalidate a trace payload; never use deserialization to grant access."""
         data = json.loads(value) if isinstance(value, str) else value
         required = {"user_id", "source_stems", "all_sources", "auth_protected", "cache_scope"}
-        if not isinstance(data, Mapping) or set(data) != required:
+        if not isinstance(data, Mapping) or set(data) - {"public_generation"} != required:
             raise ValueError("scope JSON has missing or unexpected fields")
+        if "public_generation" in data and data["public_generation"] is None:
+            raise ValueError("public_generation is omitted, not null, when absent")
         stems = data["source_stems"]
         if not isinstance(stems, list):
             raise ValueError("source_stems must be a JSON list")
         return cls.from_authorized(data["user_id"], stems,
                                    all_sources=data["all_sources"],
                                    auth_protected=data["auth_protected"],
-                                   cache_scope=data["cache_scope"])
+                                   cache_scope=data["cache_scope"],
+                                   public_generation=data.get("public_generation"))
 
 
 @dataclass(frozen=True, slots=True)
