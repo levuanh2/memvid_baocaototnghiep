@@ -74,7 +74,7 @@ def test_document_visibility_upgrade_replay_and_downgrade():
                         "VALUES (:id,'synthetic','s1@example.invalid','not-a-password')"
                     ), {"id": uid})
                     old = _insert(c, uid)
-                _alembic(url, "upgrade", "head")
+                _alembic(url, "upgrade", HEAD)
                 with engine.begin() as c:
                     assert _version(c) == HEAD
                     assert c.execute(sa.text("SELECT visibility FROM documents WHERE id=:id"),
@@ -95,7 +95,7 @@ def test_document_visibility_upgrade_replay_and_downgrade():
                 # Historical migration tests intentionally stamp earlier revisions
                 # on the current schema, so reapplication must preserve explicit values.
                 _alembic(url, "stamp", PREVIOUS)
-                _alembic(url, "upgrade", "head")
+                _alembic(url, "upgrade", HEAD)
                 with engine.connect() as c:
                     assert _version(c) == HEAD
                     assert c.execute(sa.text("SELECT visibility FROM documents WHERE id=:id"),
@@ -110,7 +110,7 @@ def test_document_visibility_upgrade_replay_and_downgrade():
                     assert "ck_documents_visibility" not in {
                         x["name"] for x in sa.inspect(c).get_check_constraints("documents")
                     }
-                _alembic(url, "upgrade", "head")
+                _alembic(url, "upgrade", HEAD)
                 with engine.connect() as c:
                     assert _version(c) == HEAD
                     assert c.execute(sa.text("SELECT count(*) FROM documents WHERE visibility='private'")).scalar_one() == 4

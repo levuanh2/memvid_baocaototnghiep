@@ -66,10 +66,13 @@ APP_TABLE_PRIVILEGES: Dict[str, Tuple[str, ...]] = {
     # collection_id is a move between collections, not ownership
     "documents": (
         "SELECT",
-        "INSERT",
+        # SEC-04 S2: the publication fields must be absent from ordinary INSERT.
+        "INSERT(id, user_id, title, file_type, file_path, status, file_size, page_count, char_count, chunk_count, error_message, metadata_json, display_name, favorite, pinned, archived_at, tags, last_opened_at, last_workspace, collection_id, open_count, created_at, updated_at)",
         "UPDATE(title, file_type, file_path, status, file_size, page_count, char_count, chunk_count, error_message, updated_at, metadata_json, display_name, favorite, pinned, archived_at, tags, last_opened_at, last_workspace, collection_id, open_count)",
         "DELETE",
     ),
+    # Catalog generation is seeded by migration; S2 adds no runtime writer.
+    "public_catalog_generation": ("SELECT",),
     # user_id and idempotency identity are read-only
     "guided_mindmap_jobs": (
         "SELECT",
@@ -200,9 +203,9 @@ APP_TABLE_PRIVILEGES: Dict[str, Tuple[str, ...]] = {
 # table's UPDATE list: a new column fails `tests/test_db_roles.py` (CI role step) until
 # someone decides, in the migration's pull request.
 READ_ONLY_BY_DESIGN: Dict[str, Tuple[str, ...]] = {
-    # SEC-04 S1 is schema only: no runtime UPDATE grant for visibility.
-    # Existing table-level INSERT is a separate privilege, not immutability.
-    "documents": ("visibility",),
+    # SEC-04 S2: ordinary app INSERT and UPDATE exclude both publication fields.
+    "documents": ("visibility", "visibility_revision"),
+    "public_catalog_generation": ("generation",),
     "notifications": ("kind", "title", "body", "link", "event_key"),
     "review_actions": ("idempotency_key", "last_reviewed_at", "due_at", "spacing_step"),
     "quiz_questions": ("question_text", "question_type", "options_json", "correct_answer",

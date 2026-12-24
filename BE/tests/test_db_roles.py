@@ -67,20 +67,23 @@ def test_history_tables_get_only_what_current_code_does():
 
 
 
-def test_s1_visibility_is_not_in_the_runtime_update_grant():
+def test_s2_publication_columns_are_not_in_runtime_write_grants():
+    from app.db.models import Document
     from shared.db_roles import _split
 
-    assert "visibility" in READ_ONLY_BY_DESIGN["documents"]
+    fields = {"visibility", "visibility_revision"}
+    assert fields <= set(READ_ONLY_BY_DESIGN["documents"])
     grants = APP_TABLE_PRIVILEGES["documents"]
-    assert "INSERT" in grants
-    updates = set()
+    rights = {}
     for grant in grants:
         name, cols = _split(grant)
-        if name == "UPDATE":
-            assert cols, "table-wide UPDATE is not permitted"
-            updates.update(col.strip() for col in cols.split(","))
-    assert "visibility" not in updates
-    assert "status" in updates
+        if name in ("INSERT", "UPDATE"):
+            assert cols, f"table-wide {name} is not permitted"
+            rights[name] = {col.strip() for col in cols.split(",")}
+    assert rights["INSERT"] == set(Document.__table__.columns.keys()) - fields
+    assert fields.isdisjoint(rights["UPDATE"])
+    assert "status" in rights["UPDATE"]
+    assert APP_TABLE_PRIVILEGES["public_catalog_generation"] == ("SELECT",)
 
 
 # ── migration URL selection (no database) ───────────────────────────────────────
@@ -196,14 +199,67 @@ def test_the_live_database_matches_the_contract(app_conn, owner_conn):
     assert role_problems(app_conn, _mode()) == []   # the catalogs are readable as the app
 
 
-def test_s1_live_app_role_cannot_update_visibility(app_conn):
-    # S1 classification only; INSERT remains a separate existing privilege.
+def test_s2_live_app_role_cannot_set_publication_columns(app_conn):
+    for column, value in (("visibility", "'public'"), ("visibility_revision", "1")):
+        for priv in ("INSERT", "UPDATE"):
+            assert app_conn.execute(sa.text(
+                "SELECT has_column_privilege(current_user, 'public.documents', :column, :priv)"
+            ), {"column": column, "priv": priv}).scalar() is False
+        # WHERE false means a permission check without writing any document.
+        assert _sqlstate(app_conn, f"INSERT INTO documents ({column}) SELECT {value} WHERE false") == "42501"
+        assert _sqlstate(app_conn, f"UPDATE documents SET {column} = {column} WHERE false") == "42501"
     rights = app_conn.execute(sa.text(
-        "SELECT has_column_privilege(current_user, 'public.documents', 'visibility', 'UPDATE'), "
+        "SELECT has_column_privilege(current_user, 'public.documents', 'id', 'INSERT'), "
         "has_column_privilege(current_user, 'public.documents', 'status', 'UPDATE'), "
         "has_table_privilege(current_user, 'public.documents', 'INSERT')"
     )).one()
-    assert tuple(rights) == (False, True, True)
+    assert tuple(rights) == (True, True, False)
+    assert _sqlstate(app_conn, "INSERT INTO public_catalog_generation(singleton,generation) SELECT 1,0 WHERE false") == "42501"
+    assert _sqlstate(app_conn, "UPDATE public_catalog_generation SET generation=generation WHERE false") == "42501"
+    assert _sqlstate(app_conn, "DELETE FROM public_catalog_generation WHERE false") == "42501"
+
+
+def test_s2_ordinary_document_orm_insert_omits_publication_fields(app_conn, monkeypatch):
+    import re
+    import uuid
+    from contextlib import contextmanager
+    from sqlalchemy.orm import Session
+    from app.domains.documents import repository
+
+    uid, did = str(uuid.uuid4()), str(uuid.uuid4())
+    captured = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        match = re.search(r'INSERT\s+INTO\s+(?:public\.)?"?documents"?\s*\(([^)]*)\)', statement, re.I)
+        if match:
+            captured.append({col.strip().strip('"') for col in match.group(1).split(',')})
+
+    @contextmanager
+    def scoped():
+        with Session(bind=app_conn, expire_on_commit=False) as session:
+            yield session
+            session.flush()
+
+    monkeypatch.setattr(repository, "session_scope", scoped)
+    sa.event.listen(app_conn, "before_cursor_execute", capture)
+    if app_conn.in_transaction():
+        app_conn.rollback()
+    tr = app_conn.begin()
+    try:
+        app_conn.execute(sa.text(
+            "INSERT INTO users(id,full_name,email,password_hash) VALUES (:id,'S2 synthetic',:email,'x')"
+        ), {"id": uid, "email": uid + "@example.invalid"})
+        repository.create(document_id=did, filename="s2-synthetic.txt", file_type="txt",
+                          file_path="s2-synthetic", user_id=uid)
+        assert app_conn.execute(sa.text(
+            "SELECT visibility,visibility_revision FROM documents WHERE id=:id"
+        ), {"id": did}).one() == ("private", None)
+        assert len(captured) == 1
+        assert {"id", "title", "status"} <= captured[0]
+        assert {"visibility", "visibility_revision"}.isdisjoint(captured[0])
+    finally:
+        sa.event.remove(app_conn, "before_cursor_execute", capture)
+        tr.rollback()
 
 
 GUARD_ATTACKS = [
@@ -308,7 +364,7 @@ def test_rls_shows_the_app_and_readonly_roles_every_row(app_conn, owner_conn):
     tables = [r[0] for r in owner_conn.execute(sa.text(
         "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
         "WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity ORDER BY 1"))]
-    assert len(tables) == 29, tables
+    assert len(tables) == 30, tables
     ro_url = (os.getenv("TEST_READONLY_DATABASE_URL") or "").strip()
     ro_engine = None
     if ro_url:
@@ -419,8 +475,9 @@ _SEED = [
 
 def test_every_table_with_a_row_seeded_as_the_app_role_is_seen_by_every_role(app_conn,
                                                                             owner_conn):
-    """Real data on all 29 RLS tables (and alembic_version), inserted by the app role
-    (each policy's WITH CHECK runs), then counted by owner, app and read-only."""
+    """Real data on the 30 RLS tables and alembic_version. Catalog generation and
+    alembic_version are seeded by migration; ordinary data inserted by app, then
+    counted by owner, app and read-only roles."""
     import uuid
 
     ids = {k: str(uuid.uuid4()) for k in (
@@ -449,7 +506,7 @@ def test_every_table_with_a_row_seeded_as_the_app_role_is_seen_by_every_role(app
         tables = [t for (t,) in owner_conn.execute(sa.text(
             "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
             "WHERE n.nspname = 'public' AND c.relkind = 'r' ORDER BY 1"))]
-        assert len(tables) == 30, tables
+        assert len(tables) == 31, tables
         ro = None
         if ro_url:
             from shared.migration_guard import chuan_hoa_driver
