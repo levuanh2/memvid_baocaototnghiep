@@ -45,10 +45,85 @@ Not bind-mounted, and deliberately so: `/tmp` inside the backend container.
 Werkzeug's transient upload spooling is correctly ephemeral there — it never
 needs to survive a restart.
 
+## Ingress (M1, L-M1-5a)
+
+`docker-compose.prod.yml` puts a reverse proxy (`ingress`, Caddy pinned by digest,
+`deploy/ingress/Caddyfile`) in front of the backend. It is the only published port, still
+`8080`, so Cloudflare's origin does not change. The backend is reachable only on the compose
+network. The proxy checks backend `/ready` every 250 ms and forwards only while it is 200;
+otherwise every client gets the proxy's own 503 with `Retry-After: 5` (no `X-Upstream`).
+
+The controller (`scripts/_lib.sh`, used by `deploy.sh`, `restart.sh`, `stop.sh` and
+`rollback.sh`, all under the deploy lock) has three states: OPEN (no marker, proxy forwarding),
+HOLD (marker `/opt/memvid/data/prestop/pre_stop` present, proxy seen answering its own 503) and
+INCIDENT (`/opt/memvid/data/prestop/incident`: a HOLD could not be confirmed). Two more records
+outlive a run and make every later deploy, restart and rollback refuse until the owner
+reconciles them: `unclean_stop` (a role that did not end by its own graceful exit) and
+`records_pending` (a run stopped after reopening traffic, before its records). A third,
+`stop_intent`, is written before the roles are stopped and checked by the next run if the stop
+never finished. The backend
+mounts the marker directory read-only; startup never clears the marker.
+
+A deploy, in order:
+1. pulls the image CI built from the commit, by digest, and refuses it unless its revision
+   label is the commit (building on the host is break glass only);
+2. checks the pre-migration backup;
+3. reads the topology from a complete container observation; a Docker or container query that
+   fails, a proxy container without the handover record (an interrupted first cutover), a
+   stopped proxy, unclear ports or the legacy layout without the owner's authorization stop the
+   deploy with nothing changed. With the proxy owning 8080 it sets the marker and waits for the
+   proxy's own 503 (`Retry-After: 5`, its JSON error, no `X-Upstream`) within
+   `MEMVID_WITHDRAW_TIMEOUT_SEC` (10 s); if that is not seen, the HOLD cannot be confirmed and an
+   INCIDENT is recorded (the old roles are still running, nothing is stopped or migrated);
+4. stops the old backend and worker and requires each to be stopped by its own graceful exit
+   (code 0); a role still running or killed stops the deploy before the migration;
+5. migrates and verifies the schema;
+6. starts the replacement roles (they start held by the marker) and runs `health.sh`;
+7. reopens only on every receipt: web and worker are running the selected image, the new
+   worker container itself (its id is in the heartbeat's worker id) has heartbeated since it
+   started and within the last 15 s, `/ready` is 503 with `pre_stop` as its only reason and
+   `/health` is 200 on the commit (`MEMVID_REOPEN_TIMEOUT_SEC`, 300 s); then it removes the
+   marker and must see the proxy forwarding (`MEMVID_FORWARD_TIMEOUT_SEC`, 10 s);
+8. records the first-cutover handover, the commit in the ledger and the running artifact in
+   `/opt/memvid/deploy-receipts.log`. The controller stays armed until these are written: a
+   write that fails after the reopen re-closes traffic to a HOLD.
+
+Any failure after the marker is set puts the marker back and confirms the HOLD, or records an INCIDENT,
+which stops every later deploy, restart and rollback until the owner checks the host and removes
+that file. There is one instance: clients get 503 + Retry-After from step 3 until step 7, which
+includes the migration. This is not zero downtime.
+
+`restart.sh` (no arguments) restarts both roles through steps 3, 4, 6 and 7, and only when the
+last receipt, the running backend's commit and image, and the checkout all agree. `stop.sh` runs
+steps 3 and 4 and leaves the HOLD; `restart.sh` brings the roles back. Reopening after a HOLD is
+done by `restart.sh` or a deploy, never by deleting the marker by hand.
+
+Client address: the backend's TCP peer is the proxy (fixed `172.31.250.2`). Set
+`TRUSTED_PROXY_CIDRS` to the Cloudflare ranges plus `172.31.250.2/32`, and
+`INGRESS_TRUSTED_PROXIES` to the Cloudflare ranges (space-separated) so the proxy extends
+X-Forwarded-For instead of replacing it. Check it with the login-limit method in
+docs/release/m1/RELEASE_DAY_CHECKLIST.md before relying on the per-IP limits.
+
+First cutover: the old backend publishes 8080 itself and knows no marker. The deploy refuses
+that topology unless the owner has put `MEMVID_INGRESS_FIRST_CUTOVER=1` in the env file for
+this one release. Then it stops the old roles before the migration, starts the new backend
+without 8080, checks that nothing publishes 8080, starts the proxy, reopens through the same
+receipts and records `/opt/memvid/data/prestop/ingress_owns_8080`; after that the variable is
+ignored and only the routine path applies. Expect the outage of steps 3 to 7.
+
+## Registry image (M1)
+
+`.github/workflows/deploy.yml` builds the backend image once from the CI-verified commit,
+labels it with that commit (`org.opencontainers.image.revision`) and pushes it to
+`ghcr.io/<owner>/memvid-backend`; the deploy job runs only after that job succeeded and passes
+the image by digest. The EC2 host must be logged in to `ghcr.io` with a read-only token before
+the first release. A rollback uses the digest recorded for its target in
+`/opt/memvid/deploy-receipts.log`.
+
 ## Network
 
-The backend container publishes `8080` directly to the host — there is no
-nginx or reverse proxy in front of it in this compose file anymore. The
+Before M1 the backend container published `8080` directly to the host; with M1 the
+`ingress` service publishes it instead (see "Ingress" above). The
 Render frontend (and any browser) talks to it cross-origin, directly on
 that port.
 
@@ -307,6 +382,13 @@ check permanently true, which defeats the point of it.
 ```bash
 scripts/rollback.sh <full-ledgered-sha>
 ```
+
+M1: the first ingress release is forward-only (RG-07). A target whose tree has no `ingress`
+service is refused before any checkout, break glass included. Other targets roll back through
+the ingress controller (withdraw, stop, start, receipts, reopen; no migration) on the image
+digest recorded for their earlier deploy; a target with no such record is refused before
+checkout, break glass included (there is no local build). The first ingress release therefore
+has no rollback target.
 
 Requires an exact full commit SHA already recorded in
 `${MEMVID_DEPLOY_LEDGER:-/opt/memvid/deployments.log}`; arbitrary tags and

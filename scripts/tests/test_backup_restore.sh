@@ -31,12 +31,21 @@ if ! command -v flock >/dev/null; then  # Git Bash on Windows only; CI uses the 
   printf '#!/usr/bin/env bash\nexit 0\n' >"$SHIM_DIR/flock"; chmod +x "$SHIM_DIR/flock"; NO_FLOCK=1
 fi
 : >"$ENV_FILE"
+# A complete deploy env, so restore.sh's controller checks are reached (values are dummies).
+printf '%s\n' DATABASE_URL=postgresql://u@db.example.invalid/d SUPABASE_URL=https://x.supabase.co \
+  SUPABASE_SECRET_KEY=x SUPABASE_STORAGE_BUCKET=x AUTH_SECRET=x GEMINI_API_KEY=x FPT_AI_API_KEY=x \
+  ALEMBIC_PRODUCTION_HOST=db.example.invalid ALEMBIC_PRODUCTION_DB=d INGRESS_TRUSTED_PROXIES=192.0.2.0/24 \
+  TRUSTED_PROXY_CIDRS=192.0.2.0/24,172.31.250.2/32 >"$ENV_FILE"
+MIG_ENV="$TMP/migration.env"
+printf 'MIGRATION_DATABASE_URL=postgresql://o@db.example.invalid/d\n' >"$MIG_ENV"; chmod 600 "$MIG_ENV"
+RECEIPTS="$TMP/deploy-receipts.log"
 
 run() { # run <script> [args...]: exit status in $status, output in $OUTPUT
   local script="$1"; shift
   set +e
   PATH="$SHIM_DIR:$PATH" MEMVID_ENV_FILE="$ENV_FILE" MEMVID_DATA_DIR="$DATA_DIR" \
-    MEMVID_BACKUP_DIR="$BACKUP_DIR" MEMVID_LOCK_FILE="$LOCK_FILE" bash "$ROOT/scripts/$script" "$@" >"$OUTPUT" 2>&1
+    MEMVID_BACKUP_DIR="$BACKUP_DIR" MEMVID_LOCK_FILE="$LOCK_FILE" MEMVID_MIGRATION_ENV_FILE="$MIG_ENV" \
+    MEMVID_DEPLOY_RECEIPTS="$RECEIPTS" bash "$ROOT/scripts/$script" "$@" >"$OUTPUT" 2>&1
   status=$?
   set -e
 }
@@ -68,24 +77,21 @@ rows() { "$PY" -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execut
 
 latest_archive() { ls -1t "$BACKUP_DIR"/memvid-data-*.tar.gz | head -1; }
 
-# 1. Backup of a live WAL database, then restore: every row survives, archive has a checksum.
+# 1. Backup of a live WAL database: the archive holds every row and has a checksum.
 seed_data
 run backup.sh
 [ "$status" -eq 0 ] || { cat "$OUTPUT" >&2; fail "backup.sh exited $status"; }
 ARCHIVE="$(latest_archive)"
 [ -f "$ARCHIVE.sha256" ] || fail "backup wrote no checksum file"
 if tar -tzf "$ARCHIVE" | grep -Eq -- '-(wal|shm)$'; then fail "archive carries raw -wal/-shm files"; fi
-rm -rf "$DATA_DIR"/memory/*
-printf 'changed' >"$DATA_DIR/index/faiss.bin"
-: >"$DOCKER_LOG"
-run restore.sh "$ARCHIVE" --yes
-[ "$status" -eq 0 ] || { cat "$OUTPUT" >&2; fail "restore.sh exited $status"; }
-[ "$(rows "$DATA_DIR/memory/checkpoints.sqlite")" = 50 ] || fail "restored checkpoints.sqlite lost WAL rows"
-[ "$(rows "$DATA_DIR/memory/jobs.sqlite")" = 50 ] || fail "restored jobs.sqlite lost WAL rows"
-[ "$(cat "$DATA_DIR/index/faiss.bin")" = vectors-v1 ] || fail "index not restored"
-grep -q ' stop' "$DOCKER_LOG" && grep -q ' up -d' "$DOCKER_LOG" || fail "restore did not stop and start the stack"
-ls -d "$DATA_DIR".pre-restore-* >/dev/null 2>&1 || fail "previous data dir not kept aside"
-pass "live WAL backup restores every row, with checksum"
+X="$TMP/extract"; mkdir -p "$X"; tar -xzf "$ARCHIVE" -C "$X"
+[ "$(rows "$X/data/memory/checkpoints.sqlite")" = 50 ] || fail "archived checkpoints.sqlite lost WAL rows"
+[ "$(rows "$X/data/memory/jobs.sqlite")" = 50 ] || fail "archived jobs.sqlite lost WAL rows"
+[ "$(cat "$X/data/index/faiss.bin")" = vectors-v1 ] || fail "index not archived"
+pass "live WAL backup archives every row, with checksum"
+
+# What touches the stack, in the docker shim's log (inspections only read).
+stack_touched() { grep -Eq '(^| )(stop|up|run|rm|kill|start|restart|down)( |$)' "$DOCKER_LOG"; }
 
 restore_refused() { # restore_refused <archive> <label>: must fail before touching the stack or data
   local before
@@ -94,7 +100,7 @@ restore_refused() { # restore_refused <archive> <label>: must fail before touchi
   rm -rf "$DATA_DIR".pre-restore-*
   run restore.sh "$1" --yes
   [ "$status" -ne 0 ] || fail "$2: restore accepted a bad archive"
-  [ ! -s "$DOCKER_LOG" ] || { cat "$DOCKER_LOG" >&2; fail "$2: stack touched before the archive was validated"; }
+  ! stack_touched || { cat "$DOCKER_LOG" >&2; fail "$2: stack touched before the archive was validated"; }
   ! ls -d "$DATA_DIR".pre-restore-* >/dev/null 2>&1 || fail "$2: data dir moved aside"
   [ "$(cd "$DATA_DIR" && find . -type f | sort | xargs cat | cksum)" = "$before" ] || fail "$2: data dir changed"
   pass "$2: refused, stack and data untouched"
@@ -156,23 +162,19 @@ with tarfile.open(sys.argv[1], "w:gz") as t:
 PYEOF
 restore_refused "$BACKUP_DIR/memvid-data-link.tar.gz" "symlink member"
 
-# 8. Activation fails after the stack was stopped: previous data goes back, stack restarted.
+# 8. A valid archive, but the controller's preconditions are not met (no receipt of what runs,
+# so no recorded image to start again): refused after validation, stack and data untouched.
+# The swap, the HOLD on failure and the reopen run on real Docker in scripts/qualify.
 seed_data
-before="$(cd "$DATA_DIR" && find . -type f | sort | xargs cat | cksum)"
-: >"$DOCKER_LOG"; : >"$FAIL_UP_ONCE"
-run restore.sh "$GOOD" --yes
-[ "$status" -ne 0 ] || fail "activation failure reported success"
-[ "$(cd "$DATA_DIR" && find . -type f | sort | xargs cat | cksum)" = "$before" ] || fail "previous data not put back"
-[ "$(grep -c ' up -d' "$DOCKER_LOG")" -eq 2 ] || { cat "$DOCKER_LOG" >&2; fail "stack not restarted after rollback"; }
-ls -d "$DATA_DIR".failed-restore-* >/dev/null 2>&1 || fail "failed restore copy not kept"
-pass "activation failure: previous data back, stack restarted"
+restore_refused "$GOOD" "valid archive, no recorded image to start again"
+grep -q "restore refused: last receipt" "$OUTPUT" || { cat "$OUTPUT" >&2; fail "refused for another reason"; }
 
 # 9. Concurrent deploy/restore holds the lock: backup and restore refuse.
 if [ -z "${NO_FLOCK:-}" ]; then
   exec 8>"$LOCK_FILE"; flock -n 8
   run backup.sh; [ "$status" -ne 0 ] || fail "backup ran while the deploy lock was held"
   : >"$DOCKER_LOG"; run restore.sh "$GOOD" --yes
-  [ "$status" -ne 0 ] && [ ! -s "$DOCKER_LOG" ] || fail "restore ran while the deploy lock was held"
+  [ "$status" -ne 0 ] && ! stack_touched || fail "restore ran while the deploy lock was held"
   exec 8>&-
   pass "deploy lock held: backup and restore refuse"
 else
@@ -212,8 +214,19 @@ before="$(cd "$DATA_DIR" && find . -type f | sort | xargs cat | cksum)"
 : >"$DOCKER_LOG"
 PATH="$FIXED:$PATH" run restore.sh "${SAME[0]}" --yes
 [ "$status" -ne 0 ] || fail "restore reused an existing aside directory"
-[ ! -s "$DOCKER_LOG" ] || fail "aside collision: stack touched"
+! stack_touched || fail "aside collision: stack touched"
 [ "$(cat "$DATA_DIR.pre-restore-20261205-120000/marker")" = keep ] || fail "aside collision: old copy changed"
 [ ! -e "$DATA_DIR.pre-restore-20261205-120000/$(basename "$DATA_DIR")" ] || fail "aside collision: live data nested"
 [ "$(cd "$DATA_DIR" && find . -type f | sort | xargs cat | cksum)" = "$before" ] || fail "aside collision: data changed"
 pass "existing aside destination: refused, nothing nested"
+
+# 14. A restore that awaits the owner's reconciliation (its record lives outside the data
+# directory): another restore is refused before validation, stack and data untouched.
+seed_data
+STATE_REC="$(dirname "$DATA_DIR")/restore-awaiting-owner"
+printf '2026-12-23T00:00:00Z restore HELD: test record\n' >"$STATE_REC"
+restore_refused "$GOOD" "a restore awaiting the owner's reconciliation"
+grep -q "awaits the owner's reconciliation" "$OUTPUT" || { cat "$OUTPUT" >&2; fail "refused for another reason"; }
+[ "$(cat "$STATE_REC")" = "2026-12-23T00:00:00Z restore HELD: test record" ] || fail "the owner's record was changed"
+rm -f "$STATE_REC"
+pass "pending restore record outside the data directory: refused, record kept"

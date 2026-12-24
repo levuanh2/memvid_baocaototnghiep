@@ -34,8 +34,137 @@ permissions:
   contents: read
 
 jobs:
+  # M1 registry (365-PD-003): build the backend image ONCE from the CI-verified commit and push
+  # it to GHCR; the deploy pulls it by digest and the server refuses to build it (break glass
+  # only). The EC2 host must be logged in to ghcr.io read-only before the first release.
+  image:
+    name: Build backend image once (GHCR, by digest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    if: >
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.event == 'push'
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      ref: ${{ steps.push.outputs.ref }}
+    steps:
+      - name: Checkout the verified commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Build, label and push
+        id: push
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::bad SHA"; exit 1; }
+          [ "$(git rev-parse HEAD)" = "$SHA" ] || { echo "::error::checkout is not the verified SHA"; exit 1; }
+          owner="$(printf '%s' "$REPO_OWNER" | tr 'A-Z' 'a-z')"
+          tag="ghcr.io/${owner}/memvid-backend:${SHA}"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker build --label "org.opencontainers.image.revision=$SHA" -t "$tag" -f BE/Dockerfile ./BE
+          docker push "$tag"
+          ref="$(docker image inspect "$tag" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep "^ghcr.io/${owner}/memvid-backend@sha256:" | head -1)"
+          [[ "$ref" =~ ^ghcr\.io/[a-z0-9._-]+/memvid-backend@sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest for $tag"; exit 1; }
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "pushed $ref (revision $SHA)"
+
+  # 365-PD-003: the controller is qualified on the very digest the deploy will run, on a
+  # throwaway runner (fake data, pinned Caddy, this commit's compose file and scripts), before
+  # any host is touched, from both starts on every release: the newest pre-ingress layout of
+  # main's history (first cutover) and this commit behind its own ingress, because CI cannot see
+  # which one EC2 runs. In both, the roles before the first change run this same image, not the
+  # artifact deployed before. No pass of both, no deploy.
+  qualify:
+    name: Qualify the controller on the selected digest (${{ matrix.start }})
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    if: needs.image.result == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        start: [legacy, candidate]
+    permissions:
+      contents: read
+      packages: read
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha }}
+      REF: ${{ needs.image.outputs.ref }}
+      POSTGRES_REF: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+    steps:
+      - name: Checkout the verified commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Pull the selected digest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          [ "$(git rev-parse HEAD)" = "$SHA" ] || { echo "::error::checkout is not the verified SHA"; exit 1; }
+          [[ "$REF" =~ ^ghcr\.io/[a-z0-9._-]+/memvid-backend@sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad image ref"; exit 1; }
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker pull -q "$REF"
+          [ "$(docker image inspect "$REF" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$SHA" ] \
+            || { echo "::error::image revision is not $SHA"; exit 1; }
+          docker tag "$REF" "memvid-backend:$SHA"
+          docker image inspect "memvid-backend:$SHA" --format 'qualifying {{.Id}} {{json .RepoDigests}}'
+          docker pull -q "$POSTGRES_REF"
+          docker pull -q "$(grep -oE 'caddy@sha256:[0-9a-f]{64}' docker-compose.prod.yml)"
+          sudo mkdir -p /opt/memvid/env /opt/memvid/data/index /opt/memvid/data/memory /opt/memvid/data/input_docs /opt/memvid/data/prestop /opt/memvid/backups
+          sudo touch /opt/memvid/data/memory/checkpoints.sqlite
+          sudo chown -R "$(id -u):$(id -g)" /opt/memvid
+      - name: Controller lane on the selected digest, then the release gate
+        run: |
+          set -euo pipefail
+          python3 -I scripts/tests/test_qualify_gate.py
+          START="${{ matrix.start }}"
+          if [ "$START" = legacy ]; then
+            # The newest first-parent ancestor whose compose file has no ingress service.
+            LEGACY_SHA=""
+            for c in $(git rev-list --first-parent "$SHA"); do
+              git show "$c:docker-compose.prod.yml" 2>/dev/null | grep -qx '  ingress:' || { LEGACY_SHA="$c"; break; }
+            done
+            [ -n "$LEGACY_SHA" ] || { echo "::error::no pre-ingress layout in the history"; exit 1; }
+          else
+            LEGACY_SHA="$SHA"
+          fi
+          RUN_ID="${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}.${START}"
+          IMAGE_ID="$(docker image inspect "$REF" --format '{{.Id}}')"
+          echo "qualifying $REF ($IMAGE_ID) from $START layout $LEGACY_SHA"
+          # The lane and gate run from a copy; the workspace stays the verified commit, as on EC2.
+          cp -R scripts/qualify "$RUNNER_TEMP/qualify"
+          lane_rc=0
+          python3 -I "$RUNNER_TEMP/qualify/m1_controller_lane.py" --image "memvid-backend:$SHA" --postgres-ref "$POSTGRES_REF" \
+            --app-sha "$SHA" --legacy-sha "$LEGACY_SHA" --start "$START" --run-id "$RUN_ID" --ref "$REF" --workspace "$GITHUB_WORKSPACE" \
+            --stub "$RUNNER_TEMP/qualify/llm_stub.py" --out "$RUNNER_TEMP/qualify.json" || lane_rc=$?
+          gate_rc=0
+          python3 -I "$RUNNER_TEMP/qualify/gate.py" "$RUNNER_TEMP/qualify.json" --sha "$SHA" --legacy-sha "$LEGACY_SHA" \
+            --start "$START" --image-id "$IMAGE_ID" --ref "$REF" --run-id "$RUN_ID" || gate_rc=$?
+          [ "$lane_rc" = 0 ] && [ "$gate_rc" = 0 ] || { echo "::error::qualification failed (lane $lane_rc, gate $gate_rc)"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1-qualification-${{ matrix.start }}
+          path: ${{ runner.temp }}/qualify.json
+          retention-days: 30
+
   deploy:
     name: Deploy backend to EC2
+    needs: [image, qualify]
+    # No deploy without the image built once from this commit and qualified on this digest.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
@@ -50,6 +179,8 @@ jobs:
     # 'success' is the actual "all CI jobs passed" gate — workflow_run's
     # conclusion is only 'success' when every job in that run succeeded.
     if: >
+      needs.image.result == 'success' &&
+      needs.qualify.result == 'success' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.event == 'push'
@@ -125,6 +256,7 @@ jobs:
         if: steps.gate.outputs.decision == 'deploy'
         env:
           DEPLOY_SHA: ${{ steps.gate.outputs.sha }}
+          BACKEND_IMAGE_REF: ${{ needs.image.outputs.ref }}
           EC2_USER: ${{ secrets.EC2_USER }}
           EC2_HOST: ${{ secrets.EC2_HOST }}
         run: |
@@ -134,7 +266,7 @@ jobs:
               -o StrictHostKeyChecking=yes \
               -o BatchMode=yes \
               -o ConnectTimeout=15 \
-              "${EC2_USER}@${EC2_HOST}" "bash -s -- $DEPLOY_SHA" < scripts/deploy_remote.sh
+              "${EC2_USER}@${EC2_HOST}" "bash -s -- $DEPLOY_SHA ${BACKEND_IMAGE_REF:-}" < scripts/deploy_remote.sh
           deploy_status=$?
           set -e
           if [ "$deploy_status" -eq 75 ]; then

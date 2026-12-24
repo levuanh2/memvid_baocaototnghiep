@@ -4,6 +4,7 @@ from threading import Event
 
 import faiss
 import numpy as np
+import json
 import pytest
 
 from evaluation.independent_qa.scoped_oracle import (
@@ -84,6 +85,11 @@ def test_real_legacy_retriever_recalls_allowed_chunk(tmp_path, monkeypatch, n):
     idx.add(vectors)
     path = tmp_path / "index.faiss"
     faiss.write_index(idx, str(path))
+    # A plain FAISS index returns positions, so the reader now requires a matching legacy
+    # manifest before it maps a hit to a chunk id (90ec33e2): one entry per position.
+    meta = {"__meta__": {"num_chunks": n + 1}}
+    meta.update({str(i): {"text": "synthetic text"} for i in range(n + 1)})
+    (tmp_path / "index.json").write_text(json.dumps(meta), encoding="utf-8")
     retriever = HybridRetriever(index_path=path, meta_path=tmp_path / "index.json")
     chunks = [RetrievedChunk(i, "synthetic text", "allowed" if i == n else "outside") for i in range(n + 1)]
     retriever._chunks = chunks
@@ -94,6 +100,10 @@ def test_real_legacy_retriever_recalls_allowed_chunk(tmp_path, monkeypatch, n):
     monkeypatch.setattr(hybrid, "encode_query_cached", lambda *a: np.array([[0.]], dtype="float32"))
     result = retriever.retrieve_faiss_only("synthetic", selected_sources=["allowed"], top_k=1)
     assert [c.chunk_id for c in result] == [n]
+    # Negative control: the same positional index without its manifest maps no hit to an id.
+    (tmp_path / "index.json").unlink()
+    retriever._faiss_idx = None
+    assert retriever.retrieve_faiss_only("synthetic", selected_sources=["allowed"], top_k=1) == []
 
 
 @pytest.mark.parametrize("k", [0, 1, 10])

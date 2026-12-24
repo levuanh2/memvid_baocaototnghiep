@@ -34,6 +34,10 @@ def document_database(monkeypatch, tmp_path):
             yield session
 
     monkeypatch.setattr(repository, "session_scope", scope)
+    # This SQLite fixture has no document_chunks table: number the private index from 0 (the
+    # PostgreSQL floor has its own tests, test_chunk_id_floor*.py).
+    from app.domains.vectorstore import store
+    monkeypatch.setattr(store, "_chunk_id_floor", lambda: 0)
     yield scope, engine
     repository.invalidate_cache()
     engine.dispose()

@@ -24,6 +24,9 @@ def vs(tmp_path, monkeypatch):
     store.META_PATH = str(tmp_path / "index.json")
     store.INDEX_PATH = str(tmp_path / "index.faiss")
     store.INDEX_DIR = tmp_path
+    # A fresh private index numbered from 0: these tests are about backups and prefix
+    # embeddings, not about the PostgreSQL floor (test_chunk_id_floor*.py cover that).
+    monkeypatch.setattr(store, "_chunk_id_floor", lambda: 0)
     cts.reset_cache()
     return store
 

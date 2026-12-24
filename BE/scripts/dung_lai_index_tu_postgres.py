@@ -1,22 +1,15 @@
 """Dựng lại index truy hồi từ PostgreSQL. CHẠY TAY, không có gì tự gọi file này.
 
     python -m scripts.dung_lai_index_tu_postgres --dry-run
-    python -m scripts.dung_lai_index_tu_postgres --thuc-hien
 
 `--dry-run` (mặc định) đọc chunk, ÁP ALLOWLIST, đếm, in danh tính embedding đang
 cấu hình rồi DỪNG. Con số in ra là con số SẼ được embed, không phải con số đọc từ DB.
-Không gọi embedding, không ghi file, không chạm DB — dùng để xem trước quy mô và giá
+Không gọi embedding, không ghi file, không ghi DB — dùng để xem trước quy mô và giá
 trước khi tiêu tiền gọi API.
 
-`--thuc-hien` chạy đủ bốn giai đoạn: sinh vector → ghi staging → thẩm định → thăng cấp,
-rồi ghi `embedding_id` xuống Postgres. Index đang phục vụ chỉ bị thay ở bước cuối, và
-bản cũ được giữ lại dưới dạng `index_backup_<thời điểm>`.
-
-Trước khi chạy thật, kiểm ba thứ:
-  1. `embedding_identity()` in ra đúng provider/model/strategy bạn muốn index mang.
-  2. `INDEX_DIR` trỏ vào chỗ dữ liệu sống được — trên Render free đó là đĩa PHÙ DU,
-     dựng lại xong sẽ mất sau lần khởi động kế tiếp.
-  3. Số chunk khớp với kỳ vọng (`--dry-run` in ra).
+M1: `--thuc-hien` và `--persist` tạm BLOCKED. Chưa có maintenance
+controller được duyệt để khóa mọi reader/writer, giữ bản cũ, đối soát đầy đủ
+DB/index và chứng minh an toàn trước khi mở ingress. Xem trước vẫn chỉ đọc.
 """
 
 from __future__ import annotations
@@ -29,15 +22,20 @@ import time
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--dry-run", action="store_true", help="xem trước (mặc định)")
     p.add_argument("--thuc-hien", action="store_true",
-                   help="chạy thật; thiếu cờ này thì chỉ xem trước")
+                   help="BLOCKED: dựng thật chưa được phép")
+    p.add_argument("--confirm-quiesced", action="store_true",
+                   help="xác nhận đã dừng mọi reader/writer/worker và giữ ingress đóng "
+                        "đến khi đối soát DB/index xong; không tự xác minh được")
     p.add_argument("--persist", action="store_true",
-                   help="đẩy artifact lên kho object SAU khi thăng cấp cục bộ thành "
-                        "công. Phải nêu TƯỜNG MINH — dựng lại index là việc cục bộ, "
-                        "xuất bản nó cho mọi instance khác dùng là việc khác.")
+                   help="BLOCKED: chưa cho phép xuất bản index lên kho object")
     p.add_argument("--batch-size", type=int, default=64)
     p.add_argument("--keep-backup", type=int, default=3)
     args = p.parse_args()
+    if args.thuc_hien or args.persist:
+        print("BLOCKED: real rebuild requires reviewed maintenance/reconciliation controller.", file=sys.stderr)
+        return 2
 
     from app.clients.llm_factory import embedding_identity, fpt_embedding_enabled
     from app.domains.vectorstore import rebuild as rb
@@ -85,33 +83,7 @@ def main() -> int:
     for did in doc_duoc_phep:
         print(f"  + {did}  {sum(1 for b in duoc_phep if b['document_id'] == did)} chunk")
 
-    if not args.thuc_hien:
-        print("\n(xem trước) Thêm --thuc-hien để dựng thật.")
-        return 0
-
-    if not duoc_phep:
-        print("Không tài liệu nào được allowlist cho phép — không gọi embedding, "
-              "không đụng vào index hiện có.", file=sys.stderr)
-        return 1
-
-    def _tien_do(xong: int, tong: int) -> None:
-        print(f"  embed {xong}/{tong}", flush=True)
-
-    ra = rb.rebuild_index_tu_postgres(ban_ghi=ban_ghi, batch_size=args.batch_size,
-                                      tien_do=_tien_do, keep_backup=args.keep_backup)
-    print(f"\nKết quả: {ra}")
-    if not ra.get("promoted"):
-        return 1
-
-    if args.persist:
-        from app.domains.vectorstore import persistence as ps
-
-        if not ps.enabled():
-            print("\n--persist được nêu nhưng INDEX_PERSISTENCE_ENABLED chưa bật — "
-                  "bỏ qua. Không bật ngầm hộ: đẩy index lên kho là thay đổi thứ mọi "
-                  "instance khác sẽ tải về.", file=sys.stderr)
-        else:
-            print(f"\nĐẩy lên kho: {ps.publish_sau_rebuild()}")
+    print("\n(xem trước) Dựng thật đang BLOCKED; không thay đổi DB/index.")
     return 0
 
 

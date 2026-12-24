@@ -537,53 +537,21 @@ def test_main_goi_restore_luc_khoi_dong():
     assert len(goi) == 1, "app/main.py phải gọi restore_luc_khoi_dong đúng một lần"
 
 
-def test_CLI_khong_tu_day_len_khi_thieu_co_persist():
-    """Dựng lại index là việc cục bộ; xuất bản nó cho mọi instance khác là việc khác.
-    Không được ngầm."""
-    import pathlib
-
-    src = (pathlib.Path(__file__).resolve().parents[1] / "scripts"
-           / "dung_lai_index_tu_postgres.py").read_text(encoding="utf-8")
-    assert "--persist" in src
-    i = src.find("publish_sau_rebuild")
-    assert i > 0
-    assert "args.persist" in src[:i], "đẩy lên phải nằm sau kiểm cờ --persist"
+def test_cli_real_rebuild_and_persist_blocked_before_dependencies(monkeypatch):
+    from scripts import dung_lai_index_tu_postgres as cli
+    for flags in (["--thuc-hien"], ["--thuc-hien", "--confirm-quiesced"], ["--persist"]):
+        monkeypatch.setattr("sys.argv", ["rebuild", *flags])
+        assert cli.main() == 2
 
 
-def test_dry_run_KHONG_goi_embedding():
-    """`--dry-run` (mặc định) chỉ đếm — không được tiêu một đồng API nào.
-
-    Đọc bằng AST chứ không phải `str.find`. Bản cũ so vị trí chuỗi
-    `"rebuild_index_tu_postgres"` với chuỗi `"(xem trước)"`, nên một dòng CHÚ THÍCH
-    nhắc tên hàm đó cũng đủ làm test đỏ — đã xảy ra thật ngày 2026-09-04. Cùng lớp
-    lỗi với `test_KHONG_tu_chay_o_dau_ca` đã chuyển sang AST trước đó: thứ cần
-    khẳng định là LỜI GỌI, không phải sự xuất hiện của một cái tên.
-    """
+def test_cli_dry_run_has_no_writer_call():
     import ast
-    import pathlib
-
-    src = (pathlib.Path(__file__).resolve().parents[1] / "scripts"
-           / "dung_lai_index_tu_postgres.py").read_text(encoding="utf-8")
-    cay = ast.parse(src)
-    ham = next(n for n in ast.walk(cay)
-               if isinstance(n, ast.FunctionDef) and n.name == "main")
-
-    def _ten(node):
-        f = node.func
-        return f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
-
-    dong_goi = [n.lineno for n in ast.walk(ham)
-                if isinstance(n, ast.Call) and _ten(n) == "rebuild_index_tu_postgres"]
-    assert dong_goi, "main() phải gọi rebuild_index_tu_postgres ở nhánh --thuc-hien"
-
-    # Nhánh xem trước: `if not args.thuc_hien:` ... `return`
-    dong_thoat = [n.lineno
-                  for nhanh in ast.walk(ham) if isinstance(nhanh, ast.If)
-                  for n in ast.walk(nhanh) if isinstance(n, ast.Return)
-                  and "thuc_hien" in ast.dump(nhanh.test)]
-    assert dong_thoat, "không tìm thấy nhánh thoát của --dry-run"
-    assert min(dong_thoat) < min(dong_goi), (
-        "nhánh xem trước phải return TRƯỚC lời gọi dựng lại")
+    import inspect
+    from scripts import dung_lai_index_tu_postgres as cli
+    names = {n.func.attr for n in ast.walk(ast.parse(inspect.getsource(cli.main)))
+             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
+    assert "rebuild_index_tu_postgres" not in names
+    assert "publish_sau_rebuild" not in names
 
 
 # ── Không rò bí mật ────────────────────────────────────────────────────────

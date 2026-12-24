@@ -16,6 +16,11 @@ SUPERSEDED=0
 normalize_reserved_status() {
   local rc=$?
   trap - EXIT
+  # M1: once this run has withdrawn traffic or stopped a role, any failure re-establishes a
+  # confirmed HOLD (or records an incident); it never leaves traffic open on an unproven state.
+  if [ "$rc" -ne 0 ] && declare -F hold_after_failure >/dev/null; then
+    hold_after_failure || true
+  fi
   if [ "${BREAK_GLASS:-0}" = "1" ] && [ "$rc" -ne 0 ]; then
     ledger_record "$LEDGER_FILE" "${APP_BUILD_SHA:-${DEPLOY_SHA:-unpinned}}" break-glass-failed || true
   fi
@@ -99,6 +104,7 @@ require_env_file
 
 log "step 1/7: validating environment"
 validate_env
+refuse_on_incident
 log "step 2/7: ensuring data directory layout"
 ensure_data_layout
 
@@ -145,8 +151,20 @@ else
   die "deployment requires a git clone at $REPO_ROOT"
 fi
 
-log "step 4/7: building backend image"
-compose build
+# One image for backend, worker and migrations (365-PD-003): the image built once in CI from this
+# commit, pulled by digest (MEMVID_BACKEND_IMAGE, from .github/workflows/deploy.yml) and refused
+# unless its revision label is this commit. Building here is break glass only.
+BACKEND_IMAGE="memvid-backend:$APP_BUILD_SHA"
+export BACKEND_IMAGE
+if [ -n "${MEMVID_BACKEND_IMAGE:-}" ]; then
+  log "step 4/7: pulling backend image $MEMVID_BACKEND_IMAGE"
+  use_registry_image "$MEMVID_BACKEND_IMAGE" "$APP_BUILD_SHA"
+elif [ "$BREAK_GLASS" = "1" ]; then
+  log "step 4/7: BREAK GLASS: building the backend image on this host"
+  compose build
+else
+  die "no selected image: a deploy runs the image built once in CI by digest (MEMVID_BACKEND_IMAGE); building here needs break glass; nothing changed"
+fi
 
 if [ -n "$DEPLOY_SHA" ]; then
   require_current_main "before migration"
@@ -161,15 +179,20 @@ log "step 5a/7: checking the pre-migration backup ($BACKUP_MANIFEST)"
 python3 -B "$SCRIPT_DIR/backup_gate.py" check --manifest "$BACKUP_MANIFEST" --env-file "$ENV_FILE" \
   --release-sha "$APP_BUILD_SHA" \
   || die "pre-migration backup gate refused — migration NOT run; the running backend was left as is"
+# M1 (Dot Business 7962782415 item 3, 365-PD-003): traffic off and the old roles stopped BEFORE
+# the schema changes, so no old runtime ever runs against a migrated database. From here on any
+# failure is a HOLD (scripts/_lib.sh hold_after_failure): an outage, never a half-open state.
+log "step 5c/7: withdrawing traffic and stopping the old roles before the migration"
+withdraw_before_mutation
 log "step 5/7: running database migration (scripts.run_migrations — the sanctioned production entry point)"
 compose_migration backend python -m scripts.run_migrations --moi-truong production
 
 # `alembic upgrade head` exiting 0 only proves the revision was stamped. Prove the schema
 # from the catalogs before the new backend starts; read-only, never repairs anything. On
-# failure the old containers keep serving (nothing below runs) and the deploy fails.
+# failure nothing is started and the HOLD stays (the old roles are already stopped).
 log "step 5b/7: verifying the database schema (scripts.verify_db_schema, read-only)"
 if ! compose_migration backend python -m scripts.verify_db_schema --moi-truong production; then
-  die "database verification failed after migration — new backend NOT started; the running one was left as is. Do not downgrade; follow docs/RUNBOOK_SUBMIT_KEY_INDEX.md"
+  die "database verification failed after migration — new backend NOT started; HOLD kept (old roles stopped). Do not downgrade; follow docs/RUNBOOK_SUBMIT_KEY_INDEX.md"
 fi
 
 log "step 6/7: starting backend"
@@ -180,12 +203,15 @@ if [ -n "$DEPLOY_SHA" ]; then
     || die "activation refused: HEAD moved after build (expected $DEPLOY_SHA, found $ACTIVE_SHA)"
   log "activation SHA verified: $ACTIVE_SHA"
 fi
-compose up -d
+activate_replacement
 
-log "step 7/7: health check"
+# Health and every reopen receipt BEFORE traffic: a failure here keeps the HOLD.
+log "step 7/7: health check (traffic still held)"
 if ! "$SCRIPT_DIR/health.sh"; then
-  die "backend failed its health check — deploy did NOT complete successfully"
+  die "backend failed its health check — deploy did NOT complete; HOLD kept"
 fi
+reopen_traffic
+record_receipt deploy
 
 if [ "$BREAK_GLASS" = "1" ]; then
   ledger_record "$LEDGER_FILE" "$APP_BUILD_SHA" break-glass
@@ -193,5 +219,6 @@ if [ "$BREAK_GLASS" = "1" ]; then
 else
   ledger_record "$LEDGER_FILE" "$APP_BUILD_SHA" deploy
 fi
+controller_done
 log "deploy complete; recorded $APP_BUILD_SHA in $LEDGER_FILE"
 compose ps || log "WARNING: deploy succeeded, but compose ps diagnostics failed"

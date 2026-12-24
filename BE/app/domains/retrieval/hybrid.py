@@ -20,7 +20,7 @@ from app.clients.llm_factory import (
     get_embedding_model,
 )
 from app.domains.retrieval import scoped_faiss
-from app.domains.vectorstore.store import _use_lc_vector_store
+from app.domains.vectorstore.store import _use_lc_vector_store, _check_legacy_positional_file
 from app.log_privacy import exception_kind
 from shared.source_id import canonical_source_stem
 logger = logging.getLogger(__name__)
@@ -163,6 +163,9 @@ class HybridRetriever:
             idx = faiss.read_index(str(self.index_path))
             self._faiss_idx = idx
             self._faiss_key = key
+        # Cache the FAISS file, not metadata identity. Even on a cache hit, a
+        # changed manifest cannot make positional IDs refer to different chunks.
+        _check_legacy_positional_file(idx, self.meta_path)
         if expected_dim is not None and idx.d != expected_dim:
             from app.domains.vectorstore.store import MODEL_NAME
             raise ValueError(

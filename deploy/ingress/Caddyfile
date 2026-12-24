@@ -1,0 +1,33 @@
+# Production ingress in front of the backend (M1, L-M1-5a). Cloudflare -> this proxy on
+# EC2 port 8080 -> backend:8080 on the compose network. Qualified on scratch with the same
+# image digest and the same reverse_proxy block (PR #350, lane m1_l4_ingress_lane.py).
+#
+# The proxy actively checks /ready every 250 ms. While the backend is not ready (startup,
+# the pre-stop marker, draining, a failed posture gate) every client gets the proxy's own
+# 503 with Retry-After and no X-Upstream header; nothing is forwarded, so clients never see
+# the backend's listener close during a stop.
+{
+	admin off
+	auto_https off
+	servers {
+		# Keep the real client chain from Cloudflare: X-Forwarded-For is extended, not
+		# replaced, only for peers in this list (the Cloudflare ranges, from the env file).
+		trusted_proxies static {$INGRESS_TRUSTED_PROXIES}
+	}
+}
+
+:8080 {
+	reverse_proxy backend:8080 {
+		health_uri /ready
+		health_interval 250ms
+		health_timeout 1s
+		health_status 200
+		lb_try_duration 0
+		header_down +X-Upstream backend
+	}
+	handle_errors {
+		header Retry-After 5
+		header Content-Type application/json
+		respond `{"error":"ingress_unavailable"}` 503
+	}
+}

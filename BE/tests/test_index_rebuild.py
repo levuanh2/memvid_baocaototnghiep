@@ -61,7 +61,7 @@ def test_db_rong_thi_KHONG_dung_index_rong_de_len(tmp_path):
     active.mkdir()
     (active / "index.faiss").write_bytes(b"index-cu-con-nguyen")
 
-    ra = rb.rebuild_index_tu_postgres(allowlist=_cho_phep(), active_dir=active, ban_ghi=[],
+    ra = rb.rebuild_index_tu_postgres(fixture_only=True, allowlist=_cho_phep(), active_dir=active, ban_ghi=[],
                                       embed=_embed_gia(), danh_tinh=DT, ghi_db=False)
     assert ra["promoted"] is False and ra["chunks"] == 0
     assert (active / "index.faiss").read_bytes() == b"index-cu-con-nguyen"
@@ -404,11 +404,73 @@ def test_khong_co_staging_thi_keu(tmp_path):
 
 
 # ── Điều phối đầu-cuối ─────────────────────────────────────────────────────
+@pytest.fixture(autouse=True)
+def _isolated_rebuild_floor(monkeypatch):
+    """Private temp indexes: unrelated shared test DB rows do not own these IDs."""
+    from app.domains.vectorstore import store
+    monkeypatch.setattr(store, "_chunk_id_floor", lambda: 0)
+
+
+def test_rebuild_respects_postgres_and_active_index_floor(tmp_path, monkeypatch):
+    from app.domains.vectorstore import store
+    from langchain_community.vectorstores import FAISS
+    from langchain_core.embeddings import Embeddings
+    from app.clients import llm_factory
+
+    class FakeEmbeddings(Embeddings):
+        def embed_documents(self, texts):
+            return _embed_gia()(texts)
+
+        def embed_query(self, text):
+            return self.embed_documents([text])[0]
+
+    emb = FakeEmbeddings()
+    monkeypatch.setattr(llm_factory, "get_embeddings", lambda: emb)
+    active = tmp_path / "index"
+    active.mkdir()
+    rb._ghi_staging(active, _ban_ghi(1), _embed_gia()(["old"]), 4, DT,
+                   emb_obj=emb, first_id=20)
+    db_ids = {}
+    bg = _ban_ghi(2)
+    rb.rebuild_index_tu_postgres(fixture_only=True,
+        allowlist=_cho_phep(), active_dir=active, ban_ghi=bg,
+        embed=_embed_gia(), danh_tinh=DT,
+        cap_nhat_embedding_id=lambda cid, eid: db_ids.__setitem__(cid, eid),
+        fixture_floor=31,
+    )
+    meta = json.loads((active / "index.json").read_text())
+    assert set(meta) - {"__meta__"} == {"31", "32"}
+    assert db_ids == {"c0": "31", "c1": "32"}
+    vs = FAISS.load_local(str(active), emb, allow_dangerous_deserialization=True)
+    for position, key in vs.index_to_docstore_id.items():
+        doc = vs.docstore.search(key)
+        assert doc.metadata["chunk_id"] == 31 + position
+        assert doc.page_content == bg[position]["text"]
+
+
+def test_rebuild_exhausted_floor_refuses_before_embedding_and_write(tmp_path, monkeypatch):
+    from app.domains.vectorstore import store
+
+    active = tmp_path / "index"
+    active.mkdir()
+    # Clean new index: fixture floor alone must exhaust before any writes.
+    def unexpected(*args):
+        pytest.fail("must refuse before embedding or DB writes")
+    with pytest.raises(ValueError, match="int64"):
+        rb.rebuild_index_tu_postgres(fixture_only=True,
+            allowlist=_cho_phep(), active_dir=active, ban_ghi=_ban_ghi(2),
+            embed=unexpected, danh_tinh=DT, cap_nhat_embedding_id=unexpected,
+            fixture_floor=2**63,
+        )
+    assert not list(active.iterdir())
+    assert not (tmp_path / "index_staging").exists()
+
+
 def test_dung_lai_day_du(tmp_path):
     active = tmp_path / "index"
     bg = _ban_ghi(5)
     da_ghi = {}
-    ra = rb.rebuild_index_tu_postgres(allowlist=_cho_phep(),
+    ra = rb.rebuild_index_tu_postgres(fixture_only=True, allowlist=_cho_phep(),
         active_dir=active, ban_ghi=bg, embed=_embed_gia(4), danh_tinh=DT,
         batch_size=2, cap_nhat_embedding_id=lambda cid, eid: da_ghi.__setitem__(cid, eid))
     assert ra["promoted"] is True and ra["chunks"] == 5 and ra["dim"] == 4
@@ -420,50 +482,53 @@ def test_dung_lai_day_du(tmp_path):
 def test_loi_embedding_KHONG_dung_toi_index_dang_phuc_vu(tmp_path):
     active = tmp_path / "index"
     active.mkdir()
-    (active / "index.faiss").write_bytes(b"index-cu")
+    rb._ghi_staging(active, _ban_ghi(1), _embed_gia()(["old"]), 4, DT)
+    old = (active / "index.faiss").read_bytes()
 
     def _e(texts):
         raise RuntimeError("FPT embeddings HTTP 500")
 
     with pytest.raises(RuntimeError, match="500"):
-        rb.rebuild_index_tu_postgres(allowlist=_cho_phep(), active_dir=active, ban_ghi=_ban_ghi(3),
+        rb.rebuild_index_tu_postgres(fixture_only=True, allowlist=_cho_phep(), active_dir=active, ban_ghi=_ban_ghi(3),
                                      embed=_e, danh_tinh=DT, ghi_db=False)
-    assert (active / "index.faiss").read_bytes() == b"index-cu"
-    assert not (tmp_path / "index_staging").exists() or True
+    assert (active / "index.faiss").read_bytes() == old
+    assert not (tmp_path / "index_staging").exists()
 
 
 def test_tham_dinh_truot_thi_DON_staging_va_giu_active(tmp_path, monkeypatch):
     """Dựng dở nửa chừng không được để lại rác, và tuyệt đối không được thăng cấp."""
     active = tmp_path / "index"
     active.mkdir()
-    (active / "index.faiss").write_bytes(b"index-cu")
+    rb._ghi_staging(active, _ban_ghi(1), _embed_gia()(["old"]), 4, DT)
+    old = (active / "index.faiss").read_bytes()
 
     monkeypatch.setattr(rb, "tham_dinh_staging",
                         lambda *a, **k: (_ for _ in ()).throw(
                             rb.RebuildValidationError("co tinh lam truot")))
     with pytest.raises(rb.RebuildValidationError):
-        rb.rebuild_index_tu_postgres(allowlist=_cho_phep(), active_dir=active, ban_ghi=_ban_ghi(3),
+        rb.rebuild_index_tu_postgres(fixture_only=True, allowlist=_cho_phep(), active_dir=active, ban_ghi=_ban_ghi(3),
                                      embed=_embed_gia(4), danh_tinh=DT, ghi_db=False)
-    assert (active / "index.faiss").read_bytes() == b"index-cu"
+    assert (active / "index.faiss").read_bytes() == old
     assert not (tmp_path / "index_staging").exists(), "staging hỏng phải được dọn"
 
 
-def test_ghi_embedding_id_chay_SAU_khi_thang_cap(tmp_path):
-    """Ghi trước thì DB trỏ vào một index chưa phục vụ."""
+def test_fixture_writeback_finishes_before_promotion(tmp_path):
+    """Fixture callbacks complete before the candidate replaces old data."""
     active = tmp_path / "index"
     thu_tu = []
 
     def _cap_nhat(cid, eid):
         thu_tu.append(("db", (active / "index.faiss").exists()))
 
-    rb.rebuild_index_tu_postgres(allowlist=_cho_phep(), active_dir=active, ban_ghi=_ban_ghi(2),
+    rb.rebuild_index_tu_postgres(fixture_only=True, allowlist=_cho_phep(), active_dir=active, ban_ghi=_ban_ghi(2),
                                  embed=_embed_gia(4), danh_tinh=DT,
                                  cap_nhat_embedding_id=_cap_nhat)
-    assert thu_tu and all(co for _, co in thu_tu), "index phải đã active khi ghi DB"
+    assert thu_tu and not any(co for _, co in thu_tu)
+    assert (active / "index.faiss").exists()
 
 
 def test_ghi_db_tat_duoc(tmp_path):
-    ra = rb.rebuild_index_tu_postgres(allowlist=_cho_phep(), active_dir=tmp_path / "index", ban_ghi=_ban_ghi(2),
+    ra = rb.rebuild_index_tu_postgres(fixture_only=True, allowlist=_cho_phep(), active_dir=tmp_path / "index", ban_ghi=_ban_ghi(2),
                                       embed=_embed_gia(4), danh_tinh=DT, ghi_db=False)
     assert ra["embedding_id_da_ghi"] == 0
 
@@ -497,3 +562,56 @@ def test_KHONG_tu_chay_o_dau_ca():
             if ten == "rebuild_index_tu_postgres":
                 xau.append(f"{f.relative_to(goc).as_posix()}:{n.lineno}")
     assert not xau, f"có nơi gọi rebuild tự động: {xau}"
+
+
+@pytest.mark.parametrize("manifest", [None, '{"0":{},"0":{},"__meta__":{}}'])
+def test_existing_incomplete_or_duplicate_manifest_refuses_before_allocation(tmp_path, monkeypatch, manifest):
+    active = tmp_path / "index"
+    active.mkdir()
+    (active / "index.faiss").write_bytes(b"prior")
+    if manifest is not None:
+        (active / "index.pkl").write_bytes(b"prior-pickle")
+        (active / "index.json").write_text(manifest)
+    from app.domains.vectorstore import store
+    def forbidden(*a, **kw):
+        pytest.fail("must refuse before allocation or embedding")
+    monkeypatch.setattr(store, "_next_chunk_id_from_floor", forbidden)
+    with pytest.raises(rb.RebuildError):
+        rb.rebuild_index_tu_postgres(fixture_only=True, active_dir=active, ban_ghi=_ban_ghi(1),
+                                    embed=forbidden, danh_tinh=DT, ghi_db=False, allowlist=_cho_phep())
+    assert (active / "index.faiss").read_bytes() == b"prior"
+
+
+def test_fixture_interrupted_writeback_retains_old_and_pending(tmp_path):
+    active = tmp_path / "index"
+    rb._ghi_staging(active, _ban_ghi(1), _embed_gia()(["old"]), 4, DT)
+    old = {p.name: p.read_bytes() for p in active.iterdir()}
+    seen = []
+    def interrupted(cid, eid):
+        seen.append((cid, eid))
+        if len(seen) == 2:
+            raise RuntimeError("synthetic interruption")
+    kwargs = dict(fixture_only=True, active_dir=active, ban_ghi=_ban_ghi(2),
+                  embed=_embed_gia(), danh_tinh=DT, allowlist=_cho_phep(),
+                  cap_nhat_embedding_id=interrupted, fixture_floor=11)
+    with pytest.raises(RuntimeError, match="synthetic interruption"):
+        rb.rebuild_index_tu_postgres(**kwargs)
+    assert {p.name: p.read_bytes() for p in active.iterdir()} == old
+    assert (tmp_path / "index_staging" / "index.faiss").exists()
+    marker = tmp_path / "index_fixture-reconcile-pending"
+    assert json.loads(marker.read_text())["desired"] == [["c0", "11"], ["c1", "12"]]
+    with pytest.raises(rb.RebuildError, match="pending"):
+        rb.rebuild_index_tu_postgres(**kwargs)
+    assert len(seen) == 2
+
+
+def test_default_real_rebuild_and_configured_fixture_refused(tmp_path, monkeypatch):
+    from app.domains.vectorstore import store
+    monkeypatch.setattr(store, "INDEX_DIR", tmp_path / "configured")
+    with pytest.raises(rb.RebuildError, match="BLOCKED"):
+        rb.rebuild_index_tu_postgres()
+    with pytest.raises(rb.RebuildError, match="disjoint"):
+        rb.rebuild_index_tu_postgres(fixture_only=True, active_dir=store.INDEX_DIR,
+            ban_ghi=_ban_ghi(1), danh_tinh=DT, embed=_embed_gia(),
+            allowlist=_cho_phep(), ghi_db=False)
+    assert not store.INDEX_DIR.exists()
