@@ -200,6 +200,9 @@ APP_TABLE_PRIVILEGES: Dict[str, Tuple[str, ...]] = {
 # table's UPDATE list: a new column fails `tests/test_db_roles.py` (CI role step) until
 # someone decides, in the migration's pull request.
 READ_ONLY_BY_DESIGN: Dict[str, Tuple[str, ...]] = {
+    # SEC-04 S1 is schema only: no runtime UPDATE grant for visibility.
+    # Existing table-level INSERT is a separate privilege, not immutability.
+    "documents": ("visibility",),
     "notifications": ("kind", "title", "body", "link", "event_key"),
     "review_actions": ("idempotency_key", "last_reviewed_at", "due_at", "spacing_step"),
     "quiz_questions": ("question_text", "question_type", "options_json", "correct_answer",
