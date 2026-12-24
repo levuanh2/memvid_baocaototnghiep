@@ -24,7 +24,7 @@ from tests.test_attempt_submit_key_migration import _migrate, _run, _stamp, _ver
 
 BE_ROOT = Path(__file__).resolve().parents[1]
 
-HEAD = "20261208_v7_preferences"
+HEAD = "20261224_document_visibility"
 PREVIOUS = "20261115_attempt_submit_key"
 INDEX = "uq_review_plan_items_priority_active"
 OLD = "uq_review_plan_items_priority"

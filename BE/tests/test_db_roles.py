@@ -67,6 +67,22 @@ def test_history_tables_get_only_what_current_code_does():
 
 
 
+def test_s1_visibility_is_not_in_the_runtime_update_grant():
+    from shared.db_roles import _split
+
+    assert "visibility" in READ_ONLY_BY_DESIGN["documents"]
+    grants = APP_TABLE_PRIVILEGES["documents"]
+    assert "INSERT" in grants
+    updates = set()
+    for grant in grants:
+        name, cols = _split(grant)
+        if name == "UPDATE":
+            assert cols, "table-wide UPDATE is not permitted"
+            updates.update(col.strip() for col in cols.split(","))
+    assert "visibility" not in updates
+    assert "status" in updates
+
+
 # ── migration URL selection (no database) ───────────────────────────────────────
 
 _PROD = {"ALEMBIC_ALLOW_PRODUCTION": "1",
@@ -178,6 +194,16 @@ def _mode():
 def test_the_live_database_matches_the_contract(app_conn, owner_conn):
     assert role_problems(owner_conn, _mode()) == []
     assert role_problems(app_conn, _mode()) == []   # the catalogs are readable as the app
+
+
+def test_s1_live_app_role_cannot_update_visibility(app_conn):
+    # S1 classification only; INSERT remains a separate existing privilege.
+    rights = app_conn.execute(sa.text(
+        "SELECT has_column_privilege(current_user, 'public.documents', 'visibility', 'UPDATE'), "
+        "has_column_privilege(current_user, 'public.documents', 'status', 'UPDATE'), "
+        "has_table_privilege(current_user, 'public.documents', 'INSERT')"
+    )).one()
+    assert tuple(rights) == (False, True, True)
 
 
 GUARD_ATTACKS = [
