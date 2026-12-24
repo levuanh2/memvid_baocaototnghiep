@@ -56,7 +56,7 @@ def _measure(expected):
     }
 
 
-def test_s34_disposable_registry_measurement(monkeypatch, record_property):
+def test_s34_disposable_registry_measurement(monkeypatch, record_testsuite_property):
     if not (os.getenv("TEST_DATABASE_URL") or "").startswith(("postgres://", "postgresql://")):
         pytest.skip("requires disposable PostgreSQL TEST_DATABASE_URL")
     from shared.migration_guard import CHE_DO_TEST, chuan_hoa_driver, kiem_tra_dich
@@ -151,10 +151,11 @@ def test_s34_disposable_registry_measurement(monkeypatch, record_property):
                             "all_private": private,
                             "one_percent_public": one_percent,
                         }
-                        # JUnit user property retains actual sample timings even without
+                        # JUnit testsuite property (valid under the default xunit2 family; a test-case
+                        # property is dropped there) retains actual sample timings even without
                         # pytest stdout capture on success. No threshold or SLA assertion.
                         encoded = json.dumps(receipt, sort_keys=True)
-                        record_property("sec04_s34_registry_measurement", encoded)
+                        record_testsuite_property("sec04_s34_registry_measurement", encoded)
                         print("SEC04_S34_REGISTRY_MEASUREMENT " + encoded)
                     finally:
                         engine.dispose()
