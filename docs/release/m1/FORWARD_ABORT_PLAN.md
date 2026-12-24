@@ -28,8 +28,10 @@ whether that path is proven. It changes no decision.
   migration and read-only schema check, new backend and worker started without 8080, ingress
   started, `health.sh`, reopen receipts, ingress seen forwarding, handover record, receipts.
 - **After a failure the outage shape is not promised.** Once the old roles have stopped and
-  before the ingress starts, `hold_after_failure` logs the first cutover as stopped only when it
-  sees no ingress container and both old roles stopped; otherwise it records an incident. A
+  before the handover is recorded, `hold_after_failure` logs the first cutover as held only when
+  the ingress answers its own 503, or when the topology reads `interrupted` (or no ingress
+  container and both old roles stopped) and nothing answers on 8080; otherwise it records an
+  incident. A
   partial stop or an unreadable container can leave a legacy role running, and an unconfirmed
   HOLD is an incident, not a verified closed state. What users see is what the host shows at the
   time, read as the checklist's Incident check says, not what this page expects.
@@ -46,8 +48,8 @@ nothing changed are proven by the pinning harness (`test_deploy_pinning.sh`, run
 | A1 | Pull, backup gate, or first cutover not authorized | `legacy`, `dd3427e1` serving | fix the cause, deploy again | refusal proven (harness) |
 | A2 | Stop not graceful, `compose stop` failed, Docker or a container unreadable | `unknown`, or `down` with an unclean-stop record | checklist: Unclean stop or Incident, then the authorized first cutover again only once topology reads `down` | refusal proven; **recovery BLOCKED** (no rehearsal) |
 | A3 | Migration or schema check failed | `down`, marker present, schema as `verify_db_schema` then reports | deploy a fixed commit (topology `down`, first cutover still authorized); no downgrade | refusal proven; **recovery BLOCKED** (no rehearsal); unchanged schema is not promised |
-| A4a | New backend or worker started, ingress not yet started, then a failure | `unknown` (a role runs without 8080, no handover) | none: deploy, restart and rollback all refuse this state | **BLOCKED**: needs a scripted path back to `down` through the controller |
-| A4b | Ingress started, handover not recorded (health, reopen or forwarding failed) | `unknown` (ingress without handover) | none supported: writing the handover by hand is a manual bypass, not a recovery | **BLOCKED**: needs a controller path |
+| A4a | New backend or worker started, ingress not yet started, then a failure | `interrupted` (controller's first-cutover record, marker, no handover, no backend on 8080) | `deploy.sh` again, same or fixed commit, first cutover still authorized: it resumes the cutover (graceful stop of the replacement roles, migration, backend, ingress, reopen receipts, handover); restart and rollback refuse | controller path proven in the harness, with its refusals; **recovery BLOCKED** (no rehearsal on a disposable host) |
+| A4b | Ingress started, handover not recorded (health, reopen or forwarding failed) | `interrupted` (as A4a, the ingress running and holding its 503) | as A4a; the resume also stops the ingress before the migration and starts it again only once nothing else publishes 8080. Writing the handover by hand stays a manual bypass | controller path proven in the harness, with its refusals; **recovery BLOCKED** (no rehearsal on a disposable host) |
 | A4c | Reopened and forwarding, handover recorded, receipt write failed | `ingress`, `records_pending` present | checklist: Records pending, deploy the same commit again | write failure proven to return to HOLD; **recovery BLOCKED** (no rehearsal) |
 | A5 | Released, receipts written; a defect found later | `ingress` | fix forward by deploy; `restart.sh` only when its own checks pass (last receipt, running image, checkout and topology `ingress` agree); data back only through `restore.sh`, held until reconciled | restart and restore lanes proven on scratch |
 
@@ -62,8 +64,10 @@ bypass and no fabricated receipt: one rehearsal per BLOCKED row above (A2, A3, A
 A recovery passes only when it ends released: valid final release receipts, the handover
 written by the controller, stop and incident records reconciled with their provenance kept, and
 traffic held until the reopen receipts are met. Expected refusals of unsafe states are recorded
-as negative evidence, separately; a refusal never closes a recovery row. A4a and A4b need a
-controller path first. Until every row passes, the first release is not ready.
+as negative evidence, separately; a refusal never closes a recovery row. A4a and A4b now have a
+controller path (topology `interrupted`, resumed only by an authorized `deploy.sh`); the harness
+shows each ending released with controller-written handover and receipts, which is not a
+rehearsal. Until every row passes on a disposable host, the first release is not ready.
 
 ## Outage
 

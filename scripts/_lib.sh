@@ -222,6 +222,10 @@ PENDING_FILE="$DATA_DIR/prestop/records_pending"
 # that failed or was interrupted is verified on the next run instead of forgotten.
 STOP_INTENT_FILE="$DATA_DIR/prestop/stop_intent"
 CUTOVER_FILE="${MEMVID_CUTOVER_FILE:-$DATA_DIR/prestop/ingress_owns_8080}"
+# Written by the controller when it starts a first cutover (before the legacy backend stops) and
+# removed once the handover is recorded: a first cutover that failed after its stop is recognised
+# as the controller's own interrupted run (topology "interrupted") and resumed by deploy.sh.
+FIRST_CUTOVER_INTENT_FILE="$DATA_DIR/prestop/first_cutover_started"
 RECEIPTS_FILE="${MEMVID_DEPLOY_RECEIPTS:-/opt/memvid/deploy-receipts.log}"
 INGRESS_URL="${MEMVID_INGRESS_URL:-http://127.0.0.1:8080}"
 INGRESS_CONTAINER=memvid_ingress
@@ -285,8 +289,12 @@ publishes_8080() {
 #   ingress-down  8080 was handed to the ingress before (handover file), the ingress is not running
 #   legacy        no ingress container, no handover, the backend runs and publishes 8080
 #   down          no ingress container, no handover, no backend or worker running
+#   interrupted   a first cutover this controller started (intent record) stopped after the legacy
+#                 backend's stop and before the handover was recorded: marker present, no handover,
+#                 every container observed, nothing but a running ingress publishes 8080, and no
+#                 backend publishes 8080 at all. Only deploy.sh acts on it (it resumes the cutover).
 #   unknown       anything else: Docker or a container query does not answer, an ingress container
-#                 exists without the handover file (an interrupted first cutover), ports unclear.
+#                 exists without the handover file and without the controller's intent, ports unclear.
 # The handover record is a regular file holding exactly the UTC time the controller wrote: one
 # 20-character line and its newline, 21 bytes. Any other entry at that path is not a handover
 # (and still blocks a first cutover).
@@ -295,11 +303,30 @@ handover_recorded() {
     && grep -qxE '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' "$CUTOVER_FILE"
 }
 
+first_cutover_intent_recorded() {
+  [ -f "$FIRST_CUTOVER_INTENT_FILE" ] && [ ! -L "$FIRST_CUTOVER_INTENT_FILE" ] \
+    && [ "$(wc -l <"$FIRST_CUTOVER_INTENT_FILE")" -eq 1 ] \
+    && grep -qxE '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z (legacy|down)' "$FIRST_CUTOVER_INTENT_FILE"
+}
+
+# The controller's own interrupted first cutover (see "interrupted" above), from container states
+# already observed as complete (none unknown).
+interrupted_first_cutover() { # interrupted_first_cutover <ingress-state> <backend-state>
+  first_cutover_intent_recorded && [ -e "$PRESTOP_MARKER" ] && [ ! -e "$CUTOVER_FILE" ] || return 1
+  if [ "$2" != absent ]; then [ "$(publishes_8080 "$BACKEND_CONTAINER")" = no ] || return 1; fi
+  if [ "$1" = running ]; then [ "$(publishes_8080 "$INGRESS_CONTAINER")" = yes ] || return 1; fi
+  return 0
+}
+
 ingress_topology() {
   local i b w
   docker info >/dev/null 2>&1 || { printf 'unknown\n'; return; }
   i="$(cstate "$INGRESS_CONTAINER")"; b="$(cstate "$BACKEND_CONTAINER")"; w="$(cstate "$WORKER_CONTAINER")"
   case "$i$b$w" in *unknown*) printf 'unknown\n'; return ;; esac
+  # Checked first: an ingress or a replacement backend left by the controller's own first cutover
+  # is resumable. (A cutover stopped before the replacement started still has the legacy backend's
+  # 8080 binding on its stopped container, so it reads "down" and reruns as before.)
+  interrupted_first_cutover "$i" "$b" && { printf 'interrupted\n'; return; }
   case "$i" in
     # A running ingress without the handover record is an interrupted first cutover: not a state
     # the regular path may act on (RELEASE_DAY_CHECKLIST.md, Interrupted first cutover).
@@ -350,7 +377,7 @@ roles_before_stop() {
           die "$c is stopped with exit code $code and was never reconciled; nothing stopped or migrated"
         fi ;;
       absent)
-        if [ "$topo" = down ]; then
+        if [ "$topo" = down ] || [ "$topo" = interrupted ]; then
           log "$c absent before the stop (no roles on this host yet)"
         elif [ -f "$RECONCILED_FILE" ] && grep -qxF "absent:$c" "$RECONCILED_FILE"; then
           grep -vxF "absent:$c" "$RECONCILED_FILE" >"$RECONCILED_FILE.tmp" || true
@@ -431,6 +458,9 @@ hold_after_failure() {
     else
       record_incident "failure after controlled change; HOLD not confirmed (last probe: ${PROBE_LAST:-none})"
     fi
+  elif [ "$FIRST_CUTOVER" = 1 ] && [ "$(ingress_topology)" = interrupted ] \
+      && wait_probe unreachable "${MEMVID_PORT_RELEASE_TIMEOUT_SEC:-30}"; then
+    log "first cutover stopped: no ingress running, nothing publishes or answers on 8080, marker and intent present. Deploy again (same or fixed commit) to resume it"
   elif [ "$FIRST_CUTOVER" = 1 ] && [ "$(cstate "$INGRESS_CONTAINER")" = absent ] \
       && ! running "$BACKEND_CONTAINER" && ! running "$WORKER_CONTAINER" \
       && [ "$(cstate "$BACKEND_CONTAINER")" != unknown ] && [ "$(cstate "$WORKER_CONTAINER")" != unknown ]; then
@@ -468,8 +498,8 @@ verify_stop_intent() {
 # Before any database or container change: take traffic off and stop the old roles, so no old
 # runtime ever runs against a migrated schema. Refuses (nothing changed) on every state it does
 # not recognise.
-withdraw_before_mutation() {
-  local topo probe stop_rc=0
+withdraw_before_mutation() { # withdraw_before_mutation [deploy]
+  local topo probe stop_rc=0 action="${1:-}"
   refuse_on_incident
   verify_stop_intent
   topo="$(ingress_topology)"
@@ -496,7 +526,27 @@ withdraw_before_mutation() {
       CONTROLLED=1
       FIRST_CUTOVER=1
       touch "$PRESTOP_MARKER"
+      printf '%s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$topo" >"$FIRST_CUTOVER_INTENT_FILE" \
+        || die "could not record the first cutover in $FIRST_CUTOVER_INTENT_FILE; nothing stopped or migrated"
       log "authorized first cutover from topology '$topo': the legacy backend stops now (outage until the gate reopens)"
+      ;;
+    interrupted)
+      [ "$action" = deploy ] \
+        || die "an interrupted first cutover is resumed only by deploy.sh; nothing changed"
+      first_cutover_authorized \
+        || die "an interrupted first cutover is resumed only while it is still authorized (MEMVID_INGRESS_FIRST_CUTOVER=1 in $ENV_FILE); nothing changed"
+      roles_before_stop "$topo"
+      CONTROLLED=1
+      FIRST_CUTOVER=1
+      touch "$PRESTOP_MARKER"
+      if running "$INGRESS_CONTAINER"; then
+        wait_probe closed "${MEMVID_WITHDRAW_TIMEOUT_SEC:-10}" \
+          || die "interrupted first cutover: the ingress runs but does not answer its own 503 (last probe: ${PROBE_LAST:-none}); nothing stopped or migrated"
+      else
+        wait_probe unreachable "${MEMVID_PORT_RELEASE_TIMEOUT_SEC:-30}" \
+          || die "interrupted first cutover: no ingress runs but 8080 answers (last probe: ${PROBE_LAST:-none}); nothing stopped or migrated"
+      fi
+      log "resuming the interrupted first cutover recorded in $FIRST_CUTOVER_INTENT_FILE ($(cat "$FIRST_CUTOVER_INTENT_FILE")): HOLD confirmed, the replacement roles stop and the cutover runs again"
       ;;
     *)
       die "ingress topology '$topo' is not one this controller may change (established ingress not running, or a backend without 8080); nothing changed"
@@ -514,6 +564,13 @@ withdraw_before_mutation() {
   roles_stopped_cleanly || die "old roles not seen stopped by a graceful exit (recorded in $UNCLEAN_FILE); nothing migrated"
   rm -f "$STOP_INTENT_FILE"
   [ "$stop_rc" = 0 ] || die "compose stop returned $stop_rc although every role it stopped exited 0; HOLD kept, nothing migrated"
+  if [ "$topo" = interrupted ] && running "$INGRESS_CONTAINER"; then
+    # The ingress of the interrupted run is started again only after the replacement backend,
+    # with nothing else on 8080 (activate_replacement); until then nothing answers.
+    compose stop ingress || die "could not stop the ingress of the interrupted first cutover; HOLD kept, nothing migrated"
+    [ "$(cstate "$INGRESS_CONTAINER")" = stopped ] \
+      || die "the ingress of the interrupted first cutover is not seen stopped; nothing migrated"
+  fi
   if [ "$FIRST_CUTOVER" = 1 ]; then
     wait_probe unreachable "${MEMVID_PORT_RELEASE_TIMEOUT_SEC:-30}" || die "8080 still answers after the legacy backend stopped (last: ${PROBE_LAST:-none})"
   fi
@@ -599,6 +656,8 @@ print(rc, rb.get("reason") or "-", hc, hb_.get("revision") or "-", "heartbeat=" 
     if [ "$FIRST_CUTOVER" = 1 ]; then
       date -u '+%Y-%m-%dT%H:%M:%SZ' >"$CUTOVER_FILE" || die "could not record the handover in $CUTOVER_FILE; returning to HOLD"
       log "8080 now belongs to the ingress (recorded in $CUTOVER_FILE)"
+      # With the handover recorded the intent no longer decides anything; a leftover is harmless.
+      rm -f "$FIRST_CUTOVER_INTENT_FILE" || true
     fi
     return 0
   fi

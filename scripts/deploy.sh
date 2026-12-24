@@ -183,7 +183,7 @@ python3 -B "$SCRIPT_DIR/backup_gate.py" check --manifest "$BACKUP_MANIFEST" --en
 # the schema changes, so no old runtime ever runs against a migrated database. From here on any
 # failure is a HOLD (scripts/_lib.sh hold_after_failure): an outage, never a half-open state.
 log "step 5c/7: withdrawing traffic and stopping the old roles before the migration"
-withdraw_before_mutation
+withdraw_before_mutation deploy
 log "step 5/7: running database migration (scripts.run_migrations — the sanctioned production entry point)"
 compose_migration backend python -m scripts.run_migrations --moi-truong production
 

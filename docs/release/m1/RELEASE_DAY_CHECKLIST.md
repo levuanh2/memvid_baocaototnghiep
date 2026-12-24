@@ -125,7 +125,8 @@ handover record by hand, and keep the HOLD while the owner decides with the revi
 | `stopped with exit code … and was never reconciled`, `is absent and was never reconciled`, `an earlier stop did not end cleanly`, `an unclean stop is recorded` | nothing changed; every run refuses until reconciled | Unclean stop (below) |
 | `compose stop returned …` | HOLD, nothing migrated | check Docker, then `scripts/restart.sh`; first cutover: BLOCKED |
 | `records were not all written` | nothing changed; every run refuses | Records pending (below) |
-| `topology 'unknown'` with the ingress running and no `ingress_owns_8080` | nothing changed | first cutover: BLOCKED (Interrupted first cutover, below) |
+| `topology 'unknown'` with the ingress running and no `ingress_owns_8080` | nothing changed | not the controller's own interrupted cutover: BLOCKED (Interrupted first cutover, below) |
+| `topology: interrupted` (restart, stop, restore, rollback refuse) | nothing changed | only `deploy.sh`, cutover still authorized, resumes it; BLOCKED until rehearsed (Interrupted first cutover, below) |
 | backup gate refused | nothing changed | fix the backup, rerun |
 | migration or schema check failed | HOLD: old roles stopped, ingress 503 (first cutover: no ingress yet, nothing answers on 8080) | fix forward; no downgrade; first cutover: BLOCKED |
 | `reopen receipts not met` or `not forwarding` | HOLD confirmed, marker present | deploy a fixed commit, or `scripts/restart.sh` once the cause is fixed; first cutover: BLOCKED |
@@ -200,12 +201,16 @@ sudo rm /opt/memvid/data/prestop/records_pending && cd /opt/memvid/app \
   && sudo MEMVID_BACKEND_IMAGE="$REF" scripts/deploy.sh "$SHA"
 ```
 
-Interrupted first cutover (owner only): the ingress runs but `ingress_owns_8080` was never
-written. **BLOCKED: there is no supported recovery for this state yet** (FORWARD_ABORT_PLAN.md,
-A4b). Writing the handover record by hand, or stopping containers by hand to rerun, would be a
-manual bypass of the controller and is not a recovery path. Keep the HOLD, record what
-`docker ps -a` and the files under `/opt/memvid/data/prestop/` show, and decide with the
-reviewer.
+Interrupted first cutover (owner only): the cutover stopped after the legacy backend's stop and
+before `ingress_owns_8080` was written. When the controller's own record
+`/opt/memvid/data/prestop/first_cutover_started` and the marker are present and no backend
+publishes 8080, the topology reads `interrupted` and only `scripts/deploy.sh` (same or fixed
+commit, `MEMVID_INGRESS_FIRST_CUTOVER=1` still set) acts on it: it resumes the cutover through the
+controller. **BLOCKED for the release until rehearsed on a disposable host** (FORWARD_ABORT_PLAN.md,
+A4a and A4b). Any other state with an ingress and no handover reads `unknown`: keep the HOLD,
+record what `docker ps -a` and the files under `/opt/memvid/data/prestop/` show, and decide with
+the reviewer. Writing the handover or the intent record by hand, or stopping containers by hand
+to rerun, is a manual bypass of the controller and not a recovery path.
 
 The marker itself is never deleted by hand: `restart.sh` and `deploy.sh` reopen only after the
 receipts (both roles running the selected image, a heartbeat from that worker container in the last 15 s, `/ready` 503 with

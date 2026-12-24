@@ -114,7 +114,7 @@ run_mutation break-glass-attempt-record '  ledger_record "$LEDGER_FILE" "${DEPLO
 run_mutation break-glass-failure-record '    ledger_record "$LEDGER_FILE" "${APP_BUILD_SHA:-${DEPLOY_SHA:-unpinned}}" break-glass-failed || true' '    :'
 
 # M1 controller (365-PD-001/002/003)
-run_mutation m1-withdraw-before-migration $'\nwithdraw_before_mutation\n' $'\n: # guard removed\n'
+run_mutation m1-withdraw-before-migration $'\nwithdraw_before_mutation deploy\n' $'\n: # guard removed\n'
 run_mutation m1-closed-identity "      && printf '%s\\n' \"\$out\" | grep -qi '^retry-after: *5\$' \\" '      && true \' _lib.sh
 run_mutation m1-hold-after-failure '    hold_after_failure || true' '    :'
 run_mutation m1-worker-image '        && [ "$b_img" = "$want_img" ] && [ "$w_img" = "$want_img" ] \' '        && [ "$b_img" = "$want_img" ] \' _lib.sh
@@ -122,6 +122,13 @@ run_mutation m1-worker-running '    if running "$BACKEND_CONTAINER" && running "
 run_mutation m1-docker-unknown "  docker info >/dev/null 2>&1 || { printf 'unknown\\n'; return; }" '  :' _lib.sh
 run_mutation m1-cstate-unknown $'  printf \'unknown\\n\'\n}\nrunning()' $'  printf \'absent\\n\'\n}\nrunning()' _lib.sh
 run_mutation m1-roles-drained '  roles_stopped_cleanly || die' '  true || die' _lib.sh
+# First-cutover resume (FORWARD_ABORT_PLAN.md A4a/A4b)
+run_mutation m1-resume-deploy-only '      [ "$action" = deploy ] \' '      true \' _lib.sh
+run_mutation m1-resume-authorized $'    interrupted)\n      [ "$action" = deploy ] \\\n        || die "an interrupted first cutover is resumed only by deploy.sh; nothing changed"\n      first_cutover_authorized \\' $'    interrupted)\n      [ "$action" = deploy ] \\\n        || die "an interrupted first cutover is resumed only by deploy.sh; nothing changed"\n      true \\' _lib.sh
+run_mutation m1-resume-stops-ingress '    compose stop ingress || die' '    true || die' _lib.sh
+run_mutation m1-intent-record-checked "    && grep -qxE '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z (legacy|down)' \"\$FIRST_CUTOVER_INTENT_FILE\"" '    && true' _lib.sh
+run_mutation m1-interrupted-needs-marker '  first_cutover_intent_recorded && [ -e "$PRESTOP_MARKER" ] && [ ! -e "$CUTOVER_FILE" ] || return 1' '  first_cutover_intent_recorded && [ ! -e "$CUTOVER_FILE" ] || return 1' _lib.sh
+run_mutation m1-interrupted-hold "  elif [ \"\$FIRST_CUTOVER\" = 1 ] && [ \"\$(ingress_topology)\" = interrupted ] \\" "  elif false \\" _lib.sh
 run_mutation m1-armed-until-records '    log "ingress forwarding to the replacement again"' $'    log "ingress forwarding to the replacement again"\n    CONTROLLED=0' _lib.sh
 run_mutation m1-port-listing '2>/dev/null)" || die "cannot list who publishes 8080' '2>/dev/null)" || true "cannot list who publishes 8080' _lib.sh
 run_mutation m1-cutover-hold-claim $'      && ! running "$BACKEND_CONTAINER" && ! running "$WORKER_CONTAINER" \\\n' '' _lib.sh
@@ -147,12 +154,12 @@ run_mutation m1-restart-worker '[ -z "$w_img" ] || [ "$w_img" = "$r_img" ]' 'tru
 run_mutation m1-verify-intent $'  refuse_on_incident\n  verify_stop_intent\n' $'  refuse_on_incident\n' _lib.sh
 run_mutation m1-intent-record '"${WAS_RUNNING[$k]}" "${WAS_ID[$k]}" >>"$STOP_INTENT_FILE"' '"${WAS_RUNNING[$k]}" "${WAS_ID[$k]}" >/dev/null' _lib.sh
 run_mutation m1-stop-rc 'compose stop backend mindmap-worker || stop_rc=$?' 'compose stop backend mindmap-worker || true' _lib.sh
-run_mutation m1-absent-reconcile '        if [ "$topo" = down ]; then' '        if true; then' _lib.sh
+run_mutation m1-absent-reconcile '        if [ "$topo" = down ] || [ "$topo" = interrupted ]; then' '        if true; then' _lib.sh
 run_mutation m1-handover-form "    && grep -qxE '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' \"\$CUTOVER_FILE\"" '    && true' _lib.sh
 run_mutation m1-stop-event "stop_event() { docker inspect --format '{{.Id}}@{{.State.FinishedAt}}'" "stop_event() { docker inspect --format '{{.Id}}'" _lib.sh
 run_mutation m1-handover-one-line '[ "$(wc -c <"$CUTOVER_FILE")" -eq 21 ]' 'true' _lib.sh
 run_mutation m1-registry-required '  die "no selected image' '  compose build; : "no selected image'
-run_mutation m1-rollback-floor "grep -qx '  ingress:'" 'true' rollback.sh
+run_mutation m1-rollback-floor "grep -qx '  ingress:'" 'cat >/dev/null' rollback.sh
 run_mutation m1-restart-controller $'\nwithdraw_before_mutation\ncompose up -d' $'\ncompose stop backend mindmap-worker\ncompose up -d' restart.sh
 run_mutation rollback-archive-floor 'if [ "$SCHEMA" = 1 ] && ! target_supports_archive "$SHA"; then' 'if false; then' rollback.sh
 run_mutation rollback-archive-guard-required 'if [ "$SCHEMA" = 1 ] && [ "$GUARD" != 1 ]; then' 'if false; then' rollback.sh

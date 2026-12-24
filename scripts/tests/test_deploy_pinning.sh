@@ -77,7 +77,7 @@ base_env() {
     TEST_PREFLIGHT_OUTPUT="${TEST_PREFLIGHT_OUTPUT-archive_schema=0 history_topics=0 guard=0}" \
     TEST_PREFLIGHT_CODE="${TEST_PREFLIGHT_CODE:-0}" TEST_GATE_CODE="${TEST_GATE_CODE:-0}" \
     TEST_DOCKER="${TEST_DOCKER:-}" TEST_STOP="${TEST_STOP:-}" TEST_WORKER_EXIT="${TEST_WORKER_EXIT:-}" TEST_STATUS="${TEST_STATUS:-}" TEST_FINISHED="${TEST_FINISHED:-}" TEST_RUN_IMAGE="${TEST_RUN_IMAGE:-}" \
-    MEMVID_CUTOVER_FILE="${TEST_CUTOVER_FILE:-$DATA_DIR/prestop/ingress_owns_8080}" TEST_INGRESS="${TEST_INGRESS:-}" TEST_REOPEN="${TEST_REOPEN:-}" TEST_IMAGE_REVISION="${TEST_IMAGE_REVISION:-}" \
+    MEMVID_CUTOVER_FILE="${TEST_CUTOVER_FILE:-$DATA_DIR/prestop/ingress_owns_8080}" TEST_INGRESS="${TEST_INGRESS:-}" TEST_REOPEN="${TEST_REOPEN:-}" TEST_FAIL_STEP="${TEST_FAIL_STEP:-}" TEST_IMAGE_REVISION="${TEST_IMAGE_REVISION:-}" \
     MEMVID_WITHDRAW_TIMEOUT_SEC="${MEMVID_WITHDRAW_TIMEOUT_SEC:-1}" MEMVID_REOPEN_TIMEOUT_SEC="${MEMVID_REOPEN_TIMEOUT_SEC:-1}" \
     MEMVID_FORWARD_TIMEOUT_SEC=1 MEMVID_PORT_RELEASE_TIMEOUT_SEC=1 MEMVID_DEPLOY_RECEIPTS="${TEST_RECEIPTS:-$RECEIPTS_FILE}" \
     MEMVID_BACKEND_IMAGE="${MEMVID_BACKEND_IMAGE-$DIGEST_REF}" TEST_STATE="$STATE_DIR" "$@"
@@ -88,9 +88,10 @@ reset_controls() {
   rm -f "$HOOK_MARKER"
   : >"$CURL_LOG"
   unset CI_SUCCESS_SHAS CI_MODE TEST_HOOK_PHASE TEST_HOOK_ACTION TEST_MOVE_SHA TEST_FAIL_PHASE TEST_FAIL_CODE \
-    TEST_PREFLIGHT_OUTPUT TEST_PREFLIGHT_CODE TEST_GATE_CODE TEST_INGRESS TEST_REOPEN TEST_IMAGE_REVISION
+    TEST_PREFLIGHT_OUTPUT TEST_PREFLIGHT_CODE TEST_GATE_CODE TEST_INGRESS TEST_REOPEN TEST_IMAGE_REVISION TEST_FAIL_STEP
   rm -f "$DATA_DIR/prestop/pre_stop" "$DATA_DIR/prestop/incident" "$DATA_DIR/prestop/unclean_stop" \
-    "$DATA_DIR/prestop/reconciled_stops" "$DATA_DIR/prestop/records_pending" "$DATA_DIR/prestop/stop_intent"
+    "$DATA_DIR/prestop/reconciled_stops" "$DATA_DIR/prestop/records_pending" "$DATA_DIR/prestop/stop_intent" \
+    "$DATA_DIR/prestop/first_cutover_started"
   topology_ingress
 }
 
@@ -304,7 +305,15 @@ if [[ "$args" =~ compose.*\ up\ -d\ --no-deps\ backend\ mindmap-worker$ ]]; then
   printf '%s\n' "$APP_BUILD_SHA" >"$TEST_STATE/sha"; exit 0
 fi
 if [[ "$args" =~ compose.*\ up\ -d\ --no-deps\ ingress$ ]]; then
+  # TEST_FAIL_STEP ingress-up: the first cutover fails after the replacement roles started and
+  # before the ingress did (FORWARD_ABORT_PLAN.md A4a).
+  [ "${TEST_FAIL_STEP:-}" = ingress-up ] && exit 1
   start memvid_ingress; exit 0
+fi
+if [[ "$args" =~ compose.*\ stop\ ingress$ ]]; then
+  [ "${TEST_FAIL_STEP:-}" = ingress-stop ] && exit 1
+  [ -e "$TEST_STATE/memvid_ingress" ] && { rm -f "$TEST_STATE/memvid_ingress"; : >"$TEST_STATE/stopped_memvid_ingress"; }
+  exit 0
 fi
 if [ "$phase" = up ]; then
   rm -f "$TEST_STATE/legacy_port"
@@ -553,6 +562,100 @@ grep -q 'HOLD confirmed after the failure' "$OUTPUT" || { cat "$OUTPUT" >&2; fai
 grep -q " sha256:img0 ref=$DIGEST_REF\$" "$DATA_DIR/prestop/records_pending" 2>/dev/null || fail "receipt write failure after reopen left no pending record"
 grep -q 'ingress forwarding to the replacement again' "$OUTPUT" || fail "scenario did not reach the reopen"
 pass "a failed port listing stops the cutover; a handover or receipt write failing after reopen returns to a confirmed HOLD (365-PD-001/002)"
+# FORWARD_ABORT_PLAN.md A4a / A4b: a first cutover that fails after the legacy backend stopped
+# and before the handover is recorded is the controller's own "interrupted" state, held with
+# nothing answering for the backend, and resumed only by an authorized deploy.
+first_cutover_order() { # stop roles, [stop ingress,] migration, backend without 8080, ingress, rest
+  local pat='compose .* stop backend mindmap-worker$|scripts.run_migrations|up -d --no-deps backend mindmap-worker$|up -d --no-deps ingress$|compose .* up -d$'
+  [ "${1:-}" = with-ingress-stop ] && pat='compose .* stop backend mindmap-worker$|compose .* stop ingress$|scripts.run_migrations|up -d --no-deps backend mindmap-worker$|up -d --no-deps ingress$|compose .* up -d$'
+  grep -nE "$pat" "$DOCKER_LOG" | cut -d: -f1 | tr '\n' ' '
+}
+resume_released() { # $1 label: the resumed cutover ended released with controller-written records
+  [ -e "$DATA_DIR/prestop/ingress_owns_8080" ] || fail "$1: handover not recorded by the resumed cutover"
+  [ ! -e "$DATA_DIR/prestop/pre_stop" ] || fail "$1: marker left after the resumed cutover"
+  [ ! -e "$DATA_DIR/prestop/first_cutover_started" ] || fail "$1: first-cutover intent left after the handover"
+  [ ! -e "$DATA_DIR/prestop/incident" ] || fail "$1: incident recorded"
+  [ ! -e "$DATA_DIR/prestop/records_pending" ] || fail "$1: records left pending"
+  tail -n 1 "$RECEIPTS_FILE" | grep -q " $A_SHA deploy ref=$DIGEST_REF image=sha256:img0\$" \
+    || { tail -n 2 "$RECEIPTS_FILE" >&2; fail "$1: no controller receipt for the resumed deploy"; }
+  grep -q 'ingress forwarding to the replacement again' "$OUTPUT" || fail "$1: no forwarding after the resume"
+}
+cp "$ENV_FILE" "$ENV_FILE.bak"; printf 'MEMVID_INGRESS_FIRST_CUTOVER=1\n' >>"$ENV_FILE"
+# A4a: replacement roles running without 8080, the ingress never started.
+reset_controls
+topology_legacy
+TEST_FAIL_STEP=ingress-up run_deploy 1 "$A_SHA"
+[ -e "$DATA_DIR/prestop/pre_stop" ] || fail "A4a: marker not kept"
+grep -qxE '[0-9T:Z-]{20} legacy' "$DATA_DIR/prestop/first_cutover_started" || fail "A4a: first-cutover intent not recorded"
+[ ! -e "$DATA_DIR/prestop/incident" ] || { cat "$OUTPUT" >&2; fail "A4a: held state recorded as an incident"; }
+[ ! -e "$DATA_DIR/prestop/ingress_owns_8080" ] || fail "A4a: handover recorded without an ingress"
+grep -q 'first cutover stopped: no ingress running, nothing publishes or answers on 8080' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "A4a: hold not confirmed"; }
+[ -e "$STATE_DIR/memvid_backend" ] && [ ! -e "$STATE_DIR/memvid_ingress" ] || fail "A4a scenario: expected the replacement backend running and no ingress"
+expect_status 1 base_env bash "$SERVER/scripts/restart.sh"
+grep -q "topology: interrupted" "$OUTPUT" || { cat "$OUTPUT" >&2; fail "A4a: restart not refused on the interrupted cutover"; }
+: >"$DOCKER_LOG"
+run_rollback 1 "$A_SHA"
+nothing_changed
+grep -q 'resumed only by deploy.sh' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "A4a: rollback not refused on the interrupted cutover"; }
+: >"$DOCKER_LOG"
+run_deploy 0 "$A_SHA"
+order="$(first_cutover_order)"
+[ "$(printf '%s' "$order" | awk 'NF==5 && $1<$2 && $2<$3 && $3<$4 && $4<$5 {print "ok"}')" = ok ] \
+  || { cat "$DOCKER_LOG" >&2; fail "A4a resume order: stop, migration, backend without 8080, ingress, rest; got $order"; }
+grep -q 'resuming the interrupted first cutover' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "A4a: not resumed through the interrupted path"; }
+resume_released A4a
+pass "A4a: a first cutover failing before its ingress started is held without an incident, refused by restart and rollback, and resumed by deploy to released with controller records"
+# A4b: the ingress started, the reopen failed, the handover was never recorded.
+reset_controls
+topology_legacy
+TEST_REOPEN=no-heartbeat run_deploy 1 "$A_SHA"
+grep -q 'HOLD confirmed after the failure' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "A4b: no confirmed HOLD"; }
+[ -e "$STATE_DIR/memvid_ingress" ] && [ ! -e "$DATA_DIR/prestop/ingress_owns_8080" ] || fail "A4b scenario: expected a running ingress without handover"
+[ ! -e "$DATA_DIR/prestop/incident" ] || fail "A4b: incident recorded"
+# Without the owner's authorization the interrupted cutover is not touched.
+cp "$ENV_FILE.bak" "$ENV_FILE"
+: >"$DOCKER_LOG"
+run_deploy 1 "$A_SHA"
+nothing_changed
+grep -q 'resumed only while it is still authorized' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "A4b: unauthorized resume not refused"; }
+printf 'MEMVID_INGRESS_FIRST_CUTOVER=1\n' >>"$ENV_FILE"
+: >"$DOCKER_LOG"
+run_deploy 0 "$A_SHA"
+order="$(first_cutover_order with-ingress-stop)"
+[ "$(printf '%s' "$order" | awk 'NF==6 && $1<$2 && $2<$3 && $3<$4 && $4<$5 && $5<$6 {print "ok"}')" = ok ] \
+  || { cat "$DOCKER_LOG" >&2; fail "A4b resume order: stop roles, stop ingress, migration, backend, ingress, rest; got $order"; }
+resume_released A4b
+pass "A4b: a first cutover failing after its ingress started is a confirmed HOLD, refused without authorization, and resumed by deploy to released with controller records"
+# A4b with the resume failing at the ingress stop: no migration, HOLD (nothing answers or the
+# ingress's 503), and the same state resumes on the next run.
+reset_controls
+topology_legacy
+TEST_REOPEN=no-heartbeat run_deploy 1 "$A_SHA"
+: >"$DOCKER_LOG"
+TEST_FAIL_STEP=ingress-stop run_deploy 1 "$A_SHA"
+assert_not_called 'scripts.run_migrations'
+grep -q 'could not stop the ingress of the interrupted first cutover' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "failed ingress stop not refused"; }
+grep -q 'HOLD confirmed after the failure' "$OUTPUT" || { cat "$OUTPUT" >&2; fail "failed ingress stop: no confirmed HOLD"; }
+: >"$DOCKER_LOG"
+run_deploy 0 "$A_SHA"
+resume_released "A4b after a failed resume"
+pass "a resume failing at the ingress stop migrates nothing, keeps the HOLD, and the next deploy resumes it"
+# The intent decides nothing unless it is the controller's own record with the marker present.
+for bad in tampered no-marker; do
+  reset_controls
+  topology_legacy
+  TEST_FAIL_STEP=ingress-up run_deploy 1 "$A_SHA"
+  case "$bad" in
+    tampered) printf 'resume please\n' >"$DATA_DIR/prestop/first_cutover_started" ;;
+    no-marker) rm -f "$DATA_DIR/prestop/pre_stop" ;;
+  esac
+  : >"$DOCKER_LOG"
+  run_deploy 1 "$A_SHA"
+  nothing_changed
+  grep -q "ingress topology 'unknown'" "$OUTPUT" || { cat "$OUTPUT" >&2; fail "$bad: interrupted cutover without the controller's record not refused as unknown"; }
+done
+pass "an altered first-cutover intent, or a missing marker, leaves the state unknown: refused, nothing changed"
+cp "$ENV_FILE.bak" "$ENV_FILE"
 reset_controls
 git -C "$SERVER" -c advice.detachedHead=false checkout -q --detach "$OLD_SHA"
 expect_status 1 base_env bash "$SERVER/scripts/restart.sh"
