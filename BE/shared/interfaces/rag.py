@@ -9,6 +9,7 @@ import json
 import math
 from dataclasses import InitVar, dataclass, field, replace
 from typing import Any, Mapping, Sequence
+from uuid import UUID
 
 from shared.source_id import canonical_source_stem
 
@@ -26,6 +27,93 @@ def _check_index_version(value: Any) -> None:
 
 
 @dataclass(frozen=True, slots=True)
+class PublicRegistryScope:
+    """SEC-04 S4: where an anonymous scope came from (the S2 public registry).
+
+    `generation` None is the denied state (registry unreadable or inconsistent): no
+    documents, nothing allowed. Otherwise the scope's documents are stable
+    (document_id, visibility_revision) pairs from ONE snapshot at that generation; the
+    legacy stem rides along only to address the legacy retriever. Generation 0 (no
+    publication ever) has no documents. Build with `checked`; JSON via to_dict/from_dict.
+    """
+
+    generation: int | None
+    documents: tuple[tuple[str, int, str], ...] = ()
+    _token: InitVar[object] = field(default=None, repr=False, kw_only=True)
+
+    def __post_init__(self, _token: object) -> None:
+        if _token is not _TRUSTED:
+            raise TypeError("use PublicRegistryScope.checked")
+
+    @classmethod
+    def checked(cls, generation: int | None,
+                documents: Sequence[Sequence[Any]] = ()) -> PublicRegistryScope:
+        if isinstance(documents, (str, bytes)) or not isinstance(documents, (tuple, list)):
+            raise TypeError("documents must be a list or tuple")
+        if generation is None:
+            if documents:
+                raise ValueError("a denied registry scope has no documents")
+            return cls(None, (), _token=_TRUSTED)
+        if type(generation) is not int or generation < 0:
+            raise ValueError("generation must be a non-negative int or None")
+        out: list[tuple[str, int, str]] = []
+        ids: set[str] = set()
+        stems: set[str] = set()
+        for doc in documents:
+            if isinstance(doc, (str, bytes)) or not isinstance(doc, (tuple, list)) or len(doc) != 3:
+                raise TypeError("each document is (document_id, visibility_revision, legacy_stem)")
+            doc_id, revision, stem = doc
+            if not isinstance(doc_id, str) or str(UUID(doc_id)) != doc_id:
+                raise ValueError("document_id must be a canonical lower-case UUID")
+            if type(revision) is not int or revision < 0:
+                raise ValueError("visibility_revision must be a non-negative int")
+            if not isinstance(stem, str) or not stem or canonical_source_stem(stem) != stem:
+                raise ValueError("legacy_stem must be a canonical, non-empty stem")
+            if doc_id in ids or stem in stems:
+                raise ValueError("documents repeat a document_id or a legacy stem")
+            ids.add(doc_id)
+            stems.add(stem)
+            out.append((doc_id, revision, stem))
+        if generation == 0 and out:
+            raise ValueError("generation 0 has no public documents")
+        if [d[0] for d in out] != sorted(ids):
+            raise ValueError("documents must be sorted by document_id")
+        return cls(generation, tuple(out), _token=_TRUSTED)
+
+    @property
+    def denied(self) -> bool:
+        return self.generation is None
+
+    @property
+    def stems(self) -> tuple[str, ...]:
+        return tuple(d[2] for d in self.documents)
+
+    def to_dict(self) -> dict[str, Any]:
+        if self.generation is None:
+            return {"state": "denied"}
+        return {"state": "snapshot", "generation": self.generation,
+                "documents": [{"document_id": i, "visibility_revision": r, "legacy_stem": s}
+                              for i, r, s in self.documents]}
+
+    @classmethod
+    def from_dict(cls, data: Any) -> PublicRegistryScope:
+        if not isinstance(data, Mapping):
+            raise ValueError("public_registry must be an object")
+        if data.get("state") == "denied" and set(data) == {"state"}:
+            return cls.checked(None)
+        if data.get("state") != "snapshot" or set(data) != {"state", "generation", "documents"}:
+            raise ValueError("public_registry has missing or unexpected fields")
+        docs = data["documents"]
+        if not isinstance(docs, list):
+            raise ValueError("public_registry documents must be a JSON list")
+        keys = {"document_id", "visibility_revision", "legacy_stem"}
+        if any(not isinstance(d, Mapping) or set(d) != keys for d in docs):
+            raise ValueError("public_registry document has missing or unexpected fields")
+        return cls.checked(data["generation"], [
+            (d["document_id"], d["visibility_revision"], d["legacy_stem"]) for d in docs])
+
+
+@dataclass(frozen=True, slots=True)
 class AuthorizedScope:
     """Scope already approved at the route; auth all_sources means listed owned stems.
 
@@ -39,9 +127,10 @@ class AuthorizedScope:
     all_sources: bool
     auth_protected: bool
     cache_scope: str
-    # SEC-04 S4: the public catalog generation an anonymous scope was enumerated from
-    # (S2 registry snapshot). None for every other scope; absent from JSON when None.
-    public_generation: int | None = None
+    # SEC-04 S4: the registry origin of an anonymous scope enumerated from the S2 public
+    # registry. None for every other scope (authenticated, legacy anonymous); absent
+    # from JSON when None, so their wire shape is unchanged.
+    public_registry: PublicRegistryScope | None = None
     _token: InitVar[object] = field(default=None, repr=False, kw_only=True)
 
     def __post_init__(self, _token: object) -> None:
@@ -58,7 +147,7 @@ class AuthorizedScope:
     def from_authorized(
         cls, user_id: str | None, stems: Sequence[str], *, all_sources: bool,
         auth_protected: bool, cache_scope: str | None = None,
-        public_generation: int | None = None,
+        public_registry: PublicRegistryScope | None = None,
     ) -> AuthorizedScope:
         """Use only after the caller has verified ownership of every supplied stem."""
         if type(all_sources) is not bool or type(auth_protected) is not bool:
@@ -84,15 +173,18 @@ class AuthorizedScope:
         expected_cache_scope = user_id if user_id is not None else "public"
         if cache_scope is not None and cache_scope != expected_cache_scope:
             raise ValueError("cache_scope must match the verified user scope")
-        if public_generation is not None:
+        if public_registry is not None:
             # Only an enumerated anonymous scope comes from the public registry: never a
-            # user scope and never the legacy public corpus shape.
-            if type(public_generation) is not int or public_generation < 0:
-                raise ValueError("public_generation must be a non-negative int or None")
+            # user scope and never the legacy public corpus shape. Its stems are exactly
+            # the stems of its documents, so membership is the document set.
+            if not isinstance(public_registry, PublicRegistryScope):
+                raise TypeError("public_registry must be a PublicRegistryScope")
             if user_id is not None or auth_protected or all_sources:
-                raise ValueError("public_generation is only for an enumerated anonymous scope")
+                raise ValueError("public_registry is only for an enumerated anonymous scope")
+            if tuple(sorted(normalized)) != tuple(sorted(public_registry.stems)):
+                raise ValueError("source_stems must be exactly the registry documents' stems")
         return cls(user_id, tuple(normalized), all_sources, auth_protected,
-                   expected_cache_scope, public_generation, _token=_TRUSTED)
+                   expected_cache_scope, public_registry, _token=_TRUSTED)
 
     def allows(self, stem: str) -> bool:
         if not isinstance(stem, str):
@@ -108,8 +200,8 @@ class AuthorizedScope:
         out = {"user_id": self.user_id, "source_stems": list(self.source_stems),
                "all_sources": self.all_sources, "auth_protected": self.auth_protected,
                "cache_scope": self.cache_scope}
-        if self.public_generation is not None:
-            out["public_generation"] = self.public_generation
+        if self.public_registry is not None:
+            out["public_registry"] = self.public_registry.to_dict()
         return out
 
     def to_json(self) -> str:
@@ -120,10 +212,10 @@ class AuthorizedScope:
         """Revalidate a trace payload; never use deserialization to grant access."""
         data = json.loads(value) if isinstance(value, str) else value
         required = {"user_id", "source_stems", "all_sources", "auth_protected", "cache_scope"}
-        if not isinstance(data, Mapping) or set(data) - {"public_generation"} != required:
+        if not isinstance(data, Mapping) or set(data) - {"public_registry"} != required:
             raise ValueError("scope JSON has missing or unexpected fields")
-        if "public_generation" in data and data["public_generation"] is None:
-            raise ValueError("public_generation is omitted, not null, when absent")
+        registry = (PublicRegistryScope.from_dict(data["public_registry"])
+                    if "public_registry" in data else None)
         stems = data["source_stems"]
         if not isinstance(stems, list):
             raise ValueError("source_stems must be a JSON list")
@@ -131,7 +223,7 @@ class AuthorizedScope:
                                    all_sources=data["all_sources"],
                                    auth_protected=data["auth_protected"],
                                    cache_scope=data["cache_scope"],
-                                   public_generation=data.get("public_generation"))
+                                   public_registry=registry)
 
 
 @dataclass(frozen=True, slots=True)

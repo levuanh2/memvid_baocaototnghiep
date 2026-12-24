@@ -21,17 +21,18 @@ An empty scope allows nothing; protected all_sources allows only the listed owne
 public all_sources (auth off) allows the corpus, as it did before Round 3.
 
 SEC-04 S4: with the anonymous public scope on (SEC04_ANONYMOUS_PUBLIC_SCOPE, default off),
-an auth-off query is enumerated from the S2 public registry instead: stems = the verified
-public stems the route resolved (or none), all_sources=False, public_generation = the
-registry generation. It never takes the public all_sources (corpus) shape, so `allows()`
-is membership only, and an empty or unreadable registry allows nothing.
+an auth-off query is enumerated from ONE S2 registry snapshot instead: the scope carries a
+PublicRegistryScope (generation plus the selected (document_id, visibility_revision)
+pairs), and its stems are exactly those documents' legacy stems. It never takes the
+public all_sources (corpus) shape, so `allows()` is membership only. An unreadable
+registry gives the explicit denied state; generation 0 gives a valid empty scope.
 """
 from __future__ import annotations
 
 import re
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
-from shared.interfaces.rag import AuthorizedScope
+from shared.interfaces.rag import AuthorizedScope, PublicRegistryScope
 from shared.source_id import canonical_source_stem
 
 # Same value as app.main._NO_OWNED_SOURCES: a stem that matches no chunk, so an enforced
@@ -55,8 +56,8 @@ def _is_sentinel_list(sources: Sequence[Any]) -> bool:
 
 def build_query_scope(*, user_id: Optional[str], raw_sources: Sequence[Any] | None,
                       resolved_sources: Sequence[str], auth_protected: bool,
-                      public_generation: Optional[int] = None,
-                      public_registry: bool = False) -> AuthorizedScope:
+                      public_snapshot: Any = None,
+                      public_selection: Optional[Sequence[Any]] = None) -> AuthorizedScope:
     """Build the scope from what the route has ALREADY verified.
 
     `resolved_sources` is the output of the route's ownership check, never the client
@@ -71,6 +72,8 @@ def build_query_scope(*, user_id: Optional[str], raw_sources: Sequence[Any] | No
     if NO_OWNED_SOURCES_SENTINEL in resolved and not _is_sentinel_list(resolved):
         raise ValueError("no-owned sentinel mixed with real stems")
     if auth_protected:
+        if public_snapshot is not None or public_selection is not None:
+            raise ValueError("the public registry scope is never an authenticated scope")
         if not user_id:
             raise ValueError("protected query scope requires an authenticated user")
         if _is_sentinel_list(resolved):
@@ -80,21 +83,21 @@ def build_query_scope(*, user_id: Optional[str], raw_sources: Sequence[Any] | No
             raise ValueError("protected scope resolved to no stems and no sentinel")
         return AuthorizedScope.from_authorized(user_id, resolved, all_sources=not picked,
                                                auth_protected=True)
-    if public_registry:
-        # SEC-04 S4. The route resolved `resolved_sources` against one registry snapshot
-        # (its generation is passed in); the sentinel means that snapshot allowed nothing.
-        if user_id is not None:
-            raise ValueError("the anonymous public scope has no user")
-        if public_generation is None:
-            # Unreadable registry: nothing, never the corpus.
-            return AuthorizedScope.from_authorized(None, [], all_sources=False,
-                                                   auth_protected=False)
-        stems = [] if _is_sentinel_list(resolved) else resolved
-        return AuthorizedScope.from_authorized(None, stems, all_sources=False,
-                                               auth_protected=False,
-                                               public_generation=public_generation)
-    if public_generation is not None:
-        raise ValueError("public_generation without the anonymous public scope")
+    if public_snapshot is not None:
+        scope = _public_registry_scope(user_id, public_snapshot, public_selection)
+        # The retriever filter the route passes on must be exactly the scope's stems
+        # (the sentinel for an empty selection; nothing, or the sentinel, when denied).
+        got = sorted(s if s == NO_OWNED_SOURCES_SENTINEL else canonical_source_stem(s)
+                     for s in resolved if isinstance(s, str))
+        if len(got) != len(resolved):
+            raise ValueError("resolved sources must be strings")
+        allowed = ([[], [NO_OWNED_SOURCES_SENTINEL]] if scope.public_registry.denied
+                   else [sorted(scope.source_stems) or [NO_OWNED_SOURCES_SENTINEL]])
+        if got not in allowed:
+            raise ValueError("resolved sources differ from the registry selection")
+        return scope
+    if public_selection is not None:
+        raise ValueError("public_selection without a public registry snapshot")
     # Auth off: the cache scope stays "public", as the route already does. The client
     # list is not ownership-checked here, so keep the query running as before Round 3
     # for odd entries ("", null, names that canonicalize to nothing): they are dropped
@@ -102,6 +105,33 @@ def build_query_scope(*, user_id: Optional[str], raw_sources: Sequence[Any] | No
     valid = [s for s in resolved if isinstance(s, str) and canonical_source_stem(s)]
     return AuthorizedScope.from_authorized(None, valid, all_sources=not picked,
                                            auth_protected=False)
+
+
+def _public_registry_scope(user_id, snapshot, selection) -> AuthorizedScope:
+    """SEC-04 S4. `selection` is what the route resolved from `snapshot`, the ONE registry
+    read of this request: a tuple of its PublicDocument entries. Every selected document
+    must be in the snapshot with the same revision and stem."""
+    from app.domains.documents.public_registry import PublicDocument, PublicSnapshot
+
+    if user_id is not None:
+        raise ValueError("the anonymous public scope has no user")
+    if not isinstance(snapshot, PublicSnapshot):
+        raise TypeError("public_snapshot must be a PublicSnapshot")
+    if snapshot.generation is None:
+        if selection:
+            raise ValueError("a denied registry snapshot has no selection")
+        registry = PublicRegistryScope.checked(None)
+    else:
+        if isinstance(selection, (str, bytes)) or not isinstance(selection, (tuple, list)):
+            raise TypeError("public_selection must be a tuple of PublicDocument")
+        members = set(snapshot.documents)
+        for doc in selection:
+            if not isinstance(doc, PublicDocument) or doc not in members:
+                raise ValueError("selected document is not in the registry snapshot")
+        docs = sorted({(d.document_id, d.visibility_revision, d.legacy_stem) for d in selection})
+        registry = PublicRegistryScope.checked(snapshot.generation, docs)
+    return AuthorizedScope.from_authorized(None, list(registry.stems), all_sources=False,
+                                           auth_protected=False, public_registry=registry)
 
 
 def scope_is_empty(scope: AuthorizedScope) -> bool:
