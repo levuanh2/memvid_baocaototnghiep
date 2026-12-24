@@ -22,6 +22,7 @@ from sqlalchemy import (
     CheckConstraint,
     Column,
     DateTime,
+    FetchedValue,
     ForeignKey,
     Index,
     Integer,
@@ -165,6 +166,8 @@ class Document(Base):
     status = Column(String(50), nullable=False)
     # SEC-04 S1: schema only. No anonymous authorization reads this yet.
     visibility = Column(String(7), nullable=False, server_default=text("'private'"))
+    # S2: FetchedValue makes ORM inserts omit the field; there is no database default.
+    visibility_revision = Column(BigInteger, nullable=True, server_default=FetchedValue())
     file_size = Column(BigInteger)
     page_count = Column(Integer)
     char_count = Column(Integer)
@@ -202,6 +205,7 @@ class Document(Base):
 
     __table_args__ = (
         CheckConstraint("visibility IN ('private', 'public')", name="ck_documents_visibility"),
+        CheckConstraint("visibility <> 'public' OR visibility_revision IS NOT NULL", name="ck_documents_public_revision"),
         CheckConstraint(
             "status IN ('uploaded','processing','completed','failed','deleted')",
             name="ck_documents_status",
@@ -212,6 +216,18 @@ class Document(Base):
         # BẮT BUỘC: Postgres không tự đánh chỉ mục khoá ngoại, nên xoá một bộ sưu tập
         # (ON DELETE SET NULL) sẽ quét toàn bảng `documents` nếu thiếu chỉ mục này.
         Index("ix_documents_collection_id", "collection_id"),
+    )
+
+
+class PublicCatalogGeneration(Base):
+    """S2 singleton metadata; runtime role may only read it. No publisher yet."""
+    __tablename__ = "public_catalog_generation"
+
+    singleton = Column(Integer, primary_key=True, autoincrement=False)
+    generation = Column(BigInteger, nullable=False)
+    __table_args__ = (
+        CheckConstraint("singleton = 1", name="ck_public_catalog_singleton"),
+        CheckConstraint("generation >= 0", name="ck_public_catalog_generation_nonnegative"),
     )
 
 
