@@ -1,0 +1,2 @@
+profile,dataset_digest_sha256,metric_version,arm,k,development_queries,test_queries,test_scored,test_excluded,test_documents,test_chunks,human_reviewer_count,blind,hit_count_at_6,top_1_count,hit_rate_at_6,recall_at_6,precision_at_6,mrr_at_6,ndcg_at_6
+StudyMap-228-AI-review,c3d0881d12a383bb494c8d7c19f59ba355f386bb0f60a8e3043f728e43981e30,unique-credit-original-ranks-v2,standalone_bm25_not_matched_e0,6,78,150,123,27,5,39,0,False,120,104,0.975609756097561,0.8706542779713512,0.24390243902439024,0.891869918699187,0.8428344622425258

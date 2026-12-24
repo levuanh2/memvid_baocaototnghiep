@@ -1,0 +1,87 @@
+{
+  "answer_cache": false,
+  "benchmark_source": "fb07ab74f81c75f76ac0bce1dc586f570528b9be",
+  "blind": false,
+  "candidate_k": 20,
+  "chunk_digest": "aaa79c0d97d882b26305b38a44fc9589c51276716ed4397dfb01eded8c000856",
+  "chunking": "90 whitespace words, stride 90, input order, 1-based IDs",
+  "chunks": 39,
+  "counts": {
+    "eligible": 123,
+    "other_status": 27
+  },
+  "evidence": "exact UTF16 quote; proxy qrels by nonblank intersection",
+  "hardware": "isolated CPU",
+  "human_reviewer_count": 0,
+  "input_sha256": "c3d0881d12a383bb494c8d7c19f59ba355f386bb0f60a8e3043f728e43981e30",
+  "integration": "261cae80113f46e0c5419900fea1bb750e8bcf50",
+  "k": 6,
+  "latency": "sum of measured stage ms, excludes model/index load",
+  "mapping": "ff478bfa62dd0dbe9affdb171ff08fb3adc7f1b3febaa52e460d2594665f4dbc",
+  "measure": "per query by separate arm; excludes model/index warmup",
+  "metric": "unique-credit-original-ranks-v2",
+  "model_pins": {
+    "0/onnx/Constant_7_attr__value": "cdf16f72c5d07b36484056e601ed9687f78477e5d85cee85a34f2406b7fb5906",
+    "0/onnx/model.onnx": "f84251230831afb359ab26d9fd37d5936d4d9bb5d1d5410e66442f630f24435b",
+    "0/onnx/model.onnx_data": "1eebfb28493f67bba03ce0ef64bfdc7fc5a3bd9d7493f818bb1d78cd798416b4",
+    "0/tokenizer.json": "21106b6d7dab2952c1d496fb21d5dc9db75c28ed361a05f5020bbba27810dd08",
+    "1/config.json": "13dcd6c31d9fec9d1d8e158702072f62d7fa7d312a64b9fe057bec9a08cfe41a",
+    "1/model.safetensors": "d9e3e081faff1eefb84019509b2f5558fd74c1a05a2c7db22f74174fcedb5286",
+    "1/special_tokens_map.json": "8c785abebea9ae3257b61681b4e6fd8365ceafde980c21970d001e834cf10835",
+    "1/tokenizer.json": "69564b696052886ed0ac63fa393e928384e0f8caada38c1f4864a9bfbf379c15",
+    "1/tokenizer_config.json": "7e4c1cc848840aeccdd763458c18dd525eb0f795c992e00ebe9c28554e7db2d4"
+  },
+  "model_revisions": {
+    "0": [
+      "BAAI/bge-m3",
+      "5617a9f61b028005a4858fdac845db406aefb181"
+    ],
+    "1": [
+      "BAAI/bge-reranker-v2-m3",
+      "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e"
+    ]
+  },
+  "ordering": "6 rotating permutations, one query x 3 arms measured independently",
+  "outcome_denominator": "all 150 latency/outcome; 123 gold-eligible including error/no_match for scores",
+  "package_versions": {
+    "faiss-cpu": "1.10.0",
+    "numpy": "1.26.4",
+    "onnxruntime": "1.21.0",
+    "safetensors": "0.5.3",
+    "tokenizers": "0.21.4",
+    "torch": "2.7.1+cpu",
+    "transformers": "4.52.4"
+  },
+  "policy_commit": "65aae4cb6ffd60ab8ef15c52f6eda4453c08d685",
+  "policy_sha256": "aaceb87d644558cb513e866d4c3c16c9222ccd77621016b3abe69f6718549ddf",
+  "policy_version": "adaptive-e2e3-v1",
+  "profile": "AI-labelled exploratory",
+  "python": "3.12.16",
+  "queries": 150,
+  "query_rewrite": false,
+  "roster": "d7c820fc0478bb2e3bb24e8ef58f0629354921198c0812a2347af1794adf92ab",
+  "rrf_constant": 60,
+  "runner_sha256": "37d30ecdcbd9a8f8e2b998fb79ebd6be8370174fb21cef6b44491fc639fc3166",
+  "scope": "all five Test documents",
+  "scope_digest": "8f9024e69080c687ad0e9cef686332b26b3ea8769bb865de8993874b581311e2",
+  "source_count": null,
+  "source_dependencies_sha256": {
+    "BE/evaluation/metrics.py": "eae88db2da657cc4ef63423b6dfc1fe05dc00089d3f7eb32caf53c1d361f9c49",
+    "BE/evaluation/round4_shadow.py": "831190a4511bbeeb33b388c62891f03369ffe2ddd777d0a379c23eecea366f8d"
+  },
+  "source_hashes": {
+    "benchmark.py": "f8a139bf19b6d76a08ce9a157f8e73ca55aba124c59f0b228bf6f7bf6236f170",
+    "neural.py": "4432049fed606043725eaba0ad359b75fc8d0212f60f1dc276c46657e9924d49",
+    "stages.py": "d7e430cc163d09559ee8a177bcfbdc543db2c34a1e908c5d7f43e9b9a0ebf862"
+  },
+  "source_locked": false,
+  "status_counts": {
+    "ambiguous": 5,
+    "answerable": 116,
+    "contradiction": 2,
+    "false_premise": 5,
+    "out_of_scope": 10,
+    "partially_answerable": 7,
+    "unanswerable": 5
+  }
+}
