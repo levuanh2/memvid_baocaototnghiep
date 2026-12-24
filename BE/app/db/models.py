@@ -163,6 +163,8 @@ class Document(Base):
     file_type = Column(String(50), nullable=False)
     file_path = Column(Text, nullable=False)   # storage path trong bucket Supabase
     status = Column(String(50), nullable=False)
+    # SEC-04 S1: schema only. No anonymous authorization reads this yet.
+    visibility = Column(String(7), nullable=False, server_default=text("'private'"))
     file_size = Column(BigInteger)
     page_count = Column(Integer)
     char_count = Column(Integer)
@@ -199,6 +201,7 @@ class Document(Base):
     updated_at = updated_at()
 
     __table_args__ = (
+        CheckConstraint("visibility IN ('private', 'public')", name="ck_documents_visibility"),
         CheckConstraint(
             "status IN ('uploaded','processing','completed','failed','deleted')",
             name="ck_documents_status",

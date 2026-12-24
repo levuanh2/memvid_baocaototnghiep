@@ -295,7 +295,7 @@ def test_preferences_migration_upgrade_downgrade_on_postgres():
             try:
                 with engine.connect() as c:
                     assert sa.inspect(c).has_table("user_preferences")
-                    assert c.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one() == "20261208_v7_preferences"
+                    assert c.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one() == "20261224_document_visibility"
                 result = _run_on(url, "alembic", "downgrade", "20261207_v7_notify")
                 assert result.returncode == 0, result.stdout + result.stderr
                 with engine.connect() as c:
