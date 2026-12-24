@@ -259,7 +259,8 @@ it as above, then remove both files.
 
 Forward only (RG-07). `rollback.sh` refuses any commit without the ingress service, break glass
 included, so 8080 is never handed back to the backend. A problem after the release is fixed by
-a new commit through the same controller.
+a new commit through the same controller. What happens at each point where the first deploy can
+stop, and the longest outage: [FORWARD_ABORT_PLAN.md](FORWARD_ABORT_PLAN.md).
 
 ## Not part of the three approved steps (needs its own yes)
 
