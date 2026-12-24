@@ -103,6 +103,10 @@ class PublicRegistryScope:
             return cls.checked(None)
         if data.get("state") != "snapshot" or set(data) != {"state", "generation", "documents"}:
             raise ValueError("public_registry has missing or unexpected fields")
+        if type(data["generation"]) is not int:
+            # A snapshot always has a generation; null is the denied state, spelt only
+            # {"state": "denied"}, never reclassified from an inconsistent snapshot.
+            raise ValueError("a snapshot public_registry needs an integer generation")
         docs = data["documents"]
         if not isinstance(docs, list):
             raise ValueError("public_registry documents must be a JSON list")

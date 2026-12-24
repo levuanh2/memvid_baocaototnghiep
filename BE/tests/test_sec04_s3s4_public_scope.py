@@ -116,6 +116,9 @@ def test_authenticated_wire_shape_is_unchanged():
 @pytest.mark.parametrize("registry", [
     None, {"state": "denied", "generation": None}, {"state": "open"},
     {"state": "snapshot", "generation": 7},
+    {"state": "snapshot", "generation": None, "documents": []},   # never reclassified as denied
+    {"state": "snapshot", "generation": True, "documents": []},
+    {"state": "denied", "documents": []},
     {"state": "snapshot", "generation": 7, "documents": [
         {"document_id": DOC_A, "visibility_revision": 3, "legacy_stem": "pub_a", "extra": 1}]},
     {"state": "snapshot", "generation": 7, "documents": [
@@ -230,6 +233,9 @@ def test_nothing_picked_means_the_public_documents_only(route, client):
 
 
 def test_a_null_sources_field_is_no_selection(route, client):
+    """Pinned: an absent `sources` field and an explicit JSON null both mean "nothing
+    picked" (every public document of the snapshot); any other non-list value is
+    malformed and refused (see the malformed cases below)."""
     be, graph, use, calls = route
     assert _ask(client, None).status_code == 202
     assert _scope_of(graph)[1].source_stems == ("pub_a", "pub_b")
@@ -337,3 +343,17 @@ def test_uuid_shaped_text_is_never_read_as_a_stem(route, client):
     r = _ask(client, [odd])
     assert r.status_code == 403 and r.get_json() == {"error": "forbidden_source"}
     _no_graph(graph)
+
+
+def test_registry_wire_schema_is_exact():
+    """Contract: exactly two states; each reserialises to itself."""
+    for wire in ({"state": "denied"},
+                 {"state": "snapshot", "generation": 0, "documents": []},
+                 {"state": "snapshot", "generation": 7, "documents": [
+                     {"document_id": DOC_A, "visibility_revision": 3, "legacy_stem": "pub_a"}]}):
+        assert PublicRegistryScope.from_dict(wire).to_dict() == wire
+    for bad in ({"state": "snapshot", "generation": None, "documents": []},
+                {"state": "snapshot", "generation": False, "documents": []},
+                {"state": "denied", "generation": None}):
+        with pytest.raises(ValueError):
+            PublicRegistryScope.from_dict(bad)
