@@ -27,9 +27,12 @@ whether that path is proven. It changes no decision.
   gate, authorized first cutover from topology `legacy`, old roles stopped, 8080 seen free,
   migration and read-only schema check, new backend and worker started without 8080, ingress
   started, `health.sh`, reopen receipts, ingress seen forwarding, handover record, receipts.
-- **No traffic path after a failure.** On the first cutover `hold_after_failure` finds no ingress
-  container until the ingress starts, so Cloudflare reaches nothing on 8080 (users see
-  Cloudflare's origin error) until the state is recovered.
+- **After a failure the outage shape is not promised.** Once the old roles have stopped and
+  before the ingress starts, `hold_after_failure` logs the first cutover as stopped only when it
+  sees no ingress container and both old roles stopped; otherwise it records an incident. A
+  partial stop or an unreadable container can leave a legacy role running, and an unconfirmed
+  HOLD is an incident, not a verified closed state. What users see is what the host shows at the
+  time, read as the checklist's Incident check says, not what this page expects.
 
 ## Stop points
 
@@ -44,7 +47,7 @@ nothing changed are proven by the pinning harness (`test_deploy_pinning.sh`, run
 | A2 | Stop not graceful, `compose stop` failed, Docker or a container unreadable | `unknown`, or `down` with an unclean-stop record | checklist: Unclean stop or Incident, then the authorized first cutover again only once topology reads `down` | refusal proven; **recovery BLOCKED** (no rehearsal) |
 | A3 | Migration or schema check failed | `down`, marker present, schema as `verify_db_schema` then reports | deploy a fixed commit (topology `down`, first cutover still authorized); no downgrade | refusal proven; **recovery BLOCKED** (no rehearsal); unchanged schema is not promised |
 | A4a | New backend or worker started, ingress not yet started, then a failure | `unknown` (a role runs without 8080, no handover) | none: deploy, restart and rollback all refuse this state | **BLOCKED**: needs a scripted path back to `down` through the controller |
-| A4b | Ingress started, handover not recorded (health, reopen or forwarding failed) | `unknown` (ingress without handover) | checklist: Interrupted first cutover, by hand | **BLOCKED**: the hand-written handover is not rehearsed; it is the only path |
+| A4b | Ingress started, handover not recorded (health, reopen or forwarding failed) | `unknown` (ingress without handover) | none supported: writing the handover by hand is a manual bypass, not a recovery | **BLOCKED**: needs a controller path |
 | A4c | Reopened and forwarding, handover recorded, receipt write failed | `ingress`, `records_pending` present | checklist: Records pending, deploy the same commit again | write failure proven to return to HOLD; **recovery BLOCKED** (no rehearsal) |
 | A5 | Released, receipts written; a defect found later | `ingress` | fix forward by deploy; `restart.sh` only when its own checks pass (last receipt, running image, checkout and topology `ingress` agree); data back only through `restore.sh`, held until reconciled | restart and restore lanes proven on scratch |
 
@@ -54,11 +57,13 @@ receipt only at the end.
 
 ## Rehearsals needed before the release
 
-On a disposable host with fake data, through the selected forward path only, keeping HOLD and
-incident records and their provenance, with no manual bypass and no fabricated receipt: one
-rehearsal per BLOCKED row above (A2, A3, A4a, A4b, A4c), each ending in a correct released state
-or a documented refusal. A4a also needs the scripted path first. Until then the first release
-is not ready.
+On a disposable host with fake data, through the selected forward path only, with no manual
+bypass and no fabricated receipt: one rehearsal per BLOCKED row above (A2, A3, A4a, A4b, A4c).
+A recovery passes only when it ends released: valid final release receipts, the handover
+written by the controller, stop and incident records reconciled with their provenance kept, and
+traffic held until the reopen receipts are met. Expected refusals of unsafe states are recorded
+as negative evidence, separately; a refusal never closes a recovery row. A4a and A4b need a
+controller path first. Until every row passes, the first release is not ready.
 
 ## Outage
 

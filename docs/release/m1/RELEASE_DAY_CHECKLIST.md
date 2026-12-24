@@ -110,19 +110,26 @@ would share one limit. Treat it as a failed release (rollback below).
 
 ## HOLD, ABORT and reopen
 
-| What the log says | State | Owner choice |
+**Two cases.** The "owner choice" column below is for an **established ingress**: a release
+through this controller is already recorded (`ingress_owns_8080` present, last receipt written,
+topology `ingress`). On the **first cutover**, once the old roles have stopped, there is no
+supported recovery yet: every such row is **BLOCKED** (FORWARD_ABORT_PLAN.md, A2 to A4c). Then do
+not run `scripts/restart.sh` (it refuses before a release receipt exists anyway), do not write the
+handover record by hand, and keep the HOLD while the owner decides with the reviewer.
+
+| What the log says | State | Owner choice (established ingress; first cutover: see above) |
 |---|---|---|
 | `first cutover is not authorized`, `topology … is not one this controller may change` | nothing changed, old backend serving | fix the cause, rerun |
 | `withdrawal not observed`, then `INCIDENT recorded` | marker present, old roles still running, nothing stopped or migrated | check the ingress (below) |
-| `old roles not seen stopped by a graceful exit` | HOLD (INCIDENT on the first cutover), nothing migrated, recorded in `unclean_stop` | Unclean stop (below), then `scripts/restart.sh` |
+| `old roles not seen stopped by a graceful exit` | HOLD (INCIDENT on the first cutover), nothing migrated, recorded in `unclean_stop` | Unclean stop (below), then `scripts/restart.sh`; first cutover: BLOCKED |
 | `stopped with exit code … and was never reconciled`, `is absent and was never reconciled`, `an earlier stop did not end cleanly`, `an unclean stop is recorded` | nothing changed; every run refuses until reconciled | Unclean stop (below) |
-| `compose stop returned …` | HOLD, nothing migrated | check Docker, then `scripts/restart.sh` |
+| `compose stop returned …` | HOLD, nothing migrated | check Docker, then `scripts/restart.sh`; first cutover: BLOCKED |
 | `records were not all written` | nothing changed; every run refuses | Records pending (below) |
-| `topology 'unknown'` with the ingress running and no `ingress_owns_8080` | nothing changed | Interrupted first cutover (below) |
+| `topology 'unknown'` with the ingress running and no `ingress_owns_8080` | nothing changed | first cutover: BLOCKED (Interrupted first cutover, below) |
 | backup gate refused | nothing changed | fix the backup, rerun |
-| migration or schema check failed | HOLD: old roles stopped, ingress 503 | fix forward; no downgrade |
-| `reopen receipts not met` or `not forwarding` | HOLD confirmed, marker present | deploy a fixed commit, or `scripts/restart.sh` once the cause is fixed |
-| `INCIDENT recorded` | HOLD not confirmed; every later deploy, restart and rollback refuses | check the host (below), remove the incident file, then `scripts/restart.sh` |
+| migration or schema check failed | HOLD: old roles stopped, ingress 503 (first cutover: no ingress yet, nothing answers on 8080) | fix forward; no downgrade; first cutover: BLOCKED |
+| `reopen receipts not met` or `not forwarding` | HOLD confirmed, marker present | deploy a fixed commit, or `scripts/restart.sh` once the cause is fixed; first cutover: BLOCKED |
+| `INCIDENT recorded` | HOLD not confirmed; every later deploy, restart and rollback refuses | check the host (below), remove the incident file, then `scripts/restart.sh`; first cutover: BLOCKED |
 
 Incident check (owner only, recorded in the release notes):
 
@@ -130,7 +137,7 @@ Incident check (owner only, recorded in the release notes):
 cat /opt/memvid/data/prestop/incident
 docker ps -a --format '{{.Names}} {{.Status}} {{.Ports}}' | grep memvid_
 curl -s -D - -m 3 http://127.0.0.1:8080/health | head -5
-# when the state is understood:
+# established ingress only, when the state is understood (first cutover: BLOCKED, stop here):
 sudo rm /opt/memvid/data/prestop/incident && cd /opt/memvid/app && sudo scripts/restart.sh
 ```
 
@@ -170,7 +177,8 @@ WHERE status = 'running'\")).fetchall())"
 ```
 
 Only when the owner accepts that state, record the decision in the release notes, then mark
-those containers reconciled and go on (an `absent:<role>` line is used once):
+those containers reconciled and go on (an `absent:<role>` line is used once). The restart below
+is for an established ingress only; on the first cutover this is BLOCKED:
 
 ```bash
 awk '{print $3}' /opt/memvid/data/prestop/unclean_stop | sudo tee -a /opt/memvid/data/prestop/reconciled_stops
@@ -178,7 +186,8 @@ sudo rm /opt/memvid/data/prestop/unclean_stop && sudo scripts/restart.sh
 ```
 
 Records pending (owner only): a run reopened traffic and was stopped before it wrote the handover,
-the ledger and the receipt. The file holds time, commit, image ID and the registry reference.
+the ledger and the receipt. The file holds time, commit, image ID and the registry reference. On the first cutover the
+redeploy below is the candidate path but is not rehearsed: BLOCKED (FORWARD_ABORT_PLAN.md, A4c).
 
 ```bash
 cat /opt/memvid/data/prestop/records_pending
@@ -192,17 +201,11 @@ sudo rm /opt/memvid/data/prestop/records_pending && cd /opt/memvid/app \
 ```
 
 Interrupted first cutover (owner only): the ingress runs but `ingress_owns_8080` was never
-written. Only if the ingress alone publishes 8080 (`docker ps --filter publish=8080` shows only
-`memvid_ingress`) and the receipts above are understood, record the handover by hand, then
-handle any pending records and deploy:
-
-```bash
-date -u '+%Y-%m-%dT%H:%M:%SZ' | sudo tee /opt/memvid/data/prestop/ingress_owns_8080
-# The controller accepts only a regular file holding exactly that one UTC time line and its newline (21 bytes).
-```
-
-If the legacy backend still publishes 8080, stop the ingress (`docker compose stop ingress`) and
-rerun the authorized first cutover.
+written. **BLOCKED: there is no supported recovery for this state yet** (FORWARD_ABORT_PLAN.md,
+A4b). Writing the handover record by hand, or stopping containers by hand to rerun, would be a
+manual bypass of the controller and is not a recovery path. Keep the HOLD, record what
+`docker ps -a` and the files under `/opt/memvid/data/prestop/` show, and decide with the
+reviewer.
 
 The marker itself is never deleted by hand: `restart.sh` and `deploy.sh` reopen only after the
 receipts (both roles running the selected image, a heartbeat from that worker container in the last 15 s, `/ready` 503 with
