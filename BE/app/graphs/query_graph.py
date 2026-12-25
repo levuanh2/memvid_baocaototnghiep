@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import inspect
 import logging
 import math
@@ -27,7 +28,7 @@ from shared.interfaces import errors as _loi
 from app.domains.retrieval import citation, grading, nli, query_rewrite, rerank
 from app.domains.retrieval import adaptive_profile as _adaptive
 from app.domains.retrieval.ensemble_retriever import hybrid_retrieve_with_ensemble
-from shared.interfaces.retriever import Retriever
+from shared.interfaces.retriever import Retriever, PublicRetriever
 from shared.config import get_settings
 def _phan_loai_loi(exc: BaseException) -> Optional[str]:
     """Mã lỗi cho một ngoại lệ bắt được ở đường truy hồi.
@@ -95,7 +96,10 @@ def _project_parallel(state: dict, idxs: list[int]) -> dict:
     chunks = state.get("retrieved_chunks") or []
     n = len(chunks)
     out: dict = {"retrieved_chunks": [chunks[i] for i in idxs]}
-    for key in ("retrieved_chunk_ids", "retrieved_stems", "rerank_scores"):
+    parallel_keys = ["retrieved_chunk_ids", "retrieved_stems", "rerank_scores"]
+    if "public_evidence_refs" in state:
+        parallel_keys.append("public_evidence_refs")
+    for key in parallel_keys:
         seq = state.get(key)
         if not isinstance(seq, list) or not seq:
             if key != "rerank_scores":
@@ -196,6 +200,9 @@ def build_query_graph(
     # passes False for its own isolated graph instead of touching the process-wide env,
     # so concurrent production graphs still enforce auth.
     auth_required: Callable[[], bool] | bool | None = None,
+    # S5: server-side policy and dedicated public-store seam (not wired in production).
+    public_scope_required: Callable[[], bool] | bool | None = None,
+    public_retriever: PublicRetriever | None = None,
 ) -> Any:
     """
     LangGraph Query pipeline:
@@ -332,10 +339,70 @@ def build_query_graph(
     else:
         raise TypeError("auth_required must be None, a bool or a callable returning bool")
 
+    if public_scope_required is None:
+        def _public_required() -> bool:
+            # Explicitly isolated evaluation/test builders do not inherit this flag.
+            return auth_required is None and not _auth_required() and (
+                os.getenv("SEC04_ANONYMOUS_PUBLIC_SCOPE", "false") or ""
+            ).strip().lower() in ("1", "true", "yes", "on")
+    elif isinstance(public_scope_required, bool):
+        def _public_required() -> bool:
+            return public_scope_required and not _auth_required()
+    elif callable(public_scope_required):
+        def _public_required() -> bool:
+            return bool(public_scope_required()) and not _auth_required()
+    else:
+        raise TypeError("public_scope_required must be None, a bool or a callable")
+
+    def _checked_scope(state: dict):
+        return _query_scope.check_state_scope(
+            state, auth_required=_auth_required(), public_scope_required=_public_required())
+
+    def _public_mode(state: dict) -> bool:
+        raw = state.get("authorized_scope")
+        return bool(_public_required() or
+                    (isinstance(raw, dict) and "public_registry" in raw) or
+                    (isinstance(raw, str) and "public_registry" in raw))
+
+    def _public_evidence_invalid(state: dict) -> bool:
+        if not _public_mode(state):
+            return False
+        scope, reason = _checked_scope(state)
+        return bool(reason or scope is None or
+                    not state.get("retrieved_chunks") or
+                    not _query_scope.public_state_evidence_valid(scope, state))
+
+    def _public_payload_matches_evidence(state: dict, payload: Any) -> bool:
+        """Check recognizable citation identity against S5-bound evidence, not semantics.
+        The existing detector's known uncovered citation forms remain release blockers.
+        """
+        if not isinstance(payload, dict) or _public_evidence_invalid(state):
+            return False
+        try:
+            sources, cited, basis = _evidence_gate.citations_from_payload(state, payload)
+            ids = state["retrieved_chunk_ids"]
+            stems = state["retrieved_stems"]
+            by_id = dict(zip((str(i) for i in ids), stems))
+            if basis or any(not isinstance(source, str) or source not in stems for source in sources):
+                return False
+            for citation_ref in cited:
+                if isinstance(citation_ref, (tuple, list)) and len(citation_ref) == 2:
+                    stem, cid = citation_ref
+                else:
+                    stem, cid = None, citation_ref
+                if type(cid) not in (int, str) or str(cid) not in by_id:
+                    return False
+                if stem is not None and stem != by_id[str(cid)]:
+                    return False
+            return True
+        except Exception:
+            return False
+
     def _out_of_scope_evidence(state: dict, stems) -> int:
         """EVIDENCE-CONSUMER-01: retrieved stems outside the route scope (0 = none, or
         no scope enforced). Independent of RAG_EVIDENCE_SET / RAG_EVIDENCE_GATE."""
-        return _query_scope.evidence_scope_violations(state, stems, auth_required=_auth_required())
+        return _query_scope.evidence_scope_violations(state, stems, auth_required=_auth_required(),
+                                                      public_scope_required=_public_required())
 
     def _evidence_scope_rejected(state: dict, node: str, count: int, ms: float) -> dict:
         """Fail closed like CheckSources: same INVALID_SCOPE payload and 403, nothing
@@ -353,6 +420,8 @@ def build_query_graph(
                 "cache_write_allowed": False, "runtime_path": "invalid_scope",
                 "retrieved_chunks": [], "retrieved_chunk_ids": [], "retrieved_stems": [],
                 "retrieved_sources": [], "rerank_scores": [], "current_node": node,
+                **({"public_evidence_refs": [], "context": "", "answer": "",
+                    "evidence_set": None, "cache_key": None} if _public_mode(state) else {}),
                 "error": None}
 
     def check_sources_node(state: dict) -> dict:
@@ -362,7 +431,7 @@ def build_query_graph(
             # Round 3 PR-R3-02: retrieval may only search inside the route-built scope.
             # Fail closed BEFORE the cache, Memory Tree or FAISS run; no fallback to a
             # wider source set. The reason is a fixed code, never document text.
-            _scope, _scope_err = _query_scope.check_state_scope(state, auth_required=_auth_required())
+            _scope, _scope_err = _checked_scope(state)
             if _scope_err:
                 log_sink(state["job_id"], "CheckSources", "error", t.ms(),
                          {"status": "invalid_scope", "reason": _scope_err})
@@ -372,7 +441,9 @@ def build_query_graph(
                 return {**state, "payload": payload, "status_code": 403, "done": True,
                         "cache_write_allowed": False, "runtime_path": "invalid_scope",
                         "retrieved_chunks": [], "retrieved_chunk_ids": [], "retrieved_stems": [],
-                        "retrieved_sources": [], "progress": 2, "current_node": "CheckSources"}
+                        "retrieved_sources": [], "progress": 2, "current_node": "CheckSources",
+                        **({"public_evidence_refs": [], "context": "", "answer": "",
+                            "evidence_set": None, "cache_key": None} if _public_mode(state) else {})}
             if _scope is not None and _query_scope.scope_is_empty(_scope):
                 # The user owns no sources: answer "not found" here instead of sending the
                 # sentinel stem down to every retriever (review P2-4 on #299).
@@ -382,6 +453,18 @@ def build_query_graph(
                         "cache_write_allowed": False, "runtime_path": "empty_scope",
                         "retrieved_chunks": [], "retrieved_chunk_ids": [], "retrieved_stems": [],
                         "retrieved_sources": [], "progress": 2, "current_node": "CheckSources"}
+            if _scope is not None and _scope.public_registry is not None:
+                # No production adapter exists yet (S6). Never touch the mixed
+                # legacy store, status catalog, cache, memory or review checkpoint.
+                if public_retriever is None or HITL_ENABLED:
+                    return _evidence_scope_rejected(state, "CheckSources", 1, t.ms())
+                return {**state, "processing_message": None, "progress": 2,
+                        "current_node": "CheckSources", "error": None,
+                        "conversation_history": [], "conversation_context": None,
+                        "standalone_question": state.get("q"), "rewritten_query": None,
+                        "context": "", "answer": "", "public_evidence_refs": [],
+                        "cache_key": None, "cache_write_allowed": False,
+                        "use_memory_tree": False}
             selected_sources = state.get("selected_sources") or []
             processing_message = None
 
@@ -412,7 +495,7 @@ def build_query_graph(
         t = _Timer()
         count = None
         try:
-            _scope, _err = _query_scope.check_state_scope(state, auth_required=_auth_required())
+            _scope, _err = _checked_scope(state)
             if _scope is not None and not _err:
                 count = None if _query_scope.scope_is_corpus(_scope) else len(_scope.source_stems)
             elif _scope is None and not _err:
@@ -478,7 +561,7 @@ def build_query_graph(
         try:
             _set_job(state["job_id"], progress=5, current_node="CacheLookup")
             # Legacy answer cache entries do not contain a reusable scope/evidence proof.
-            if _evidence_gate.enabled() or state.get("processing_message"):
+            if _public_mode(state) or _evidence_gate.enabled() or state.get("processing_message"):
                 return {**state, "cache_key": None, "progress": 5, "current_node": "CacheLookup", "error": None}
             # Adaptive: existing answer-cache entries were produced by the rerank pipeline
             # (= QUALITY). A FAST answer must not be served to QUALITY or the reverse, and a
@@ -537,7 +620,7 @@ def build_query_graph(
         t = _Timer()
         try:
             _set_job(state["job_id"], progress=15, current_node="RetrieveMemory")
-            if not state.get("use_memory_tree", True):
+            if _public_mode(state) or not state.get("use_memory_tree", True):
                 return {**state, "progress": 15, "current_node": "RetrieveMemory", "error": None}
             # Có filter metadata (category/language) -> bỏ qua memory tree, ép truy hồi chunk
             # ở RetrieveFAISS (nơi áp được filter); memory tree chỉ lọc theo nguồn.
@@ -721,7 +804,23 @@ def build_query_graph(
             #
             # Lần đọc lại đó chỉ mua thêm những lượt vừa ghi trong vài giây trước, còn
             # tầng dưới thì mất trắng phạm vi. Bỏ hẳn: tin tầng đang giữ phạm vi.
-            retrieved = _do_hybrid_retrieve()
+            public_refs = None
+            public = _public_mode(state)
+            if public:
+                scope, reason = _checked_scope(state)
+                if reason or scope is None or scope.public_registry is None or public_retriever is None:
+                    return _evidence_scope_rejected(state, "RetrieveFAISS", 1, t.ms())
+                try:
+                    retrieved = public_retriever(retrieve_q, scope=scope.public_registry,
+                                                 top_k=RETRIEVE_TOP_K, category=f_category,
+                                                 language=f_language)
+                    public_refs = _query_scope.public_evidence_refs(scope, retrieved)
+                except Exception:
+                    public_refs = None
+                if public_refs is None:
+                    return _evidence_scope_rejected(state, "RetrieveFAISS", 1, t.ms())
+            else:
+                retrieved = _do_hybrid_retrieve()
             # EVIDENCE-CONSUMER-01: a retriever (or a retrieval-cache entry) that ignored the
             # scope must not reach ContextBuilder / GenerateAnswer, whatever the evidence flags.
             _bad = _out_of_scope_evidence(state, [getattr(c, "video_stem", None) for c in retrieved or []])
@@ -740,7 +839,8 @@ def build_query_graph(
                         "cache_write_allowed": False, "runtime_path": "retrieval_empty",
                         "retrieved_chunks": [], "retrieved_chunk_ids": [], "retrieved_stems": [],
                         "retrieved_sources": [], "rerank_scores": [],
-                        "progress": 20, "current_node": "RetrieveFAISS"}
+                        "progress": 20, "current_node": "RetrieveFAISS",
+                        **({"public_evidence_refs": []} if public else {})}
 
             chunks_with_citation: list[str] = []
             chunk_ids: list[int] = []
@@ -760,6 +860,9 @@ def build_query_graph(
                 if stem and stem not in sources_seen:
                     sources_seen.append(stem)
 
+            if public_refs is not None:
+                for ref, chunk_text in zip(public_refs, chunks_with_citation):
+                    ref["content_sha256"] = hashlib.sha256(chunk_text.encode("utf-8")).hexdigest()
             log_sink(state["job_id"], "RetrieveFAISS", "ok", t.ms(), {"chunks": len(chunks_with_citation)})
             gate_patch = {}
             if _evidence_gate.enabled():
@@ -768,6 +871,7 @@ def build_query_graph(
             return {
                 **state,
                 **gate_patch,
+                **({"public_evidence_refs": public_refs} if public else {}),
                 "retrieved_chunks": chunks_with_citation,
                 "retrieved_chunk_ids": chunk_ids,
                 "retrieved_stems": chunk_stems,
@@ -1014,7 +1118,7 @@ def build_query_graph(
             # cache_key được set = câu standalone (hoặc phiên chưa có history):
             # bỏ history khỏi prompt để answer context-free — điều kiện để Finalize
             # được phép ghi answer này vào semantic cache mà không poisoning.
-            if verify or (hist and state.get("cache_key")):
+            if _public_mode(state) or verify or (hist and state.get("cache_key")):
                 # Prior conversation answers are not evidence for this publication.
                 hist = []
 
@@ -1058,7 +1162,7 @@ def build_query_graph(
                 )
 
             answer = ""
-            if QUERY_STREAM_TOKENS and USE_LC_QA_CHAIN and not verify:
+            if QUERY_STREAM_TOKENS and USE_LC_QA_CHAIN and not verify and not _public_mode(state):
                 try:
                     if token_sink is None:
                         from app.domains.jobs.jobs_store import append_token as _append_token
@@ -1173,6 +1277,10 @@ def build_query_graph(
         cache_key = state.get("cache_key")
         payload = state.get("payload")
         status_code = int(state.get("status_code") or 200)
+        if (_public_mode(state) and state.get("runtime_path") not in
+                {"invalid_scope", "empty_scope", "retrieval_empty"} and not state.get("cancelled")
+                and not _public_payload_matches_evidence(state, payload)):
+            return _evidence_scope_rejected(state, "Finalize", 1, 0.0)
         # Không cache câu trả lời fallback "không tìm thấy" — re-index sau có thể truy hồi được.
         # Answer rỗng/whitespace KHÔNG BAO GIỜ được ghi (poisoning → hit sau trả rỗng).
         _ans = str(payload.get("answer") or "").strip() if isinstance(payload, dict) else ""
@@ -1190,7 +1298,7 @@ def build_query_graph(
             cache_facade.logger.info("[cache] event=cache_write_skipped_no_evidence path=%s",
                                   state.get("runtime_path") or "unknown")
             _ans = ""
-        if (not _evidence_gate.enabled() and cache_key and not state.get("crag_fallback")
+        if (not _public_mode(state) and not _evidence_gate.enabled() and cache_key and not state.get("crag_fallback")
                 and state.get("cache_write_allowed", True)):
             if _ans:
                 try:
@@ -1419,6 +1527,8 @@ def build_query_graph(
         }
 
     def _route_after_grade(s: dict) -> str:
+        if _public_mode(s) and s.get("done") and s.get("runtime_path") == "invalid_scope":
+            return "Finalize"
         if s.get("error"):
             return "ErrorHandler"
         grade = s.get("doc_grade") or "correct"
@@ -1435,12 +1545,14 @@ def build_query_graph(
             return "ErrorHandler"
         if s.get("done"):
             payload = s.get("payload") or {}
-            if hitl_on and isinstance(payload, dict) and str(payload.get("answer") or "").strip():
+            if hitl_on and not _public_mode(s) and isinstance(payload, dict) and str(payload.get("answer") or "").strip():
                 return "Review"
             return "Finalize"
         return "Continue"
 
     def _route_err_or_continue(s: dict) -> str:
+        if _public_mode(s) and s.get("done") and s.get("runtime_path") == "invalid_scope":
+            return "Finalize"
         if s.get("error"):
             return "ErrorHandler"
         return "Continue"
@@ -1477,6 +1589,15 @@ def build_query_graph(
         cạnh điều kiện của graph xử lý nó y như một kết thúc bình thường.
         """
         def _chay(state: dict) -> dict:
+            # Recheck identity and parallel evidence at each consuming boundary.
+            if ten in {"RerankDocuments", "VerifyContext", "GradeDocuments", "ContextBuilder",
+                       "GenerateAnswer", "Evaluate", "ReviewGate", "Finalize"}:
+                if not state.get("done") and _public_evidence_invalid(state):
+                    return _evidence_scope_rejected(state, ten, 1, 0.0)
+                if (ten == "Finalize" and _public_mode(state)
+                        and state.get("runtime_path") not in {"invalid_scope", "empty_scope", "retrieval_empty"}
+                        and not state.get("cancelled") and _public_evidence_invalid(state)):
+                    return _evidence_scope_rejected(state, ten, 1, 0.0)
             job_id = state.get("job_id")
             if da_huy is not None and job_id:
                 try:
@@ -1587,7 +1708,7 @@ def build_query_graph(
         g.add_conditional_edges(
             "RerankDocuments",
             _route_err_or_continue,
-            {"ErrorHandler": "ErrorHandler", "Continue": nxt},
+            {"ErrorHandler": "ErrorHandler", "Continue": nxt, "Finalize": "Finalize"},
         )
     if NLI_ENABLED:
         g.add_node("VerifyContext", _boc_huy("VerifyContext", _project_after(verify_context_node, LegacyRerankerAdapter, "filter")))
@@ -1595,7 +1716,7 @@ def build_query_graph(
         g.add_conditional_edges(
             "VerifyContext",
             _route_err_or_continue,
-            {"ErrorHandler": "ErrorHandler", "Continue": nxt},
+            {"ErrorHandler": "ErrorHandler", "Continue": nxt, "Finalize": "Finalize"},
         )
 
     # CRAG grades the post-NLI evidence before context construction. A corrective
@@ -1603,7 +1724,7 @@ def build_query_graph(
     g.add_conditional_edges(
         "ContextBuilder",
         _route_err_or_continue,
-        {"ErrorHandler": "ErrorHandler", "Continue": "GenerateAnswer"},
+        {"ErrorHandler": "ErrorHandler", "Continue": "GenerateAnswer", "Finalize": "Finalize"},
     )
     if CRAG_ENABLED:
         g.add_node("GradeDocuments", _boc_huy("GradeDocuments", _parity_after(grade_documents_node, "grade")))
@@ -1612,28 +1733,28 @@ def build_query_graph(
         g.add_conditional_edges(
             "GradeDocuments",
             _route_after_grade,
-            {"Generate": "ContextBuilder", "Rewrite": "RewriteQuery", "Fallback": "CRAGFallback", "ErrorHandler": "ErrorHandler"},
+            {"Generate": "ContextBuilder", "Rewrite": "RewriteQuery", "Fallback": "CRAGFallback", "ErrorHandler": "ErrorHandler", "Finalize": "Finalize"},
         )
         g.add_conditional_edges(
             "RewriteQuery",
             _route_err_or_continue,
-            {"ErrorHandler": "ErrorHandler", "Continue": "RetrieveFAISS"},
+            {"ErrorHandler": "ErrorHandler", "Continue": "RetrieveFAISS", "Finalize": "Finalize"},
         )
         g.add_conditional_edges(
             "CRAGFallback",
             _route_err_or_continue,
-            {"ErrorHandler": "ErrorHandler", "Continue": finalize_target},
+            {"ErrorHandler": "ErrorHandler", "Continue": finalize_target, "Finalize": "Finalize"},
         )
 
     g.add_conditional_edges(
         "GenerateAnswer",
         _route_err_or_continue,
-        {"ErrorHandler": "ErrorHandler", "Continue": "Evaluate"},
+        {"ErrorHandler": "ErrorHandler", "Continue": "Evaluate", "Finalize": "Finalize"},
     )
     g.add_conditional_edges(
         "Evaluate",
         _route_err_or_continue,
-        {"ErrorHandler": "ErrorHandler", "Continue": "FeedbackLoop"},
+        {"ErrorHandler": "ErrorHandler", "Continue": "FeedbackLoop", "Finalize": "Finalize"},
     )
     # HITL: every answer-producing branch is reviewed before Finalize. Error-only
     # terminal states still finalize directly and are never marked as approved.
@@ -1646,7 +1767,7 @@ def build_query_graph(
         g.add_conditional_edges(
             "ReviewGate",
             _route_err_or_continue,
-            {"ErrorHandler": "ErrorHandler", "Continue": "Finalize"},
+            {"ErrorHandler": "ErrorHandler", "Continue": "Finalize", "Finalize": "Finalize"},
         )
 
     g.add_edge("Finalize", END)

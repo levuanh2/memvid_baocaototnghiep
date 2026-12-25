@@ -5270,7 +5270,7 @@ def query():
                 return _quota_error_response(exc)
             raise
     # Conversation Context Layer: ensure the conversation row exists (flag-gated, fail-open).
-    if _conversation_enabled() and not (conv_enforce and not req_user_id):
+    if not public_scope and _conversation_enabled() and not (conv_enforce and not req_user_id):
         try:
             from app.domains.conversation import store as _conv
             _conv.ensure_conversation(session_id, active_source_scope=selected_sources or [],
@@ -5329,7 +5329,10 @@ def query():
             # flag because A and B get different single-flight + bucket keys, so they never
             # share a leader or an answer. Same user + same resolved sources still coalesce.
             try:
-                _sf = _single_flight_try(jid, question, sources, use_mem, category, language, session_id, user_id=req_user_id, enforce_owner=conv_enforce, cache_scope=cache_scope, release_for_wait=_release_for_wait, authorized_scope=query_scope.to_dict())
+                # S5: the new public principal must never consume legacy shared cache.
+                # S6 supplies an isolated public cache and lifecycle; until then bypass.
+                _sf = ({"served": False, "lock": None} if public_scope else
+                       _single_flight_try(jid, question, sources, use_mem, category, language, session_id, user_id=req_user_id, enforce_owner=conv_enforce, cache_scope=cache_scope, release_for_wait=_release_for_wait, authorized_scope=query_scope.to_dict()))
             except Exception:
                 _sf = {"served": False, "lock": None}  # single-flight must never break the answer path
             if _sf.get("served"):
@@ -5386,7 +5389,7 @@ def query():
 
             try:
                 from app.domains.jobs.sessions_store import get_history as _ss_get
-                history = _ss_get(session_id, limit_messages=8, user_id=req_user_id)
+                history = [] if public_scope else _ss_get(session_id, limit_messages=8, user_id=req_user_id)
             except Exception:
                 history = []
 
@@ -5395,7 +5398,7 @@ def query():
             # across documents and respects Clear-context. Builder error → empty history (fail closed).
             conv_ctx = None
             conv_sch = None
-            if _conversation_enabled() and not (conv_enforce and not req_user_id):
+            if not public_scope and _conversation_enabled() and not (conv_enforce and not req_user_id):
                 try:
                     conv_sch = llm_cache.source_context_hash(sources or [], language, category, bool(use_mem))
                 except Exception:
@@ -5614,12 +5617,18 @@ def _query_resume_scope_error(thread_id: str, user_id: Optional[str]) -> Optiona
     be read fails closed; with auth off it keeps the pre-Round-3 behaviour."""
     from app.domains.auth.query_scope import SCOPE_INVALID, recheck_scope_for_resume
     protect = _auth_protect_enabled()
+    if _sec04_public_scope_enabled():
+        # Public checkpoint/egress authorization is deliberately not available in S5.
+        return SCOPE_INVALID
     try:
         values = QUERY_GRAPH.get_state({"configurable": {"thread_id": thread_id}}).values or {}
     except Exception:
         return SCOPE_INVALID if protect else None
+    raw_scope = values.get("authorized_scope")
+    if isinstance(raw_scope, dict) and "public_registry" in raw_scope:
+        return SCOPE_INVALID
     return recheck_scope_for_resume(
-        values.get("authorized_scope"), user_id=user_id,
+        raw_scope, user_id=user_id,
         owned=owned_stems(user_id) if protect else (),
         evidence_stems=list(values.get("retrieved_stems") or []) + list(values.get("retrieved_sources") or []),
         auth_protected=protect, runtime_path=values.get("runtime_path"))

@@ -64,6 +64,7 @@ class QueryState(TypedDict):
     retrieved_chunks: list
     retrieved_chunk_ids: NotRequired[list]
     retrieved_stems: NotRequired[list]
+    public_evidence_refs: NotRequired[list]  # S5: parallel UUID/revision/generation proof, public-only
     retrieved_sources: NotRequired[list]
     context_conflicts: NotRequired[list]  # cặp chunk mâu thuẫn do NLI phát hiện (VerifyContext)
     rerank_scores: NotRequired[list]  # điểm cross-encoder (0-1) khớp retrieved_chunks — CRAG grade dùng

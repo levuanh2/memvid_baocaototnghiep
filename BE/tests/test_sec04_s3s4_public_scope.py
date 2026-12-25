@@ -357,3 +357,24 @@ def test_registry_wire_schema_is_exact():
                 {"state": "denied", "generation": None}):
         with pytest.raises(ValueError):
             PublicRegistryScope.from_dict(bad)
+
+
+def test_new_principal_bypasses_legacy_pre_graph_cache_and_history(route, client, monkeypatch):
+    from unittest.mock import Mock
+    from app.domains.jobs import sessions_store
+    be, graph, use, calls = route
+    cached = Mock(return_value={"served": False, "lock": None})
+    history = Mock(return_value=[{"role": "assistant", "content": "synthetic private marker"}])
+    monkeypatch.setattr(be, "_single_flight_try", cached)
+    monkeypatch.setattr(sessions_store, "get_history", history)
+    assert _ask(client, ["pub_a"]).status_code == 202
+    st, scope = _scope_of(graph)
+    assert scope.public_registry is not None
+    assert st["conversation_history"] == []
+    cached.assert_not_called()
+    history.assert_not_called()
+
+
+def test_public_resume_is_denied_until_egress_lifecycle_exists(route):
+    be, graph, use, calls = route
+    assert be._query_resume_scope_error("invented", None) == qs.SCOPE_INVALID
