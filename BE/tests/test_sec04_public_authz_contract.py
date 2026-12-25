@@ -3,6 +3,9 @@
 Use only local synthetic scopes and stubbed adapters against the compiled graph.
 The registry read and identity-bound retriever are injected here; this is not
 evidence of hosted behavior or of route admission, delivery, or revocation.
+Gate-off is only a positive controlled S5 identity/projection fixture. Gate-on
+withholds even valid bound evidence until S6 supplies public-store freshness
+and egress contracts; registry generation is not a shared index version token.
 """
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -148,7 +151,7 @@ def _graph(monkeypatch, *, public_retriever, gate="0"):
 
 def test_real_graph_accepts_current_bound_evidence_without_legacy_adapters(monkeypatch):
     dedicated = Mock(return_value=[_evidence()])
-    graph, generate, legacy = _graph(monkeypatch, public_retriever=dedicated)
+    graph, generate, legacy = _graph(monkeypatch, public_retriever=dedicated, gate="0")
 
     out = qb.run(graph, _public_state(use_memory_tree=True))
 
@@ -157,6 +160,37 @@ def test_real_graph_accepts_current_bound_evidence_without_legacy_adapters(monke
     generate.assert_called_once()
     dedicated.assert_called_once()
     assert dedicated.call_args.kwargs["scope"] == _scope().public_registry
+    for callback in legacy:
+        callback.assert_not_called()
+
+
+def test_gate_on_withholds_valid_bound_evidence_until_s6_freshness(monkeypatch):
+    from app.graphs import evidence_gate, query_graph
+
+    dedicated = Mock(return_value=[_evidence()])
+    # S5 cannot borrow the mixed-store data version to certify public evidence.
+    legacy_version = Mock(return_value="invented-shared-version")
+    monkeypatch.setattr(query_graph, "_gate_data_version", legacy_version)
+    graph, generate, legacy = _graph(monkeypatch, public_retriever=dedicated, gate="1")
+
+    out = qb.run(graph, _public_state(use_memory_tree=True))
+
+    dedicated.assert_called_once()
+    assert dedicated.call_args.kwargs["scope"] == _scope().public_registry
+    assert qs.public_state_evidence_valid(_scope(), out)
+    assert out["retrieved_chunk_ids"] == [11]
+    assert out.get("index_version_at_retrieval") is None
+    assert out["status_code"] == 422
+    assert out["payload"] == {
+        "error": "Không thể xác minh nguồn của câu trả lời.",
+        "evidence_status": evidence_gate.UNVERIFIED,
+    }
+    assert out["evidence_gate"]["status"] == evidence_gate.UNVERIFIED
+    assert "index_version_unknown" in out["evidence_gate"]["reasons"]
+    assert not out.get("answer")
+    assert out["cache_write_allowed"] is False
+    generate.assert_not_called()
+    legacy_version.assert_not_called()
     for callback in legacy:
         callback.assert_not_called()
 

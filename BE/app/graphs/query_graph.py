@@ -867,6 +867,10 @@ def build_query_graph(
             gate_patch = {}
             if _evidence_gate.enabled():
                 # PR-R3-06: Finalize compares this with the live version (STALE_EVIDENCE).
+                # S5 dedicated public retrieval deliberately has no mixed-index token:
+                # even valid bound evidence remains UNVERIFIED with the gate on until
+                # S6 provides public-store freshness and egress. Never substitute the
+                # registry generation or a legacy data version to certify this evidence.
                 gate_patch["index_version_at_retrieval"] = _ret_versions[-1] if _ret_versions else None
             return {
                 **state,
