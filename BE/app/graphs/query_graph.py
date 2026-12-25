@@ -196,6 +196,10 @@ def build_query_graph(
     # passes False for its own isolated graph instead of touching the process-wide env,
     # so concurrent production graphs still enforce auth.
     auth_required: Callable[[], bool] | bool | None = None,
+    # SEC-04 S5: a request without a route-built scope fails closed. The production
+    # graph (app/wiring.py) passes True; the default False keeps legacy unit-test and
+    # pre-Round-3 callers that build a graph and pass no scope working as before.
+    scope_required: bool = False,
 ) -> Any:
     """
     LangGraph Query pipeline:
@@ -208,6 +212,9 @@ def build_query_graph(
     # up at call time, so a reload of llm_cache or a monkeypatch of log_node_event still
     # takes effect. Binding the function object as a parameter default froze it at
     # import time (full-suite regression found before review).
+    if type(scope_required) is not bool:
+        raise TypeError("scope_required must be a bool")
+    _scope_required = scope_required
     if log_sink is None:
         def log_sink(*a: Any, **k: Any) -> Any:
             return log_node_event(*a, **k)
@@ -335,7 +342,8 @@ def build_query_graph(
     def _out_of_scope_evidence(state: dict, stems) -> int:
         """EVIDENCE-CONSUMER-01: retrieved stems outside the route scope (0 = none, or
         no scope enforced). Independent of RAG_EVIDENCE_SET / RAG_EVIDENCE_GATE."""
-        return _query_scope.evidence_scope_violations(state, stems, auth_required=_auth_required())
+        return _query_scope.evidence_scope_violations(state, stems, auth_required=_auth_required(),
+            scope_required=_scope_required)
 
     def _evidence_scope_rejected(state: dict, node: str, count: int, ms: float) -> dict:
         """Fail closed like CheckSources: same INVALID_SCOPE payload and 403, nothing
@@ -362,7 +370,8 @@ def build_query_graph(
             # Round 3 PR-R3-02: retrieval may only search inside the route-built scope.
             # Fail closed BEFORE the cache, Memory Tree or FAISS run; no fallback to a
             # wider source set. The reason is a fixed code, never document text.
-            _scope, _scope_err = _query_scope.check_state_scope(state, auth_required=_auth_required())
+            _scope, _scope_err = _query_scope.check_state_scope(state, auth_required=_auth_required(),
+            scope_required=_scope_required)
             if _scope_err:
                 log_sink(state["job_id"], "CheckSources", "error", t.ms(),
                          {"status": "invalid_scope", "reason": _scope_err})
@@ -412,7 +421,8 @@ def build_query_graph(
         t = _Timer()
         count = None
         try:
-            _scope, _err = _query_scope.check_state_scope(state, auth_required=_auth_required())
+            _scope, _err = _query_scope.check_state_scope(state, auth_required=_auth_required(),
+            scope_required=_scope_required)
             if _scope is not None and not _err:
                 count = None if _query_scope.scope_is_corpus(_scope) else len(_scope.source_stems)
             elif _scope is None and not _err:

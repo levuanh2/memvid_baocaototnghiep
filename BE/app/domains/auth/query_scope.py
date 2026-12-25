@@ -143,20 +143,32 @@ def scope_is_corpus(scope: AuthorizedScope) -> bool:
     return scope.all_sources and not scope.auth_protected
 
 
-def check_state_scope(state: Mapping[str, Any], *, auth_required: bool
+def _enforced(scope: AuthorizedScope, must: bool) -> bool:
+    """SEC-04 S5: membership is enforced for protected scopes and for the S4 registry
+    scope (`public_registry`), the anonymous principal of SEC-04. The legacy auth-off
+    scopes (flag off: corpus or unchecked picks) keep their pre-Round-3 meaning until
+    activation retires them, so S5 changes nothing while the flag is off."""
+    return must or scope.public_registry is not None
+
+
+def check_state_scope(state: Mapping[str, Any], *, auth_required: bool,
+                      scope_required: bool = True
                       ) -> tuple[Optional[AuthorizedScope], Optional[str]]:
     """Graph-side check before any retrieval. Returns (scope, None) or (None, reason).
 
     `auth_required` is True when the deployment enforces auth, or when the route
-    keyed the request to a user (`cache_scope` != "public"). Then a missing or public
-    scope fails closed. Without a scope and without auth (unit tests, legacy callers)
-    the graph keeps its old behaviour and returns (None, None).
+    keyed the request to a user (`cache_scope` != "public"). Then a public scope fails
+    closed. A missing scope fails closed (SEC-04 S5) unless the caller is a legacy graph
+    built with `scope_required=False` (unit tests and pre-Round-3 callers only; the
+    production graph in app/wiring.py requires it), which keeps (None, None) when auth
+    is off. The S4 registry scope is enforced like a protected one: the selection must
+    stay inside it. The legacy auth-off scopes keep their pre-Round-3 meaning.
     """
     raw = state.get("authorized_scope")
     cache_scope = state.get("cache_scope") or "public"
     must = auth_required or cache_scope != "public"
     if raw is None:
-        return (None, SCOPE_MISSING) if must else (None, None)
+        return (None, SCOPE_MISSING) if (must or scope_required) else (None, None)
     try:
         scope = AuthorizedScope.from_json(raw)
     except (TypeError, ValueError):
@@ -166,9 +178,10 @@ def check_state_scope(state: Mapping[str, Any], *, auth_required: bool
     if scope.cache_scope != cache_scope:
         # The answer cache would be keyed to one user while retrieval is scoped to another.
         return None, SCOPE_USER_MISMATCH
-    if not must:
-        # Auth off and a public scope: the corpus is public, so there is nothing to leak
-        # and the selection keeps its pre-Round-3 meaning (review P2-1 on #299).
+    if not _enforced(scope, must):
+        # Auth off and a legacy public scope (flag off): the corpus is public, so there
+        # is nothing to leak and the selection keeps its pre-Round-3 meaning (review
+        # P2-1 on #299).
         return scope, None
     selected = [s for s in (state.get("selected_sources") or []) if s]
     if _is_sentinel_list(selected):
@@ -189,7 +202,7 @@ def _stem_base(stem: str) -> str:
 
 
 def evidence_scope_violations(state: Mapping[str, Any], stems: Iterable[Any], *,
-                              auth_required: bool) -> int:
+                              auth_required: bool, scope_required: bool = True) -> int:
     """EVIDENCE-CONSUMER-01: how many retrieved stems fall outside the route's scope.
 
     Applies whenever `check_state_scope` enforces a scope (auth on, or a non-public
@@ -198,18 +211,23 @@ def evidence_scope_violations(state: Mapping[str, Any], stems: Iterable[Any], *,
     legacy behaviour there is unchanged. A stem passes when `AuthorizedScope.allows`
     accepts it or when it is the production retriever's timestamp alias of an allowed
     stem, so every chunk a scope-respecting retriever returns passes. A scope that no
-    longer parses counts every stem as outside (fail closed)."""
+    longer parses counts every stem as outside (fail closed).
+
+    SEC-04 S5: also applies to the S4 registry scope; a missing scope counts every stem
+    unless the legacy graph was built with `scope_required=False`."""
     stems = list(stems or [])
+    if not stems:
+        return 0
     raw = state.get("authorized_scope")
     must = auth_required or (state.get("cache_scope") or "public") != "public"
-    if not must or not stems:
-        return 0
     if raw is None:
-        return len(stems)
+        return len(stems) if (must or scope_required) else 0
     try:
         scope = AuthorizedScope.from_json(raw)
     except (TypeError, ValueError):
         return len(stems)
+    if not _enforced(scope, must):
+        return 0
     bases = {_stem_base(s) for s in scope.source_stems}
     bad = 0
     for stem in stems:

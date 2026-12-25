@@ -104,7 +104,11 @@ def test_wiring_graph_writes_node_logs_through_default_sink(monkeypatch, log_db,
         collect_mindmap_input=lambda *a, **k: {}, mindmap_pipeline=None, persist_mindmap=stub,
     )
     assert g.query is not None and g.query_build_error is None
-    out = qb.run(g.query, qb.init_state("q", job_id="wired-1"), thread_id="wired-1")
+    # The production graph requires a route-built scope (SEC-04 S5): the auth-off
+    # legacy corpus scope, as /query builds it with nothing picked.
+    corpus = AuthorizedScope.from_authorized(None, [], all_sources=True, auth_protected=False).to_dict()
+    out = qb.run(g.query, qb.init_state("q", job_id="wired-1", authorized_scope=corpus,
+                                        cache_scope="public"), thread_id="wired-1")
     assert out["status_code"] == 200
     assert [r[1] for r in _rows(log_db, "wired-1")] == GRAPH_NODES
     assert not (Path(log_db).parent.parent / "logs.sqlite").exists()

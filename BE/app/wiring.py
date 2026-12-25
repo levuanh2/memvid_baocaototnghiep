@@ -87,6 +87,9 @@ def build_graphs(
             da_huy=query_da_huy,
             find_memory_candidates=find_memory_candidates,
             answer_from_memory=answer_from_memory,
+            # SEC-04 S5: the HTTP surface always builds a scope; a request without one
+            # fails closed instead of searching the corpus.
+            scope_required=True,
             **(query_deps or {}),
         )
     except Exception as exc:

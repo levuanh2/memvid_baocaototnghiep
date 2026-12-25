@@ -108,11 +108,14 @@ def test_check_state_scope_accepts_route_shapes():
         _state(authorized_scope=_scope("A"), cache_scope="A", selected_sources=[SENTINEL]),
         _state(authorized_scope=AuthorizedScope.from_authorized(None, [], all_sources=True,
                auth_protected=False).to_dict(), selected_sources=[]),
-        _state(),  # no scope, no auth: legacy callers unchanged
     ]
     for state in ok:
         _, err = qs.check_state_scope(state, auth_required=False)
         assert err is None, state
+    # No scope, no auth: only a legacy graph built with scope_required=False keeps the old
+    # behaviour; by default (and in the production graph) it fails closed (SEC-04 S5).
+    assert qs.check_state_scope(_state(), auth_required=False, scope_required=False) == (None, None)
+    assert qs.check_state_scope(_state(), auth_required=False)[1] == qs.SCOPE_MISSING
 
 
 class _RecordingRetriever:
