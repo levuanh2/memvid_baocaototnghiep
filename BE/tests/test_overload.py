@@ -184,7 +184,16 @@ def test_ready_ok_when_production_but_skip_model_load_unset(monkeypatch):
     monkeypatch.setattr(main, "QUERY_GRAPH", object())
     monkeypatch.setenv("PROCESS_ROLE", "mindmap-worker")
     monkeypatch.delenv("SKIP_MODEL_LOAD", raising=False)
-    r = app.test_client().get("/ready")
+    # M1 posture (RG-01/RG-02): a production role is ready only with auth on and HITL off.
+    monkeypatch.setenv("AUTH_PROTECT_APP_APIS", "true")
+    monkeypatch.setenv("HITL_ENABLED", "0")
+    from shared import config
+    config.reload()
+    try:
+        r = app.test_client().get("/ready")
+    finally:
+        monkeypatch.undo()
+        config.reload()
     assert r.status_code == 200
 
 
