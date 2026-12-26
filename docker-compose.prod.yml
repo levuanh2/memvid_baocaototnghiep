@@ -26,6 +26,11 @@
 
 services:
   backend:
+    # MEMVID_BACKEND_IMAGE is set only by scripts/_lib.sh use_release_image, to a
+    # CI-built ghcr.io/levuanh2/memvid-backend@sha256:<digest> it has pulled and
+    # revision-checked; deploy/rollback then start it with `up -d --no-build`.
+    # Unset, `compose build` builds and tags the local name below, as before.
+    image: ${MEMVID_BACKEND_IMAGE:-memvid-backend:server-build}
     build:
       context: ./BE
       dockerfile: Dockerfile
@@ -76,6 +81,8 @@ services:
         max-file: "3"
 
   mindmap-worker:
+    # Same release image as backend (see above).
+    image: ${MEMVID_BACKEND_IMAGE:-memvid-mindmap-worker:server-build}
     build:
       context: ./BE
       dockerfile: Dockerfile

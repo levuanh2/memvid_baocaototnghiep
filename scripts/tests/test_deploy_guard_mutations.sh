@@ -12,6 +12,8 @@ run_mutation() { # run_mutation <name> <expression> <replacement> [file under sc
   mkdir -p "$copy"
   cp -R "$ROOT/scripts" "$copy/scripts"
   cp "$ROOT/docker-compose.prod.yml" "$copy/docker-compose.prod.yml"
+  mkdir -p "$copy/.github"
+  cp -R "$ROOT/.github/workflows" "$copy/.github/workflows"
   python3 -c 'from pathlib import Path
 import sys
 p=Path(sys.argv[1])
@@ -68,6 +70,65 @@ run_mutation rollback-archive-guard-required 'if [ "$SCHEMA" = 1 ] && [ "$GUARD"
 run_mutation rollback-archive-exact-line "FACTS_RE='^archive_schema=" "FACTS_RE='archive_schema=" rollback.sh
 run_mutation rollback-archive-unreadable '    || die "rollback refused: the archive preflight' '    || true; : "rollback refused: the archive preflight' rollback.sh
 run_mutation rollback-archive-contract "| grep -x 'ARCHIVE_CONTRACT_VERSION = 1' >/dev/null" "| cat >/dev/null" rollback.sh
+# Release image by digest (draft, owner decision 2026-12-15).
+run_mutation image-digest-only 'RELEASE_IMAGE_RE='"'"'^ghcr\.io/levuanh2/memvid-backend@sha256:[0-9a-f]{64}$'"'" 'RELEASE_IMAGE_RE='"'"'^ghcr\.io/'"'" _lib.sh
+run_mutation image-revision-check '  [ "$rev" = "$want" ] || die' '  true || die' _lib.sh
+run_mutation image-pull-fallback '|| die "could not pull $ref' '|| true "could not pull $ref' _lib.sh
+run_mutation image-no-build-on-deploy '  use_release_image "$RELEASE_IMAGE" "$APP_BUILD_SHA"
+else' '  use_release_image "$RELEASE_IMAGE" "$APP_BUILD_SHA"; compose build
+else'
+run_mutation image-not-ledgered 'ledger_record "$LEDGER_FILE" "$APP_BUILD_SHA" deploy "$RELEASE_IMAGE"' 'ledger_record "$LEDGER_FILE" "$APP_BUILD_SHA" deploy'
+run_mutation image-rollback-ignored 'RELEASE_IMAGE="$(ledger_image "$LEDGER_FILE" "$SHA")"' 'RELEASE_IMAGE=""' rollback.sh
+run_mutation image-env-reset '  unset MEMVID_BACKEND_IMAGE' '  :' _lib.sh
+run_mutation image-env-file 'die "MEMVID_BACKEND_IMAGE must not be set in' 'echo "MEMVID_BACKEND_IMAGE must not be set in' _lib.sh
+run_mutation image-wrapper-check '  printf '"'"'invalid release image reference\n'"'"' >&2; exit 1' '  :' deploy_remote.sh
+# PD-012/013/014 (Personal Dot review of #338).
+run_mutation image-running-check '[ -z "$RELEASE_IMAGE" ] || verify_running_image "$RELEASE_IMAGE"
+if [ "$BREAK_GLASS" = "1" ]; then' 'if [ "$BREAK_GLASS" = "1" ]; then'
+run_mutation image-worker-observed 'RELEASE_ROLE_CONTAINERS="memvid_backend memvid_mindmap_worker"' 'RELEASE_ROLE_CONTAINERS="memvid_backend"' _lib.sh
+run_mutation image-running-state '[ "$got" = "$want true" ]' '[ "${got%% *}" = "$want" ]' _lib.sh
+run_mutation image-rollback-running '    [ -z "$RELEASE_IMAGE" ] || verify_running_image "$RELEASE_IMAGE"' '    :' rollback.sh
+run_mutation image-preflight-digest '  use_release_image "$LATEST_IMAGE" "$LATEST_SHA"' '  :' rollback.sh
+run_mutation image-target-before-db '  use_release_image "$RELEASE_IMAGE" "$SHA"
+  use_release_image "$LATEST_IMAGE"' '  use_release_image "$LATEST_IMAGE"' rollback.sh
+run_mutation image-lane-no-fallback '    || die "rollback refused: this host runs release images and no release image' '    || log "rollback refused: this host runs release images and no release image' rollback.sh
+run_mutation image-lane-head-check '[ "$HEAD_SHA" = "$LATEST_SHA" ]' 'true' rollback.sh
+run_mutation gate-workflow-path '[ "${RUN_WORKFLOW_PATH:-}" = .github/workflows/ci.yml ] || reject workflow_path_mismatch' ':' ../.github/workflows/deploy.yml
+run_mutation gate-head-repo '[ "${RUN_HEAD_REPO:-}" = "$EXPECTED_REPO" ] || reject head_repository_mismatch' ':' ../.github/workflows/deploy.yml
+run_mutation gate-current-main '  if [ "$remote_main_sha" != "$RUN_SHA" ]; then' '  if false; then' ../.github/workflows/deploy.yml
+run_mutation gate-no-permissions '    permissions: {}' '    permissions:
+      contents: read' ../.github/workflows/deploy.yml
+run_mutation build-job-gated "    needs: release-gate
+    permissions:
+      contents: read
+    if: needs.release-gate.outputs.decision == 'deploy'" '    needs: release-gate
+    permissions:
+      contents: read
+    if: always()' ../.github/workflows/deploy.yml
+run_mutation token-in-build '        env:
+          RUN_SHA: ${{ needs.release-gate.outputs.sha }}
+          REPO_URL:' '        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_SHA: ${{ needs.release-gate.outputs.sha }}
+          REPO_URL:' ../.github/workflows/deploy.yml
+run_mutation build-job-write '    permissions:
+      contents: read
+    if: needs.release-gate.outputs.decision' '    permissions:
+      contents: read
+      packages: write
+    if: needs.release-gate.outputs.decision' ../.github/workflows/deploy.yml
+run_mutation publish-checksum '          echo "$WANT_TAR_SHA256  release-build/image.tar" | sha256sum -c - \
+            || { echo "::error::the saved image does not match the build job'"'"'s checksum"; exit 1; }' '          :' ../.github/workflows/deploy.yml
+run_mutation publish-image-id '          [ "$(docker image inspect --format '"'"'{{.Id}}'"'"' "$tag")" = "$WANT_IMAGE_ID" ] \
+            || { echo "::error::the loaded image id is not the built one"; exit 1; }' '          :' ../.github/workflows/deploy.yml
+run_mutation publish-checkout '      - name: Download the saved image' '      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download the saved image' ../.github/workflows/deploy.yml
+run_mutation publish-after-build "needs.release-build.result == 'success'" 'true' ../.github/workflows/deploy.yml
+run_mutation deploy-needs-gate "      needs.release-gate.result != 'failure' &&" '' ../.github/workflows/deploy.yml
+run_mutation deploy-needs-publish "      needs.release-publish.result != 'failure' &&" '' ../.github/workflows/deploy.yml
+run_mutation image-unknown-facts-stop '    || die "rollback refused: the archive preflight could not read the database (or its output was not exactly one facts line) on the release-image lane' '    || log "rollback refused: the archive preflight could not read the database (or its output was not exactly one facts line) on the release-image lane' rollback.sh
 
 
 # Frontend ordering (V9.6, D17): each guard in deploy_frontend.sh must be able to fail its harness.
