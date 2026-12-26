@@ -91,3 +91,84 @@ def test_inventory_denies_synthetic_new_view_before_invocation(monkeypatch, clie
         r = c.get("/new-producer")
     assert r.status_code == 403
     producer.assert_not_called()
+
+
+def test_public_control_healthy_response_has_only_bounded_fields(client, monkeypatch):
+    import app.main as be
+
+    revision = "2479a32a1c020c31be83fd2eacbaee7836b19fde"
+    monkeypatch.setenv("AUTH_PROTECT_APP_APIS", "false")
+    monkeypatch.setenv("SEC04_ANONYMOUS_PUBLIC_SCOPE", "1")
+    monkeypatch.setenv("APP_BUILD_SHA", revision.upper())
+    monkeypatch.setenv("SKIP_MODEL_LOAD", "1")
+    monkeypatch.delenv("PROCESS_ROLE", raising=False)
+    monkeypatch.setattr(be, "QUERY_GRAPH", object())
+    monkeypatch.setattr(be, "INGEST_GRAPH", object())
+    monkeypatch.setattr(be, "QUERY_GRAPH_BUILD_ERROR", None)
+    resp = client.get("/health")
+    assert resp.status_code == 200
+    assert resp.get_json() == {
+        "status": "ok", "mode": "ci", "query_graph_ready": True,
+        "ingest_graph_ready": True, "revision": revision,
+    }
+
+
+def test_public_control_build_failure_emits_only_fixed_category(client, monkeypatch):
+    import app.main as be
+
+    monkeypatch.setenv("AUTH_PROTECT_APP_APIS", "false")
+    monkeypatch.setenv("SEC04_ANONYMOUS_PUBLIC_SCOPE", "1")
+    monkeypatch.setenv("SKIP_MODEL_LOAD", "1")
+    monkeypatch.delenv("PROCESS_ROLE", raising=False)
+    monkeypatch.setenv("APP_BUILD_SHA", "not-a-revision")
+    monkeypatch.delenv("RENDER_GIT_COMMIT", raising=False)
+    monkeypatch.setattr(be, "QUERY_GRAPH", None)
+    monkeypatch.setattr(be, "INGEST_GRAPH", object())
+    monkeypatch.setattr(be, "QUERY_GRAPH_BUILD_ERROR", "synthetic build diagnostic marker")
+    resp = client.get("/health")
+    assert resp.status_code == 200  # liveness is not readiness
+    assert resp.get_json() == {
+        "status": "ok", "mode": "ci", "query_graph_ready": False,
+        "ingest_graph_ready": True, "revision": "unknown",
+        "query_graph_error": "query_graph_build_failed",
+    }
+
+
+@pytest.mark.parametrize("auth,flag", [("true", "1"), ("false", "0")])
+def test_control_existing_diagnostic_contract_outside_new_principal(client, monkeypatch, auth, flag):
+    import app.main as be
+
+    marker = "synthetic diagnostic marker"
+    monkeypatch.setenv("AUTH_PROTECT_APP_APIS", auth)
+    monkeypatch.setenv("SEC04_ANONYMOUS_PUBLIC_SCOPE", flag)
+    monkeypatch.setattr(be, "QUERY_GRAPH_BUILD_ERROR", marker)
+    r = client.get("/health")
+    assert r.status_code == 200
+    assert r.get_json()["query_graph_error"] == marker
+
+
+@pytest.mark.parametrize("graph_ready", [True, False])
+def test_public_ready_has_bounded_reason_and_no_raw_queue_diagnostic(client, monkeypatch, graph_ready):
+    import app.main as be
+
+    monkeypatch.setenv("AUTH_PROTECT_APP_APIS", "false")
+    monkeypatch.setenv("SEC04_ANONYMOUS_PUBLIC_SCOPE", "1")
+    monkeypatch.setenv("REDIS_URL", "")
+    monkeypatch.setenv("SKIP_MODEL_LOAD", "1")
+    monkeypatch.delenv("PROCESS_ROLE", raising=False)
+    monkeypatch.setattr(be, "QUERY_GRAPH", object() if graph_ready else None)
+    monkeypatch.setattr(be._redis_client, "get_redis", lambda: None)
+    monkeypatch.setattr(be, "_admission_available", lambda: 1)
+    monkeypatch.setattr(be, "_queue_stats_safe", lambda: {
+        "enabled": False, "queued_count": 0, "error": "synthetic diagnostic marker",
+    })
+    r = client.get("/ready")
+    expected = {
+        "status": "ready" if graph_ready else "not_ready", "redis": "disabled",
+        "llm_gateway": "unknown", "query_graph_ready": graph_ready,
+        "admission_available": 1, "queue_enabled": False, "queue_depth": 0,
+    }
+    if not graph_ready:
+        expected["reason"] = "graph_not_ready"
+    assert r.status_code == (200 if graph_ready else 503)
+    assert r.get_json() == expected

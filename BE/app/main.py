@@ -1066,7 +1066,12 @@ def health():
     }
     err = globals().get("QUERY_GRAPH_BUILD_ERROR")
     if err:
-        payload["query_graph_error"] = err[:800]
+        # SEC-04 S6a: the registry principal must not receive exception reprs,
+        # even truncated. Keep the health/revision contract and authenticated
+        # or legacy diagnostic behavior; expose only this fixed category.
+        payload["query_graph_error"] = (
+            "query_graph_build_failed" if _sec04_public_scope_enabled() else err[:800]
+        )
     # 2026-09-23: SKIP_MODEL_LOAD=1 leaked into the shared production .env for
     # an unknown window and silently stubbed out every LLM-gated feature with
     # no crash. `/health` said "ok" the whole time -- keep it 200 here (Docker's
