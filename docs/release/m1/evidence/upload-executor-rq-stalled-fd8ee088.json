@@ -1,0 +1,652 @@
+{
+  "app_commit": "fd8ee08820a95d96e0b4d893dbf92d6be34fc80d",
+  "candidate_image_id": "sha256:0358601255d103d39a82134d743b09a9e5a230eb8d6fbc9eccab686329051364",
+  "candidate_ref": "m1-candidate-fd8ee088:local-adjusted-a",
+  "candidate_revision_label": "fd8ee08820a95d96e0b4d893dbf92d6be34fc80d",
+  "containers_left": [],
+  "control_checks": {
+    "enqueued_to_rq": true,
+    "job_preterminal": true,
+    "no_thread_dispatch": true,
+    "no_thread_fallback": true,
+    "owner_job_read_200": true,
+    "owner_status_read_200": true,
+    "owner_upload_accepted": true,
+    "same_job_waiting_in_queue": true,
+    "source_preterminal_throughout": true
+  },
+  "control_expected_stall_observed": true,
+  "executor": {
+    "queue_lines_in_web": [
+      "queue reconcile_registry_aware live=0 active=0 interrupted=0 tai_lieu=0",
+      "queue enqueue_rq queue=ingest job_id=80dbfe73-8888-4667-a5e4-b5324c5871de"
+    ],
+    "redis_ingest_queue_is_this_job": true,
+    "redis_ingest_queue_length": "1"
+  },
+  "failures": [
+    "upload_not_completed",
+    "stopped"
+  ],
+  "finished_at": "2026-12-16T19:36:01+00:00",
+  "harness_sha256": "5ef763a162b7aed8b66585476e33325210fb7a276a059fb5c23727b7b989fc11",
+  "http_calls": [
+    {
+      "as": "owner",
+      "method": "POST",
+      "path": "/auth/register",
+      "status": 201
+    },
+    {
+      "as": "owner",
+      "method": "POST",
+      "path": "/auth/register",
+      "status": 201
+    },
+    {
+      "as": "anonymous",
+      "method": "POST",
+      "path": "/api/documents/upload",
+      "status": 401
+    },
+    {
+      "as": "owner",
+      "method": "POST",
+      "path": "/api/documents/upload",
+      "status": 201
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/documents/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/documents",
+      "status": 200
+    },
+    {
+      "as": "other",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 404
+    },
+    {
+      "as": "anonymous",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 401
+    },
+    {
+      "as": "other",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 404
+    },
+    {
+      "as": "anonymous",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 401
+    },
+    {
+      "as": "other",
+      "method": "GET",
+      "path": "/api/documents/<sid>",
+      "status": 404
+    },
+    {
+      "as": "anonymous",
+      "method": "GET",
+      "path": "/api/documents/<sid>",
+      "status": 401
+    },
+    {
+      "as": "other",
+      "method": "GET",
+      "path": "/api/documents",
+      "status": 200
+    },
+    {
+      "as": "anonymous",
+      "method": "GET",
+      "path": "/api/documents",
+      "status": 401
+    }
+  ],
+  "migration_exit": 0,
+  "network": {
+    "Driver": "bridge",
+    "Internal": true
+  },
+  "network_left": false,
+  "not_a_claim_about": [
+    "production queue mode",
+    "production topology",
+    "release",
+    "rollback"
+  ],
+  "postgres_image_id": "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a",
+  "providers": {
+    "SKIP_MODEL_LOAD": "1",
+    "egress": "internal network, no route out",
+    "object_storage": "not configured",
+    "provider_keys": "none"
+  },
+  "queue_mode": {
+    "QUEUE_ENABLED": "true",
+    "REDIS_URL": "set to the run's local redis-server on the internal network",
+    "chosen": "rq-stalled (negative control: Redis reachable, no consumer)",
+    "expected_verdict": "fail",
+    "intended_ingest_executor": "RQ consumer (absent)",
+    "rq_consumer": "none"
+  },
+  "record": "M1 step 4a upload-executor rehearsal (test evidence only)",
+  "redis": {
+    "binary_sha256": "8716cd03cf5a0fcd99d0e95f9b04f7983fb134345d6e5802a7f4259af3658b6d",
+    "bound_to": "the internal network's host address only",
+    "persistence": "off",
+    "server": "Redis server v=7.0.15 sha=00000000:0 malloc=jemalloc-5.3.0 bits=64 build=d064f9f48c901a92",
+    "source": "redis-server already installed on the test machine (no download)"
+  },
+  "redis_left_running": false,
+  "role_env_keys": {
+    "backend": [
+      "APP_BUILD_SHA",
+      "AUTH_PROTECT_APP_APIS",
+      "AUTH_SECRET",
+      "CONVERSATIONS_DB_PATH",
+      "DATABASE_URL",
+      "DATA_DIR",
+      "GUNICORN_THREADS",
+      "GUNICORN_TIMEOUT",
+      "HITL_ENABLED",
+      "JOBS_DB_PATH",
+      "LANG",
+      "LOG_DB_PATH",
+      "PORT",
+      "PROCESS_ROLE",
+      "QUEUE_ENABLED",
+      "REDIS_URL",
+      "SKIP_DOTENV",
+      "SKIP_MODEL_LOAD",
+      "USERS_DB_PATH",
+      "WEB_CONCURRENCY"
+    ],
+    "mindmap-worker": [
+      "APP_BUILD_SHA",
+      "AUTH_PROTECT_APP_APIS",
+      "AUTH_SECRET",
+      "DATABASE_URL",
+      "DATA_DIR",
+      "GUIDED_JOB_STORE_BACKEND",
+      "GUIDED_WORKER_POLL_SECONDS",
+      "HITL_ENABLED",
+      "LANG",
+      "LOG_DB_PATH",
+      "PROCESS_ROLE",
+      "QUEUE_ENABLED",
+      "REDIS_URL",
+      "SKIP_DOTENV",
+      "SKIP_MODEL_LOAD"
+    ]
+  },
+  "roles": {
+    "backend": {
+      "args": [
+        "-c",
+        "gunicorn -w 1 -k gthread --threads ${GUNICORN_THREADS:-4} -b 0.0.0.0:${PORT:-8080} --timeout ${GUNICORN_TIMEOUT:-300} app.main:app"
+      ],
+      "image_id": "sha256:0358601255d103d39a82134d743b09a9e5a230eb8d6fbc9eccab686329051364",
+      "networks": [
+        "m1up7593ccdf_app"
+      ],
+      "path": "sh",
+      "published_ports": [],
+      "running": true
+    },
+    "mindmap-worker": {
+      "args": [
+        "-m",
+        "app.jobs.guided_worker"
+      ],
+      "image_id": "sha256:0358601255d103d39a82134d743b09a9e5a230eb8d6fbc9eccab686329051364",
+      "networks": [
+        "m1up7593ccdf_app"
+      ],
+      "path": "python",
+      "published_ports": [],
+      "running": true
+    }
+  },
+  "started_at": "2026-12-16T19:34:43+00:00",
+  "stopped": "RuntimeError: control: no consumer, upload not completed, as designed",
+  "upload": {
+    "anon_upload": 401,
+    "job_final": {
+      "current_node": null,
+      "error": null,
+      "job_type": "ingest",
+      "progress": 0,
+      "status": "pending"
+    },
+    "owner_document": {
+      "doc_status": "processing",
+      "status": 200
+    },
+    "owner_job_http": 200,
+    "owner_list": {
+      "has_doc": true,
+      "status": 200,
+      "well_formed": true
+    },
+    "owner_status_http": 200,
+    "owner_upload": 201,
+    "owner_upload_error": null,
+    "refusals": {
+      "/api/documents (list)": {
+        "anonymous": 401,
+        "other_sees_doc": false,
+        "other_status": 200,
+        "other_well_formed": true
+      },
+      "/api/documents/<sid>": {
+        "anonymous": 401,
+        "other": 404
+      },
+      "/api/jobs/<sid>": {
+        "anonymous": 401,
+        "other": 404
+      },
+      "/sources/<sid>/status": {
+        "anonymous": 401,
+        "other": 404
+      }
+    },
+    "register": [
+      201,
+      201
+    ],
+    "retrieval_probe": {
+      "source_stem_known": true
+    },
+    "source_final": {
+      "can_query": false,
+      "capabilities": null,
+      "progress": 0.0,
+      "status": "processing",
+      "substatus": null,
+      "usage": null,
+      "video_stem": "m1-upload-m1up7593ccdf_txt"
+    },
+    "source_id": "80dbfe73-8888-4667-a5e4-b5324c5871de",
+    "source_trace": [
+      "processing"
+    ],
+    "tokens_distinct": true
+  },
+  "verdict": "fail",
+  "web_health": "healthy"
+}

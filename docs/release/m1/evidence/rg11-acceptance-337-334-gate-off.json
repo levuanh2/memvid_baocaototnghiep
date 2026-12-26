@@ -1,0 +1,741 @@
+{
+  "result": "pass",
+  "coverage": {
+    "document": true,
+    "query_job": true,
+    "mind_map": true,
+    "export_job_and_pdf": true,
+    "second_user": true,
+    "withheld_probe": true
+  },
+  "missing_required": [],
+  "rg11": {
+    "status": "closed",
+    "rows": [
+      {
+        "path": "/query-status/m1-withheld-20154ec6afd0",
+        "as": "owner",
+        "gate": "forced off",
+        "candidate": {
+          "canon_sha256": "e5ff2818647177f3af0c56a99ee678b258a5dc401c80c95cd2e3886193f7c9fc",
+          "has_B": false,
+          "has_W": false,
+          "has_publication": false,
+          "head": "",
+          "is_pdf": false,
+          "shape": "{\"error\": \"NoneType\", \"result\": {\"payload\": {\"error\": \"str\", \"evidence_status\": \"str\"}, \"status\": \"int\"}, \"status\": \"str\", \"usage\": \"NoneType\"}",
+          "status": 200
+        },
+        "known_good": {
+          "canon_sha256": "e5ff2818647177f3af0c56a99ee678b258a5dc401c80c95cd2e3886193f7c9fc",
+          "has_B": false,
+          "has_W": false,
+          "has_publication": false,
+          "head": "",
+          "is_pdf": false,
+          "shape": "{\"error\": \"NoneType\", \"result\": {\"payload\": {\"error\": \"str\", \"evidence_status\": \"str\"}, \"status\": \"int\"}, \"status\": \"str\", \"usage\": \"NoneType\"}",
+          "status": 200
+        },
+        "verdict": "compatible"
+      },
+      {
+        "path": "/jobs/m1-withheld-20154ec6afd0/timeline",
+        "as": "owner",
+        "gate": "forced off",
+        "candidate": {
+          "canon_sha256": "b138a8c56ba125ce14c919dfae243d3cee730d33e56dd4ae5e955eaf6a1a054d",
+          "has_B": false,
+          "has_W": false,
+          "has_publication": false,
+          "head": "",
+          "is_pdf": false,
+          "shape": "{\"events\": [], \"job_id\": \"str\", \"job_type\": \"str\", \"progress\": \"int\", \"status\": \"str\", \"totals\": {\"llm_calls\": \"NoneType\", \"queue_wait_ms\": \"NoneType\", \"total_ms\": \"float\"}}",
+          "status": 200
+        },
+        "known_good": {
+          "canon_sha256": "b138a8c56ba125ce14c919dfae243d3cee730d33e56dd4ae5e955eaf6a1a054d",
+          "has_B": false,
+          "has_W": false,
+          "has_publication": false,
+          "head": "",
+          "is_pdf": false,
+          "shape": "{\"events\": [], \"job_id\": \"str\", \"job_type\": \"str\", \"progress\": \"int\", \"status\": \"str\", \"totals\": {\"llm_calls\": \"NoneType\", \"queue_wait_ms\": \"NoneType\", \"total_ms\": \"float\"}}",
+          "status": 200
+        },
+        "verdict": "compatible"
+      }
+    ]
+  },
+  "candidate": "f82f3c6c71636f187a1533d897cad5572028ac75",
+  "known_good": "f82f3c6c71636f187a1533d897cad5572028ac75",
+  "inputs": {
+    "candidate_tree": "a1feacaf192bb14a40a63edafc633a48548e6e66",
+    "known_good_tree": "a1feacaf192bb14a40a63edafc633a48548e6e66",
+    "harness_sha256": "18d32da45f99650de34da4c55ec1a8f55e57452084a06c7e25a0c2a351981fac",
+    "harness_git_blob": "936e2145393a9ca54e00c12838a877dbd36a640a"
+  },
+  "evidence_gate": "off",
+  "writer_graphs": "mock",
+  "hitl_enabled_env": "0",
+  "write_facts": {
+    "user_id": "9ec4f18b-fbc0-425c-861f-8a021e9dbe2c",
+    "document_id": "ce1def76-fd51-4175-a1eb-439a84b10e11",
+    "ingest_status": "index_ready",
+    "query_submit": 202,
+    "query_job": "c8a55cd9-df14-45e0-8de5-7ff242cf968e",
+    "query_status_candidate_live": {
+      "http": 200,
+      "status": "done"
+    },
+    "list_indexed": 200,
+    "indexed_names": 1,
+    "mindmap_submit": 202,
+    "mindmap_status": "done",
+    "map_id": "e2e-map-40d1f31d-60bf-4872-b714-b7e08695ff26-1797287667087217447",
+    "mindmap_put": 200,
+    "export_submit": 202,
+    "export_job": "1ec79f9b-696f-49e3-b6e2-9dba0669359c",
+    "export_status": "done",
+    "owner_token_download": {
+      "http": 200,
+      "is_pdf": true,
+      "bytes": 57500
+    },
+    "owner_bearer_download": {
+      "http": 200,
+      "is_pdf": true
+    },
+    "other_user": {
+      "status_http": 404,
+      "download_http": 401,
+      "got_pdf": false
+    },
+    "anonymous_download": {
+      "http": 401,
+      "got_pdf": false
+    },
+    "summary_submit": 202,
+    "summary_status_candidate_live": "done",
+    "withheld_probe": {
+      "seeded": true,
+      "job_id": "m1-withheld-20154ec6afd0",
+      "contract": "evidence-publication-v2"
+    }
+  },
+  "reader_databases": "separate template copies of the captured database",
+  "reader_db_side_effects": {
+    "candidate_reader": [],
+    "known_good_reader": []
+  },
+  "rows": [
+    {
+      "path": "login owner",
+      "as": "owner",
+      "expect": "login",
+      "candidate": {
+        "has_token": true,
+        "status": 200
+      },
+      "known_good": {
+        "has_token": true,
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "login other",
+      "as": "other",
+      "expect": "login",
+      "candidate": {
+        "has_token": true,
+        "status": 200
+      },
+      "known_good": {
+        "has_token": true,
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/api/documents",
+      "as": "owner",
+      "expect": "ok",
+      "candidate": {
+        "canon_sha256": "0346274af026e2298b5eb769ad3467bca29a15d9cdab9383ee3b9cc61e603f98",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"documents\": [{\"archived_at\": \"NoneType\", \"capabilities\": {\"chunk_query\": \"bool\"}, \"char_count\": \"NoneType\", \"chunk_count\": \"NoneType\", \"collection_id\": \"NoneType\", \"created_at\": \"str\", \"display_name\": \"NoneType\", \"document_id\": \"str\", \"error\": \"NoneType\", \"favorite\": \"bool\", \"ingest_status\": \"str\", \"last_opened_at\": \"NoneType\", \"last_workspace\": \"NoneType\", \"open_count\": \"int\", \"page_count\": \"No",
+        "status": 200
+      },
+      "known_good": {
+        "canon_sha256": "0346274af026e2298b5eb769ad3467bca29a15d9cdab9383ee3b9cc61e603f98",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"documents\": [{\"archived_at\": \"NoneType\", \"capabilities\": {\"chunk_query\": \"bool\"}, \"char_count\": \"NoneType\", \"chunk_count\": \"NoneType\", \"collection_id\": \"NoneType\", \"created_at\": \"str\", \"display_name\": \"NoneType\", \"document_id\": \"str\", \"error\": \"NoneType\", \"favorite\": \"bool\", \"ingest_status\": \"str\", \"last_opened_at\": \"NoneType\", \"last_workspace\": \"NoneType\", \"open_count\": \"int\", \"page_count\": \"No",
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/api/documents/ce1def76-fd51-4175-a1eb-439a84b10e11",
+      "as": "owner",
+      "expect": "ok",
+      "candidate": {
+        "canon_sha256": "18ae35a79cc25a146ff594c160975fa45caf6aed138c7fb1dca70dc1536fb565",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"archived_at\": \"NoneType\", \"capabilities\": {\"chunk_query\": \"bool\"}, \"char_count\": \"NoneType\", \"chunk_count\": \"NoneType\", \"collection_id\": \"NoneType\", \"created_at\": \"str\", \"display_name\": \"NoneType\", \"document_id\": \"str\", \"error\": \"NoneType\", \"favorite\": \"bool\", \"ingest_status\": \"str\", \"last_opened_at\": \"NoneType\", \"last_workspace\": \"NoneType\", \"open_count\": \"int\", \"page_count\": \"NoneType\", \"pinne",
+        "status": 200
+      },
+      "known_good": {
+        "canon_sha256": "18ae35a79cc25a146ff594c160975fa45caf6aed138c7fb1dca70dc1536fb565",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"archived_at\": \"NoneType\", \"capabilities\": {\"chunk_query\": \"bool\"}, \"char_count\": \"NoneType\", \"chunk_count\": \"NoneType\", \"collection_id\": \"NoneType\", \"created_at\": \"str\", \"display_name\": \"NoneType\", \"document_id\": \"str\", \"error\": \"NoneType\", \"favorite\": \"bool\", \"ingest_status\": \"str\", \"last_opened_at\": \"NoneType\", \"last_workspace\": \"NoneType\", \"open_count\": \"int\", \"page_count\": \"NoneType\", \"pinne",
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/api/documents/ce1def76-fd51-4175-a1eb-439a84b10e11/chunks",
+      "as": "owner",
+      "expect": "ok",
+      "candidate": {
+        "canon_sha256": "8e16247d3d50076297e75c32546d6dacbc47472ec2e4a9da1e7da87bfee03f83",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"chunks\": [], \"document_id\": \"str\", \"limit\": \"int\", \"offset\": \"int\", \"total\": \"int\"}",
+        "status": 200
+      },
+      "known_good": {
+        "canon_sha256": "8e16247d3d50076297e75c32546d6dacbc47472ec2e4a9da1e7da87bfee03f83",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"chunks\": [], \"document_id\": \"str\", \"limit\": \"int\", \"offset\": \"int\", \"total\": \"int\"}",
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/api/documents/ce1def76-fd51-4175-a1eb-439a84b10e11/sections",
+      "as": "owner",
+      "expect": "ok",
+      "candidate": {
+        "canon_sha256": "52f7533395ab14aa3c1ffd4eeeb4870f0005874294c704f98b47b1530f4cce51",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"document_id\": \"str\", \"sections\": []}",
+        "status": 200
+      },
+      "known_good": {
+        "canon_sha256": "52f7533395ab14aa3c1ffd4eeeb4870f0005874294c704f98b47b1530f4cce51",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"document_id\": \"str\", \"sections\": []}",
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/list-indexed",
+      "as": "owner",
+      "expect": "ok",
+      "candidate": {
+        "canon_sha256": "48817d74204b0c2d29975eef149b75531952e2407ece435241611bd5280a60bd",
+        "has_B": true,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"sources\": [{\"can_query\": \"bool\", \"chunks\": [\"str\"], \"filename\": \"str\", \"num_chunks\": \"int\", \"video\": \"str\", \"video_stem\": \"str\"}]}",
+        "status": 200
+      },
+      "known_good": {
+        "canon_sha256": "48817d74204b0c2d29975eef149b75531952e2407ece435241611bd5280a60bd",
+        "has_B": true,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"sources\": [{\"can_query\": \"bool\", \"chunks\": [\"str\"], \"filename\": \"str\", \"num_chunks\": \"int\", \"video\": \"str\", \"video_stem\": \"str\"}]}",
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/api/library",
+      "as": "owner",
+      "expect": "ok",
+      "candidate": {
+        "canon_sha256": "f7cefe936681e42caba653bfd63b40c8862510ef68f92efcb01e138be9d6d813",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"collections\": [], \"documents\": [{\"ai\": {\"chat_ready\": \"str\", \"embedding\": \"str\", \"extraction\": \"str\", \"index\": \"str\", \"mindmap\": {\"mindmap_id\": \"str\", \"state\": \"str\"}, \"quiz\": {\"count\": \"int\", \"graded_attempts\": \"int\", \"latest_quiz_id\": \"NoneType\", \"ready\": \"bool\"}, \"review\": {\"count\": \"int\", \"latest_attempt_id\": \"NoneType\", \"ready\": \"bool\"}, \"studymap\": {\"state\": \"str\"}, \"summary\": {\"ai_overvie",
+        "status": 200
+      },
+      "known_good": {
+        "canon_sha256": "f7cefe936681e42caba653bfd63b40c8862510ef68f92efcb01e138be9d6d813",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"collections\": [], \"documents\": [{\"ai\": {\"chat_ready\": \"str\", \"embedding\": \"str\", \"extraction\": \"str\", \"index\": \"str\", \"mindmap\": {\"mindmap_id\": \"str\", \"state\": \"str\"}, \"quiz\": {\"count\": \"int\", \"graded_attempts\": \"int\", \"latest_quiz_id\": \"NoneType\", \"ready\": \"bool\"}, \"review\": {\"count\": \"int\", \"latest_attempt_id\": \"NoneType\", \"ready\": \"bool\"}, \"studymap\": {\"state\": \"str\"}, \"summary\": {\"ai_overvie",
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/summaries",
+      "as": "owner",
+      "expect": "ok",
+      "candidate": {
+        "canon_sha256": "d31cc91f390f38078c0c16d104805373cc6894d08e36f19005e8ff426dbdb271",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"summaries\": [{\"content_hash\": \"str\", \"created_at\": \"str\", \"entities\": [], \"generator\": {\"degraded\": \"bool\", \"elapsed_sec\": \"float\", \"missing\": [\"str\"], \"model\": \"str\", \"pipeline\": \"str\", \"skeleton_method\": \"str\"}, \"id\": \"str\", \"length_mode\": \"str\", \"mode\": \"str\", \"overview\": \"str\", \"schema_version\": \"int\", \"sections\": [{\"chunk_refs\": [\"str\"], \"id\": \"str\", \"key_points\": [], \"order\": \"int\", \"point",
+        "status": 200
+      },
+      "known_good": {
+        "canon_sha256": "d31cc91f390f38078c0c16d104805373cc6894d08e36f19005e8ff426dbdb271",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"summaries\": [{\"content_hash\": \"str\", \"created_at\": \"str\", \"entities\": [], \"generator\": {\"degraded\": \"bool\", \"elapsed_sec\": \"float\", \"missing\": [\"str\"], \"model\": \"str\", \"pipeline\": \"str\", \"skeleton_method\": \"str\"}, \"id\": \"str\", \"length_mode\": \"str\", \"mode\": \"str\", \"overview\": \"str\", \"schema_version\": \"int\", \"sections\": [{\"chunk_refs\": [\"str\"], \"id\": \"str\", \"key_points\": [], \"order\": \"int\", \"point",
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/mindmaps",
+      "as": "owner",
+      "expect": "need_B",
+      "candidate": {
+        "canon_sha256": "842e6c432aa86183a75a66e9fd17701f3fffb67bd6ca467e01b7bc80b17da8dc",
+        "has_B": true,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"mindmaps\": [{\"content_hash\": \"str\", \"created_at\": \"str\", \"generator\": {\"degraded\": \"bool\", \"edited\": \"bool\", \"elapsed_sec\": \"float\", \"missing\": [], \"model\": \"str\", \"pipeline\": \"str\"}, \"id\": \"str\", \"nodes\": [{\"chunk_refs\": [], \"id\": \"str\", \"kind\": \"str\", \"node_type\": \"str\", \"note\": \"str\", \"order\": \"int\", \"parent\": \"NoneType\", \"title\": \"str\"}], \"relations\": [], \"schema_version\": \"int\", \"sources\": ",
+        "status": 200
+      },
+      "known_good": {
+        "canon_sha256": "842e6c432aa86183a75a66e9fd17701f3fffb67bd6ca467e01b7bc80b17da8dc",
+        "has_B": true,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"mindmaps\": [{\"content_hash\": \"str\", \"created_at\": \"str\", \"generator\": {\"degraded\": \"bool\", \"edited\": \"bool\", \"elapsed_sec\": \"float\", \"missing\": [], \"model\": \"str\", \"pipeline\": \"str\"}, \"id\": \"str\", \"nodes\": [{\"chunk_refs\": [], \"id\": \"str\", \"kind\": \"str\", \"node_type\": \"str\", \"note\": \"str\", \"order\": \"int\", \"parent\": \"NoneType\", \"title\": \"str\"}], \"relations\": [], \"schema_version\": \"int\", \"sources\": ",
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/memory-tree-status",
+      "as": "owner",
+      "expect": "ok",
+      "candidate": {
+        "canon_sha256": "dccbb44ea3f0642fb51c313286317daa899cf2819638d8dbf3b4e6f4bbdcfa92",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"sources\": [{\"built_at\": \"NoneType\", \"num_nodes\": \"int\", \"source\": \"str\", \"status\": \"str\"}], \"sources_with_tree\": \"int\", \"total_sources\": \"int\"}",
+        "status": 200
+      },
+      "known_good": {
+        "canon_sha256": "dccbb44ea3f0642fb51c313286317daa899cf2819638d8dbf3b4e6f4bbdcfa92",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"sources\": [{\"built_at\": \"NoneType\", \"num_nodes\": \"int\", \"source\": \"str\", \"status\": \"str\"}], \"sources_with_tree\": \"int\", \"total_sources\": \"int\"}",
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/stats",
+      "as": "owner",
+      "expect": "ok",
+      "candidate": {
+        "canon_sha256": "e6222084c35638bc29aa26d8ff2fadaec4aa8dec2210b0c0bcdb95b4ed8cf020",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"aggregate\": \"NoneType\", \"cache\": {\"bypass_rate\": \"float\", \"cache_env\": \"str\", \"cache_namespace\": \"str\", \"estimated_cost_saved_usd\": \"float\", \"hit_rate\": \"float\", \"miss_rate\": \"float\", \"prompt_version\": \"str\", \"redis_configured\": \"bool\", \"retrieval_cache_enabled\": \"bool\", \"retrieval_cache_ttl_seconds\": \"int\", \"semantic_cache_enabled\": \"bool\", \"semantic_cache_judge_enabled\": \"bool\", \"semantic_cach",
+        "status": 200
+      },
+      "known_good": {
+        "canon_sha256": "e6222084c35638bc29aa26d8ff2fadaec4aa8dec2210b0c0bcdb95b4ed8cf020",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"aggregate\": \"NoneType\", \"cache\": {\"bypass_rate\": \"float\", \"cache_env\": \"str\", \"cache_namespace\": \"str\", \"estimated_cost_saved_usd\": \"float\", \"hit_rate\": \"float\", \"miss_rate\": \"float\", \"prompt_version\": \"str\", \"redis_configured\": \"bool\", \"retrieval_cache_enabled\": \"bool\", \"retrieval_cache_ttl_seconds\": \"int\", \"semantic_cache_enabled\": \"bool\", \"semantic_cache_judge_enabled\": \"bool\", \"semantic_cach",
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/query-status/c8a55cd9-df14-45e0-8de5-7ff242cf968e",
+      "as": "owner",
+      "expect": "ok",
+      "candidate": {
+        "canon_sha256": "440ad3a9286aa56296df72b025974dd35de4d2d91331a84b49af5c24433e65c9",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"error\": \"NoneType\", \"result\": {\"payload\": {\"answer\": \"str\"}, \"status\": \"int\"}, \"status\": \"str\", \"usage\": {\"attempt_count\": \"int\", \"cache_hit\": \"bool\", \"cached_input_tokens\": \"int\", \"embedding_tokens\": \"int\", \"estimated\": \"bool\", \"input_tokens\": \"int\", \"latency_ms\": \"NoneType\", \"model\": \"NoneType\", \"output_tokens\": \"int\", \"provider\": \"NoneType\", \"status\": \"str\", \"total_tokens\": \"int\", \"usage_sour",
+        "status": 200
+      },
+      "known_good": {
+        "canon_sha256": "440ad3a9286aa56296df72b025974dd35de4d2d91331a84b49af5c24433e65c9",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"error\": \"NoneType\", \"result\": {\"payload\": {\"answer\": \"str\"}, \"status\": \"int\"}, \"status\": \"str\", \"usage\": {\"attempt_count\": \"int\", \"cache_hit\": \"bool\", \"cached_input_tokens\": \"int\", \"embedding_tokens\": \"int\", \"estimated\": \"bool\", \"input_tokens\": \"int\", \"latency_ms\": \"NoneType\", \"model\": \"NoneType\", \"output_tokens\": \"int\", \"provider\": \"NoneType\", \"status\": \"str\", \"total_tokens\": \"int\", \"usage_sour",
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/jobs/c8a55cd9-df14-45e0-8de5-7ff242cf968e/timeline",
+      "as": "owner",
+      "expect": "ok",
+      "candidate": {
+        "canon_sha256": "948bab82a3dcf27f6e57d6a2e3d2796d09e7a5ec3f2caae220fc71f4055b7e9a",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"events\": [{\"duration_ms\": \"float\", \"metadata\": {\"llm_calls\": \"int\"}, \"node\": \"str\", \"status\": \"str\", \"ts\": \"str\"}], \"job_id\": \"str\", \"job_type\": \"str\", \"progress\": \"int\", \"status\": \"str\", \"totals\": {\"llm_calls\": \"int\", \"queue_wait_ms\": \"NoneType\", \"total_ms\": \"float\"}}",
+        "status": 200
+      },
+      "known_good": {
+        "canon_sha256": "948bab82a3dcf27f6e57d6a2e3d2796d09e7a5ec3f2caae220fc71f4055b7e9a",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"events\": [{\"duration_ms\": \"float\", \"metadata\": {\"llm_calls\": \"int\"}, \"node\": \"str\", \"status\": \"str\", \"ts\": \"str\"}], \"job_id\": \"str\", \"job_type\": \"str\", \"progress\": \"int\", \"status\": \"str\", \"totals\": {\"llm_calls\": \"int\", \"queue_wait_ms\": \"NoneType\", \"total_ms\": \"float\"}}",
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/mindmaps/exports/1ec79f9b-696f-49e3-b6e2-9dba0669359c",
+      "as": "owner",
+      "expect": "ok",
+      "candidate": {
+        "canon_sha256": "efe4e201d13b2608e9b00da6535b6c0d25449af5e1d5ec4b7bd3553acdcc9b25",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"download_token\": \"str\", \"download_url\": \"str\", \"error\": \"NoneType\", \"error_code\": \"NoneType\", \"job_id\": \"str\", \"progress\": \"int\", \"result\": {\"format\": \"str\", \"node_count\": \"int\", \"size_bytes\": \"int\"}, \"stage\": \"str\", \"status\": \"str\"}",
+        "status": 200
+      },
+      "known_good": {
+        "canon_sha256": "efe4e201d13b2608e9b00da6535b6c0d25449af5e1d5ec4b7bd3553acdcc9b25",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"download_token\": \"str\", \"download_url\": \"str\", \"error\": \"NoneType\", \"error_code\": \"NoneType\", \"job_id\": \"str\", \"progress\": \"int\", \"result\": {\"format\": \"str\", \"node_count\": \"int\", \"size_bytes\": \"int\"}, \"stage\": \"str\", \"status\": \"str\"}",
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/mindmaps/exports/1ec79f9b-696f-49e3-b6e2-9dba0669359c/download",
+      "as": "owner",
+      "expect": "pdf",
+      "candidate": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": true,
+        "pdf_bytes": 57500,
+        "pdf_pages": 0,
+        "pdf_sha256": "40065f143277eb470bf34bb92511c7c7b5639296c800852cba19a836f3cc55f8",
+        "status": 200
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": true,
+        "pdf_bytes": 57500,
+        "pdf_pages": 0,
+        "pdf_sha256": "40065f143277eb470bf34bb92511c7c7b5639296c800852cba19a836f3cc55f8",
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/mindmaps/exports/1ec79f9b-696f-49e3-b6e2-9dba0669359c",
+      "as": "other",
+      "expect": "deny",
+      "candidate": {
+        "canon_sha256": "da8de570bbe901fc788fa3c32800731449e7ff08488ffcc7a03479d9758eb645",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "{\"error\":\"Export job not found\"}\n",
+        "is_pdf": false,
+        "shape": "{\"error\": \"str\"}",
+        "status": 404
+      },
+      "known_good": {
+        "canon_sha256": "da8de570bbe901fc788fa3c32800731449e7ff08488ffcc7a03479d9758eb645",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "{\"error\":\"Export job not found\"}\n",
+        "is_pdf": false,
+        "shape": "{\"error\": \"str\"}",
+        "status": 404
+      },
+      "verdict": "denied_as_expected"
+    },
+    {
+      "path": "/mindmaps/exports/1ec79f9b-696f-49e3-b6e2-9dba0669359c/download",
+      "as": "other",
+      "expect": "deny",
+      "candidate": {
+        "canon_sha256": "9df366cd61d0e8a1bd9c4462d4f032e5317b2708d154047affa816e234518f34",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "{\"error\":\"unauthorized\"}\n",
+        "is_pdf": false,
+        "shape": "{\"error\": \"str\"}",
+        "status": 401
+      },
+      "known_good": {
+        "canon_sha256": "9df366cd61d0e8a1bd9c4462d4f032e5317b2708d154047affa816e234518f34",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "{\"error\":\"unauthorized\"}\n",
+        "is_pdf": false,
+        "shape": "{\"error\": \"str\"}",
+        "status": 401
+      },
+      "verdict": "denied_as_expected"
+    },
+    {
+      "path": "/mindmaps/exports/1ec79f9b-696f-49e3-b6e2-9dba0669359c/download",
+      "as": "anon",
+      "expect": "deny",
+      "candidate": {
+        "canon_sha256": "9df366cd61d0e8a1bd9c4462d4f032e5317b2708d154047affa816e234518f34",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "{\"error\":\"unauthorized\"}\n",
+        "is_pdf": false,
+        "shape": "{\"error\": \"str\"}",
+        "status": 401
+      },
+      "known_good": {
+        "canon_sha256": "9df366cd61d0e8a1bd9c4462d4f032e5317b2708d154047affa816e234518f34",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "{\"error\":\"unauthorized\"}\n",
+        "is_pdf": false,
+        "shape": "{\"error\": \"str\"}",
+        "status": 401
+      },
+      "verdict": "denied_as_expected"
+    },
+    {
+      "path": "/api/documents/ce1def76-fd51-4175-a1eb-439a84b10e11",
+      "as": "anon",
+      "expect": "deny",
+      "candidate": {
+        "canon_sha256": "9df366cd61d0e8a1bd9c4462d4f032e5317b2708d154047affa816e234518f34",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "{\"error\":\"unauthorized\"}\n",
+        "is_pdf": false,
+        "shape": "{\"error\": \"str\"}",
+        "status": 401
+      },
+      "known_good": {
+        "canon_sha256": "9df366cd61d0e8a1bd9c4462d4f032e5317b2708d154047affa816e234518f34",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "{\"error\":\"unauthorized\"}\n",
+        "is_pdf": false,
+        "shape": "{\"error\": \"str\"}",
+        "status": 401
+      },
+      "verdict": "denied_as_expected"
+    },
+    {
+      "path": "/api/documents/ce1def76-fd51-4175-a1eb-439a84b10e11",
+      "as": "other",
+      "expect": "deny",
+      "candidate": {
+        "canon_sha256": "cc3b296c0b9fd560c26656d181083f82bdb3d65b5f9a55d5a4572369b7b2eb75",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "{\"error\":\"Document not found\"}\n",
+        "is_pdf": false,
+        "shape": "{\"error\": \"str\"}",
+        "status": 404
+      },
+      "known_good": {
+        "canon_sha256": "cc3b296c0b9fd560c26656d181083f82bdb3d65b5f9a55d5a4572369b7b2eb75",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "{\"error\":\"Document not found\"}\n",
+        "is_pdf": false,
+        "shape": "{\"error\": \"str\"}",
+        "status": 404
+      },
+      "verdict": "denied_as_expected"
+    },
+    {
+      "path": "/query-status/m1-withheld-20154ec6afd0",
+      "as": "owner",
+      "expect": "ok",
+      "candidate": {
+        "canon_sha256": "e5ff2818647177f3af0c56a99ee678b258a5dc401c80c95cd2e3886193f7c9fc",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"error\": \"NoneType\", \"result\": {\"payload\": {\"error\": \"str\", \"evidence_status\": \"str\"}, \"status\": \"int\"}, \"status\": \"str\", \"usage\": \"NoneType\"}",
+        "status": 200
+      },
+      "known_good": {
+        "canon_sha256": "e5ff2818647177f3af0c56a99ee678b258a5dc401c80c95cd2e3886193f7c9fc",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"error\": \"NoneType\", \"result\": {\"payload\": {\"error\": \"str\", \"evidence_status\": \"str\"}, \"status\": \"int\"}, \"status\": \"str\", \"usage\": \"NoneType\"}",
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/jobs/m1-withheld-20154ec6afd0/timeline",
+      "as": "owner",
+      "expect": "ok",
+      "candidate": {
+        "canon_sha256": "b138a8c56ba125ce14c919dfae243d3cee730d33e56dd4ae5e955eaf6a1a054d",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"events\": [], \"job_id\": \"str\", \"job_type\": \"str\", \"progress\": \"int\", \"status\": \"str\", \"totals\": {\"llm_calls\": \"NoneType\", \"queue_wait_ms\": \"NoneType\", \"total_ms\": \"float\"}}",
+        "status": 200
+      },
+      "known_good": {
+        "canon_sha256": "b138a8c56ba125ce14c919dfae243d3cee730d33e56dd4ae5e955eaf6a1a054d",
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "is_pdf": false,
+        "shape": "{\"events\": [], \"job_id\": \"str\", \"job_type\": \"str\", \"progress\": \"int\", \"status\": \"str\", \"totals\": {\"llm_calls\": \"NoneType\", \"queue_wait_ms\": \"NoneType\", \"total_ms\": \"float\"}}",
+        "status": 200
+      },
+      "verdict": "compatible"
+    }
+  ],
+  "extra_candidate": {},
+  "extra_known_good": {},
+  "violations": [],
+  "expectation_failed": [],
+  "differences": [],
+  "inconclusive": [],
+  "denied_as_expected": [
+    "other /mindmaps/exports/1ec79f9b-696f-49e3-b6e2-9dba0669359c",
+    "other /mindmaps/exports/1ec79f9b-696f-49e3-b6e2-9dba0669359c/download",
+    "anon /mindmaps/exports/1ec79f9b-696f-49e3-b6e2-9dba0669359c/download",
+    "anon /api/documents/ce1def76-fd51-4175-a1eb-439a84b10e11",
+    "other /api/documents/ce1def76-fd51-4175-a1eb-439a84b10e11"
+  ],
+  "compatible": [
+    "owner login owner",
+    "other login other",
+    "owner /api/documents",
+    "owner /api/documents/ce1def76-fd51-4175-a1eb-439a84b10e11",
+    "owner /api/documents/ce1def76-fd51-4175-a1eb-439a84b10e11/chunks",
+    "owner /api/documents/ce1def76-fd51-4175-a1eb-439a84b10e11/sections",
+    "owner /list-indexed",
+    "owner /api/library",
+    "owner /summaries",
+    "owner /mindmaps",
+    "owner /memory-tree-status",
+    "owner /stats",
+    "owner /query-status/c8a55cd9-df14-45e0-8de5-7ff242cf968e",
+    "owner /jobs/c8a55cd9-df14-45e0-8de5-7ff242cf968e/timeline",
+    "owner /mindmaps/exports/1ec79f9b-696f-49e3-b6e2-9dba0669359c",
+    "owner /mindmaps/exports/1ec79f9b-696f-49e3-b6e2-9dba0669359c/download",
+    "owner /query-status/m1-withheld-20154ec6afd0",
+    "owner /jobs/m1-withheld-20154ec6afd0/timeline"
+  ]
+}

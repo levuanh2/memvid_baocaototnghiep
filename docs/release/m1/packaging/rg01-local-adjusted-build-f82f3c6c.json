@@ -1,0 +1,71 @@
+{
+  "kind": "rg01_locally_adjusted_candidate_build",
+  "label": "LOCALLY ADJUSTED CANDIDATE BUILD - not the reproducible release artifact, not release approval",
+  "authorized_by": "Anh (owner) in the main chat, 2026-12-15T05:54:59Z: full authority to adjust the build and report back",
+  "source": {
+    "commit": "f82f3c6c71636f187a1533d897cad5572028ac75",
+    "tree": "a1feacaf192bb14a40a63edafc633a48548e6e66",
+    "be_subtree": "d7c4bbe4afa6440323a7843704d0e70adcfe652c",
+    "context": "git archive f82f3c6c:BE (verified identical by diff -r before the build)",
+    "sha256": {
+      "BE/Dockerfile": "f58c6464ab5f42ced1201b534c6ea38e51ab54d7f2400b7173c6a0e6e8bbbca0",
+      "BE/requirements.txt": "fe850a056121b85a19506c1763405a272ac83bb5cc84a90ea051a2a7cc6739f9",
+      "BE/.dockerignore": "ffa057170948b751cf0712c4825cbd8b56a190b15366948983c3e2cb0bf0ddfc"
+    }
+  },
+  "build_file": {
+    "path": "docs/release/m1/packaging/Dockerfile.local-adjusted",
+    "sha256": "981c45c420b69d545300888b12af97ddaf60d92bf027ce148df2169aeed4c054",
+    "changes": [
+      "ADJUST 1: pip and apt trust the runner's own proxy CA bundle through a BuildKit secret mount (mode 0444); TLS verification stays on; the CA is not written into any layer",
+      "ADJUST 2: the apt install step reads the Debian indexes over https; the base image's http sources file is restored in the same RUN"
+    ]
+  },
+  "base_image": "python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34",
+  "builder": {
+    "engine": "Docker 29.10.1 BuildKit, local rootful daemon on the task's cloud computer",
+    "network": "--network host through the runner proxy, build time only",
+    "hosts_allowed_by_owner": [
+      "deb.debian.org",
+      "download.pytorch.org",
+      "download-r2.pytorch.org"
+    ]
+  },
+  "image": {
+    "tag": "m1-candidate-f82f3c6c:local-adjusted-a",
+    "id_oci_index_digest": "sha256:55643cfd6aac7e05369d4d959a2718679c0f91cfffc0284174aa6f92fe33eb06",
+    "created": "2026-12-15T06:01:53.857999661Z",
+    "layers": 9,
+    "top_layer": "sha256:23ddb7c2bce6dbf764407c563abb42867eb8d65b5d44f0561c582e1ca557c2e1",
+    "size_bytes": 2885989929,
+    "cmd": [
+      "sh",
+      "-c",
+      "gunicorn -w 1 -k gthread --threads ${GUNICORN_THREADS:-4} -b 0.0.0.0:${PORT:-8080} --timeout ${GUNICORN_TIMEOUT:-300} app.main:app"
+    ],
+    "exposed_ports": [
+      "8080/tcp"
+    ],
+    "pushed": false
+  },
+  "checks": {
+    "torch": "2.5.1+cpu",
+    "tesseract": "5.5.0",
+    "apt_sources_in_image": "http://deb.debian.org (original restored)",
+    "/run/secrets_in_image": "absent",
+    "proxy_ca_body_found_in_image": false,
+    "pip_freeze": {
+      "path": "docs/release/m1/packaging/rg01-local-adjusted-f82f3c6c-pip-freeze.txt",
+      "packages": 150,
+      "sha256": "936d879ae9d2ae689dbe53a0d72804cc20d3c1d0458bfe095b32821dd126d77c"
+    },
+    "differs_from_activation_check_venv": "33 diff lines (minor version drift, e.g. grpcio 1.86.1 vs 1.86.0): most requirements are unpinned, so a rebuild can resolve differently"
+  },
+  "not_done": [
+    "no container activation run yet",
+    "no wrapper layer yet",
+    "not pushed to any registry",
+    "not the exact-recipe artifact",
+    "no production, main, deploy or flag change"
+  ]
+}
