@@ -1,0 +1,988 @@
+{
+  "pin": "96817c0f0498d1498642b08c95440bf780068878",
+  "python": "3.12.16 (main, Dec  8 2026, 22:30:23) [Clang 23.1.3 ]",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "started_utc": "2026-12-26T18:08:24.087240+00:00",
+  "finished_utc": "2026-12-26T18:08:24.182009+00:00",
+  "fixture_sha256": "4257f90192fb3d3e15356e3afcb19e7cd436459bd68323e2312c13cfdf3bb30f",
+  "real_implementation": [
+    "app/application/quiz_generation.py",
+    "app/domains/quiz/generator.py",
+    "app/domains/ai_validation/rules.py",
+    "app/domains/jobs/jobs_store.py",
+    "services/mindmap/jsonrepair.py"
+  ],
+  "test_io": [
+    "fake quiz repository (scoped synthetic input, sink for questions), fake PostgreSQL validation logs/ledger",
+    "actual SQLite job status on disposable directory",
+    "fixture provider only, zero external request"
+  ],
+  "status": "PARTIAL",
+  "calibration": [
+    {
+      "id": "CAL-POS",
+      "expected": {
+        "question": "PASS",
+        "key": "PASS",
+        "explanation_support_in_full_fixture": "PASS",
+        "selected_topic_and_section": "PASS",
+        "supporting_locator_mapping_not_UI": "PASS"
+      },
+      "observed": {
+        "question": "PASS",
+        "key": "PASS",
+        "explanation_support_in_full_fixture": "PASS",
+        "selected_topic_and_section": "PASS",
+        "supporting_locator_mapping_not_UI": "PASS"
+      },
+      "agrees": true,
+      "actual_browser_link_open": "UNVERIFIABLE"
+    },
+    {
+      "id": "CAL-AMB",
+      "expected": {
+        "question": "FAIL",
+        "key": "UNVERIFIABLE",
+        "explanation_support_in_full_fixture": "PASS",
+        "selected_topic_and_section": "UNVERIFIABLE",
+        "supporting_locator_mapping_not_UI": "PASS"
+      },
+      "observed": {
+        "question": "FAIL",
+        "key": "UNVERIFIABLE",
+        "explanation_support_in_full_fixture": "PASS",
+        "selected_topic_and_section": "UNVERIFIABLE",
+        "supporting_locator_mapping_not_UI": "PASS"
+      },
+      "agrees": true,
+      "actual_browser_link_open": "UNVERIFIABLE"
+    },
+    {
+      "id": "CAL-KEY",
+      "expected": {
+        "question": "PASS",
+        "key": "FAIL",
+        "explanation_support_in_full_fixture": "PASS",
+        "selected_topic_and_section": "PASS",
+        "supporting_locator_mapping_not_UI": "PASS"
+      },
+      "observed": {
+        "question": "PASS",
+        "key": "FAIL",
+        "explanation_support_in_full_fixture": "PASS",
+        "selected_topic_and_section": "PASS",
+        "supporting_locator_mapping_not_UI": "PASS"
+      },
+      "agrees": true,
+      "actual_browser_link_open": "UNVERIFIABLE"
+    },
+    {
+      "id": "CAL-EXPL",
+      "expected": {
+        "question": "PASS",
+        "key": "PASS",
+        "explanation_support_in_full_fixture": "FAIL",
+        "selected_topic_and_section": "PASS",
+        "supporting_locator_mapping_not_UI": "PASS"
+      },
+      "observed": {
+        "question": "PASS",
+        "key": "PASS",
+        "explanation_support_in_full_fixture": "FAIL",
+        "selected_topic_and_section": "PASS",
+        "supporting_locator_mapping_not_UI": "PASS"
+      },
+      "agrees": true,
+      "actual_browser_link_open": "UNVERIFIABLE"
+    },
+    {
+      "id": "CAL-TOPIC",
+      "expected": {
+        "question": "PASS",
+        "key": "PASS",
+        "explanation_support_in_full_fixture": "PASS",
+        "selected_topic_and_section": "FAIL",
+        "supporting_locator_mapping_not_UI": "PASS"
+      },
+      "observed": {
+        "question": "PASS",
+        "key": "PASS",
+        "explanation_support_in_full_fixture": "PASS",
+        "selected_topic_and_section": "FAIL",
+        "supporting_locator_mapping_not_UI": "PASS"
+      },
+      "agrees": true,
+      "actual_browser_link_open": "UNVERIFIABLE"
+    },
+    {
+      "id": "CAL-LOC",
+      "expected": {
+        "question": "PASS",
+        "key": "PASS",
+        "explanation_support_in_full_fixture": "PASS",
+        "selected_topic_and_section": "PASS",
+        "supporting_locator_mapping_not_UI": "FAIL"
+      },
+      "observed": {
+        "question": "PASS",
+        "key": "PASS",
+        "explanation_support_in_full_fixture": "PASS",
+        "selected_topic_and_section": "PASS",
+        "supporting_locator_mapping_not_UI": "FAIL"
+      },
+      "agrees": true,
+      "actual_browser_link_open": "UNVERIFIABLE"
+    }
+  ],
+  "controls": [
+    {
+      "id": "C-NULL",
+      "input": {
+        "question_text": "Trong mô hình giả lập, giá trị khóa chính được để NULL.",
+        "correct_answer": "false",
+        "explanation": "Giá trị khóa chính không được NULL.",
+        "chunk_refs": [
+          "c0"
+        ],
+        "concept_tags": [
+          "Khóa chính"
+        ],
+        "question_type": "true_false",
+        "options": [],
+        "difficulty": "easy"
+      },
+      "job": {
+        "job_id": "d13-C-NULL",
+        "job_type": "quiz_generation",
+        "status": "done",
+        "progress": 100,
+        "current_node": "Persist",
+        "created_at": "2026-12-26T18:08:24.095747+00:00",
+        "updated_at": "2026-12-26T18:08:24.104153+00:00",
+        "result": {
+          "quiz_id": "quiz-C-NULL",
+          "status": "ready",
+          "question_count": 1,
+          "asked_count": 1,
+          "rejected_count": 0,
+          "llm_attempts": 1,
+          "rejected_reason": "",
+          "rejected_by_rule": {}
+        },
+        "error": null,
+        "token_buffer": "",
+        "cancel_requested": false,
+        "user_id": "synthetic-owner",
+        "map_id": null,
+        "result_map_id": null,
+        "idempotency_key": null,
+        "request_fingerprint": null,
+        "source_ids": [],
+        "guided_config": null,
+        "stage": null,
+        "attempts": 0,
+        "started_at": null,
+        "completed_at": null,
+        "lease_owner": null,
+        "lease_expires_at": null,
+        "error_code": null,
+        "usage_reservation_id": null,
+        "usage_summary": null
+      },
+      "prompt_count": 1,
+      "selected_source_prompt_only_A": true,
+      "repo_events": [
+        [
+          "create",
+          {
+            "user_id": "synthetic-owner",
+            "document_id": "synthetic-doc",
+            "title": "Synthetic keys",
+            "scope": {
+              "section_ids": [
+                "A"
+              ]
+            },
+            "question_count": 1,
+            "difficulty": "easy",
+            "quiz_type": "diagnostic",
+            "source_review_item_id": null,
+            "source_attempt_id": null
+          }
+        ],
+        [
+          "save",
+          1
+        ],
+        [
+          "finish",
+          "ready",
+          {
+            "question_count": 1
+          }
+        ]
+      ],
+      "saved_by_test_sink": [
+        {
+          "question_text": "Trong mô hình giả lập, giá trị khóa chính được để NULL.",
+          "question_type": "true_false",
+          "options": [
+            "true",
+            "false"
+          ],
+          "correct_answer": "false",
+          "explanation": "Giá trị khóa chính không được NULL.",
+          "concept_tags": [
+            "Khóa chính"
+          ],
+          "chunk_refs": [
+            "c0"
+          ],
+          "difficulty": "easy",
+          "section_id": "A",
+          "chunk_ids": [
+            "chunk-A"
+          ]
+        }
+      ],
+      "rejections": [],
+      "axes": {
+        "question": "PASS",
+        "key": "PASS",
+        "explanation_support_in_full_fixture": "PASS",
+        "selected_topic_and_section": "PASS",
+        "supporting_locator_mapping_not_UI": "PASS"
+      },
+      "actual_browser_link_open": "UNVERIFIABLE",
+      "note": "structural validator passed data to mock persistence, not DB publication"
+    },
+    {
+      "id": "C-COMPOSITE",
+      "input": {
+        "question_text": "Khóa chính có thể được tạo từ nhiều cột.",
+        "correct_answer": "true",
+        "explanation": "Khóa chính có thể gồm nhiều cột.",
+        "chunk_refs": [
+          "c0"
+        ],
+        "concept_tags": [
+          "Khóa chính"
+        ],
+        "question_type": "true_false",
+        "options": [],
+        "difficulty": "easy"
+      },
+      "job": {
+        "job_id": "d13-C-COMPOSITE",
+        "job_type": "quiz_generation",
+        "status": "done",
+        "progress": 100,
+        "current_node": "Persist",
+        "created_at": "2026-12-26T18:08:24.106989+00:00",
+        "updated_at": "2026-12-26T18:08:24.118130+00:00",
+        "result": {
+          "quiz_id": "quiz-C-COMPOSITE",
+          "status": "ready",
+          "question_count": 1,
+          "asked_count": 1,
+          "rejected_count": 0,
+          "llm_attempts": 1,
+          "rejected_reason": "",
+          "rejected_by_rule": {}
+        },
+        "error": null,
+        "token_buffer": "",
+        "cancel_requested": false,
+        "user_id": "synthetic-owner",
+        "map_id": null,
+        "result_map_id": null,
+        "idempotency_key": null,
+        "request_fingerprint": null,
+        "source_ids": [],
+        "guided_config": null,
+        "stage": null,
+        "attempts": 0,
+        "started_at": null,
+        "completed_at": null,
+        "lease_owner": null,
+        "lease_expires_at": null,
+        "error_code": null,
+        "usage_reservation_id": null,
+        "usage_summary": null
+      },
+      "prompt_count": 1,
+      "selected_source_prompt_only_A": true,
+      "repo_events": [
+        [
+          "create",
+          {
+            "user_id": "synthetic-owner",
+            "document_id": "synthetic-doc",
+            "title": "Synthetic keys",
+            "scope": {
+              "section_ids": [
+                "A"
+              ]
+            },
+            "question_count": 1,
+            "difficulty": "easy",
+            "quiz_type": "diagnostic",
+            "source_review_item_id": null,
+            "source_attempt_id": null
+          }
+        ],
+        [
+          "save",
+          1
+        ],
+        [
+          "finish",
+          "ready",
+          {
+            "question_count": 1
+          }
+        ]
+      ],
+      "saved_by_test_sink": [
+        {
+          "question_text": "Khóa chính có thể được tạo từ nhiều cột.",
+          "question_type": "true_false",
+          "options": [
+            "true",
+            "false"
+          ],
+          "correct_answer": "true",
+          "explanation": "Khóa chính có thể gồm nhiều cột.",
+          "concept_tags": [
+            "Khóa chính"
+          ],
+          "chunk_refs": [
+            "c0"
+          ],
+          "difficulty": "easy",
+          "section_id": "A",
+          "chunk_ids": [
+            "chunk-A"
+          ]
+        }
+      ],
+      "rejections": [],
+      "axes": {
+        "question": "PASS",
+        "key": "PASS",
+        "explanation_support_in_full_fixture": "PASS",
+        "selected_topic_and_section": "PASS",
+        "supporting_locator_mapping_not_UI": "PASS"
+      },
+      "actual_browser_link_open": "UNVERIFIABLE",
+      "note": "structural validator passed data to mock persistence, not DB publication"
+    },
+    {
+      "id": "C-KEY",
+      "input": {
+        "question_text": "Trong mô hình giả lập, giá trị khóa chính được để NULL.",
+        "correct_answer": "true",
+        "explanation": "Giá trị khóa chính không được NULL.",
+        "chunk_refs": [
+          "c0"
+        ],
+        "concept_tags": [
+          "Khóa chính"
+        ],
+        "question_type": "true_false",
+        "options": [],
+        "difficulty": "easy"
+      },
+      "job": {
+        "job_id": "d13-C-KEY",
+        "job_type": "quiz_generation",
+        "status": "done",
+        "progress": 100,
+        "current_node": "Persist",
+        "created_at": "2026-12-26T18:08:24.121037+00:00",
+        "updated_at": "2026-12-26T18:08:24.127786+00:00",
+        "result": {
+          "quiz_id": "quiz-C-KEY",
+          "status": "ready",
+          "question_count": 1,
+          "asked_count": 1,
+          "rejected_count": 0,
+          "llm_attempts": 1,
+          "rejected_reason": "",
+          "rejected_by_rule": {}
+        },
+        "error": null,
+        "token_buffer": "",
+        "cancel_requested": false,
+        "user_id": "synthetic-owner",
+        "map_id": null,
+        "result_map_id": null,
+        "idempotency_key": null,
+        "request_fingerprint": null,
+        "source_ids": [],
+        "guided_config": null,
+        "stage": null,
+        "attempts": 0,
+        "started_at": null,
+        "completed_at": null,
+        "lease_owner": null,
+        "lease_expires_at": null,
+        "error_code": null,
+        "usage_reservation_id": null,
+        "usage_summary": null
+      },
+      "prompt_count": 1,
+      "selected_source_prompt_only_A": true,
+      "repo_events": [
+        [
+          "create",
+          {
+            "user_id": "synthetic-owner",
+            "document_id": "synthetic-doc",
+            "title": "Synthetic keys",
+            "scope": {
+              "section_ids": [
+                "A"
+              ]
+            },
+            "question_count": 1,
+            "difficulty": "easy",
+            "quiz_type": "diagnostic",
+            "source_review_item_id": null,
+            "source_attempt_id": null
+          }
+        ],
+        [
+          "save",
+          1
+        ],
+        [
+          "finish",
+          "ready",
+          {
+            "question_count": 1
+          }
+        ]
+      ],
+      "saved_by_test_sink": [
+        {
+          "question_text": "Trong mô hình giả lập, giá trị khóa chính được để NULL.",
+          "question_type": "true_false",
+          "options": [
+            "true",
+            "false"
+          ],
+          "correct_answer": "true",
+          "explanation": "Giá trị khóa chính không được NULL.",
+          "concept_tags": [
+            "Khóa chính"
+          ],
+          "chunk_refs": [
+            "c0"
+          ],
+          "difficulty": "easy",
+          "section_id": "A",
+          "chunk_ids": [
+            "chunk-A"
+          ]
+        }
+      ],
+      "rejections": [],
+      "axes": {
+        "question": "PASS",
+        "key": "FAIL",
+        "explanation_support_in_full_fixture": "PASS",
+        "selected_topic_and_section": "PASS",
+        "supporting_locator_mapping_not_UI": "PASS"
+      },
+      "actual_browser_link_open": "UNVERIFIABLE",
+      "note": "structural validator passed data to mock persistence, not DB publication"
+    },
+    {
+      "id": "C-EXPL",
+      "input": {
+        "question_text": "Khóa chính có thể được tạo từ nhiều cột.",
+        "correct_answer": "true",
+        "explanation": "Khóa chính có thể gồm nhiều cột nhưng tối đa hai cột.",
+        "chunk_refs": [
+          "c0"
+        ],
+        "concept_tags": [
+          "Khóa chính"
+        ],
+        "question_type": "true_false",
+        "options": [],
+        "difficulty": "easy"
+      },
+      "job": {
+        "job_id": "d13-C-EXPL",
+        "job_type": "quiz_generation",
+        "status": "done",
+        "progress": 100,
+        "current_node": "Persist",
+        "created_at": "2026-12-26T18:08:24.130900+00:00",
+        "updated_at": "2026-12-26T18:08:24.141481+00:00",
+        "result": {
+          "quiz_id": "quiz-C-EXPL",
+          "status": "ready",
+          "question_count": 1,
+          "asked_count": 1,
+          "rejected_count": 0,
+          "llm_attempts": 1,
+          "rejected_reason": "",
+          "rejected_by_rule": {}
+        },
+        "error": null,
+        "token_buffer": "",
+        "cancel_requested": false,
+        "user_id": "synthetic-owner",
+        "map_id": null,
+        "result_map_id": null,
+        "idempotency_key": null,
+        "request_fingerprint": null,
+        "source_ids": [],
+        "guided_config": null,
+        "stage": null,
+        "attempts": 0,
+        "started_at": null,
+        "completed_at": null,
+        "lease_owner": null,
+        "lease_expires_at": null,
+        "error_code": null,
+        "usage_reservation_id": null,
+        "usage_summary": null
+      },
+      "prompt_count": 1,
+      "selected_source_prompt_only_A": true,
+      "repo_events": [
+        [
+          "create",
+          {
+            "user_id": "synthetic-owner",
+            "document_id": "synthetic-doc",
+            "title": "Synthetic keys",
+            "scope": {
+              "section_ids": [
+                "A"
+              ]
+            },
+            "question_count": 1,
+            "difficulty": "easy",
+            "quiz_type": "diagnostic",
+            "source_review_item_id": null,
+            "source_attempt_id": null
+          }
+        ],
+        [
+          "save",
+          1
+        ],
+        [
+          "finish",
+          "ready",
+          {
+            "question_count": 1
+          }
+        ]
+      ],
+      "saved_by_test_sink": [
+        {
+          "question_text": "Khóa chính có thể được tạo từ nhiều cột.",
+          "question_type": "true_false",
+          "options": [
+            "true",
+            "false"
+          ],
+          "correct_answer": "true",
+          "explanation": "Khóa chính có thể gồm nhiều cột nhưng tối đa hai cột.",
+          "concept_tags": [
+            "Khóa chính"
+          ],
+          "chunk_refs": [
+            "c0"
+          ],
+          "difficulty": "easy",
+          "section_id": "A",
+          "chunk_ids": [
+            "chunk-A"
+          ]
+        }
+      ],
+      "rejections": [],
+      "axes": {
+        "question": "PASS",
+        "key": "PASS",
+        "explanation_support_in_full_fixture": "FAIL",
+        "selected_topic_and_section": "PASS",
+        "supporting_locator_mapping_not_UI": "PASS"
+      },
+      "actual_browser_link_open": "UNVERIFIABLE",
+      "note": "structural validator passed data to mock persistence, not DB publication"
+    },
+    {
+      "id": "C-TOPIC",
+      "input": {
+        "question_text": "Khóa ngoại tham chiếu một khóa được phép tham chiếu ở bảng đích.",
+        "correct_answer": "true",
+        "explanation": "Khóa ngoại tham chiếu một khóa được phép tham chiếu ở bảng đích.",
+        "chunk_refs": [
+          "c0"
+        ],
+        "concept_tags": [
+          "Khóa ngoại"
+        ],
+        "question_type": "true_false",
+        "options": [],
+        "difficulty": "easy"
+      },
+      "job": {
+        "job_id": "d13-C-TOPIC",
+        "job_type": "quiz_generation",
+        "status": "done",
+        "progress": 100,
+        "current_node": "Persist",
+        "created_at": "2026-12-26T18:08:24.144761+00:00",
+        "updated_at": "2026-12-26T18:08:24.153898+00:00",
+        "result": {
+          "quiz_id": "quiz-C-TOPIC",
+          "status": "ready",
+          "question_count": 1,
+          "asked_count": 1,
+          "rejected_count": 0,
+          "llm_attempts": 1,
+          "rejected_reason": "",
+          "rejected_by_rule": {}
+        },
+        "error": null,
+        "token_buffer": "",
+        "cancel_requested": false,
+        "user_id": "synthetic-owner",
+        "map_id": null,
+        "result_map_id": null,
+        "idempotency_key": null,
+        "request_fingerprint": null,
+        "source_ids": [],
+        "guided_config": null,
+        "stage": null,
+        "attempts": 0,
+        "started_at": null,
+        "completed_at": null,
+        "lease_owner": null,
+        "lease_expires_at": null,
+        "error_code": null,
+        "usage_reservation_id": null,
+        "usage_summary": null
+      },
+      "prompt_count": 1,
+      "selected_source_prompt_only_A": true,
+      "repo_events": [
+        [
+          "create",
+          {
+            "user_id": "synthetic-owner",
+            "document_id": "synthetic-doc",
+            "title": "Synthetic keys",
+            "scope": {
+              "section_ids": [
+                "A"
+              ]
+            },
+            "question_count": 1,
+            "difficulty": "easy",
+            "quiz_type": "diagnostic",
+            "source_review_item_id": null,
+            "source_attempt_id": null
+          }
+        ],
+        [
+          "save",
+          1
+        ],
+        [
+          "finish",
+          "ready",
+          {
+            "question_count": 1
+          }
+        ]
+      ],
+      "saved_by_test_sink": [
+        {
+          "question_text": "Khóa ngoại tham chiếu một khóa được phép tham chiếu ở bảng đích.",
+          "question_type": "true_false",
+          "options": [
+            "true",
+            "false"
+          ],
+          "correct_answer": "true",
+          "explanation": "Khóa ngoại tham chiếu một khóa được phép tham chiếu ở bảng đích.",
+          "concept_tags": [
+            "Khóa ngoại"
+          ],
+          "chunk_refs": [
+            "c0"
+          ],
+          "difficulty": "easy",
+          "section_id": "A",
+          "chunk_ids": [
+            "chunk-A"
+          ]
+        }
+      ],
+      "rejections": [],
+      "axes": {
+        "question": "PASS",
+        "key": "PASS",
+        "explanation_support_in_full_fixture": "PASS",
+        "selected_topic_and_section": "FAIL",
+        "supporting_locator_mapping_not_UI": "FAIL"
+      },
+      "actual_browser_link_open": "UNVERIFIABLE",
+      "note": "structural validator passed data to mock persistence, not DB publication"
+    },
+    {
+      "id": "C-REF",
+      "input": {
+        "question_text": "Khóa chính có thể được tạo từ nhiều cột.",
+        "correct_answer": "true",
+        "explanation": "Khóa chính có thể gồm nhiều cột.",
+        "chunk_refs": [
+          "c1"
+        ],
+        "concept_tags": [
+          "Khóa chính"
+        ],
+        "question_type": "true_false",
+        "options": [],
+        "difficulty": "easy"
+      },
+      "job": {
+        "job_id": "d13-C-REF",
+        "job_type": "quiz_generation",
+        "status": "error",
+        "progress": 80,
+        "current_node": "BuSoCauThieu",
+        "created_at": "2026-12-26T18:08:24.157402+00:00",
+        "updated_at": "2026-12-26T18:08:24.167373+00:00",
+        "result": {
+          "quiz_id": "quiz-C-REF",
+          "status": "processing"
+        },
+        "error": "Không câu hỏi nào qua kiểm chất lượng (1 câu bị loại).",
+        "token_buffer": "",
+        "cancel_requested": false,
+        "user_id": "synthetic-owner",
+        "map_id": null,
+        "result_map_id": null,
+        "idempotency_key": null,
+        "request_fingerprint": null,
+        "source_ids": [],
+        "guided_config": null,
+        "stage": null,
+        "attempts": 0,
+        "started_at": null,
+        "completed_at": null,
+        "lease_owner": null,
+        "lease_expires_at": null,
+        "error_code": null,
+        "usage_reservation_id": null,
+        "usage_summary": null
+      },
+      "prompt_count": 2,
+      "selected_source_prompt_only_A": true,
+      "repo_events": [
+        [
+          "create",
+          {
+            "user_id": "synthetic-owner",
+            "document_id": "synthetic-doc",
+            "title": "Synthetic keys",
+            "scope": {
+              "section_ids": [
+                "A"
+              ]
+            },
+            "question_count": 1,
+            "difficulty": "easy",
+            "quiz_type": "diagnostic",
+            "source_review_item_id": null,
+            "source_attempt_id": null
+          }
+        ],
+        [
+          "finish",
+          "failed",
+          {}
+        ]
+      ],
+      "saved_by_test_sink": [],
+      "rejections": [
+        {
+          "rule_code": "FR-13.6",
+          "severity": "rejected",
+          "message": "chunk_refs không trỏ vào chunk nào của tài liệu (FR-06.11).",
+          "target_type": "quiz_question",
+          "target_ref": "0",
+          "payload": {
+            "index": 0,
+            "item": {
+              "question_text": "Khóa chính có thể được tạo từ nhiều cột.",
+              "correct_answer": "true",
+              "explanation": "Khóa chính có thể gồm nhiều cột.",
+              "chunk_refs": [
+                "c1"
+              ],
+              "concept_tags": [
+                "Khóa chính"
+              ],
+              "question_type": "true_false",
+              "options": [],
+              "difficulty": "easy"
+            }
+          }
+        }
+      ],
+      "axes": {
+        "question": "PASS",
+        "key": "PASS",
+        "explanation_support_in_full_fixture": "PASS",
+        "selected_topic_and_section": "PASS",
+        "supporting_locator_mapping_not_UI": "FAIL"
+      },
+      "actual_browser_link_open": "UNVERIFIABLE",
+      "note": "rejected in validation; no write"
+    },
+    {
+      "id": "C-SECTION",
+      "input": {
+        "question_text": "Khóa chính có thể được tạo từ nhiều cột.",
+        "correct_answer": "true",
+        "explanation": "Khóa chính có thể gồm nhiều cột.",
+        "chunk_refs": [
+          "c0"
+        ],
+        "concept_tags": [
+          "Khóa chính"
+        ],
+        "section_id": "B",
+        "question_type": "true_false",
+        "options": [],
+        "difficulty": "easy"
+      },
+      "job": {
+        "job_id": "d13-C-SECTION",
+        "job_type": "quiz_generation",
+        "status": "done",
+        "progress": 100,
+        "current_node": "Persist",
+        "created_at": "2026-12-26T18:08:24.169274+00:00",
+        "updated_at": "2026-12-26T18:08:24.176462+00:00",
+        "result": {
+          "quiz_id": "quiz-C-SECTION",
+          "status": "ready",
+          "question_count": 1,
+          "asked_count": 1,
+          "rejected_count": 0,
+          "llm_attempts": 1,
+          "rejected_reason": "",
+          "rejected_by_rule": {}
+        },
+        "error": null,
+        "token_buffer": "",
+        "cancel_requested": false,
+        "user_id": "synthetic-owner",
+        "map_id": null,
+        "result_map_id": null,
+        "idempotency_key": null,
+        "request_fingerprint": null,
+        "source_ids": [],
+        "guided_config": null,
+        "stage": null,
+        "attempts": 0,
+        "started_at": null,
+        "completed_at": null,
+        "lease_owner": null,
+        "lease_expires_at": null,
+        "error_code": null,
+        "usage_reservation_id": null,
+        "usage_summary": null
+      },
+      "prompt_count": 1,
+      "selected_source_prompt_only_A": true,
+      "repo_events": [
+        [
+          "create",
+          {
+            "user_id": "synthetic-owner",
+            "document_id": "synthetic-doc",
+            "title": "Synthetic keys",
+            "scope": {
+              "section_ids": [
+                "A"
+              ]
+            },
+            "question_count": 1,
+            "difficulty": "easy",
+            "quiz_type": "diagnostic",
+            "source_review_item_id": null,
+            "source_attempt_id": null
+          }
+        ],
+        [
+          "save",
+          1
+        ],
+        [
+          "finish",
+          "ready",
+          {
+            "question_count": 1
+          }
+        ]
+      ],
+      "saved_by_test_sink": [
+        {
+          "question_text": "Khóa chính có thể được tạo từ nhiều cột.",
+          "question_type": "true_false",
+          "options": [
+            "true",
+            "false"
+          ],
+          "correct_answer": "true",
+          "explanation": "Khóa chính có thể gồm nhiều cột.",
+          "concept_tags": [
+            "Khóa chính"
+          ],
+          "chunk_refs": [
+            "c0"
+          ],
+          "difficulty": "easy",
+          "section_id": "B",
+          "chunk_ids": [
+            "chunk-A"
+          ]
+        }
+      ],
+      "rejections": [],
+      "axes": {
+        "question": "PASS",
+        "key": "PASS",
+        "explanation_support_in_full_fixture": "PASS",
+        "selected_topic_and_section": "FAIL",
+        "supporting_locator_mapping_not_UI": "PASS"
+      },
+      "actual_browser_link_open": "UNVERIFIABLE",
+      "note": "structural validator passed data to mock persistence, not DB publication"
+    }
+  ],
+  "actual_model_quality": "NOT_RUN",
+  "actual_browser_link_open": "NOT_RUN",
+  "actual_PG_API_UI": "NOT_RUN",
+  "notes": [
+    "Calibration and fixtures not a model-generated sample.",
+    "Captured SQLite job result authentic, quiz persistence only test sink.",
+    "No deployment, API/provider, human labels or quality rate.",
+    "Structural validator can accept bad semantic content. C-SECTION selected section conflict is observed only in controlled fixture.",
+    "All checks verify predeclared characterization, not PASS for D13."
+  ]
+}

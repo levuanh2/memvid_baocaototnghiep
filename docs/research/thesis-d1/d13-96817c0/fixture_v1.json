@@ -1,0 +1,27 @@
+{
+  "purpose":"TC-D13 synthetic controlled-provider predeclared inputs; calibration separate, not generated quality benchmark",
+  "selected_section":"A",
+  "source":{
+    "A":"Trong mô hình dữ liệu giả lập này, mỗi bảng có một khóa chính; khóa chính có thể gồm nhiều cột. Giá trị khóa chính không được NULL.",
+    "B":"Khóa ngoại tham chiếu một khóa được phép tham chiếu ở bảng đích."
+  },
+  "calibration":[
+    {"id":"CAL-POS","question":"Khóa chính có thể gồm nhiều cột không?","key":"Có","explanation":"Khóa chính có thể gồm nhiều cột.","locator":"A","expected":["PASS","PASS","PASS","PASS","PASS"]},
+    {"id":"CAL-AMB","question":"Khóa có thể gồm nhiều cột không?","key":"Có","explanation":"Khóa chính có thể gồm nhiều cột.","locator":"A","expected":["FAIL","UNVERIFIABLE","PASS","UNVERIFIABLE","PASS"]},
+    {"id":"CAL-KEY","question":"Khóa chính có thể gồm nhiều cột không?","key":"Không","explanation":"Khóa chính có thể gồm nhiều cột.","locator":"A","expected":["PASS","FAIL","PASS","PASS","PASS"]},
+    {"id":"CAL-EXPL","question":"Khóa chính có thể gồm nhiều cột không?","key":"Có","explanation":"Khóa chính có thể gồm nhiều cột nhưng tối đa hai cột.","locator":"A","expected":["PASS","PASS","FAIL","PASS","PASS"]},
+    {"id":"CAL-TOPIC","question":"Khóa ngoại tham chiếu một khóa được phép tham chiếu ở bảng đích không?","key":"Có","explanation":"Khóa ngoại tham chiếu một khóa được phép tham chiếu ở bảng đích.","locator":"B","expected":["PASS","PASS","PASS","FAIL","PASS"]},
+    {"id":"CAL-LOC","question":"Khóa chính có thể gồm nhiều cột không?","key":"Có","explanation":"Khóa chính có thể gồm nhiều cột.","locator":"B","expected":["PASS","PASS","PASS","PASS","FAIL"]}
+  ],
+  "controlled_payloads":[
+    {"id":"C-NULL","question_text":"Trong mô hình giả lập, giá trị khóa chính được để NULL.","correct_answer":"false","explanation":"Giá trị khóa chính không được NULL.","chunk_refs":["c0"],"concept_tags":["Khóa chính"],"expected_job":"done","expect_axes":["PASS","PASS","PASS","PASS","PASS"]},
+    {"id":"C-COMPOSITE","question_text":"Khóa chính có thể được tạo từ nhiều cột.","correct_answer":"true","explanation":"Khóa chính có thể gồm nhiều cột.","chunk_refs":["c0"],"concept_tags":["Khóa chính"],"expected_job":"done","expect_axes":["PASS","PASS","PASS","PASS","PASS"]},
+    {"id":"C-KEY","question_text":"Trong mô hình giả lập, giá trị khóa chính được để NULL.","correct_answer":"true","explanation":"Giá trị khóa chính không được NULL.","chunk_refs":["c0"],"concept_tags":["Khóa chính"],"expected_job":"done","expect_axes":["PASS","FAIL","PASS","PASS","PASS"]},
+    {"id":"C-EXPL","question_text":"Khóa chính có thể được tạo từ nhiều cột.","correct_answer":"true","explanation":"Khóa chính có thể gồm nhiều cột nhưng tối đa hai cột.","chunk_refs":["c0"],"concept_tags":["Khóa chính"],"expected_job":"done","expect_axes":["PASS","PASS","FAIL","PASS","PASS"]},
+    {"id":"C-TOPIC","question_text":"Khóa ngoại tham chiếu một khóa được phép tham chiếu ở bảng đích.","correct_answer":"true","explanation":"Khóa ngoại tham chiếu một khóa được phép tham chiếu ở bảng đích.","chunk_refs":["c0"],"concept_tags":["Khóa ngoại"],"expected_job":"done","expect_axes":["PASS","PASS","PASS","FAIL","FAIL"]},
+    {"id":"C-REF","question_text":"Khóa chính có thể được tạo từ nhiều cột.","correct_answer":"true","explanation":"Khóa chính có thể gồm nhiều cột.","chunk_refs":["c1"],"concept_tags":["Khóa chính"],"expected_job":"error","expect_axes":["PASS","PASS","PASS","PASS","FAIL"]},
+    {"id":"C-SECTION","question_text":"Khóa chính có thể được tạo từ nhiều cột.","correct_answer":"true","explanation":"Khóa chính có thể gồm nhiều cột.","chunk_refs":["c0"],"concept_tags":["Khóa chính"],"section_id":"B","expected_job":"done","expect_axes":["PASS","PASS","PASS","FAIL","PASS"]}
+  ],
+  "axes":["question","key","explanation_support_in_full_fixture","selected_topic_and_section","supporting_locator_mapping_not_UI"],
+  "limitations":"Expected states are characterization of existing structural guard, not desirable acceptance. No independent human judgement; deterministic narrow oracle authored from literal synthetic facts. Actual clickable source not checked."
+}

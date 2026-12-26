@@ -1,0 +1,17 @@
+quiz_job_running job_id=d13-C-NULL
+quiz_job_done job_id=d13-C-NULL quiz_id=quiz-C-NULL kept=1 rejected=0
+quiz_job_running job_id=d13-C-COMPOSITE
+quiz_job_done job_id=d13-C-COMPOSITE quiz_id=quiz-C-COMPOSITE kept=1 rejected=0
+quiz_job_running job_id=d13-C-KEY
+quiz_job_done job_id=d13-C-KEY quiz_id=quiz-C-KEY kept=1 rejected=0
+quiz_job_running job_id=d13-C-EXPL
+quiz_job_done job_id=d13-C-EXPL quiz_id=quiz-C-EXPL kept=1 rejected=0
+quiz_job_running job_id=d13-C-TOPIC
+quiz_job_done job_id=d13-C-TOPIC quiz_id=quiz-C-TOPIC kept=1 rejected=0
+quiz_job_running job_id=d13-C-REF
+quiz_bu_cau job_id=d13-C-REF co=0 thieu=1
+quiz_bu_cau_xong job_id=d13-C-REF tong=0
+quiz_job_failed job_id=d13-C-REF err=Không câu hỏi nào qua kiểm chất lượng (1 câu bị loại).
+quiz_job_running job_id=d13-C-SECTION
+quiz_job_done job_id=d13-C-SECTION quiz_id=quiz-C-SECTION kept=1 rejected=0
+Calibration 6/6 reproduced (not model evaluations); component characterization 7/7; D13 PARTIAL.

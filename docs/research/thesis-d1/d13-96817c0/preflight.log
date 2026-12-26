@@ -1,0 +1,20 @@
+SOURCE HEAD
+96817c0f0498d1498642b08c95440bf780068878
+SOURCE CLEAN
+SOURCE BLOB IDENTIFIERS
+100644 blob e5b7801d9d6c333ed7b9217231df375a5a5be8f3	BE/app/application/quiz_generation.py
+100644 blob f30df7cb1fbf296beb77eae118417ef86a55c340	BE/app/application/shared.py
+100644 blob 7b7e5c4fdc817fd13e06ca3ba40faa7be55b9f97	BE/app/domains/ai_validation/rules.py
+100644 blob 4927851ecfe728e8ed3bd56169b11caa066aa74f	BE/app/domains/jobs/jobs_store.py
+100644 blob 0203f14ff99e96c830152a449ae203934e23232e	BE/app/domains/jobs/ledger.py
+100644 blob 3bc7cf569209dea0e38fe4762f94df18c3c2f8fd	BE/app/domains/quiz/generator.py
+100644 blob b11dab398995650f1f658a39b08fd260798fc99e	BE/services/mindmap/jsonrepair.py
+100644 blob 529ab152fd5e538f8f0442d7a1913c25118edbd9	BE/shared/text_norm.py
+FIXTURE CHECKSUM
+evidence/fixture_v1.json: OK
+evidence/run_d13.py: OK
+ACTUAL MODULE SELF-CHECKS
+ai_validation rules demo OK
+quiz_context_cat_bot giu=1 bo=1 max_chars=30
+quiz generator demo OK
+text_norm demo OK
