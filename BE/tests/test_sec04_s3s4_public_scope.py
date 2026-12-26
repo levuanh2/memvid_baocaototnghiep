@@ -378,3 +378,25 @@ def test_new_principal_bypasses_legacy_pre_graph_cache_and_history(route, client
 def test_public_resume_is_denied_until_egress_lifecycle_exists(route):
     be, graph, use, calls = route
     assert be._query_resume_scope_error("invented", None) == qs.SCOPE_INVALID
+
+
+@pytest.mark.parametrize("requested", [True, False, None])
+def test_public_query_admission_disables_memory_tree(route, client, requested):
+    data = {"q": "synthetic question", "sources": ["pub_a"]}
+    if requested is not None:
+        data["use_memory_tree"] = requested
+    assert client.post("/query", json=data).status_code == 202
+    st, scope = _scope_of(route[1])
+    assert scope.public_registry is not None
+    assert st["use_memory_tree"] is False
+
+
+def test_flag_off_query_admission_does_not_change_memory_tree(route, client, monkeypatch):
+    be, graph, _, _ = route
+    monkeypatch.delenv("SEC04_ANONYMOUS_PUBLIC_SCOPE")
+    monkeypatch.setattr(be, "_load_source_registry", lambda: {})
+    assert client.post("/query", json={"q": "synthetic question", "sources": [],
+                                       "use_memory_tree": True}).status_code == 202
+    st, scope = _scope_of(graph)
+    assert scope.public_registry is None
+    assert st["use_memory_tree"] is True
