@@ -823,9 +823,10 @@ class GuidedMindmapWorkerHeartbeat(Base):
     ttl_seconds = Column(Integer, nullable=False, server_default=text("90"))
 
 
-# The usage ledger is intentionally migration-owned (request code must never
-# create it via ORM metadata), but it remains part of the production schema
-# contract checked by tests/test_db_schema.py.
+# Usage and SEC-04 publication ledgers are intentionally migration-owned
+# (ordinary request code must never create them via ORM metadata). Both remain
+# part of the exact production schema/RLS contract in tests/test_db_schema.py.
 ALL_TABLES = tuple(Base.metadata.tables.keys()) + (
     "usage_entitlements", "usage_reservations", "usage_events",
+    "public_projection_manifests", "public_generation_leases",
 )

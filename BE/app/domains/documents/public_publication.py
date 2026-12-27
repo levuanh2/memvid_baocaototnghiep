@@ -11,7 +11,7 @@ import hashlib
 import json
 from dataclasses import asdict, dataclass
 from threading import RLock
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
@@ -70,6 +70,7 @@ def create_publication_engine(explicit_url, *, enabled: bool = False):
 @dataclass(frozen=True, slots=True)
 class GenerationLease:
     unit_id: str
+    grant_id: str
     holder: str
     generation: int
     manifest_sha256: str
@@ -80,7 +81,10 @@ class PublicPublication:
     def __init__(self, engine, *, enabled: bool = False):
         self._engine = engine
         self._enabled = enabled is True
-        self._non_yieldable: set[tuple[str, str]] = set()
+        # Keep the exact proposed grant, not a unit/holder alias. A new attempt
+        # mints its own grant ID even if a caller supplies a repeated unit ID.
+        self._non_yieldable: dict[tuple[str, str], GenerationLease] = {}
+        self._inflight: set[str] = set()
         self._claims_lock = RLock()
 
     def _lock(self, conn) -> int:
@@ -239,12 +243,20 @@ class PublicPublication:
         if not self._enabled:
             return None
         attempted_commit = False
+        reserved = False
+        claim = None
         try:
             unit_id, holder = _uuid(unit_id), _uuid(holder)
             if (type(generation) is not int or generation <= 0 or type(evidence) is not tuple or not evidence
                     or type(scope) is not PublicRegistryScope or scope.denied
                     or scope.generation != generation or not scope.documents):
                 return None
+            with self._claims_lock:
+                if unit_id in self._inflight or any(u == unit_id for u, _ in self._non_yieldable):
+                    return None
+                self._inflight.add(unit_id)
+                reserved = True
+            grant_id = str(uuid4())
             with self._engine.begin() as conn:
                 actual = self._lock(conn)
                 if (actual != generation or conn.execute(text(
@@ -261,6 +273,7 @@ class PublicPublication:
                         or len({item.chunk_id for item in evidence}) != len(evidence)):
                     return None
                 documents = tuple(sorted({(item.document_id, item.visibility_revision) for item in evidence}))
+                claim = GenerationLease(unit_id, grant_id, holder, generation, manifest_sha256, documents)
                 for doc, revision in documents:
                     current = conn.execute(text(
                         "SELECT visibility,visibility_revision FROM public.documents WHERE id=:doc FOR SHARE"),
@@ -269,18 +282,22 @@ class PublicPublication:
                         raise PublicationRefused("PUBLIC_REVISION_MISMATCH")
                     conn.execute(text(
                         "INSERT INTO public.public_generation_leases "
-                        "(unit_id,document_id,generation,visibility_revision,holder) "
-                        "VALUES(:unit,:doc,:g,:r,:holder)"),
-                        {"unit": unit_id, "doc": doc, "g": actual, "r": revision, "holder": holder})
+                        "(unit_id,grant_id,document_id,generation,visibility_revision,holder) "
+                        "VALUES(:unit,:grant,:doc,:g,:r,:holder)"),
+                        {"unit": unit_id, "grant": grant_id, "doc": doc, "g": actual, "r": revision, "holder": holder})
                 attempted_commit = True
-            return GenerationLease(unit_id, holder, generation, manifest_sha256, documents)
+            return claim
         except Exception:
-            if attempted_commit:
+            if attempted_commit and claim is not None:
                 # Only a refused grant whose complete INSERT reached the commit
                 # boundary can be reconciled by THIS non-yielding service instance.
                 with self._claims_lock:
-                    self._non_yieldable.add((unit_id, holder))
+                    self._non_yieldable[(unit_id, holder)] = claim
             return None
+        finally:
+            if reserved:
+                with self._claims_lock:
+                    self._inflight.remove(unit_id)
 
     def record_boundary_receipt(self, lease: GenerationLease, *, holder: str, kind: str) -> bool:
         """Trusted boundary-only ACK after handoff or END after proven no further handoff.
@@ -297,23 +314,24 @@ class PublicPublication:
                     or any(_uuid(d) != d or type(r) is not int for d, r in lease.documents)):
                 return False
             _uuid(lease.unit_id)
+            _uuid(lease.grant_id)
             with self._engine.begin() as conn:
                 self._lock(conn)
                 rows = conn.execute(text(
-                    "SELECT document_id,visibility_revision,generation,holder,state "
+                    "SELECT document_id,visibility_revision,generation,holder,state,grant_id "
                     "FROM public.public_generation_leases WHERE unit_id=:unit "
                     "ORDER BY document_id FOR UPDATE"), {"unit": lease.unit_id}).all()
                 if (tuple((str(r[0]), r[1]) for r in rows) != lease.documents
                         or any(r[2] != lease.generation or str(r[3]) != holder
-                               or r[4] != "outstanding" for r in rows)
+                               or r[4] != "outstanding" or str(r[5]) != lease.grant_id for r in rows)
                         or conn.execute(text(
                             "SELECT manifest_sha256 FROM public.public_projection_manifests WHERE generation=:g"),
                             {"g": lease.generation}).scalar_one_or_none() != lease.manifest_sha256):
                     return False
                 result = conn.execute(text(
                     "UPDATE public.public_generation_leases SET state=:state,closed_at=now() "
-                    "WHERE unit_id=:unit AND holder=:holder AND state='outstanding'"),
-                    {"state": kind, "unit": lease.unit_id, "holder": holder})
+                    "WHERE unit_id=:unit AND grant_id=:grant AND holder=:holder AND state='outstanding'"),
+                    {"state": kind, "unit": lease.unit_id, "grant": lease.grant_id, "holder": holder})
                 if result.rowcount != len(rows):
                     raise PublicationRefused("PUBLIC_REVISION_MISMATCH")
             return True
@@ -321,9 +339,11 @@ class PublicPublication:
             return False
 
     def reconcile_non_yieldable_grant(self, *, unit_id: str, holder: str) -> bool:
-        """Close only this instance's own refused, never-returned grant.
+        """Close only this instance's exact refused, never-returned grant incarnation.
 
         A missing row is confirmed only on a successful database transaction.
+        A different persisted grant ID for the same unit/holder is a different
+        claim: refuse without changing it or discarding the unresolved marker.
         No timeout, pool replacement, or unrelated incarnation closes a claim.
         Process loss leaves the claim outstanding until trusted fencing; the
         actual supervisor/transport hooks are intentionally not installed.
@@ -333,26 +353,35 @@ class PublicPublication:
         try:
             key = (_uuid(unit_id), _uuid(holder))
             with self._claims_lock:
-                if key not in self._non_yieldable:
+                claim = self._non_yieldable.get(key)
+                if claim is None or unit_id in self._inflight:
                     return False
                 with self._engine.begin() as conn:
                     self._lock(conn)
                     rows = conn.execute(text(
-                        "SELECT holder,state FROM public.public_generation_leases "
-                        "WHERE unit_id=:unit FOR UPDATE"), {"unit": unit_id}).all()
-                    if any(str(r[0]) != holder or r[1] not in ("outstanding", "ended") for r in rows):
-                        return False
-                    if any(r[1] == "outstanding" for r in rows):
-                        # A unit is closed atomically; a mixed row state is unknown.
-                        if any(r[1] != "outstanding" for r in rows):
+                        "SELECT document_id,visibility_revision,generation,holder,state,grant_id "
+                        "FROM public.public_generation_leases WHERE unit_id=:unit "
+                        "ORDER BY document_id FOR UPDATE"), {"unit": unit_id}).all()
+                    if rows:
+                        if (tuple((str(r[0]), r[1]) for r in rows) != claim.documents
+                                or any(r[2] != claim.generation or str(r[3]) != holder
+                                       or r[4] not in ("outstanding", "ended")
+                                       or str(r[5]) != claim.grant_id for r in rows)
+                                or conn.execute(text(
+                                    "SELECT manifest_sha256 FROM public.public_projection_manifests WHERE generation=:g"),
+                                    {"g": claim.generation}).scalar_one_or_none() != claim.manifest_sha256):
                             return False
-                        result = conn.execute(text(
-                            "UPDATE public.public_generation_leases SET state='ended',closed_at=now() "
-                            "WHERE unit_id=:unit AND holder=:holder AND state='outstanding'"),
-                            {"unit": unit_id, "holder": holder})
-                        if result.rowcount != len(rows):
-                            raise PublicationRefused("PUBLIC_REVISION_MISMATCH")
-                self._non_yieldable.remove(key)
+                        if any(r[4] == "outstanding" for r in rows):
+                            # A unit is closed atomically; a mixed row state is unknown.
+                            if any(r[4] != "outstanding" for r in rows):
+                                return False
+                            result = conn.execute(text(
+                                "UPDATE public.public_generation_leases SET state='ended',closed_at=now() "
+                                "WHERE unit_id=:unit AND grant_id=:grant AND holder=:holder AND state='outstanding'"),
+                                {"unit": unit_id, "grant": claim.grant_id, "holder": holder})
+                            if result.rowcount != len(rows):
+                                raise PublicationRefused("PUBLIC_REVISION_MISMATCH")
+                del self._non_yieldable[key]
             return True
         except Exception:
             return False

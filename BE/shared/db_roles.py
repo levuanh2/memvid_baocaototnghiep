@@ -211,7 +211,7 @@ READ_ONLY_BY_DESIGN: Dict[str, Tuple[str, ...]] = {
     "public_catalog_generation": ("generation",),
     # S6b ledgers: all non-key fields are operator-only, never runtime UPDATE.
     "public_projection_manifests": ("manifest_sha256", "manifest", "operation", "document_id", "actor_role"),
-    "public_generation_leases": ("visibility_revision", "holder", "state", "granted_at", "closed_at"),
+    "public_generation_leases": ("grant_id", "visibility_revision", "holder", "state", "granted_at", "closed_at"),
     "notifications": ("kind", "title", "body", "link", "event_key"),
     "review_actions": ("idempotency_key", "last_reviewed_at", "due_at", "spacing_step"),
     "quiz_questions": ("question_text", "question_type", "options_json", "correct_answer",

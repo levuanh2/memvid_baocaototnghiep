@@ -30,6 +30,7 @@ def upgrade() -> None:
     op.execute("""
     CREATE TABLE IF NOT EXISTS public.public_generation_leases (
       unit_id UUID NOT NULL,
+      grant_id UUID NOT NULL,
       document_id UUID NOT NULL,
       generation BIGINT NOT NULL REFERENCES public.public_projection_manifests(generation),
       visibility_revision BIGINT NOT NULL CHECK (visibility_revision >= 0),
@@ -40,6 +41,8 @@ def upgrade() -> None:
       CHECK ((state='outstanding') = (closed_at IS NULL)),
       PRIMARY KEY (unit_id,document_id)
     )""")
+    op.execute("ALTER TABLE public.public_generation_leases ADD COLUMN IF NOT EXISTS grant_id UUID")
+    op.execute("ALTER TABLE public.public_generation_leases ALTER COLUMN grant_id SET NOT NULL")
     op.execute("CREATE INDEX IF NOT EXISTS ix_public_generation_leases_outstanding "
                "ON public.public_generation_leases(document_id) WHERE state='outstanding'")
     for name in ("public_projection_manifests", "public_generation_leases"):

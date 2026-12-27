@@ -108,6 +108,7 @@ def test_default_off_and_complete_publication_withdrawal_lifecycle(db):
     assert not s.reconcile_non_yieldable_grant(unit_id=unit, holder=holder)
     assert not s.record_boundary_receipt(lease, holder=uid(), kind="acked")
     assert not s.record_boundary_receipt(replace(lease, documents=lease.documents[:1]), holder=holder, kind="acked")
+    assert not s.record_boundary_receipt(replace(lease, grant_id=uid()), holder=holder, kind="acked")
     assert s.finish_withdrawal(one) is None
     assert s.record_boundary_receipt(lease, holder=holder, kind="acked")
     assert not s.record_boundary_receipt(lease, holder=holder, kind="acked")
@@ -447,3 +448,75 @@ def test_bounded_dedicated_pool_exhaustion_refuses_without_blocking_private_writ
             assert c.execute(sa.text("SELECT count(*) FROM public_generation_leases")).scalar_one() == 0
     finally:
         dedicated.dispose()
+
+
+def test_refused_grant_incarnation_cannot_close_later_success(db):
+    """S6B-PD-001: refuse stale reconciliation and preserve successful unit."""
+    engine, (one, _, _) = db
+    current = PublicPublication(engine, enabled=True)
+    manifest = current.publish(one)
+    _, store, _ = read(current)
+
+    class RefusedCommit:
+        fail = True
+
+        @contextmanager
+        def begin(self):
+            with engine.begin() as conn:
+                yield conn
+                if self.fail:
+                    raise OSError("synthetic rollback before commit")
+
+    transport = RefusedCommit()
+    original = PublicPublication(transport, enabled=True)
+    holder, unit = uid(), uid()
+    assert grant(original, manifest, store._chunks.values(), holder=holder, unit=unit) is None
+    transport.fail = False
+    # This instance must resolve its own never-returned attempt before retry.
+    assert grant(original, manifest, store._chunks.values(), holder=holder, unit=unit) is None
+    # An independent trusted instance can legitimately receive a distinct
+    # grant for the caller unit after the earlier transaction rolled back.
+    later = grant(current, manifest, store._chunks.values(), holder=holder, unit=unit)
+    assert later and later.grant_id != later.unit_id
+    current.begin_withdrawal(one)
+    assert not original.reconcile_non_yieldable_grant(unit_id=unit, holder=holder)
+    with engine.connect() as conn:
+        row = conn.execute(sa.text(
+            "SELECT grant_id,state FROM public_generation_leases WHERE unit_id=:id"), {"id": unit}).one()
+        assert (str(row[0]), row[1]) == (later.grant_id, "outstanding")
+    assert current.finish_withdrawal(one) is None
+    assert not current.record_boundary_receipt(replace(later, grant_id=uid()), holder=holder, kind="ended")
+    assert current.finish_withdrawal(one) is None
+    assert current.record_boundary_receipt(later, holder=holder, kind="ended")
+    assert current.finish_withdrawal(one).generation == 3
+
+
+def test_confirmed_absence_permits_fresh_attempt_but_not_stale_reconcile(db):
+    engine, (one, _, _) = db
+    current = PublicPublication(engine, enabled=True)
+    manifest = current.publish(one)
+    _, store, _ = read(current)
+
+    class RefusedCommit:
+        fail = True
+
+        @contextmanager
+        def begin(self):
+            with engine.begin() as conn:
+                yield conn
+                if self.fail:
+                    raise OSError("synthetic rollback before commit")
+
+    transport = RefusedCommit()
+    caller = PublicPublication(transport, enabled=True)
+    holder, unit = uid(), uid()
+    assert grant(caller, manifest, store._chunks.values(), holder=holder, unit=unit) is None
+    transport.fail = False
+    assert caller.reconcile_non_yieldable_grant(unit_id=unit, holder=holder)
+    new = grant(caller, manifest, store._chunks.values(), holder=holder, unit=unit)
+    assert new is not None
+    current.begin_withdrawal(one)
+    assert not caller.reconcile_non_yieldable_grant(unit_id=unit, holder=holder)
+    assert current.finish_withdrawal(one) is None
+    assert caller.record_boundary_receipt(new, holder=holder, kind="acked")
+    assert current.finish_withdrawal(one).generation == 3
