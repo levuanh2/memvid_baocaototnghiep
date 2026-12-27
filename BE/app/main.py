@@ -1066,7 +1066,12 @@ def health():
     }
     err = globals().get("QUERY_GRAPH_BUILD_ERROR")
     if err:
-        payload["query_graph_error"] = err[:800]
+        # SEC-04 S6a: the registry principal must not receive exception reprs,
+        # even truncated. Keep the health/revision contract and authenticated
+        # or legacy diagnostic behavior; expose only this fixed category.
+        payload["query_graph_error"] = (
+            "query_graph_build_failed" if _sec04_public_scope_enabled() else err[:800]
+        )
     # 2026-09-23: SKIP_MODEL_LOAD=1 leaked into the shared production .env for
     # an unknown window and silently stubbed out every LLM-gated feature with
     # no crash. `/health` said "ok" the whole time -- keep it 200 here (Docker's
@@ -1403,6 +1408,26 @@ def _sec04_public_scope_enabled() -> bool:
         return False
     return (os.getenv("SEC04_ANONYMOUS_PUBLIC_SCOPE", "false") or "").strip().lower() in (
         "1", "true", "yes", "on")
+
+
+@app.before_request
+def _sec04_public_producer_guard():
+    """S6a: keep unbound producers and delivery consumers off for the new principal.
+
+    This default-off application guard does not implement the S6b transport lease.
+    Unknown routes are denied even before datastore or provider access.
+    """
+    if not _sec04_public_scope_enabled():
+        return None
+    from app.domains.auth.public_producer_inventory import public_route_allowed
+    rule = request.url_rule
+    if rule is not None and not public_route_allowed(
+        request.endpoint, rule.rule, request.method,
+        automatic_options=bool(rule.provide_automatic_options),
+        implicit_head="GET" in (rule.methods or ()),
+    ):
+        return jsonify({"error": "forbidden_source"}), 403
+    return None
 
 
 def _anonymous_public_snapshot():
@@ -5197,6 +5222,9 @@ def query():
 
     raw_selected_sources = list(selected_sources) if isinstance(selected_sources, (list, tuple)) else []
     public_scope = _sec04_public_scope_enabled()
+    if public_scope:
+        # S6a: no public Memory Tree exists. Disable at ingress as well as the graph.
+        use_memory_tree = False
     public_snapshot = public_selection = None
     if public_scope:
         # One registry snapshot both resolves the picks and binds the scope.
