@@ -118,6 +118,7 @@ class PublicManifest:
         try:
             return (type(row) is PublicRetrievedChunk and type(row.chunk_id) is int
                     and type(row.visibility_revision) is int and type(row.public_generation) is int
+                    and type(row.document_id) is str and type(row.video_stem) is str and type(row.text) is str
                     and row.public_generation == self.generation
                     and PublicChunkProvenance(row.chunk_id, row.document_id, row.visibility_revision,
                                               _content_digest(row.text), _content_digest(row.video_stem)) in self.chunks)

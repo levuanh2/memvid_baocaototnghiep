@@ -73,6 +73,9 @@ APP_TABLE_PRIVILEGES: Dict[str, Tuple[str, ...]] = {
     ),
     # Catalog generation is seeded by migration; S2 adds no runtime writer.
     "public_catalog_generation": ("SELECT",),
+    # Trusted S6b operator/lease adapter is not installed in the application.
+    "public_projection_manifests": (),
+    "public_generation_leases": (),
     # user_id and idempotency identity are read-only
     "guided_mindmap_jobs": (
         "SELECT",
@@ -206,6 +209,9 @@ READ_ONLY_BY_DESIGN: Dict[str, Tuple[str, ...]] = {
     # SEC-04 S2: ordinary app INSERT and UPDATE exclude both publication fields.
     "documents": ("visibility", "visibility_revision"),
     "public_catalog_generation": ("generation",),
+    # S6b ledgers: all non-key fields are operator-only, never runtime UPDATE.
+    "public_projection_manifests": ("manifest_sha256", "manifest", "operation", "document_id", "actor_role"),
+    "public_generation_leases": ("visibility_revision", "holder", "state", "granted_at", "closed_at"),
     "notifications": ("kind", "title", "body", "link", "event_key"),
     "review_actions": ("idempotency_key", "last_reviewed_at", "due_at", "spacing_step"),
     "quiz_questions": ("question_text", "question_type", "options_json", "correct_answer",

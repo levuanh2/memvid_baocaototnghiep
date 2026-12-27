@@ -164,8 +164,8 @@ class Document(Base):
     file_type = Column(String(50), nullable=False)
     file_path = Column(Text, nullable=False)   # storage path trong bucket Supabase
     status = Column(String(50), nullable=False)
-    # SEC-04 S1: schema only. No anonymous authorization reads this yet.
-    visibility = Column(String(7), nullable=False, server_default=text("'private'"))
+    # SEC-04: private by default; withdrawing is excluded from new registry scopes.
+    visibility = Column(String(11), nullable=False, server_default=text("'private'"))
     # S2: FetchedValue makes ORM inserts omit the field; there is no database default.
     visibility_revision = Column(BigInteger, nullable=True, server_default=FetchedValue())
     file_size = Column(BigInteger)
@@ -204,8 +204,8 @@ class Document(Base):
     updated_at = updated_at()
 
     __table_args__ = (
-        CheckConstraint("visibility IN ('private', 'public')", name="ck_documents_visibility"),
-        CheckConstraint("visibility <> 'public' OR visibility_revision IS NOT NULL", name="ck_documents_public_revision"),
+        CheckConstraint("visibility IN ('private', 'public', 'withdrawing')", name="ck_documents_visibility"),
+        CheckConstraint("visibility = 'private' OR visibility_revision IS NOT NULL", name="ck_documents_public_revision"),
         CheckConstraint(
             "status IN ('uploaded','processing','completed','failed','deleted')",
             name="ck_documents_status",
