@@ -36,7 +36,7 @@ function ReaderNotice({ icon, title, children, action, actionLabel }) {
   );
 }
 
-export default function ReaderPane({ active = false, selectedSources = [], citation = null, onNote = null }) {
+export default function ReaderPane({ active = false, selectedSources = [], citation = null, studySource = null, onNote = null }) {
   const [documents, setDocuments] = useState([]);
   const [documentsState, setDocumentsState] = useState("loading");
   const [documentsError, setDocumentsError] = useState("");
@@ -96,10 +96,12 @@ export default function ReaderPane({ active = false, selectedSources = [], citat
     () => resolveWorkspaceDocument(citation?.stem ? [citation.stem] : selectedSources, documents),
     [citation?.stem, documents, selectedSources],
   );
+  const sourceDocumentId = studySource?.documentId;
   const currentDocument = useMemo(() => {
+    if (sourceDocumentId) return documents.find((doc) => doc.document_id === sourceDocumentId) || null;
     if (manualDocumentId) return documents.find((doc) => String(doc.document_id) === String(manualDocumentId)) || null;
     return mappedDocument;
-  }, [documents, manualDocumentId, mappedDocument]);
+  }, [documents, manualDocumentId, mappedDocument, sourceDocumentId]);
   const documentId = currentDocument?.document_id || null;
 
   // A new unambiguous workspace/citation source supersedes an old automatic choice. A manual
@@ -191,6 +193,18 @@ export default function ReaderPane({ active = false, selectedSources = [], citat
     requestAnimationFrame(() => chunkRefs.current.get(String(verified.chunk_id))?.scrollIntoView({ block: "center" }));
   }, [citation, chunks, contentState]);
 
+  // Quiz and review store DocumentChunk UUIDs, regenerated on reingest.
+  // Never substitute a positional index, embedding id, stem or matching text.
+  const sourceChunkId = studySource?.chunkId;
+  const sourceMatch = sourceChunkId && contentState === "ready"
+    && chunks.find((chunk) => chunk.chunk_id === sourceChunkId);
+  useEffect(() => {
+    if (!sourceMatch) return;
+    setHighlightedChunkId(sourceChunkId);
+    const frame = requestAnimationFrame(() => chunkRefs.current.get(sourceChunkId)?.scrollIntoView({ block: "center" }));
+    return () => cancelAnimationFrame(frame);
+  }, [sourceMatch, sourceChunkId]);
+
   const orderedSections = useMemo(
     () => [...sections].sort((a, b) => Number(a.order_index || 0) - Number(b.order_index || 0)),
     [sections],
@@ -238,6 +252,14 @@ export default function ReaderPane({ active = false, selectedSources = [], citat
   if (documentsState === "error") {
     return <ReaderNotice icon="TriangleAlert" title="Không mở được thư viện" action={loadOwnedDocuments} actionLabel="Thử tải lại danh sách">{documentsError}</ReaderNotice>;
   }
+  if (studySource && (!currentDocument || contentState === "error")) {
+    return <ReaderNotice icon="TriangleAlert" title="Không còn truy cập được nguồn này">Tài liệu có thể đã bị xóa hoặc quyền đọc đã thay đổi.</ReaderNotice>;
+  }
+  if (studySource && readerDocumentReady(currentDocument) && !sourceMatch) {
+    return contentState === "ready"
+      ? <ReaderNotice icon="TriangleAlert" title="Nguồn đã thay đổi">{CITATION_STALE_MESSAGE}</ReaderNotice>
+      : <ReaderNotice icon="BookOpen" title="Đang tìm đoạn nguồn"><Spinner /></ReaderNotice>;
+  }
   if (!documents.length) {
     return <ReaderNotice icon="BookOpen" title="Chưa có tài liệu">Tải tài liệu vào Thư viện học tập để bắt đầu đọc.</ReaderNotice>;
   }
@@ -274,11 +296,13 @@ export default function ReaderPane({ active = false, selectedSources = [], citat
           <strong className="truncate">{readerDocumentLabel(currentDocument)}</strong>
           <small>Văn bản đã trích xuất · không phải bản xem trước file gốc</small>
         </div>
+        {!studySource && <>
         <label className="sr-only" htmlFor="reader-toolbar-picker">Chọn tài liệu để đọc</label>
         <select id="reader-toolbar-picker" aria-label="Chọn tài liệu để đọc" value={documentId}
           onChange={(event) => setManualDocumentId(event.target.value)} className="reader-document-select input-surface min-h-10 max-w-[240px]">
           {documents.map((doc) => <option key={doc.document_id} value={doc.document_id}>{readerDocumentLabel(doc)}{readerDocumentReady(doc) ? "" : " — chưa sẵn sàng"}</option>)}
         </select>
+        </>}
         {onNote && (
           <button type="button" className="pill-action !text-small inline-flex flex-shrink-0 items-center gap-1.5 min-h-10"
             onMouseDown={(e) => e.preventDefault()} onClick={sendToNote} disabled={!chunks.length}

@@ -44,7 +44,7 @@ function normalisePath(pathname) {
 }
 
 /** Pure sidebar body, so tests can render it with a fixed path and counts. */
-export default function AppSidebarView({ pathname, user, counts = {}, id }) {
+export default function AppSidebarView({ practiceTo, pathname, user, counts = {}, id }) {
   const path = normalisePath(pathname);
   const hoSo = user ? dungHoSo(user) : null;
   return (
@@ -74,7 +74,7 @@ export default function AppSidebarView({ pathname, user, counts = {}, id }) {
                 const count = item.badge ? counts[item.badge] : 0;
                 return (
                   <li key={item.key}>
-                    <Link to={item.to} className="app-sidebar__link"
+                    <Link to={item.key === "practice" && practiceTo ? practiceTo : item.to} className="app-sidebar__link"
                       onMouseEnter={() => prefetchRoute(item.to, { data: false })}
                       onFocus={() => prefetchRoute(item.to, { data: false })}
                       aria-current={current ? "page" : undefined}>

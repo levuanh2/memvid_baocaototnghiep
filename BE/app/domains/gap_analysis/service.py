@@ -15,6 +15,7 @@ sở tính mastery (câu `partial` đóng góp 0.5 — FR-09.9).
 from __future__ import annotations
 
 import uuid
+from decimal import Decimal
 from collections import Counter
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -51,9 +52,15 @@ def compute_masteries(questions: Sequence[Dict[str, Any]],
 
     for q in questions or []:
         answer = by_question.get(q["question_id"])
-        if not answer or answer.get("verdict") is None:
+        if not answer or answer.get("verdict") not in ("correct", "partial", "incorrect"):
             continue
-        score = float(answer.get("score") or 0.0)
+        # Một kết luận thiếu điểm không phải là điểm 0.
+        value = answer.get("score")
+        if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
+            continue
+        if not 0 <= float(value) <= 1:
+            continue
+        score = float(value)
         for tag in q.get("concept_tags") or []:
             name = str(tag).strip()
             if not name:

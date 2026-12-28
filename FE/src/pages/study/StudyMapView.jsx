@@ -593,6 +593,9 @@ export default function StudyMapView() {
 
   return (
     <StudyShell
+      practiceTo={!loading && !error && selected && map?.map_id
+        ? `/app/study/quiz/new?${new URLSearchParams({ document: documentId, map: map.map_id, node: selected.node_id })}`
+        : undefined}
       eyebrow="Bản đồ kiến thức"
       title={doc?.title || doc?.filename || "Bản đồ kiến thức"}
       subtitle={map ? null : "Hệ thống đọc tài liệu và dựng cây khái niệm để bạn thấy được cấu trúc."}

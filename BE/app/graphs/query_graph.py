@@ -1165,8 +1165,10 @@ def build_query_graph(
                     usage_attempt_id=f"{usage_attempt_base}:invoke",
                 )
 
+            from app.graphs import derivative_support
+            check_derivative = derivative_support.applies(q)
             answer = ""
-            if QUERY_STREAM_TOKENS and USE_LC_QA_CHAIN and not verify and not _public_mode(state):
+            if not check_derivative and QUERY_STREAM_TOKENS and USE_LC_QA_CHAIN and not verify and not _public_mode(state):
                 try:
                     if token_sink is None:
                         from app.domains.jobs.jobs_store import append_token as _append_token
@@ -1225,6 +1227,10 @@ def build_query_graph(
                     "Thử: `ollama pull` đúng tag SLM_MODEL_CHAT; đặt OLLAMA_REASONING=0 trong .env nếu dùng Qwen think; "
                     "kiểm tra Ollama/logs. (Backend đã invoke với stream=False + đọc reasoning nếu có.)"
                 )
+
+            if check_derivative and not gen_fallback and not derivative_support.supported(answer, chunks):
+                answer = "Không đủ căn cứ trong tài liệu để xác nhận công thức đạo hàm này."
+                state = {**state, "cache_write_allowed": False}
 
             payload = {"answer": answer}
             if state.get("processing_message"):

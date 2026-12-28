@@ -84,6 +84,7 @@ def validate_questions(
     *,
     allowed_chunk_refs: Iterable[str],
     allowed_section_ids: Iterable[str] = (),
+    section_by_ref: Optional[Dict[str, Optional[str]]] = None,
     allowed_types: Iterable[str] = QUESTION_TYPES,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """(câu hợp lệ đã chuẩn hoá, danh sách bị loại).
@@ -191,6 +192,13 @@ def validate_questions(
                 "chunk_refs không trỏ vào chunk nào của tài liệu (FR-06.11).", raw, index))
             continue
 
+        section_id = str(raw.get("section_id") or "").strip() or None
+        if section_id and section_by_ref is not None and not any(
+                section_by_ref.get(ref) == section_id for ref in kept_refs):
+            rejected.append(_reject(
+                RULE_NO_SOURCE, "Mục không khớp với đoạn được trích dẫn.", raw, index))
+            continue
+
         key = _norm(text)
         if key in seen:
             rejected.append(_reject(RULE_DUPLICATE, "Trùng câu hỏi đã nhận.", raw, index))
@@ -201,7 +209,6 @@ def validate_questions(
         if difficulty not in DIFFICULTIES:
             difficulty = DEFAULT_DIFFICULTY  # trường trang trí: chuẩn hoá, không loại
 
-        section_id = str(raw.get("section_id") or "").strip() or None
         if section_id and allowed_sections and section_id not in allowed_sections:
             section_id = None  # id lạ → bỏ liên kết, đừng để FK nổ khi insert
 

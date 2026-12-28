@@ -20,7 +20,7 @@ export const APP_NAV_ITEMS = [
 
 /** Pure bar. `inflow`: part of a flex-column shell (the workspace) instead of fixed over
  * the page, so it never covers the chat composer. */
-export function AppNavBar({ pathname, inflow = false }) {
+export function AppNavBar({ practiceTo, pathname, inflow = false }) {
   // React Router also serves /app/, /app/study/ … (Codex P2): match without the slash.
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   return (
@@ -29,7 +29,7 @@ export function AppNavBar({ pathname, inflow = false }) {
       {APP_NAV_ITEMS.map((item) => {
         const current = item.match(path);
         return (
-          <Link key={item.to} to={item.to} className="app-bottom-nav__link"
+          <Link key={item.to} to={item.to === "/app/study/quiz/new" && practiceTo ? practiceTo : item.to} className="app-bottom-nav__link"
             aria-current={current ? "page" : undefined}>
             <Icon name={item.icon} size={20} aria-hidden="true" />
             <span>{item.label}</span>
@@ -40,7 +40,7 @@ export function AppNavBar({ pathname, inflow = false }) {
   );
 }
 
-export default function AppNav() {
+export default function AppNav({ practiceTo }) {
   const { pathname } = useLocation();
-  return <AppNavBar pathname={pathname} />;
+  return <AppNavBar practiceTo={practiceTo} pathname={pathname} />;
 }

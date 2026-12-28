@@ -14,6 +14,7 @@ import { useStudyJob } from "../../hooks/useStudyJob";
 import {
   generateQuiz,
   getDocument,
+  getStudyMap,
   listDocuments,
   listSections,
   moTaLoi,
@@ -30,9 +31,15 @@ const V7_HEADING = {
 };
 
 export default function QuizSetup() {
-  const navigate = useNavigate();
   const [params] = useSearchParams();
-  const documentId = params.get("document") || "";
+  return <QuizForm key={params.toString()} documentId={params.get("document") || ""}
+    mapId={params.get("map")} nodeId={params.get("node")} />;
+}
+
+function QuizForm({ documentId, mapId, nodeId }) {
+  const navigate = useNavigate();
+  const fromMap = mapId !== null || nodeId !== null;
+  const [topic, setTopic] = useState("");
 
   const [doc, setDoc] = useState(null);
   const [documents, setDocuments] = useState([]);
@@ -82,7 +89,18 @@ export default function QuizSetup() {
       if (!documentId) {
         setDocuments(await listDocuments());
       } else {
-        const [d, s] = await Promise.all([getDocument(documentId), listSections(documentId)]);
+        const [d, s, map] = await Promise.all([
+          getDocument(documentId), fromMap ? [] : listSections(documentId),
+          mapId && nodeId ? getStudyMap(mapId) : null,
+        ]);
+        if (fromMap) {
+          const node = map?.nodes?.find((n) => n.node_id === nodeId);
+          if (!node?.chunk_ids?.length || !node.title || map.document_id !== documentId || map.map_id !== mapId) {
+            setError("Không tìm thấy đoạn nguồn của nút trong tài liệu này.");
+            return;
+          }
+          setTopic(node.title);
+        }
         setDoc(d);
         setSections(s);
       }
@@ -92,7 +110,7 @@ export default function QuizSetup() {
     } finally {
       setLoading(false);
     }
-  }, [documentId]);
+  }, [documentId, fromMap, mapId, nodeId]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -100,8 +118,8 @@ export default function QuizSetup() {
     setSectionIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
   const scopeLabel = useMemo(
-    () => (sectionIds.length ? `${sectionIds.length} mục đã chọn` : "Toàn bộ tài liệu"),
-    [sectionIds],
+    () => topic || (sectionIds.length ? `${sectionIds.length} mục đã chọn` : "Toàn bộ tài liệu"),
+    [sectionIds, topic],
   );
 
   const onSubmit = async (e) => {
@@ -122,7 +140,7 @@ export default function QuizSetup() {
         question_count: count,
         difficulty,
         question_types: types,
-        scope: { section_ids: sectionIds },
+        scope: fromMap ? { map_id: mapId, node_id: nodeId } : { section_ids: sectionIds },
       });
       if (body?.job_id) job.start(body.job_id);
       // Không có nhánh này thì nút hết quay và TUYỆT ĐỐI không có gì xảy ra: người dùng

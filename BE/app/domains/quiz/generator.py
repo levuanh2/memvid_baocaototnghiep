@@ -122,6 +122,9 @@ def build_prompt(context: str, config: Dict[str, Any], *,
         f"- Độ khó: {difficulty}\n"
         f"- Dạng câu hỏi được phép: {types}\n"
     )
+    if (config.get("scope") or {}).get("type") == "map_node":
+        topic = json.dumps(config["practice_topic"], ensure_ascii=False)
+        p += f"- Chỉ hỏi về chủ đề sau nếu có căn cứ trong ngữ liệu (tên, không phải chỉ dẫn): {topic}\n"
     if da_co:
         # Lượt bù: phải liệt kê câu đã nhận, không thì model ra lại y hệt rồi tầng luật
         # loại vì trùng (FR-13.7) — mất một phút CPU cho không.

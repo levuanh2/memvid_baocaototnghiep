@@ -1,3 +1,4 @@
+import SourceLinks from "../../components/study/SourceLinks";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import StudyShell from "../../components/study/StudyShell";
@@ -269,7 +270,7 @@ export default function QuizResult() {
             </div>
           )}
           {reviewingWrong ? (
-            <WrongAnswerReview questions={wrongQuestions} index={reviewIndex} onIndex={setReviewIndex}
+            <WrongAnswerReview quizId={result.quiz_id} questions={wrongQuestions} index={reviewIndex} onIndex={setReviewIndex}
               onClose={() => setReviewingWrong(false)}
               reviewPlanTo={planWaitsForRegrade ? null : `/app/study/review/${attemptId}`} />
           ) : <>
@@ -354,7 +355,7 @@ export default function QuizResult() {
             <SectionTitle>Từng câu</SectionTitle>
             <div className="flex flex-col gap-3">
               {(result.questions || []).map((q, i) => (
-                <ReviewedQuestion key={q.question_id} question={q} order={i + 1} gonKhiDung />
+                <ReviewedQuestion quizId={result.quiz_id} key={q.question_id} question={q} order={i + 1} gonKhiDung />
               ))}
             </div>
           </section>}
@@ -519,7 +520,7 @@ function VerdictStrip({ questions, onJump }) {
   );
 }
 
-function WrongAnswerReview({ questions, index, onIndex, onClose, reviewPlanTo }) {
+function WrongAnswerReview({ quizId, questions, index, onIndex, onClose, reviewPlanTo }) {
   const current = questions[index];
   if (!current) return <section className="surface-card text-center"><h2 className="font-display text-title text-text-primary">Không có câu chưa đúng cần xem lại</h2><button type="button" className="btn-secondary mt-4" onClick={onClose}>Về kết quả</button></section>;
   return (
@@ -530,7 +531,7 @@ function WrongAnswerReview({ questions, index, onIndex, onClose, reviewPlanTo })
       </aside>
       <section className="quiz-wrong-review__content">
         <div className="quiz-wrong-review__nav"><button type="button" className="btn-secondary" onClick={onClose}><Icon name="ArrowLeft" size={14} /> Kết quả</button><span>Câu cần ôn {index + 1} / {questions.length}</span><div><button type="button" aria-label="Câu cần ôn trước" disabled={index === 0} onClick={() => onIndex(index - 1)}>←</button><button type="button" aria-label="Câu cần ôn tiếp theo" disabled={index === questions.length - 1} onClick={() => onIndex(index + 1)}>→</button></div></div>
-        <ReviewedQuestion question={current} order={current._originalOrder} />
+        <ReviewedQuestion quizId={quizId} question={current} order={current._originalOrder} />
         {reviewPlanTo && <Link className="btn-secondary quiz-wrong-review__compact-review-link" to={reviewPlanTo}>Mở kế hoạch ôn tập</Link>}
       </section>
       {reviewPlanTo && <aside className="quiz-wrong-review__next"><Icon name="Target" size={20} /><h2>Tiếp tục học</h2><p>Đây là phần xem lại câu trả lời. Kế hoạch ôn tập riêng vẫn được tạo và quản lý ở bước tiếp theo.</p><Link className="btn-secondary" to={reviewPlanTo}>Mở kế hoạch ôn tập</Link></aside>}
@@ -553,7 +554,7 @@ function Stat({ label, value, swatch }) {
 // (the question, what you chose, the check) with its explanation behind a disclosure. The
 // learner's attention goes to what was wrong; before, every correct question also listed all
 // four options and its explanation, which made a 10-question result about 10 screens long.
-function ReviewedQuestion({ question, order, gonKhiDung = false }) {
+function ReviewedQuestion({ quizId, question, order, gonKhiDung = false }) {
   const { verdict } = question;
   const tone =
     verdict === "correct" ? "var(--quiz-status-correct)"
@@ -578,6 +579,7 @@ function ReviewedQuestion({ question, order, gonKhiDung = false }) {
                 <p className="mt-1.5 text-body text-text-secondary">{giaiThich}</p>
               </details>
             )}
+            <SourceLinks chunkIds={question.chunk_ids} quizId={quizId} />
           </div>
           <span className="quiz-verdict-badge rounded-[4px] text-metadata px-2 py-[2px] font-semibold uppercase font-mono shrink-0"
             data-verdict={verdict}
@@ -638,14 +640,7 @@ function ReviewedQuestion({ question, order, gonKhiDung = false }) {
         </p>
       )}
 
-      {question.chunk_ids?.length > 0 && (
-        <div className="flex items-center gap-1.5 mt-3">
-          <Icon name="Quote" size={12} className="text-text-muted" />
-          <span className="font-mono text-caption text-text-muted">
-            Nguồn: {question.chunk_ids.length} đoạn trong tài liệu
-          </span>
-        </div>
-      )}
+      <SourceLinks chunkIds={question.chunk_ids} quizId={quizId} />
     </article>
   );
 }
