@@ -148,6 +148,35 @@ def test_empty_document_and_generator_failure_have_no_fallback(db):
 
 # Use only the existing transport-fixture root. No product or public generated
 # route is registered. The factory is a test-only fixed request and generator.
+_GENERATED_OBSERVATION = """
+import json
+def case_name():
+    if (control / "current-control").is_file():
+        return "current"
+    return "stale" if os.environ["SEC04_GENERATED_PHASE"] == "before-grant" else "held"
+
+def observe(event, value):
+    target = control / (case_name() + "-" + event + ".json")
+    partial = target.with_suffix(".tmp")
+    partial.write_text(json.dumps(value, sort_keys=True))
+    partial.replace(target)
+
+class ObservedGrant(PausedGrant):
+    def grant(self, **kwargs):
+        witness = {
+            "generation": kwargs["generation"],
+            "manifest_sha256": kwargs["manifest_sha256"],
+            "documents": [str(doc) for doc, _, _ in kwargs["scope"].documents],
+            "chunk_ids": sorted(str(row.chunk_id) for row in kwargs["evidence"]),
+        }
+        observe("grant-attempt", witness)
+        lease = super().grant(**kwargs)
+        observe("grant-result", {**witness, "refused": lease is None})
+        return lease
+
+"""
+
+
 _GENERATED_FACTORY = """
 def factory(service):
     import json
@@ -164,13 +193,27 @@ def factory(service):
                 time.sleep(.02)
             if not (control / "release-generation").exists():
                 raise RuntimeError("fixture event timeout")
-        return "fixture generated: " + rows[0].text
+        text = "fixture generated: " + rows[0].text
+        observe("generation-completed", {"text": text, "context_ids": [str(r.chunk_id) for r in rows]})
+        return text
 
     qualifier = PublicGenerationQualifier(service, generate, enabled=True)
-    req = PublicGenerationRequest("onlyone", tuple(json.loads(os.environ["SEC04_GENERATED_DOCS"])), 1)
     def reply(request):
         assert request == PublicRequest("fixture")
-        return qualifier(req)
+        selected = ((os.environ["SEC04_GENERATED_CONTROL_DOC"],)
+                    if (control / "current-control").is_file()
+                    else tuple(json.loads(os.environ["SEC04_GENERATED_DOCS"])))
+        req = PublicGenerationRequest("onlyone", selected, 1)
+        result = qualifier(req)
+        if result is not None:
+            observe("serialized-ready", {
+                "generation": result.scope.generation,
+                "manifest_sha256": result.manifest_sha256,
+                "documents": [str(doc) for doc, _, _ in result.scope.documents],
+                "chunk_ids": sorted(str(row.chunk_id) for row in result.all_sources),
+                "payload": json.loads(b"".join(result.units)),
+            })
+        return result
     return reply
 
 """
@@ -179,13 +222,15 @@ def factory(service):
 @pytest.mark.parametrize("worker_class,phase", [("sync", "before-grant"), ("gthread", "after-grant")])
 def test_generated_result_real_transport_rechecks_manifest_and_full_lease(db, tmp_path, worker_class, phase):
     engine, (one, two, private) = db
-    marker, _ = fixture_sources(engine, one, two, private)
+    marker, by_doc = fixture_sources(engine, one, two, private)
     svc = PublicPublication(engine, enabled=True, boundary_enabled=True)
     svc.publish(one)
     manifest = svc.publish(two)
     beginning = CONFIG.index("def factory(service):")
     end = CONFIG.index("hooks = ", beginning)
-    config = CONFIG[:beginning] + _GENERATED_FACTORY + CONFIG[end:]
+    config = CONFIG[:beginning] + _GENERATED_OBSERVATION + _GENERATED_FACTORY + CONFIG[end:]
+    config = config.replace("yield PausedGrant(engine, enabled=True, boundary_enabled=True)",
+                            "yield ObservedGrant(engine, enabled=True, boundary_enabled=True)")
     (tmp_path / "gunicorn_cfg.py").write_text(config)
     (tmp_path / "candidate.py").write_text(APP)
     with socket.socket() as probe:
@@ -195,6 +240,7 @@ def test_generated_result_real_transport_rechecks_manifest_and_full_lease(db, tm
         os.environ, SEC04_FIXTURE_DIR=str(tmp_path),
         SEC04_FIXTURE_DB=engine.url.render_as_string(hide_password=False),
         SEC04_GENERATED_DOCS=json.dumps(sorted((one, two))),
+        SEC04_GENERATED_CONTROL_DOC=one,
         SEC04_GENERATED_PHASE=phase,
         PYTHONPATH=str(Path(__file__).resolve().parents[1]),
     )
@@ -217,6 +263,22 @@ def test_generated_result_real_transport_rechecks_manifest_and_full_lease(db, tm
                     return {(str(d), s) for d, s in conn.execute(sa.text(
                         "SELECT document_id,state FROM public_generation_leases"
                     )).all()}
+            def event(case, name):
+                return json.loads((tmp_path / f"{case}-{name}.json").read_text())
+            def witness(expected_manifest, documents, ids):
+                return {"generation": expected_manifest.generation,
+                        "manifest_sha256": expected_manifest.manifest_sha256,
+                        "documents": sorted(documents),
+                        "chunk_ids": sorted(str(cid) for cid in ids)}
+            payload = {"answer": "fixture generated: onlyone selected",
+                       "answer_render_mode": "plain_text", "context_chunk_ids": [marker]}
+            generation_completed = {"text": payload["answer"], "context_ids": [str(UUID(marker).int)]}
+            def assert_causal(case, expected, refused):
+                assert event(case, "generation-completed") == generation_completed
+                assert event(case, "serialized-ready") == {**expected, "payload": payload}
+                assert event(case, "grant-attempt") == expected
+                assert event(case, "grant-result") == {**expected, "refused": refused}
+
             eventually(lambda: active(manifest.generation))
             # Generated qualifier is NOT reachable by a product or new route.
             for path in ("/query-status/test", "/query", "/sec04/public/keyword?q=onlyone",
@@ -236,6 +298,10 @@ def test_generated_result_real_transport_rechecks_manifest_and_full_lease(db, tm
                     finally:
                         (tmp_path / "release-generation").touch()
                     assert job.result(timeout=20) == (403, b"")
+                    # Refusal is attributable to the actual grant decision on
+                    # the successfully generated and serialized old carrier,
+                    # not generation timeout or an earlier unrelated refusal.
+                    assert_causal("stale", witness(manifest, (one, two), by_doc[one] | by_doc[two]), True)
                     assert leases() == set()
                     assert not (tmp_path / "first-grant").exists()
                 else:
@@ -248,17 +314,32 @@ def test_generated_result_real_transport_rechecks_manifest_and_full_lease(db, tm
                         (tmp_path / "resume").touch()
                     status, body = job.result(timeout=20)
                     assert status == 200
-                    assert json.loads(body) == {
-                        "answer": "fixture generated: onlyone selected",
-                        "answer_render_mode": "plain_text",
-                        "context_chunk_ids": [marker],
-                    }
+                    assert json.loads(body) == payload
+                    assert_causal("held", witness(manifest, (one, two), by_doc[one] | by_doc[two]), False)
                     eventually(lambda: active(marked.generation))
                     assert leases() == {(one, "acked"), (two, "acked")}
                     complete = svc.finish_withdrawal(two)
                     assert complete is not None
             eventually(lambda: active(complete.generation))
             assert request(port) == (403, b"")
+            # A current-generation positive control on exactly the surviving
+            # public document, through the identical generator and boundary.
+            # Explicitly release the fixture's first-grant pause if no stale
+            # request ever reached a committed grant.
+            (tmp_path / "resume").touch()
+            (tmp_path / "current-control").touch()
+            status, body = request(port)
+            assert status == 200
+            assert json.loads(body) == payload
+            assert_causal("current", witness(complete, (one,), by_doc[one]), False)
+            eventually(lambda: leases() == (
+                {(one, "acked")} if phase == "before-grant" else {(one, "acked"), (two, "acked")}
+            ))
+            with engine.begin() as conn:
+                current = conn.execute(sa.text(
+                    "SELECT document_id,state FROM public_generation_leases WHERE generation=:g"
+                ), {"g": complete.generation}).all()
+            assert [(str(d), status) for d, status in current] == [(one, "acked")]
         finally:
             if proc.poll() is None:
                 proc.terminate()

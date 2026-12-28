@@ -16,3 +16,19 @@ The existing authenticated application, registry guard, query graph/job/SSE/HITL
 ## Acceptance
 
 Real disposable PostgreSQL fixture uses 2 authorized documents with five distinct chunks and a private control with two chunks. The generator's input contains exactly one matching public chunk, but the result's evidence retains all five authorized IDs; manifest membership and exact canonical selected source identities hold. Refuse missing/private/empty scope, no-hit, mismatched manifest/omitted sibling, malformed output, controlled provider failure and default-off without reading. Real loopback Gunicorn 27.0.1 sync/gthread fixture checks withdrawal during generation before grant (no data, no lease) and during a committed grant (full source-document lease even for the non-displayed document, withdrawal held until actual DB ACK/cohort; after private commit request refuses). The new generated path remains test-only, no real model/API, no production or deployment, no defense pin change. No independent verdict claimed by author receipts.
+
+### S6B-GEN-PD-001 causal receipt
+
+The stale-generation joined test independently observes four fixed synthetic
+events: successful generator return, successful serialization with the exact
+old carrier/payload and full source IDs, actual boundary grant invocation with
+that same old generation/manifest/document/chunk set, and the real grant's
+explicit refusal. The parent has already verified the newer generation and
+effective withdrawal; the stale HTTP response must contain zero bytes and the
+ledger must contain zero leases. A generation exception or fixture deadline
+alone cannot satisfy these oracles. Afterward the same trusted generator and
+boundary must succeed on the current explicit surviving-document scope,
+matching its exact new manifest and complete chunk IDs with an actual ACKed
+lease. The held-grant case separately verifies its successful original grant
+and receipt. These observations are test-only, fixed synthetic values; the
+runtime qualifier/transport/ledger contracts are unchanged.
