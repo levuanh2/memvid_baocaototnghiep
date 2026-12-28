@@ -1,4 +1,4 @@
-"""S2-only trusted registry projection. No caller is wired to anonymous serving."""
+"""Trusted registry projection; withdrawing rows never authorize new admissions."""
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -56,7 +56,7 @@ def project_rows(rows) -> PublicSnapshot:
                 return DENIED
             seen.add(doc_id)
             visibility, revision = row["visibility"], row["visibility_revision"]
-            if visibility not in ("private", "public"):
+            if visibility not in ("private", "public", "withdrawing"):
                 return DENIED
             if revision is not None and (type(revision) is not int or revision < 0):
                 return DENIED
@@ -70,6 +70,8 @@ def project_rows(rows) -> PublicSnapshot:
             if not stem:
                 return DENIED
             stems[stem] = stems.get(stem, 0) + 1
+            if visibility == "withdrawing" and (generation == 0 or revision is None or status == "deleted"):
+                return DENIED
             if visibility == "public":
                 if generation == 0 or revision is None or status == "deleted":
                     return DENIED

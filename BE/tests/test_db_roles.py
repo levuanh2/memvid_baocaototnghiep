@@ -25,6 +25,7 @@ from shared.db_roles import (
 )
 
 HISTORY = ("quiz_questions", "quiz_answers", "review_item_chunks", "concept_masteries")
+OPERATOR_ONLY = {"public_projection_manifests", "public_generation_leases"}
 
 
 def test_user_preferences_role_contract_keeps_owner_identity_immutable():
@@ -84,6 +85,7 @@ def test_s2_publication_columns_are_not_in_runtime_write_grants():
     assert fields.isdisjoint(rights["UPDATE"])
     assert "status" in rights["UPDATE"]
     assert APP_TABLE_PRIVILEGES["public_catalog_generation"] == ("SELECT",)
+    assert all(APP_TABLE_PRIVILEGES[t] == () for t in OPERATOR_ONLY)
 
 
 # ── migration URL selection (no database) ───────────────────────────────────────
@@ -359,12 +361,14 @@ def test_the_app_role_may_do_what_current_code_does(app_conn):
 
 
 def test_rls_shows_the_app_and_readonly_roles_every_row(app_conn, owner_conn):
-    """Not an exit code: every RLS table, the same row count for owner and app (and for
-    the read-only role when its URL is given). A role without a policy would see 0."""
+    """All prior RLS tables still expose identical owner/app/readonly counts.
+    The two explicitly operator-only ledgers deny app reads and preserve readonly
+    counts; they cannot silently become broadly readable."""
     tables = [r[0] for r in owner_conn.execute(sa.text(
         "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
         "WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity ORDER BY 1"))]
-    assert len(tables) == 30, tables
+    assert len(tables) == 32 and OPERATOR_ONLY <= set(tables), tables
+    assert len(set(tables) - OPERATOR_ONLY) == 30
     ro_url = (os.getenv("TEST_READONLY_DATABASE_URL") or "").strip()
     ro_engine = None
     if ro_url:
@@ -374,7 +378,10 @@ def test_rls_shows_the_app_and_readonly_roles_every_row(app_conn, owner_conn):
         for t in tables:
             q = sa.text(f'SELECT count(*) FROM public."{t}"')
             want = owner_conn.execute(q).scalar()
-            assert app_conn.execute(q).scalar() == want, t
+            if t in OPERATOR_ONLY:
+                assert _sqlstate(app_conn, f'SELECT count(*) FROM public."{t}"') == "42501"
+            else:
+                assert app_conn.execute(q).scalar() == want, t
             if ro_engine is not None:
                 with ro_engine.connect() as ro:
                     assert ro.execute(q).scalar() == want, t
@@ -475,9 +482,10 @@ _SEED = [
 
 def test_every_table_with_a_row_seeded_as_the_app_role_is_seen_by_every_role(app_conn,
                                                                             owner_conn):
-    """Real data on the 30 RLS tables and alembic_version. Catalog generation and
-    alembic_version are seeded by migration; ordinary data inserted by app, then
-    counted by owner, app and read-only roles."""
+    """Real data on the original 30 RLS tables and alembic_version. Two explicit
+    S6b operator-only tables must remain empty and app-inaccessible. Catalog
+    generation and alembic_version are seeded by migration; ordinary data is
+    inserted by app and counted by owner, app and read-only roles."""
     import uuid
 
     ids = {k: str(uuid.uuid4()) for k in (
@@ -506,7 +514,8 @@ def test_every_table_with_a_row_seeded_as_the_app_role_is_seen_by_every_role(app
         tables = [t for (t,) in owner_conn.execute(sa.text(
             "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
             "WHERE n.nspname = 'public' AND c.relkind = 'r' ORDER BY 1"))]
-        assert len(tables) == 31, tables
+        assert len(tables) == 33 and OPERATOR_ONLY <= set(tables), tables
+        assert len(set(tables) - OPERATOR_ONLY) == 31
         ro = None
         if ro_url:
             from shared.migration_guard import chuan_hoa_driver
@@ -515,8 +524,12 @@ def test_every_table_with_a_row_seeded_as_the_app_role_is_seen_by_every_role(app
             for t in tables:
                 q = sa.text(f'SELECT count(*) FROM public."{t}"')
                 want = owner_conn.execute(q).scalar()
-                assert want > 0, f"{t} is empty: the seed must reach every table"
-                assert app_conn.execute(q).scalar() == want, t
+                if t in OPERATOR_ONLY:
+                    assert want == 0, f"{t} must not be seeded by normal app writes"
+                    assert _sqlstate(app_conn, f'SELECT count(*) FROM public."{t}"') == "42501"
+                else:
+                    assert want > 0, f"{t} is empty: the seed must reach every app table"
+                    assert app_conn.execute(q).scalar() == want, t
                 if ro is not None:
                     with ro.connect() as r:
                         assert r.execute(q).scalar() == want, t
@@ -834,3 +847,13 @@ def test_the_readonly_role_reads_every_contract_sequence_for_backups(app_conn, o
         owner_conn.rollback()
         with owner_conn.begin():
             owner_conn.execute(sa.text("DROP SEQUENCE IF EXISTS public.studymap_probe_seq"))
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT * FROM public_projection_manifests WHERE false",
+    "SELECT * FROM public_generation_leases WHERE false",
+    "UPDATE public_generation_leases SET state='acked' WHERE false",
+    "DELETE FROM public_projection_manifests WHERE false",
+])
+def test_sec04_s6b_runtime_cannot_access_publication_ledger(app_conn, sql):
+    assert _sqlstate(app_conn, sql) == "42501"
