@@ -21,6 +21,13 @@ from evaluation.metrics import RETRIEVAL_METRIC_VERSION, retrieval_metrics
 from shared.interfaces.rag import PublicRegistryScope
 
 
+PLAN_IDENTITY_VERSION = "sec04.scoped-evaluation-plan.v1"
+# These identify the exact elementary retrieval contracts, not a model or BM25.
+# Bump the relevant policy ID whenever its ranking or tokenization changes.
+PUBLIC_RETRIEVAL_POLICY = "sec04.public.keyword-overlap.v1"
+PRIVATE_RETRIEVAL_POLICY = "sec04.private.keyword-overlap.v1"
+
+
 class EvaluationScopeRefused(ValueError):
     """Fixed refusal; no partial metrics, identifiers or underlying diagnostics."""
 
@@ -102,10 +109,58 @@ class EvaluationRow:
 
 
 @dataclass(frozen=True, slots=True)
+class EvaluationPlanIdentity:
+    """Internal deterministic receipt, not an anonymous/public export token."""
+
+    version: str
+    retrieval_policy: str
+    sha256: str = field(repr=False)
+    eligible_count: int
+    scored_count: int
+    unscored_count: int
+
+
+def _plan_identity(plan, rows):
+    if type(plan) is PublicEvaluationPlan:
+        mode, policy, owner = "public", PUBLIC_RETRIEVAL_POLICY, None
+    elif type(plan) is PrivateEvaluationPlan:
+        mode, policy, owner = "private", PRIVATE_RETRIEVAL_POLICY, plan.owner_id
+    else:
+        _refuse()
+    # Every case is eligible only after whole-plan validation and scoring.
+    # The gold order has no metric meaning; case order and exact text do.
+    if (len(rows) != len(plan.cases)
+            or any(r.query_id != c.query_id or r.selected_document_ids != c.document_ids
+                   or (r.metrics is not None) != bool(c.relevant_chunk_ids)
+                   for c, r in zip(plan.cases, rows))):
+        _refuse()
+    payload = {
+        "version": PLAN_IDENTITY_VERSION,
+        "mode": mode,
+        "owner_id": owner,
+        "metric_version": RETRIEVAL_METRIC_VERSION,
+        "retrieval_policy": policy,
+        "document_ids": plan.document_ids,
+        "cases": [
+            {"query_id": c.query_id, "question": c.question,
+             "document_ids": c.document_ids,
+             "relevant_chunk_ids": sorted(c.relevant_chunk_ids), "top_k": c.top_k}
+            for c in plan.cases
+        ],
+    }
+    digest = sha256(json.dumps(payload, ensure_ascii=True, sort_keys=True,
+                               separators=(",", ":")).encode("ascii")).hexdigest()
+    scored = sum(r.metrics is not None for r in rows)
+    return EvaluationPlanIdentity(PLAN_IDENTITY_VERSION, policy, digest,
+                                  len(rows), scored, len(rows) - scored)
+
+
+@dataclass(frozen=True, slots=True)
 class PublicEvaluationResult:
     scope: PublicRegistryScope
     manifest_sha256: str
     metric_version: str
+    plan_identity: EvaluationPlanIdentity = field(repr=False)
     rows: tuple[EvaluationRow, ...]
 
 
@@ -115,6 +170,7 @@ class PrivateEvaluationResult:
     document_ids: tuple[str, ...] = field(repr=False)
     snapshot_sha256: str = field(repr=False)
     metric_version: str
+    plan_identity: EvaluationPlanIdentity = field(repr=False)
     rows: tuple[EvaluationRow, ...] = field(repr=False)
 
 
@@ -185,7 +241,8 @@ class PublicEvaluationRunner:
             if current != manifest or _public_scope(fresh, plan.document_ids) != run_scope:
                 _refuse()
             return PublicEvaluationResult(run_scope, manifest.manifest_sha256,
-                                          RETRIEVAL_METRIC_VERSION, tuple(results))
+                                          RETRIEVAL_METRIC_VERSION, _plan_identity(plan, results),
+                                          tuple(results))
         except Exception:
             _refuse()
 
@@ -257,6 +314,7 @@ class PrivateEvaluationRunner:
                 _refuse()
             digest = sha256(json.dumps(rows, ensure_ascii=True, separators=(",", ":")).encode()).hexdigest()
             return PrivateEvaluationResult(self._owner_id, plan.document_ids, digest,
-                                           RETRIEVAL_METRIC_VERSION, tuple(results))
+                                           RETRIEVAL_METRIC_VERSION, _plan_identity(plan, results),
+                                           tuple(results))
         except Exception:
             _refuse()

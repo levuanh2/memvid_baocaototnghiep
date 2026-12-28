@@ -228,3 +228,118 @@ def test_public_wrong_manifest_or_unavailable_refuses_no_legacy(db, monkeypatch)
     scorer.assert_not_called()
     assert runner.run(plan).rows[0].ranked_chunk_ids == (ids[0],)
     scorer.assert_called_once()
+
+
+def test_public_receipt_binds_exact_plan_even_when_ranks_and_metrics_agree(db):
+    engine, (one, two, private) = db
+    _, _, _, ids, svc = fixture(engine, (one, two, private))
+    runner = ev.PublicEvaluationRunner(svc, enabled=True)
+    selected = tuple(sorted((one, two)))
+    missing = case("miss", selected, (ids[0],), question="unmatched fixture")
+    unscored = case("no-gold", (one,), (), question="first")
+    plan = ev.PublicEvaluationPlan(selected, (missing, unscored))
+    initial = runner.run(plan)
+    assert initial == runner.run(plan)
+    # Two valid gold sets and two distinct exact questions produce the same ranks and metrics.
+    for changed_case in (replace(missing, relevant_chunk_ids=(ids[1],)),
+                         replace(missing, question="UNMATCHED fixture")):
+        changed = runner.run(replace(plan, cases=(changed_case, unscored)))
+        assert changed.rows == initial.rows
+        assert changed != initial
+        assert changed.plan_identity.sha256 != initial.plan_identity.sha256
+    for changed_plan in (
+        replace(plan, cases=(replace(missing, top_k=5), unscored)),
+        replace(plan, cases=(replace(missing, query_id="other"), unscored)),
+        replace(plan, cases=(replace(missing, relevant_chunk_ids=()), unscored)),
+        replace(plan, cases=(unscored, missing)),
+        replace(plan, cases=(missing,)),
+        replace(plan, cases=(replace(missing, document_ids=(one,)), unscored)),
+        ev.PublicEvaluationPlan((one,), (replace(missing, document_ids=(one,)), unscored)),
+    ):
+        assert runner.run(changed_plan).plan_identity != initial.plan_identity
+    # Gold is a set, not an ordered list; ordering it differently does not change identity.
+    both = replace(missing, relevant_chunk_ids=ids[:2])
+    forward = runner.run(replace(plan, cases=(both, unscored)))
+    reversed_gold = replace(both, relevant_chunk_ids=tuple(reversed(ids[:2])))
+    assert forward == runner.run(replace(plan, cases=(reversed_gold, unscored)))
+    assert initial.plan_identity.eligible_count == 2
+    assert initial.plan_identity.scored_count == 1
+    assert initial.plan_identity.unscored_count == 1
+
+
+def test_private_receipt_binds_plan_and_hides_identity(db):
+    engine, (one, two, private) = db
+    owner, _, _, ids, svc = fixture(engine, (one, two, private))
+    extra_doc, extra_chunk, sibling = (str(uuid4()) for _ in range(3))
+    with engine.begin() as conn:
+        conn.execute(sa.text("INSERT INTO public.documents(id,user_id,title,file_type,file_path,status) "
+                             "VALUES(:id,:owner,'extra-private.txt','txt','fixture','completed')"),
+                     {"id": extra_doc, "owner": owner})
+        for doc, cid in ((private, sibling), (extra_doc, extra_chunk)):
+            conn.execute(sa.text("INSERT INTO public.document_chunks(id,document_id,chunk_index,text) "
+                                 "VALUES(:id,:doc,2,'another fixture')"), {"id": cid, "doc": doc})
+    runner = ev.PrivateEvaluationRunner(engine, owner_id=owner, enabled=True)
+    selected = tuple(sorted((private, extra_doc)))
+    miss = case("private-miss", (private,), (ids[2],), question="unmatched")
+    unscored = case("private-no-gold", (private,), (), question="sharedtoken")
+    plan = ev.PrivateEvaluationPlan(owner, selected, (miss, unscored))
+    initial = runner.run(plan)
+    assert initial == runner.run(plan)
+    for changed_case in (replace(miss, relevant_chunk_ids=(UUID(sibling).int,)),
+                         replace(miss, question="UNMATCHED")):
+        changed = runner.run(replace(plan, cases=(changed_case, unscored)))
+        assert changed.rows == initial.rows
+        assert changed.snapshot_sha256 == initial.snapshot_sha256
+        assert changed != initial
+        assert changed.plan_identity.sha256 != initial.plan_identity.sha256
+    for altered in (
+        replace(plan, cases=(replace(miss, top_k=5), unscored)),
+        replace(plan, cases=(replace(miss, query_id="different"), unscored)),
+        replace(plan, cases=(replace(miss, relevant_chunk_ids=()), unscored)),
+        replace(plan, cases=(unscored, miss)),
+        replace(plan, cases=(miss,)),
+        replace(plan, cases=(replace(miss, document_ids=selected), unscored)),
+        replace(plan, document_ids=(private,)),
+    ):
+        assert runner.run(altered).plan_identity != initial.plan_identity
+    assert initial.plan_identity.eligible_count == 2
+    assert initial.plan_identity.scored_count == initial.plan_identity.unscored_count == 1
+    assert initial.plan_identity.sha256 not in repr(initial)
+    assert owner not in repr(initial)
+    assert "unmatched" not in repr(initial)
+
+
+def test_plan_identity_canonical_vector_binds_mode_owner_and_policy(monkeypatch):
+    from hashlib import sha256
+    doc = "00000000-0000-0000-0000-000000000001"
+    owner = "00000000-0000-0000-0000-000000000002"
+    c = case("q", (doc,), (), question="Việt", k=6)
+    rows = (ev.EvaluationRow("q", (doc,), (), None),)
+    public = ev.PublicEvaluationPlan((doc,), (c,))
+    private = ev.PrivateEvaluationPlan(owner, (doc,), (c,))
+    # Independently encoded canonical bytes, rather than calling the digest code.
+    literal = (
+        r'{"cases":[{"document_ids":["00000000-0000-0000-0000-000000000001"],'
+        r'"query_id":"q","question":"Vi\u1ec7t","relevant_chunk_ids":[],"top_k":6}],'
+        r'"document_ids":["00000000-0000-0000-0000-000000000001"],'
+        r'"metric_version":"unique-credit-original-ranks-v2","mode":"public","owner_id":null,'
+        r'"retrieval_policy":"sec04.public.keyword-overlap.v1",'
+        r'"version":"sec04.scoped-evaluation-plan.v1"}'
+    )
+    first = ev._plan_identity(public, rows)
+    assert first.sha256 == sha256(literal.encode("ascii")).hexdigest()
+    assert first.version == "sec04.scoped-evaluation-plan.v1"
+    assert first.retrieval_policy == "sec04.public.keyword-overlap.v1"
+    second = ev._plan_identity(private, rows)
+    assert second.retrieval_policy == "sec04.private.keyword-overlap.v1"
+    assert second.sha256 != first.sha256
+    assert ev._plan_identity(replace(private, owner_id=doc), rows).sha256 != second.sha256
+    monkeypatch.setattr(ev, "RETRIEVAL_METRIC_VERSION", "fixture-new-metric")
+    assert ev._plan_identity(public, rows).sha256 != first.sha256
+    monkeypatch.setattr(ev, "RETRIEVAL_METRIC_VERSION", RETRIEVAL_METRIC_VERSION)
+    monkeypatch.setattr(ev, "PUBLIC_RETRIEVAL_POLICY", "fixture-new-policy")
+    assert ev._plan_identity(public, rows).sha256 != first.sha256
+    with pytest.raises(ev.EvaluationScopeRefused):
+        ev._plan_identity(public, ())
+    with pytest.raises(ev.EvaluationScopeRefused):
+        ev._plan_identity(public, (replace(rows[0], metrics=()),))
