@@ -11,10 +11,11 @@ from threading import Event, Thread
 from uuid import uuid4
 
 from app.transport.public_boundary import GunicornPublicBoundary, QUALIFIED_GUNICORN_VERSION
+from app.transport.public_read_producer import PublicReadProducer
 
 
 class PublicGunicornHooks:
-    def __init__(self, service_context, reply_factory, *, enabled: bool = False):
+    def __init__(self, service_context, reply_factory=None, *, enabled: bool = False):
         self._context = service_context
         self._reply_factory = reply_factory
         self._enabled = enabled is True
@@ -46,8 +47,10 @@ class PublicGunicornHooks:
             raise RuntimeError("PUBLIC_WORKER_REGISTRATION_REFUSED")
         context = self._context()
         service = context.__enter__()  # in the child, never an inherited engine
+        producer = (PublicReadProducer(service, enabled=True) if self._reply_factory is None
+                    else self._reply_factory(service))
         gate = GunicornPublicBoundary(service, holder=holder, supervisor=self._supervisor,
-                                     reply_factory=self._reply_factory(service), enabled=True)
+                                     reply_factory=producer, enabled=True)
         worker.wsgi = gate
         stopping = Event()
 

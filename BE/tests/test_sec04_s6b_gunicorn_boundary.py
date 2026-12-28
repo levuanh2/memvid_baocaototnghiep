@@ -64,7 +64,9 @@ def context():
         engine.dispose()
 
 def factory(service):
-    def reply(environ):
+    def reply(request):
+        from app.transport.public_request import PublicRequest
+        assert request == PublicRequest("fixture")
         (control / "factory-invoked").touch()
         _, store, manifest = service.current_projection()
         rows = tuple(store._chunks.values())
@@ -93,10 +95,10 @@ def kill_fixture_worker(pid, proc):
     os.kill(pid, signal.SIGKILL)
 
 
-def request(port):
+def request(port, path="/", method="GET"):
     c = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
     try:
-        c.request("GET", "/")
+        c.request(method, path)
         r = c.getresponse()
         try:
             return r.status, r.read()
