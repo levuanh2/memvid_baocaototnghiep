@@ -22,6 +22,7 @@ from sqlalchemy import (
     CheckConstraint,
     Column,
     DateTime,
+    FetchedValue,
     ForeignKey,
     Index,
     Integer,
@@ -163,6 +164,10 @@ class Document(Base):
     file_type = Column(String(50), nullable=False)
     file_path = Column(Text, nullable=False)   # storage path trong bucket Supabase
     status = Column(String(50), nullable=False)
+    # SEC-04: private by default; withdrawing is excluded from new registry scopes.
+    visibility = Column(String(11), nullable=False, server_default=text("'private'"))
+    # S2: FetchedValue makes ORM inserts omit the field; there is no database default.
+    visibility_revision = Column(BigInteger, nullable=True, server_default=FetchedValue())
     file_size = Column(BigInteger)
     page_count = Column(Integer)
     char_count = Column(Integer)
@@ -199,6 +204,8 @@ class Document(Base):
     updated_at = updated_at()
 
     __table_args__ = (
+        CheckConstraint("visibility IN ('private', 'public', 'withdrawing')", name="ck_documents_visibility"),
+        CheckConstraint("visibility = 'private' OR visibility_revision IS NOT NULL", name="ck_documents_public_revision"),
         CheckConstraint(
             "status IN ('uploaded','processing','completed','failed','deleted')",
             name="ck_documents_status",
@@ -209,6 +216,18 @@ class Document(Base):
         # BẮT BUỘC: Postgres không tự đánh chỉ mục khoá ngoại, nên xoá một bộ sưu tập
         # (ON DELETE SET NULL) sẽ quét toàn bảng `documents` nếu thiếu chỉ mục này.
         Index("ix_documents_collection_id", "collection_id"),
+    )
+
+
+class PublicCatalogGeneration(Base):
+    """S2 singleton metadata; runtime role may only read it. No publisher yet."""
+    __tablename__ = "public_catalog_generation"
+
+    singleton = Column(Integer, primary_key=True, autoincrement=False)
+    generation = Column(BigInteger, nullable=False)
+    __table_args__ = (
+        CheckConstraint("singleton = 1", name="ck_public_catalog_singleton"),
+        CheckConstraint("generation >= 0", name="ck_public_catalog_generation_nonnegative"),
     )
 
 
@@ -804,9 +823,10 @@ class GuidedMindmapWorkerHeartbeat(Base):
     ttl_seconds = Column(Integer, nullable=False, server_default=text("90"))
 
 
-# The usage ledger is intentionally migration-owned (request code must never
-# create it via ORM metadata), but it remains part of the production schema
-# contract checked by tests/test_db_schema.py.
+# Usage and SEC-04 publication ledgers are intentionally migration-owned
+# (ordinary request code must never create them via ORM metadata). Both remain
+# part of the exact production schema/RLS contract in tests/test_db_schema.py.
 ALL_TABLES = tuple(Base.metadata.tables.keys()) + (
     "usage_entitlements", "usage_reservations", "usage_events",
+    "public_projection_manifests", "public_generation_leases",
 )

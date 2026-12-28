@@ -63,6 +63,7 @@ def test_all_tables_exist_with_rls(engine):
     # Bảng nào phải có mặt thì khai TÊN, không khai SỐ LƯỢNG:
     assert "identities" in ALL_TABLES, "liên kết provider ngoài (2026-09-05)"
     assert "collections" in ALL_TABLES, "bộ sưu tập tài liệu (Phase 1B, 84895d7)"
+    assert {"public_projection_manifests", "public_generation_leases"} <= set(ALL_TABLES), "SEC-04 S6b ledgers"
     # RLS bật + không policy nào = deny-all cho publishable key (đặc tả Phase 1).
     assert [t for t, rls in present.items() if not rls] == []
 

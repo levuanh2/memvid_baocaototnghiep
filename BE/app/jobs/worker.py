@@ -27,7 +27,7 @@ def main() -> None:
     url = (os.getenv("REDIS_URL") or "redis://redis:6379/0").strip()
     conn = from_url(url)
     queues = [Queue(n, connection=conn) for n in _queue_names()]
-    print(f"[rq-worker] starting SimpleWorker queues={_queue_names()} redis={url}", flush=True)
+    print("[rq-worker] event=worker_starting worker=SimpleWorker", flush=True)
     SimpleWorker(queues, connection=conn).work(with_scheduler=False)
 
 
