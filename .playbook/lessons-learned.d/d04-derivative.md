@@ -1,2 +1,2 @@
 # Simple derivative claims
-A real chunk ID does not establish a derivative formula. Check the ordered pair before publication, suppress streaming for these questions, and exclude refusals from cache. This narrow grammar cannot evaluate general claims or free-form proofs.
+A provenance check is not a support check, and a guard placed in one node only covers that node: list every terminal route (cache, Memory Tree, review) before calling a claim check final. Keep a cache denial monotonic across later nodes such as ReviewGate.

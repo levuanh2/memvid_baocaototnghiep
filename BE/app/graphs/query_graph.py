@@ -1526,12 +1526,22 @@ def build_query_graph(
         log_sink(state["job_id"], "ReviewGate", "ok", 0.0, {"action": action})
         # A rejection is a review outcome, not a reusable answer. Keep the visible
         # response, but make Finalize skip semantic-cache writes for this path.
+        # A denial recorded earlier (e.g. an unsupported derivative claim in
+        # GenerateAnswer) is never lifted by a review decision, and an edited answer
+        # to a derivative question is checked again before it may be cached.
+        cache_ok = action != "reject" and state.get("cache_write_allowed", True) is not False
+        if cache_ok and action == "edit":
+            from app.graphs import derivative_support
+            q = (state.get("original_question") or state.get("q") or "").strip()
+            if derivative_support.applies(q) and not derivative_support.supported(
+                    answer, state.get("retrieved_chunks") or []):
+                cache_ok = False
         return {
             **state,
             "payload": payload,
             "answer": answer,
             "review_decision": decision,
-            "cache_write_allowed": action != "reject",
+            "cache_write_allowed": cache_ok,
             "awaiting_review": False,
             "current_node": "ReviewGate",
         }
