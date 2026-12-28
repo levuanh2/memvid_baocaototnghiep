@@ -11,6 +11,8 @@ import os
 import threading
 from datetime import datetime, timezone
 
+from app.log_privacy import exception_kind
+
 # Active queues. Step 1: ingest. Step 2: + summary. Step 3: + mindmap.
 # Step 4: + rebuild (rebuild-index) + memory (memory-tree build).
 QUEUE_NAMES = ("ingest", "summary", "mindmap", "rebuild", "memory")
@@ -87,12 +89,12 @@ def enqueue_job(func, args=(), queue: str = "ingest", job_id: str | None = None,
         return {"mode": "rq"}
     except Exception as exc:  # noqa: BLE001 — never let a broken queue block work
         if fail_closed:
-            _qlog("enqueue_failed_fail_closed", queue=queue, job_id=job_id, err=str(exc)[:80])
+            _qlog("enqueue_failed_fail_closed", queue=queue, job_id=job_id, error_class=exception_kind(exc))
             raise EnqueueFailed(f"không đẩy được việc vào hàng đợi {queue}: "
-                                f"{type(exc).__name__}") from None
-        _qlog("enqueue_failed_fallback_thread", queue=queue, job_id=job_id, err=str(exc)[:80])
+                                f"{exception_kind(exc)}") from None
+        _qlog("enqueue_failed_fallback_thread", queue=queue, job_id=job_id, error_class=exception_kind(exc))
         threading.Thread(target=func, args=args, daemon=True).start()
-        return {"mode": "thread_fallback", "error": str(exc)[:120]}
+        return {"mode": "thread_fallback", "error": "queue_unavailable"}
 
 
 def queue_stats() -> dict:
@@ -135,8 +137,8 @@ def queue_stats() -> dict:
             stats["worker_count"] = int(Worker.count(connection=conn))
         except Exception:
             pass
-    except Exception as exc:  # noqa: BLE001
-        stats["error"] = str(exc)[:80]
+    except Exception:  # noqa: BLE001
+        stats["error"] = "queue_unavailable"
     return stats
 
 
@@ -154,7 +156,7 @@ def _live_job_ids() -> "set[str] | None":
             live.update(DeferredJobRegistry(name, connection=conn).get_job_ids())
         return live
     except Exception as exc:  # noqa: BLE001
-        _qlog("reconcile_rq_unavailable", err=str(exc)[:80])
+        _qlog("reconcile_rq_unavailable", error_class=exception_kind(exc))
         return None
 
 
@@ -200,5 +202,5 @@ def _don_tai_lieu_ket(bo_qua: "set[str] | None" = None) -> list:
         from app.domains.documents import repository as _docs
         return _docs.reconcile_interrupted_documents(bo_qua=bo_qua)
     except Exception as exc:  # noqa: BLE001
-        _qlog("reconcile_documents_failed", err=str(exc)[:80])
+        _qlog("reconcile_documents_failed", error_class=exception_kind(exc))
         return []
