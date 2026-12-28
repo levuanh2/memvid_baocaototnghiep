@@ -1,0 +1,118 @@
+{
+  "pin": "96817c0f0498d1498642b08c95440bf780068878",
+  "source": "Historical synthetic runs only. Sanitized handoff statically checked, no rerun.",
+  "windows_utc_minute_precision": [
+    "2026-12-26T18:12Z/2026-12-26T18:15Z",
+    "2026-12-26T18:19Z/2026-12-26T18:20Z"
+  ],
+  "junit_suites": {
+    "delta/api": {
+      "start_utc": "2026-12-26T18:19:19.181746+00:00",
+      "duration_seconds": 11.739,
+      "tests": 1,
+      "failures": 0
+    },
+    "receipts/api": {
+      "start_utc": "2026-12-26T18:13:57.410318+00:00",
+      "duration_seconds": 14.444,
+      "tests": 6,
+      "failures": 0
+    },
+    "receipts/components": {
+      "start_utc": "2026-12-26T18:12:07.018442+00:00",
+      "duration_seconds": 8.327,
+      "tests": 5,
+      "failures": 0
+    },
+    "receipts/graph": {
+      "start_utc": "2026-12-26T18:14:16.000341+00:00",
+      "duration_seconds": 8.969,
+      "tests": 2,
+      "failures": 2
+    }
+  },
+  "browser_utc": {
+    "base_logged_window": "2026-12-26T18:14:46Z/2026-12-26T18:15:50Z",
+    "routed_start": "2026-12-26T18:20:14.340Z",
+    "routed_end": null
+  },
+  "scope": "Real Vite routes with mocked APIs and auth. Separate component and API checks. No live model, full E2E or historical regression inference.",
+  "handoff_scripts": {
+    "ui.mjs": "D05 positive summary then D19 isolated source clicks, expected nonzero",
+    "views.mjs": "D19 positive ReaderPane probe",
+    "routes.mjs": "D12 and D19 routed observations with manual payload assertions"
+  },
+  "aggregate": {
+    "PASS": 3,
+    "PARTIAL": 1,
+    "FAIL": 3
+  },
+  "cases": [
+    {
+      "case": "D04",
+      "tfr": [
+        "TFR03"
+      ],
+      "level": "Graph + API",
+      "status": "FAIL",
+      "observation": "Independent x² and sin(x) questions, fixed nonempty polynomial evidence. A deliberately unsupported mock attribution passed as VERIFIED_PROVENANCE with RAG_EVIDENCE_GATE=1 and Redis off. Gate defaults off. Redis-on exploratory control stopped before generation with unknown index version."
+    },
+    {
+      "case": "D05",
+      "tfr": [
+        "TFR04"
+      ],
+      "level": "Graph + SQLite + UI fixture",
+      "status": "PASS",
+      "observation": "A persisted, B missing, done with degraded flag. SummaryPane showed warning and A on readback. Separate cancellation checks."
+    },
+    {
+      "case": "D12",
+      "tfr": [
+        "TFR05",
+        "TFR07"
+      ],
+      "level": "Routed UI + separate API",
+      "status": "FAIL",
+      "observation": "Selected map section then generic practice navigation required document reselection and defaulted to entire document. Manual selection sent the intended section. Separate API test verified persisted document, section and chunks."
+    },
+    {
+      "case": "D16",
+      "tfr": [
+        "TFR08"
+      ],
+      "level": "API + DB",
+      "status": "PASS",
+      "observation": "Wrong, seeded partial and correct produced mastery 0.25 and only two relevant chunks. Controlled guide input and persisted output matched the weak topic."
+    },
+    {
+      "case": "D18",
+      "tfr": [
+        "TFR02",
+        "TFR08"
+      ],
+      "level": "API + Redis + FAISS",
+      "status": "PARTIAL",
+      "observation": "Logical exclusion passed. Warm caches missed after soft delete, explicit query 403 and document/chunks 404. Direct unfiltered FAISS still returned one hit. Physical removal unproven and not claimed."
+    },
+    {
+      "case": "D19",
+      "tfr": [
+        "TFR03",
+        "TFR08"
+      ],
+      "level": "Routed UI + separate API",
+      "status": "FAIL",
+      "observation": "Both source counts were inert spans. No navigation or reader after clicks. Injected ReaderPane citation separately scrolled to 70 over duplicate 2 and cleared invalid highlight. Other-owner and deleted denials checked separately."
+    },
+    {
+      "case": "D20",
+      "tfr": [
+        "TFR08"
+      ],
+      "level": "API + DB",
+      "status": "PASS",
+      "observation": "Reviewed advanced step 0 to 1 and due date by one day. Attempts, answers and mastery rows unchanged at 2/4/3. New practice on same item yielded 3/5/4, 100% after 0%, original result unchanged, delta +1 against diagnostic."
+    }
+  ]
+}

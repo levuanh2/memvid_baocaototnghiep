@@ -1,0 +1,22 @@
+base test_cancel_mid_summarize_reaches_terminal_cancelled PASS
+base test_cancel_interrupted_job_returns_cancelled PASS
+base test_other_users_document_is_404_not_403 PASS
+base test_quiz_of_other_user_is_404 PASS
+base test_delete_chunks_by_source_lc_keeps_remaining_vectors_and_no_rebuild_log PASS
+base test_d16_wrong_and_partial_are_the_only_review_sources PASS
+base test_d18_delete_warmed_document PASS
+base test_d20_retake_preserves_original_result PASS
+base test_d12_quiz_by_selected_topic PASS
+base test_d20_schedule PASS
+base test_d05 PASS
+base test_d04 FAIL
+base test_d04_route FAIL
+delta test_d18_delete_warmed_document PASS
+invalid no highlight
+D05 degraded warning + section A visible
+D19 Nguồn: 1 đoạn trong tài liệu SPAN reader 0 new tabs 0
+D19 1 đoạn cần đọc lại SPAN reader 0 new tabs 0
+selected true
+manual document reselection
+scope reset to entire document
+post-delete raw physical hits 1 owner scope excludes deleted, cache misses, HTTP 403/404

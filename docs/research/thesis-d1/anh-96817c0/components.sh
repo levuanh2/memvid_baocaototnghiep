@@ -1,0 +1,1 @@
+python -m pytest tests/test_summary_graph.py::test_cancel_mid_summarize_reaches_terminal_cancelled tests/test_summary_routes.py::test_cancel_interrupted_job_returns_cancelled tests/test_documents_api.py::test_other_users_document_is_404_not_403 tests/test_quiz_generation.py::test_quiz_of_other_user_is_404 tests/test_vectorstore_delete_source.py -q --tb=no
