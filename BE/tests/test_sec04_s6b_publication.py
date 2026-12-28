@@ -16,7 +16,7 @@ from shared.migration_guard import chuan_hoa_driver, kiem_tra_dich, CHE_DO_TEST
 from tests._owner_db import owner_url
 from tests.test_review_item_archive_migration import _fresh_database, _run_on
 
-HEAD = "20261227_public_publication"
+HEAD = "20261228_public_boundary"
 
 
 def uid():
@@ -362,6 +362,7 @@ def test_no_normal_app_ledger_writes_and_private_mutation_remains_valid(db):
     # The production migration grants nothing to normal app from either table.
     assert APP_TABLE_PRIVILEGES["public_projection_manifests"] == ()
     assert APP_TABLE_PRIVILEGES["public_generation_leases"] == ()
+    assert APP_TABLE_PRIVILEGES["public_serving_workers"] == ()
     engine, (one, two, _) = db
     s = PublicPublication(engine, enabled=True)
     m = s.publish(one)
@@ -380,7 +381,9 @@ def test_no_normal_app_ledger_writes_and_private_mutation_remains_valid(db):
         assert c.execute(sa.text("UPDATE document_chunks SET text='private edited' WHERE document_id=:doc"), {"doc": two}).rowcount == 1
         for sql in ("SELECT * FROM public_projection_manifests WHERE false",
                     "UPDATE public_generation_leases SET state='acked' WHERE false",
-                    "DELETE FROM public_projection_manifests WHERE false"):
+                    "DELETE FROM public_projection_manifests WHERE false",
+                    "SELECT * FROM public_serving_workers WHERE false",
+                    "UPDATE public_serving_workers SET acknowledged_generation=0 WHERE false"):
             with pytest.raises(sa.exc.DBAPIError) as err, c.begin_nested():
                 c.execute(sa.text(sql))
             assert err.value.orig.sqlstate == "42501"
@@ -395,17 +398,18 @@ def test_no_normal_app_ledger_writes_and_private_mutation_remains_valid(db):
         ro = "s6b_fixture_ro_" + uuid4().hex[:12]
         c.execute(sa.text(f'CREATE ROLE "{ro}" NOLOGIN'))
         c.execute(sa.text(f'GRANT USAGE ON SCHEMA public TO "{ro}"'))
-        for table in ("public_projection_manifests", "public_generation_leases"):
+        for table in ("public_projection_manifests", "public_generation_leases", "public_serving_workers"):
             c.execute(sa.text(f'GRANT SELECT ON "{table}" TO "{ro}"'))
             c.execute(sa.text(f'CREATE POLICY s6b_fixture_ro ON "{table}" FOR SELECT TO "{ro}" USING (true)'))
         c.execute(sa.text(f'SET LOCAL ROLE "{ro}"'))
         assert c.execute(sa.text("SELECT count(*) FROM public_projection_manifests")).scalar_one() == 1
         assert c.execute(sa.text("SELECT count(*) FROM public_generation_leases")).scalar_one() == 1
+        assert c.execute(sa.text("SELECT count(*) FROM public_serving_workers")).scalar_one() == 0
         with pytest.raises(sa.exc.DBAPIError) as err, c.begin_nested():
             c.execute(sa.text("UPDATE public_generation_leases SET state='acked' WHERE false"))
         assert err.value.orig.sqlstate == "42501"
         c.execute(sa.text("RESET ROLE"))
-        for table in ("public_projection_manifests", "public_generation_leases"):
+        for table in ("public_projection_manifests", "public_generation_leases", "public_serving_workers"):
             c.execute(sa.text(f'DROP POLICY s6b_fixture_ro ON "{table}"'))
         c.execute(sa.text(f'DROP OWNED BY "{ro}"'))
         c.execute(sa.text(f'DROP ROLE "{ro}"'))
@@ -520,3 +524,113 @@ def test_confirmed_absence_permits_fresh_attempt_but_not_stale_reconcile(db):
     assert current.finish_withdrawal(one) is None
     assert caller.record_boundary_receipt(new, holder=holder, kind="acked")
     assert current.finish_withdrawal(one).generation == 3
+
+
+def test_worker_acknowledgements_and_actual_outstanding_lease_both_gate_withdrawal(db):
+    engine, (doc, other, _) = db
+    svc = PublicPublication(engine, enabled=True, boundary_enabled=True)
+    legacy = PublicPublication(engine, enabled=True)
+    first = svc.publish(doc)
+    _, store, _ = read(svc)
+    rows = tuple(store._chunks.values())
+    a, b, supervisor = uid(), uid(), uid()
+    assert grant(svc, first, rows, holder=a) is None
+    assert svc.register_worker(holder=a, supervisor=supervisor)
+    assert svc.register_worker(holder=b, supervisor=supervisor)
+    assert not svc.register_worker(holder=a, supervisor=supervisor)
+    assert grant(legacy, first, rows, holder=a) is None
+    assert not svc.acknowledge_generation(holder=a, supervisor=uid(), generation=first.generation,
+                                          manifest_sha256=first.manifest_sha256)
+    assert svc.acknowledge_generation(holder=a, supervisor=supervisor, generation=first.generation,
+                                      manifest_sha256=first.manifest_sha256)
+    assert grant(svc, first, rows, holder=b) is None
+    lease = grant(svc, first, rows, holder=a)
+    assert lease is not None
+    marked = svc.begin_withdrawal(doc)
+    assert marked.documents == ()
+    assert not svc.acknowledge_generation(holder=a, supervisor=supervisor, generation=marked.generation,
+                                          manifest_sha256=marked.manifest_sha256)
+    assert svc.acknowledge_generation(holder=b, supervisor=supervisor, generation=marked.generation,
+                                      manifest_sha256=marked.manifest_sha256)
+    assert svc.finish_withdrawal(doc) is None
+    assert not legacy.record_boundary_receipt(lease, holder=a, kind="acked")
+    assert svc.record_boundary_receipt(lease, holder=a, kind="acked")
+    # Closing a lease alone is NOT an acknowledgement of the new generation.
+    assert svc.finish_withdrawal(doc) is None
+    assert not svc.acknowledge_generation(holder=a, supervisor=supervisor, generation=first.generation,
+                                          manifest_sha256=first.manifest_sha256)
+    assert not svc.acknowledge_generation(holder=a, supervisor=supervisor, generation=marked.generation,
+                                          manifest_sha256="0" * 64)
+    assert svc.acknowledge_generation(holder=a, supervisor=supervisor, generation=marked.generation,
+                                      manifest_sha256=marked.manifest_sha256)
+    assert legacy.finish_withdrawal(doc) is None
+    result = svc.finish_withdrawal(doc)
+    assert result is not None and result.generation == marked.generation + 1
+
+
+def test_reaped_incarnation_is_fenced_never_reused_or_inferred(db):
+    engine, (doc, _, _) = db
+    svc = PublicPublication(engine, enabled=True, boundary_enabled=True)
+    manifest = svc.publish(doc)
+    _, store, _ = read(svc)
+    rows = tuple(store._chunks.values())
+    old, new, sup1, sup2 = uid(), uid(), uid(), uid()
+    assert svc.register_worker(holder=old, supervisor=sup1)
+    assert svc.acknowledge_generation(holder=old, supervisor=sup1, generation=manifest.generation,
+                                      manifest_sha256=manifest.manifest_sha256)
+    lease = grant(svc, manifest, rows, holder=old)
+    assert lease is not None
+    marked = svc.begin_withdrawal(doc)
+    assert not svc.record_reaped_worker(holder=old, supervisor=sup2)
+    assert svc.finish_withdrawal(doc) is None
+    assert svc.register_worker(holder=new, supervisor=sup2)
+    assert svc.record_reaped_worker(holder=old, supervisor=sup1)
+    assert not svc.record_reaped_worker(holder=old, supervisor=sup1)
+    assert not svc.register_worker(holder=old, supervisor=sup1)
+    assert not svc.record_boundary_receipt(lease, holder=old, kind="acked")
+    with engine.begin() as c:
+        assert c.execute(sa.text("SELECT DISTINCT state FROM public_generation_leases WHERE unit_id=:u"),
+                         {"u": lease.unit_id}).scalars().all() == ["fenced"]
+    assert svc.finish_withdrawal(doc) is None  # new incarnation has not acknowledged
+    assert svc.acknowledge_generation(holder=new, supervisor=sup2, generation=marked.generation,
+                                      manifest_sha256=marked.manifest_sha256)
+    assert svc.finish_withdrawal(doc) is not None
+
+
+def test_registration_refuses_untracked_outstanding_claim_and_registry_latches(db):
+    engine, (doc, _, _) = db
+    svc = PublicPublication(engine, enabled=True, boundary_enabled=True)
+    legacy = PublicPublication(engine, enabled=True)
+    manifest = legacy.publish(doc)
+    _, store, _ = read(legacy)
+    rows = tuple(store._chunks.values())
+    lease = grant(legacy, manifest, rows)
+    assert lease is not None
+    holder, supervisor = uid(), uid()
+    assert not svc.register_worker(holder=holder, supervisor=supervisor)
+    assert legacy.record_boundary_receipt(lease, holder=lease.holder, kind="ended")
+    assert svc.register_worker(holder=holder, supervisor=supervisor)
+    assert svc.record_reaped_worker(holder=holder, supervisor=supervisor)
+    assert grant(legacy, manifest, rows) is None
+    assert grant(svc, manifest, rows, holder=holder) is None
+
+
+def test_unused_boundary_migration_can_reverse_but_used_registry_cannot(db):
+    engine, _ = db
+    url = engine.url.render_as_string(hide_password=False).replace("postgresql+psycopg://", "postgresql://", 1)
+    previous = "20261227_public_publication"
+    result = _run_on(url, "alembic", "downgrade", previous)
+    assert result.returncode == 0, result.stdout + result.stderr
+    with engine.begin() as c:
+        assert c.execute(sa.text("SELECT to_regclass('public.public_serving_workers')")).scalar_one() is None
+    result = _run_on(url, "alembic", "upgrade", HEAD)
+    assert result.returncode == 0, result.stdout + result.stderr
+    svc = PublicPublication(engine, enabled=True, boundary_enabled=True)
+    holder, supervisor = uid(), uid()
+    assert svc.register_worker(holder=holder, supervisor=supervisor)
+    assert svc.record_reaped_worker(holder=holder, supervisor=supervisor)
+    refused = _run_on(url, "alembic", "downgrade", previous)
+    assert refused.returncode != 0 and "public serving worker history downgrade refused" in refused.stderr
+    with engine.begin() as c:
+        assert c.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one() == HEAD
+        assert c.execute(sa.text("SELECT count(*) FROM public_serving_workers")).scalar_one() == 1

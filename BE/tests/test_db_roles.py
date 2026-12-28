@@ -25,7 +25,7 @@ from shared.db_roles import (
 )
 
 HISTORY = ("quiz_questions", "quiz_answers", "review_item_chunks", "concept_masteries")
-OPERATOR_ONLY = {"public_projection_manifests", "public_generation_leases"}
+OPERATOR_ONLY = {"public_projection_manifests", "public_generation_leases", "public_serving_workers"}
 
 
 def test_user_preferences_role_contract_keeps_owner_identity_immutable():
@@ -362,12 +362,12 @@ def test_the_app_role_may_do_what_current_code_does(app_conn):
 
 def test_rls_shows_the_app_and_readonly_roles_every_row(app_conn, owner_conn):
     """All prior RLS tables still expose identical owner/app/readonly counts.
-    The two explicitly operator-only ledgers deny app reads and preserve readonly
+    The explicitly operator-only ledgers deny app reads and preserve readonly
     counts; they cannot silently become broadly readable."""
     tables = [r[0] for r in owner_conn.execute(sa.text(
         "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
         "WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity ORDER BY 1"))]
-    assert len(tables) == 32 and OPERATOR_ONLY <= set(tables), tables
+    assert len(tables) == 33 and OPERATOR_ONLY <= set(tables), tables
     assert len(set(tables) - OPERATOR_ONLY) == 30
     ro_url = (os.getenv("TEST_READONLY_DATABASE_URL") or "").strip()
     ro_engine = None
@@ -514,7 +514,7 @@ def test_every_table_with_a_row_seeded_as_the_app_role_is_seen_by_every_role(app
         tables = [t for (t,) in owner_conn.execute(sa.text(
             "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
             "WHERE n.nspname = 'public' AND c.relkind = 'r' ORDER BY 1"))]
-        assert len(tables) == 33 and OPERATOR_ONLY <= set(tables), tables
+        assert len(tables) == 34 and OPERATOR_ONLY <= set(tables), tables
         assert len(set(tables) - OPERATOR_ONLY) == 31
         ro = None
         if ro_url:
@@ -854,6 +854,9 @@ def test_the_readonly_role_reads_every_contract_sequence_for_backups(app_conn, o
     "SELECT * FROM public_generation_leases WHERE false",
     "UPDATE public_generation_leases SET state='acked' WHERE false",
     "DELETE FROM public_projection_manifests WHERE false",
+    "SELECT * FROM public_serving_workers WHERE false",
+    "UPDATE public_serving_workers SET acknowledged_generation=0 WHERE false",
+    "DELETE FROM public_serving_workers WHERE false",
 ])
 def test_sec04_s6b_runtime_cannot_access_publication_ledger(app_conn, sql):
     assert _sqlstate(app_conn, sql) == "42501"
