@@ -1,13 +1,15 @@
 """Default-off, in-process generated-result qualification contract.
 
-No product route, graph/checkpoint wiring, provider, cache or legacy publication
-is installed. A trusted, explicitly injected generator is a text-only consumer
+No product route, graph/checkpoint wiring, provider or legacy publication
+is installed. The optional in-process answer cache is isolated and default-off. A trusted, explicitly injected generator is a text-only consumer
 of the selected context, not an authority for its sources. Semantic support is
 a separate concern from this source/manifest and transport-grant contract.
 """
 from __future__ import annotations
 
 import json
+from collections import OrderedDict
+from threading import Lock
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -79,6 +81,51 @@ class _Generated:
     text: str
 
 
+@dataclass(frozen=True, slots=True)
+class _PublicAnswerKey:
+    """Typed public-only key; never a legacy JSON, semantic or retrieval key."""
+
+    namespace: str
+    request: PublicGenerationRequest
+    generation: int
+    manifest_sha256: str
+    context_ids: tuple[int, ...]
+
+    @classmethod
+    def from_carrier(cls, request: PublicGenerationRequest, carrier: _SourceCarrier):
+        return cls("sec04.public.answer.v1", request, carrier.scope.generation,
+                   carrier.manifest.manifest_sha256,
+                   tuple(row.chunk_id for row in carrier.context))
+
+
+class _PublicAnswerCache:
+    """Private bounded store owned by one trusted qualifier/generator instance.
+
+    Only exact request/projection hits; no shared Redis/disk store, semantic
+    similarity, legacy fallback, user-supplied key or external cache adapter.
+    A hit is NOT an authorization grant; the caller still serializes the fresh
+    verified carrier and the boundary independently commits each unit grant.
+    """
+
+    def __init__(self):
+        self._lock = Lock()
+        self._entries: OrderedDict[_PublicAnswerKey, str] = OrderedDict()
+
+    def get(self, key: _PublicAnswerKey) -> str | None:
+        with self._lock:
+            value = self._entries.get(key)
+            if value is not None:
+                self._entries.move_to_end(key)
+            return value
+
+    def put(self, key: _PublicAnswerKey, text: str) -> None:
+        with self._lock:
+            self._entries[key] = text
+            self._entries.move_to_end(key)
+            while len(self._entries) > 32:
+                self._entries.popitem(last=False)
+
+
 class PublicGenerationQualifier:
     """Trusted one-shot retrieval -> generation -> serialization, no fallback.
 
@@ -88,10 +135,11 @@ class PublicGenerationQualifier:
     This is not an isolation sandbox for arbitrary Python or an answer verifier.
     """
 
-    def __init__(self, service, generate, *, enabled: bool = False):
+    def __init__(self, service, generate, *, enabled: bool = False, cache_enabled: bool = False):
         self._service = service
         self._generate = generate
         self._enabled = enabled is True
+        self._cache = _PublicAnswerCache() if cache_enabled is True and self._enabled else None
 
     def __call__(self, request: PublicGenerationRequest) -> PublicReply | None:
         if not self._enabled or type(request) is not PublicGenerationRequest:
@@ -100,12 +148,19 @@ class PublicGenerationQualifier:
             carrier = self._retrieve(request)
             if carrier is None:
                 return None
-            text = self._generate(request.question, carrier.context)
+            # Never inspect the cache without a fresh, complete, verified
+            # publication projection and a valid selected/ranked context.
+            key = _PublicAnswerKey.from_carrier(request, carrier)
+            cached = self._cache.get(key) if self._cache is not None else None
+            text = cached if cached is not None else self._generate(request.question, carrier.context)
             if type(text) is not str or not text.strip() or len(text) > 65536:
                 return None
-            # Keep the original carrier with the generated text. The generator
-            # is never allowed to return its own evidence or manifest.
-            return self._serialize(_Generated(carrier, text))
+            # Retain the validated carrier even on a cache hit. Revocation
+            # between lookup and output is refused by the committed grant.
+            reply = self._serialize(_Generated(carrier, text))
+            if reply is not None and cached is None and self._cache is not None:
+                self._cache.put(key, text)
+            return reply
         except Exception:
             return None
 

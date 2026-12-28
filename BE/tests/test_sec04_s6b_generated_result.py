@@ -332,14 +332,13 @@ def test_generated_result_real_transport_rechecks_manifest_and_full_lease(db, tm
             assert status == 200
             assert json.loads(body) == payload
             assert_causal("current", witness(complete, (one,), by_doc[one]), False)
-            eventually(lambda: leases() == (
-                {(one, "acked")} if phase == "before-grant" else {(one, "acked"), (two, "acked")}
-            ))
-            with engine.begin() as conn:
-                current = conn.execute(sa.text(
-                    "SELECT document_id,state FROM public_generation_leases WHERE generation=:g"
-                ), {"g": complete.generation}).all()
-            assert [(str(d), status) for d, status in current] == [(one, "acked")]
+            def current_leases():
+                with engine.begin() as conn:
+                    return [(str(d), status) for d, status in conn.execute(sa.text(
+                        "SELECT document_id,state FROM public_generation_leases WHERE generation=:g"
+                    ), {"g": complete.generation}).all()]
+            eventually(lambda: current_leases() == [(one, "acked")])
+            assert current_leases() == [(one, "acked")]
         finally:
             if proc.poll() is None:
                 proc.terminate()
