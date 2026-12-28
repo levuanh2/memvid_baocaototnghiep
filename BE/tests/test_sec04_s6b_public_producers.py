@@ -11,6 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import UUID, uuid4
 
 import pytest
 import sqlalchemy as sa
@@ -38,6 +39,8 @@ def env(path, query="", **extra):
      PublicRequest("chunks", document_id=DOC, limit=2, offset=1)),
     ("/sec04/public/keyword", "q=h%E1%BB%8Dc+t%E1%BA%ADp&top_k=3",
      PublicRequest("keyword", query="học tập", limit=3)),
+    ("/sec04/public/keyword", "q=+%C2%A0h%E1%BB%8Dc+t%E1%BA%ADp%C2%A0+",
+     PublicRequest("keyword", query="học tập", limit=6)),
 ])
 def test_validated_request_does_not_carry_wsgi_or_headers(path, query, expected):
     values = env(path, query, **{"gunicorn.socket": object(), "wsgi.input": object(),
@@ -58,6 +61,12 @@ def test_validated_request_does_not_carry_wsgi_or_headers(path, query, expected)
     ("/sec04/public/keyword", "q=%FF", {}),
     ("/sec04/public/keyword", "q=%A", {}),
     ("/sec04/public/keyword", "q=x%00", {}),
+    ("/sec04/public/keyword", "q=%09x", {}),
+    ("/sec04/public/keyword", "q=x%0A", {}),
+    ("/sec04/public/keyword", "q=%0Dx", {}),
+    ("/sec04/public/keyword", "q=x%1C", {}),
+    ("/sec04/public/keyword", "q=x%7F", {}),
+    ("/sec04/public/keyword", "q=x%09y", {}),
     ("/sec04/public/keyword", "q=x&top_k=51", {}),
     ("/sec04/public/keyword", "q=x&top_k=1&extra=2", {}),
     ("/sec04/public/keyword", "q=" + "a" * 600, {}),
@@ -125,6 +134,65 @@ def test_actual_projection_binds_all_dependencies_not_just_displayed_rows(db):
     assert json.loads(b"".join(page.units))["chunks"] == []
     assert {r.document_id for r in page.all_sources} == {one}
     assert producer(parse_public_request(env(f"/sec04/public/documents/{private}/chunks"))) is None
+
+
+def test_multi_chunk_projection_leases_every_sibling_even_if_undisplayed(db):
+    engine, (one, two, private) = db
+    # Independent UUID oracle from actual migrated DB, not the producer's
+    # own evidence/document set. Add siblings before publication freezes them.
+    marker_id = str(uuid4())
+    with engine.begin() as conn:
+        for doc, index, chunk_id, body in (
+            (one, 1, marker_id, "onlyone marker"),
+            (one, 2, str(uuid4()), "another sibling"),
+            (two, 1, str(uuid4()), "second sibling"),
+            (private, 1, str(uuid4()), "onlyone private sentinel"),
+        ):
+            conn.execute(sa.text(
+                "INSERT INTO document_chunks(id,document_id,chunk_index,text) "
+                "VALUES(:id,:doc,:idx,:body)"
+            ), {"id": chunk_id, "doc": doc, "idx": index, "body": body})
+        expected = {
+            doc: {UUID(str(row)).int for row in conn.execute(sa.text(
+                "SELECT id FROM document_chunks WHERE document_id=:doc"
+            ), {"doc": doc}).scalars()}
+            for doc in (one, two, private)
+        }
+    assert [len(expected[d]) for d in (one, two, private)] == [3, 2, 2]
+    svc = PublicPublication(engine, enabled=True)
+    svc.publish(one)
+    manifest = svc.publish(two)
+    producer = PublicReadProducer(svc, enabled=True)
+    all_ids = expected[one] | expected[two]
+    for req, wanted in (
+        (PublicRequest("catalog"), all_ids),
+        (PublicRequest("chunks", document_id=one, limit=1), expected[one]),
+        (PublicRequest("chunks", document_id=one, offset=100), expected[one]),
+        (PublicRequest("keyword", query="onlyone", limit=1), all_ids),
+        (PublicRequest("keyword", query="nonexistent", limit=1), all_ids),
+    ):
+        reply = producer(req)
+        assert reply is not None
+        ids = [row.chunk_id for row in reply.all_sources]
+        assert len(ids) == len(set(ids)) == len(wanted)
+        assert set(ids) == wanted
+        assert not set(ids) & expected[private]
+        assert reply.manifest_sha256 == manifest.manifest_sha256
+        assert all(manifest.supports(row) for row in reply.all_sources)
+        payload = json.loads(b"".join(reply.units))
+        if req.operation == "catalog":
+            assert {d["document_id"] for d in payload["documents"]} == {one, two}
+        elif req.operation == "chunks":
+            assert payload["total"] == 3
+            if req.offset == 100:
+                assert payload["chunks"] == []
+            else:
+                assert len(payload["chunks"]) == 1
+                assert UUID(payload["chunks"][0]["chunk_id"]).int in expected[one]
+        elif req.query == "onlyone":
+            assert [r["chunk_id"] for r in payload["results"]] == [marker_id]
+        else:
+            assert payload["results"] == []
 
 
 def test_real_boundary_refuses_incomplete_declared_dependency_set(db, monkeypatch):

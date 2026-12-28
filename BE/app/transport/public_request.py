@@ -63,8 +63,13 @@ def parse_public_request(environ) -> PublicRequest | None:
                                  limit=_number(params.get("limit", "100"), 1, 100),
                                  offset=_number(params.get("offset", "0"), 0, 1_000_000))
         if path == "/sec04/public/keyword" and params.keys() <= {"q", "top_k"}:
-            query = params.get("q", "").strip()
-            if not 0 < len(query) <= 512 or any(ord(c) < 32 or ord(c) == 127 for c in query):
+            decoded = params.get("q", "")
+            # Reject ASCII C0 and DEL before trimming, including at either
+            # edge. Remaining Python whitespace is normalized only at the edges.
+            if any(ord(c) < 32 or ord(c) == 127 for c in decoded):
+                return None
+            query = decoded.strip()
+            if not 0 < len(query) <= 512:
                 return None
             return PublicRequest("keyword", query=query,
                                  limit=_number(params.get("top_k", "6"), 1, 50))
