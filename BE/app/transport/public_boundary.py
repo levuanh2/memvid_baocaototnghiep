@@ -6,24 +6,17 @@ source evidence covers the entire result, not just its displayed citations.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
 from threading import get_ident
 from uuid import uuid4
 
 from app.domains.documents.public_publication import PublicPublication
 from shared.interfaces.rag import PublicRegistryScope
-from shared.interfaces.retriever import PublicRetrievedChunk
+from app.transport.public_read_producer import PublicReadProducer
+from app.transport.public_reply import PublicReply
+from app.transport.public_request import parse_public_request
 
 
 QUALIFIED_GUNICORN_VERSION = "27.0.1"
-
-
-@dataclass(frozen=True, slots=True)
-class PublicReply:
-    scope: PublicRegistryScope
-    manifest_sha256: str
-    all_sources: tuple[PublicRetrievedChunk, ...]
-    units: tuple[bytes, ...]
 
 
 class BoundaryAbort(OSError):
@@ -42,9 +35,11 @@ class GunicornPublicBoundary:
     Wrap that instance's actual write; never treat iterator resume as a receipt.
     No generic WSGI sub-app, raw headers, file wrapper, or write() callback is
     provided as explicit output capabilities to the trusted reply factory.
-    The factory receives the full WSGI environ; it is trusted application code,
-    not a capability-isolated or untrusted plugin. It must not access transport
-    handles or emit output. Returned reply data alone is consumed here.
+    Only validated immutable request values reach the factory, not WSGI or
+    transport handles. The named real-read operations require the concrete
+    qualified PublicReadProducer; arbitrary fixture factories are restricted
+    to the dedicated root fixture. This remains trusted application code, not
+    a sandbox for untrusted Python. Returned reply data alone is consumed here.
     Each unit uses a fresh committed lease over the same complete result
     provenance. No cross-request/thread release.
     """
@@ -83,19 +78,28 @@ class GunicornPublicBoundary:
                     or environ.get("SERVER_PROTOCOL") not in ("HTTP/1.0", "HTTP/1.1")
                     or environ.get("REQUEST_METHOD") != "GET"):
                 return _deny(start_response)
-            reply = self._factory(environ)
+            request = parse_public_request(environ)
+            if request is None:
+                return _deny(start_response)
+            real_read = request.operation != "fixture"
+            if real_read != (type(self._factory) is PublicReadProducer):
+                return _deny(start_response)
+            reply = self._factory(request)
             if (type(reply) is not PublicReply or type(reply.scope) is not PublicRegistryScope
                     or reply.scope.denied or type(reply.all_sources) is not tuple or not reply.all_sources
                     or type(reply.units) is not tuple or not reply.units or len(reply.units) > 128
                     or any(type(unit) is not bytes or not 0 < len(unit) <= 65536 for unit in reply.units)
+                    or (real_read and
+                        {(item.document_id, item.visibility_revision, item.video_stem)
+                         for item in reply.all_sources} != set(reply.scope.documents))
                     or not self.refresh_generation()):
                 return _deny(start_response)
         except Exception:
             return _deny(start_response)
 
-        return self._iterator(response, start_response, reply)
+        return self._iterator(response, start_response, reply, real_read=real_read)
 
-    def _iterator(self, response, start_response, reply):
+    def _iterator(self, response, start_response, reply, *, real_read):
         owner_thread = get_ident()
         original_write = response.write
         pending = None
@@ -144,7 +148,7 @@ class GunicornPublicBoundary:
                 pending = (lease, data)
                 entered_write = False
                 if not started:
-                    start_response("200 OK", [("Content-Type", "application/octet-stream"),
+                    start_response("200 OK", [("Content-Type", "application/json" if real_read else "application/octet-stream"),
                                               ("Cache-Control", "no-store"),
                                               ("Content-Length", str(sum(map(len, reply.units))))])
                     started = True

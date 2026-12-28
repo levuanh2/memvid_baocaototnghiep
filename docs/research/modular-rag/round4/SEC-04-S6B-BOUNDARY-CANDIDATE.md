@@ -2,6 +2,8 @@
 
 Lead assignment [#325 8141212281](https://github.com/levuanh2/memvid_baocaototnghiep/pull/325#issuecomment-8141212281), base `2aeaa25d4dd3e35baa4033f789be59368055545c`. Owner's zero-grace rule remains: nothing is newly handed to the server after effective private commit. **Default off. No product route, role deployment, production or anonymous activation.**
 
+**Follow-on producer slice:** [public-only read producer binding](SEC-04-S6B-PUBLIC-PRODUCERS.md) narrows the factory request interface and adds explicitly qualified isolated catalog/chunk/keyword readers. This document preserves the original isolated boundary evidence and historical full-environ limitation; the follow-on does not enable a product route.
+
 ## Contract
 
 - The migration-owned worker registry is durable and inaccessible to the app/Data API roles. The arbiter pre-fork hook generates unique holder and supervisor incarnations, registers under the catalog-generation lock, and disposes its dedicated service before forking. First registration refuses if an outstanding old, unregistered grant exists. Registry history persists even when all workers are reaped; neither a restart nor all-dead cohort reopens the prior unwired DB-only grant path. Refused/uncertain registration never admits a worker; an undisposed registry row can hold withdrawal indefinitely.
