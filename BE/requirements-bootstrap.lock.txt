@@ -1,0 +1,6 @@
+# Installer pin for BE/Dockerfile. Installed first, with hash checking, into /opt/venv.
+# 26.3.1 is the pip version both reviewed stock build logs used (fd8ee088).
+--index-url https://pypi.org/simple
+
+pip==26.3.1 \
+    --hash=sha256:5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb  # pip-26.3.1-py3-none-any.whl

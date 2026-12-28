@@ -16,7 +16,6 @@ from __future__ import annotations
 import copy
 import json
 import time
-from unittest.mock import Mock
 
 import pytest
 
@@ -68,15 +67,16 @@ def query_workers(monkeypatch):
     import app.main as be
 
     workers = []
-    thread_type = be.threading.Thread
+    real_start = be._lifecycle.start_background
 
-    def make_thread(*args, **kwargs):
-        worker = thread_type(*args, **kwargs)
+    def start_background(*args, **kwargs):
+        worker = real_start(*args, **kwargs)
         workers.append(worker)
         return worker
 
-    # Capture only threads constructed by app.main during this test.
-    monkeypatch.setattr(be, "threading", Mock(wraps=be.threading, Thread=make_thread))
+    # Capture only the background threads app.main starts during this test
+    # (query jobs and resumes go through app.lifecycle.start_background).
+    monkeypatch.setattr(be._lifecycle, "start_background", start_background)
     yield workers
     _wait_for_query_workers(workers)
 
