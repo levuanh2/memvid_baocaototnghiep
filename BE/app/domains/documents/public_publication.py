@@ -78,9 +78,10 @@ class GenerationLease:
 
 
 class PublicPublication:
-    def __init__(self, engine, *, enabled: bool = False):
+    def __init__(self, engine, *, enabled: bool = False, boundary_enabled: bool = False):
         self._engine = engine
         self._enabled = enabled is True
+        self._boundary_enabled = boundary_enabled is True
         # Keep the exact proposed grant, not a unit/holder alias. A new attempt
         # mints its own grant ID even if a caller supplies a repeated unit ID.
         self._non_yieldable: dict[tuple[str, str], GenerationLease] = {}
@@ -119,6 +120,128 @@ class PublicPublication:
         if type(generation) is not int or not 0 <= generation <= _MAX:
             raise PublicationRefused("PUBLIC_REVISION_MISMATCH")
         return generation
+
+    @staticmethod
+    def _registry_used(conn) -> bool:
+        # Persist the latch through reaps/restarts. An empty live cohort is not a
+        # reason to fall back to an unregistered grant.
+        return conn.execute(text(
+            "SELECT 1 FROM public.public_serving_workers LIMIT 1")).first() is not None
+
+    def _worker_can_grant(self, conn, holder: str, generation: int) -> bool:
+        if not self._registry_used(conn):
+            # Historical isolated DB contract only. The transport requires an
+            # explicitly registered worker and cannot select this path.
+            return not self._boundary_enabled
+        if not self._boundary_enabled:
+            return False
+        return conn.execute(text(
+            "SELECT 1 FROM public.public_serving_workers WHERE holder=:holder "
+            "AND reaped_at IS NULL AND acknowledged_generation=:g"),
+            {"holder": holder, "g": generation}).first() is not None
+
+    def _all_workers_acknowledged(self, conn, generation: int) -> bool:
+        used = self._registry_used(conn)
+        if not used:
+            return not self._boundary_enabled
+        if not self._boundary_enabled:
+            return False
+        return conn.execute(text(
+            "SELECT 1 FROM public.public_serving_workers WHERE reaped_at IS NULL "
+            "AND acknowledged_generation IS DISTINCT FROM :g LIMIT 1"),
+            {"g": generation}).first() is None
+
+    def register_worker(self, *, holder: str, supervisor: str) -> bool:
+        """Trusted arbiter pre-fork registration; holder IDs are never reused.
+
+        A confirmed registration is required before allowing a worker to serve.
+        The registry is not a PID list or a heartbeat. An unknown commit cannot
+        be treated as registration success; a surviving row delays withdrawal.
+        """
+        if not self._enabled or not self._boundary_enabled:
+            return False
+        try:
+            holder, supervisor = _uuid(holder), _uuid(supervisor)
+            with self._engine.begin() as conn:
+                self._lock(conn)
+                # The previously unwired DB contract is not a serving authority.
+                # Refuse first activation while an unregistered claim is outstanding.
+                if conn.execute(text(
+                    "SELECT 1 FROM public.public_generation_leases l WHERE l.state='outstanding' "
+                    "AND NOT EXISTS (SELECT 1 FROM public.public_serving_workers w "
+                    "WHERE w.holder=l.holder AND w.reaped_at IS NULL) LIMIT 1")).first() is not None:
+                    return False
+                inserted = conn.execute(text(
+                    "INSERT INTO public.public_serving_workers(holder,supervisor) "
+                    "VALUES(:h,:s) ON CONFLICT DO NOTHING RETURNING holder"),
+                    {"h": holder, "s": supervisor}).scalar_one_or_none()
+                if str(inserted) != holder:
+                    return False
+            return True
+        except Exception:
+            return False
+
+    def acknowledge_generation(self, *, holder: str, supervisor: str, generation: int,
+                               manifest_sha256: str) -> bool:
+        """Exact registered worker reports the current verified manifest.
+
+        Old outstanding units must first be acknowledged/ended/fenced. Grant
+        and withdrawal use the same singleton lock, not a local clock.
+        """
+        if not self._enabled or not self._boundary_enabled:
+            return False
+        try:
+            holder, supervisor = _uuid(holder), _uuid(supervisor)
+            if type(generation) is not int or type(manifest_sha256) is not str:
+                return False
+            with self._engine.begin() as conn:
+                actual = self._lock(conn)
+                if actual != generation:
+                    return False
+                _, _, manifest = self._current(conn, actual)
+                if manifest.manifest_sha256 != manifest_sha256:
+                    return False
+                if conn.execute(text(
+                    "SELECT 1 FROM public.public_generation_leases WHERE holder=:h "
+                    "AND state='outstanding' AND generation<>:g LIMIT 1"),
+                    {"h": holder, "g": generation}).first() is not None:
+                    return False
+                updated = conn.execute(text(
+                    "UPDATE public.public_serving_workers SET acknowledged_generation=:g "
+                    "WHERE holder=:h AND supervisor=:s AND reaped_at IS NULL RETURNING holder"),
+                    {"h": holder, "s": supervisor, "g": generation}).scalar_one_or_none()
+                if str(updated) != holder:
+                    return False
+            return True
+        except Exception:
+            return False
+
+    def record_reaped_worker(self, *, holder: str, supervisor: str) -> bool:
+        """Trusted *actual reap hook* only, not a worker request or timeout.
+
+        The adapter cannot attest OS reaping. Its sole authorized caller is the
+        arbiter that registered this exact incarnation, following confirmed
+        waitpid/child_exit. Fencing closes all that holder's outstanding rows
+        and retires the immutable registry row in one catalog transaction.
+        """
+        if not self._enabled or not self._boundary_enabled:
+            return False
+        try:
+            holder, supervisor = _uuid(holder), _uuid(supervisor)
+            with self._engine.begin() as conn:
+                self._lock(conn)
+                retired = conn.execute(text(
+                    "UPDATE public.public_serving_workers SET reaped_at=now() "
+                    "WHERE holder=:h AND supervisor=:s AND reaped_at IS NULL RETURNING holder"),
+                    {"h": holder, "s": supervisor}).scalar_one_or_none()
+                if str(retired) != holder:
+                    return False
+                conn.execute(text(
+                    "UPDATE public.public_generation_leases SET state='fenced',closed_at=now() "
+                    "WHERE holder=:h AND state='outstanding'"), {"h": holder})
+            return True
+        except Exception:
+            return False
 
     def _projection(self, conn, generation: int):
         snapshot = project_rows(conn.execute(text(SQL)).mappings())
@@ -182,7 +305,7 @@ class PublicPublication:
                     pending = conn.execute(text(
                         "SELECT 1 FROM public.public_generation_leases WHERE document_id=:doc "
                         "AND state='outstanding' LIMIT 1"), {"doc": document_id}).first()
-                    if pending is not None:
+                    if pending is not None or not self._all_workers_acknowledged(conn, generation):
                         return None
                     next_visibility, next_revision = "private", next_generation
                 else:
@@ -259,7 +382,8 @@ class PublicPublication:
             grant_id = str(uuid4())
             with self._engine.begin() as conn:
                 actual = self._lock(conn)
-                if (actual != generation or conn.execute(text(
+                if (actual != generation or not self._worker_can_grant(conn, holder, actual)
+                        or conn.execute(text(
                         "SELECT 1 FROM public.public_generation_leases WHERE unit_id=:unit LIMIT 1"),
                         {"unit": unit_id}).first() is not None):
                     return None
@@ -317,6 +441,8 @@ class PublicPublication:
             _uuid(lease.grant_id)
             with self._engine.begin() as conn:
                 self._lock(conn)
+                if self._registry_used(conn) and not self._boundary_enabled:
+                    return False
                 rows = conn.execute(text(
                     "SELECT document_id,visibility_revision,generation,holder,state,grant_id "
                     "FROM public.public_generation_leases WHERE unit_id=:unit "
@@ -365,11 +491,13 @@ class PublicPublication:
                     if rows:
                         if (tuple((str(r[0]), r[1]) for r in rows) != claim.documents
                                 or any(r[2] != claim.generation or str(r[3]) != holder
-                                       or r[4] not in ("outstanding", "ended")
+                                       or r[4] not in ("outstanding", "ended", "fenced")
                                        or str(r[5]) != claim.grant_id for r in rows)
                                 or conn.execute(text(
                                     "SELECT manifest_sha256 FROM public.public_projection_manifests WHERE generation=:g"),
                                     {"g": claim.generation}).scalar_one_or_none() != claim.manifest_sha256):
+                            return False
+                        if len({r[4] for r in rows}) != 1:
                             return False
                         if any(r[4] == "outstanding" for r in rows):
                             # A unit is closed atomically; a mixed row state is unknown.
