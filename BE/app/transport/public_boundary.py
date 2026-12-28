@@ -41,8 +41,12 @@ class GunicornPublicBoundary:
     The real Gunicorn response object is passed as the bound start_response.
     Wrap that instance's actual write; never treat iterator resume as a receipt.
     No generic WSGI sub-app, raw headers, file wrapper, or write() callback is
-    exposed to the trusted reply factory. Each unit uses a fresh committed lease
-    over the same complete result provenance. No cross-request/thread release.
+    provided as explicit output capabilities to the trusted reply factory.
+    The factory receives the full WSGI environ; it is trusted application code,
+    not a capability-isolated or untrusted plugin. It must not access transport
+    handles or emit output. Returned reply data alone is consumed here.
+    Each unit uses a fresh committed lease over the same complete result
+    provenance. No cross-request/thread release.
     """
     def __init__(self, service: PublicPublication, *, holder: str, supervisor: str,
                  reply_factory, enabled: bool = False):

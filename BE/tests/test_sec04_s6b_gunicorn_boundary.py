@@ -65,6 +65,7 @@ def context():
 
 def factory(service):
     def reply(environ):
+        (control / "factory-invoked").touch()
         _, store, manifest = service.current_projection()
         rows = tuple(store._chunks.values())
         scope = PublicRegistryScope.checked(manifest.generation, sorted({
@@ -144,10 +145,12 @@ def test_real_gunicorn_worker_boundary_withdrawal(db, tmp_path, worker_class, mo
                     )).scalars().all()
                     return len(rows) == 2 and rows == [generation, generation]
             eventually(lambda: active(manifest.generation))
+            assert not (tmp_path / "factory-invoked").exists()
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
                 result = pool.submit(request, port)
                 eventually(lambda: (tmp_path / "first-grant").exists()
                            and (tmp_path / "first-grant").read_text().strip().isdigit())
+                assert (tmp_path / "factory-invoked").is_file()
                 with engine.begin() as con:
                     leased = con.execute(sa.text(
                         "SELECT holder,document_id FROM public_generation_leases WHERE state='outstanding'"
@@ -213,19 +216,46 @@ def test_real_gunicorn_worker_boundary_withdrawal(db, tmp_path, worker_class, mo
 
 
 def test_default_off_and_unknown_response_never_invoke_reply_factory():
+    from types import SimpleNamespace
+    from gunicorn.http.wsgi import Response
     from app.transport.public_boundary import GunicornPublicBoundary
-    calls = []
 
-    def start(status, headers):
-        calls.append((status, headers))
+    factory_calls = []
 
-    def forbidden(_):
+    def observed_factory(environ):
+        factory_calls.append(environ)
+        # The fixed refusal may also catch this exception; the observed call
+        # count, not the refusal alone, is the non-invocation oracle.
         raise AssertionError("factory must not run")
 
-    # A disabled boundary never consults service, and unsupported WSGI response
-    # cannot activate even when an isolated candidate is explicitly enabled.
     for enabled in (False, True):
+        responses = []
+
+        def start(status, headers):
+            responses.append((status, headers))
+
         boundary = GunicornPublicBoundary(None, holder="unused", supervisor="unused",
-                                          reply_factory=forbidden, enabled=enabled)
+                                          reply_factory=observed_factory, enabled=enabled)
         assert tuple(boundary({"REQUEST_METHOD": "GET"}, start)) == ()
-    assert len(calls) == 2 and all(x[0] == "403 Forbidden" for x in calls)
+        assert factory_calls == []
+        assert responses == [("403 Forbidden", [("Content-Length", "0"), ("Cache-Control", "no-store")])]
+
+    # Real bound Gunicorn Response: each refusal has an independently observed
+    # zero call count, including a fully qualified otherwise-valid disabled case.
+    for enabled, method, protocol, matching_socket in (
+        (False, "GET", "HTTP/1.1", True),
+        (True, "POST", "HTTP/1.1", True),
+        (True, "GET", "HTTP/2", True),
+        (True, "GET", "HTTP/1.1", False),
+    ):
+        sock = object()
+        response = Response(SimpleNamespace(method=method, version=(1, 1)), sock, SimpleNamespace())
+        environ = {"REQUEST_METHOD": method, "SERVER_PROTOCOL": protocol,
+                   "gunicorn.socket": sock if matching_socket else object()}
+        boundary = GunicornPublicBoundary(None, holder="unused", supervisor="unused",
+                                          reply_factory=observed_factory, enabled=enabled)
+        assert tuple(boundary(environ, response.start_response)) == ()
+        assert factory_calls == []
+        assert response.status == "403 Forbidden"
+        assert response.response_length == 0
+        assert response.headers == [("Content-Length", "0"), ("Cache-Control", "no-store")]
