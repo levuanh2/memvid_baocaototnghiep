@@ -133,6 +133,10 @@ class PublicGenerationQualifier:
     question and immutable selected context reach it. It returns plain text,
     not a proof, arbitrary response bytes, or a replacement source carrier.
     This is not an isolation sandbox for arbitrary Python or an answer verifier.
+    The trusted composition root must keep generator policy/configuration stable
+    for this instance's lifetime; recreate the qualifier when it changes.
+    Inaccessible old cached text stays in process memory until bounded eviction
+    (or instance disposal); generation refusal is not physical erasure.
     """
 
     def __init__(self, service, generate, *, enabled: bool = False, cache_enabled: bool = False):
