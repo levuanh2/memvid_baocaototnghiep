@@ -828,5 +828,5 @@ class GuidedMindmapWorkerHeartbeat(Base):
 # part of the exact production schema/RLS contract in tests/test_db_schema.py.
 ALL_TABLES = tuple(Base.metadata.tables.keys()) + (
     "usage_entitlements", "usage_reservations", "usage_events",
-    "public_projection_manifests", "public_generation_leases",
+    "public_projection_manifests", "public_generation_leases", "public_serving_workers",
 )
