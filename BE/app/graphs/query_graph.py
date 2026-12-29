@@ -23,7 +23,7 @@ from app.graphs import evidence_parity as _evidence_parity
 from app.domains.auth import query_scope as _query_scope
 from app.graphs.sqlite_checkpointer import sqlite_saver_from_path
 from app.graphs.state import QueryState
-from app.domains.cache import llm_cache
+from app.domains.cache import llm_cache, scope as partitions
 from shared.interfaces import errors as _loi
 from app.domains.retrieval import citation, grading, nli, query_rewrite, rerank
 from app.domains.retrieval import adaptive_profile as _adaptive
@@ -152,7 +152,7 @@ def _gate_data_version(cache_facade: Any, cache_scope: str) -> Any:
     and never reports STALE_EVIDENCE). Called only with RAG_EVIDENCE_GATE=1."""
     try:
         dv = getattr(cache_facade, "data_version", None) or llm_cache.data_version
-        return dv(cache_scope)
+        return llm_cache.evidence_version(cache_scope) if partitions.enabled() else dv(cache_scope)
     except Exception:
         return None
 
@@ -357,6 +357,15 @@ def build_query_graph(
     def _checked_scope(state: dict):
         return _query_scope.check_state_scope(
             state, auth_required=_auth_required(), public_scope_required=_public_required())
+
+    def _cache_partition(state):
+        if not partitions.enabled():
+            return state.get("cache_scope") or "public"
+        grant, reason = _checked_scope(state)
+        if reason or grant is None or state.get("cache_scope") != grant.cache_scope:
+            return None
+        scope = partitions.select(grant)
+        return scope if partitions.usable(scope) else None
 
     def _public_mode(state: dict) -> bool:
         raw = state.get("authorized_scope")
@@ -582,14 +591,17 @@ def build_query_graph(
                     return {**state, "cache_key": None, "progress": 5, "current_node": "CacheLookup", "error": None}
                 cache_facade.METRICS["standalone_with_history"] += 1
 
+            partition = _cache_partition(state)
+            if partition is None:
+                return {**state, "cache_key": None, "progress": 5, "current_node": "CacheLookup", "error": None}
             cache_key = make_cache_key(
                 state["q"],
                 state.get("selected_sources") or [],
                 bool(state.get("use_memory_tree")),
                 {"category": state.get("category"), "language": state.get("language")},
-                state.get("cache_scope") or "public",  # Phase E: user-scoped bucket
+                partition,
             )
-            cached = _call_with_usage(
+            cached = None if cache_key is None else _call_with_usage(
                 get_cached, cache_key, state=state,
                 attempt_id="query-cache-judge:0",
             )
@@ -749,7 +761,7 @@ def build_query_graph(
                 or (state.get("standalone_question") or "").strip()
                 or state["q"]
             )
-            cache_scope = state.get("cache_scope") or "public"  # Phase E: user-scoped retrieval cache
+            cache_scope = _cache_partition(state)
             _ret_versions: list = []  # PR-R3-06: the version this retrieval read
 
             def _do_hybrid_retrieve():
@@ -760,11 +772,14 @@ def build_query_graph(
                 # it, so the put is refused instead of caching chunks of a deleted document.
                 _dv = getattr(cache_facade, "data_version", None) or llm_cache.data_version
                 try:
-                    ret_version = _dv(cache_scope)
+                    ret_version = _dv(cache_scope) if cache_scope is not None else None
                 except Exception:
                     ret_version = None   # unknown version: no cache read, no cache write
-                _ret_versions.append(ret_version)
-                cached = retrieval_cache_get(
+                if partitions.enabled() and _evidence_gate.enabled():
+                    _ret_versions.append(_gate_data_version(cache_facade, cache_scope))
+                else:
+                    _ret_versions.append(ret_version)
+                cached = None if cache_scope is None else retrieval_cache_get(
                     retrieve_q, selected_sources, RETRIEVE_TOP_K, f_category, f_language, cache_scope,
                     ret_version,
                 )
@@ -789,6 +804,8 @@ def build_query_graph(
                     )
                 if _out_of_scope_evidence(state, [getattr(c, "video_stem", None) for c in out or []]):
                     return out   # rejected below; never written to the retrieval cache
+                if cache_scope is None:
+                    return out
                 retrieval_cache_put(
                     retrieve_q, selected_sources, RETRIEVE_TOP_K, f_category, f_language, out, cache_scope,
                     ret_version,
@@ -1279,6 +1296,10 @@ def build_query_graph(
         # "done" phải đi CÙNG result trong một lần update (_finalize_query_job lo).
         _set_job(state["job_id"], progress=100, current_node="Finalize")
         cache_key = state.get("cache_key")
+        if partitions.enabled() and cache_key is not None:
+            # Recheck the grant after graph transitions, including HITL resume.
+            if not partitions.accepts_key(cache_key) or cache_key.scope != _cache_partition(state):
+                cache_key = None
         payload = state.get("payload")
         status_code = int(state.get("status_code") or 200)
         if (_public_mode(state) and state.get("runtime_path") not in

@@ -54,7 +54,7 @@ from app.domains.vectorstore.store import (
     MODEL_NAME,
 )
 from app.clients.llm_factory import summarize_results
-from app.domains.cache import llm_cache
+from app.domains.cache import llm_cache, scope as partitions
 # Phép chiếu thư viện — thuần, không DB/HTTP. Import ở đầu file (không lười) vì
 # `_doc_public` gọi nó ở mọi phản hồi tài liệu.
 from app.domains.documents import bo_suu_tap as _bo_suu_tap
@@ -366,7 +366,7 @@ def _cleanup_old_query_jobs() -> None:
             query_jobs.pop(jid, None)
 
 def _make_query_cache_key(q: str, selected_sources: list, use_memory_tree: bool,
-                          filters: dict | None = None, cache_scope: str = "public") -> str:
+                          filters: dict | None = None, cache_scope: partitions.ScopeInput = "public") -> Optional[str]:
     # Normalize list để key ổn định theo thứ tự chọn
     # LƯU Ý: llm_cache.semantic_lookup/store PARSE JSON này (keys: q/sources/
     # use_memory_tree/category/language/cache_scope) — đổi format ở đây phải xem lại
@@ -375,35 +375,47 @@ def _make_query_cache_key(q: str, selected_sources: list, use_memory_tree: bool,
     # old keys). The `sources` here are ALREADY the Phase-C resolved owned stems (or the
     # no-owned sentinel) — never the raw client selection — so a protected key can't be
     # forged with someone else's document set.
+    component = partitions.component(cache_scope)
+    if component is None:
+        return None
     sources_norm = selected_sources or []
     sources_norm = [str(s) for s in sources_norm if s is not None]
     sources_norm = sorted(sources_norm)
     f = filters or {}
-    return json.dumps(
+    index_version = llm_cache.index_version()
+    generation = _query_cache_gen
+    epoch = llm_cache.read_epoch(cache_scope if partitions.enabled() else component)
+    if partitions.enabled() and epoch is None:
+        return None
+    key = json.dumps(
         {
             "q": (q or "").strip(),
             "sources": sources_norm,
             "use_memory_tree": bool(use_memory_tree),
             "category": (f.get("category") or None),
             "language": (f.get("language") or None),
-            "cache_scope": str(cache_scope or "public"),
+            ("sc2" if partitions.enabled() else "cache_scope"): component,
             # Phiên bản dữ liệu (chunk index + Memory Tree) và thế hệ cache lúc query BẮT
             # ĐẦU. Dữ liệu đổi giữa chừng → key này không còn được ai tra nữa, và lượt ghi
             # cuối query bị `_set_cached_query` chặn (GEN-06 / RET-04).
-            "index_version": llm_cache.index_version(),
-            "gen": _query_cache_gen,
+            "index_version": index_version,
+            "gen": generation,
             # PR-R3-07: epoch of this cache scope (Redis-shared when Redis is on). None
             # while a data change is in progress: such a key never reads or writes.
-            "epoch": llm_cache.read_epoch(str(cache_scope or "public")),
+            "epoch": epoch,
         },
         ensure_ascii=False,
         sort_keys=True
     )
+    return partitions.AnswerKey(key, cache_scope) if partitions.enabled() else key
+
 
 def _get_cached_query(
     cache_key: str, *, usage_context=None,
     usage_attempt_id: str = "query-cache-judge:0",
 ) -> Optional[dict]:
+    if not partitions.accepts_key(cache_key):
+        return None
     now = time.time()
     # PR-R3-07: a key from before an invalidation, or built during a data change, is a
     # miss on both layers (closes the soft-delete window between commit and L1 purge).
@@ -431,9 +443,12 @@ def _cache_key_is_current(cache_key: str) -> bool:
     try:
         d = json.loads(cache_key)
     except (TypeError, ValueError):
-        return True
+        return not partitions.enabled()
     if not isinstance(d, dict):
-        return True
+        return not partitions.enabled()
+    scope = partitions.answer_scope(cache_key, d)
+    if scope is None:
+        return False
     if "gen" in d and d.get("gen") != _query_cache_gen:
         return False
     if "gen" in d and "epoch" not in d:
@@ -442,7 +457,7 @@ def _cache_key_is_current(cache_key: str) -> bool:
         return False
     if "epoch" in d:
         ep = d.get("epoch")
-        if ep is None or ep != llm_cache.read_epoch(str(d.get("cache_scope") or "public")):
+        if ep is None or ep != llm_cache.read_epoch(scope):
             return False
     if "index_version" in d and d.get("index_version") != llm_cache.index_version():
         return False
@@ -473,16 +488,29 @@ def invalidate_query_caches(reason: str) -> None:
                           reason, n, _query_cache_gen)
 
 
-def _cache_scope_for(user_id: Optional[str]) -> str:
+def _cache_scope_for(user_id: Optional[str]) -> partitions.ScopeInput:
     """The cache scope /query uses for this caller (Phase E): the user id under
     enforcement, "public" when the flag is off."""
+    if partitions.enabled():
+        # Called after _require_app_user on mutation routes. No document access
+        # is granted here. None still invalidates the entire corpus.
+        from shared.interfaces.rag import AuthorizedScope
+        protected = _auth_protect_enabled()
+        if _sec04_public_scope_enabled() or (protected and not user_id):
+            return None
+        try:
+            grant = AuthorizedScope.from_authorized(
+                user_id if protected else None, [], all_sources=False, auth_protected=protected)
+        except (TypeError, ValueError):
+            return None
+        return partitions.select(grant)
     if _auth_protect_enabled():
         return str(user_id or "\x00__no_user__")
     return "public"
 
 
 @contextlib.contextmanager
-def _query_cache_quiesced(cache_scope: Optional[str] = None):
+def _query_cache_quiesced(cache_scope: partitions.ScopeInput = None):
     """PR-R3-07: hold the answer and retrieval caches closed while source data changes.
 
     Without it a soft delete commits, and until `invalidate_query_caches` runs an L1 (or
@@ -501,6 +529,8 @@ def _query_cache_quiesced(cache_scope: Optional[str] = None):
 
 
 def _set_cached_query(cache_key: str, value: dict) -> None:
+    if not partitions.accepts_key(cache_key):
+        return
     # INVARIANT: answer rỗng không được vào L1 lẫn L2 — hit sau sẽ trả "Không có phản hồi."
     _p = value.get("payload") if isinstance(value, dict) else None
     if not (isinstance(_p, dict) and str(_p.get("answer") or "").strip()):
@@ -681,7 +711,7 @@ def _finalize_from_cache(jid: str, session_id: str, question: str, cached: dict,
 def _single_flight_try(jid: str, question: str, sources: list, use_mem: bool,
                        category: Optional[str], language: Optional[str],
                        session_id: str, *, user_id: Optional[str] = None,
-                       enforce_owner: bool = False, cache_scope: str = "public",
+                       enforce_owner: bool = False, cache_scope: Optional[str] = None,
                        release_for_wait=None, authorized_scope: Optional[dict] = None) -> dict:
     """Decide leader/follower/bypass for one query job. Returns:
       {"served": True}                    -> follower finalized from cache (skip graph)
@@ -694,6 +724,20 @@ def _single_flight_try(jid: str, question: str, sources: list, use_mem: bool,
     slot (follower ngủ không được đốt slot của query thật). Leader/bypass/warm-hit
     KHÔNG gọi (các đường đó hoặc chạy graph ngay hoặc trả kết quả ngay).
     """
+    if partitions.enabled():
+        from app.domains.auth.query_scope import check_state_scope
+        grant, reason = check_state_scope(
+            {"cache_scope": cache_scope, "authorized_scope": authorized_scope,
+             "selected_sources": sources}, auth_required=enforce_owner or _auth_protect_enabled(),
+            public_scope_required=_sec04_public_scope_enabled())
+        if (reason or grant is None or cache_scope != grant.cache_scope
+                or (grant.auth_protected and user_id != grant.user_id)):
+            return {"served": False, "lock": None}
+        cache_scope = partitions.select(grant)
+        if not partitions.usable(cache_scope):
+            return {"served": False, "lock": None}
+    elif cache_scope is None:
+        cache_scope = "public"
     if _evidence_gate_on() or not _sf_enabled():
         _SF_METRICS["bypass_disabled"] += 1
         _sf_log("singleflight_disabled")
@@ -741,6 +785,9 @@ def _single_flight_try(jid: str, question: str, sources: list, use_mem: bool,
         _sf_sch = None
     cache_key = _make_query_cache_key(question, sources, use_mem,
                                       {"category": category, "language": language}, cache_scope)
+
+    if partitions.enabled() and not _cache_key_is_current(cache_key):
+        return {"served": False, "lock": None}
 
     # Warm cache already? Serve immediately, no lock needed.
     cached = _get_cached_query(cache_key)
@@ -2470,7 +2517,7 @@ def _query_delivery_error(error):
 def _gate_live_data_version(cache_scope: str):
     """Same token the graph recorded before retrieval (index version + cache epoch)."""
     try:
-        return llm_cache.data_version(cache_scope)
+        return llm_cache.evidence_version(cache_scope)
     except Exception:
         return None
 
@@ -2623,7 +2670,10 @@ def _finalize_query_job(jid: str, session_id: str, question: str, out: dict,
             src = out.get("selected_sources") or []
             try:
                 import app.domains.cache.llm_cache as _lc
-                sch = _lc.source_context_hash(src, out.get("language"), out.get("category"), bool(out.get("use_memory_tree", True)))
+                if partitions.enabled():
+                    sch = out.get("source_context_hash")
+                else:
+                    sch = _lc.source_context_hash(src, out.get("language"), out.get("category"), bool(out.get("use_memory_tree", True)))
             except Exception:
                 sch = None
             cited = [c.get("chunk_id") for c in (payload.get("chunks") or []) if isinstance(c, dict) and c.get("chunk_id")]
@@ -5428,7 +5478,9 @@ def query():
             conv_sch = None
             if not public_scope and _conversation_enabled() and not (conv_enforce and not req_user_id):
                 try:
-                    conv_sch = llm_cache.source_context_hash(sources or [], language, category, bool(use_mem))
+                    conv_sch = llm_cache.source_context_hash(
+                        sources or [], language, category, bool(use_mem),
+                        partitions.select(query_scope) if partitions.enabled() else "public")
                 except Exception:
                     conv_sch = None
                 try:
