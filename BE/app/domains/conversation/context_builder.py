@@ -54,6 +54,9 @@ def _scope_matches(msg: dict, cur_hash: Optional[str], cur_sources: tuple) -> bo
     (when hashes are unavailable) its selected source set matches. If we can't
     establish a match, treat as NON-matching — never leak across documents."""
     mh = msg.get("source_context_hash")
+    from app.domains.cache import scope
+    if scope.enabled():
+        return bool(cur_hash and cur_hash.startswith("v2:") and mh == cur_hash)
     if cur_hash and mh:
         return mh == cur_hash
     ms = _norm_sources(msg.get("selected_source_ids"))

@@ -33,6 +33,7 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 
 from app.clients import redis_client
+from app.domains.cache import answer_evidence, scope as partitions
 from app.clients.llm_factory import encode_query_cached  # monkeypatch điểm này trong test
 
 try:
@@ -251,7 +252,7 @@ import uuid as _uuid
 _EPOCH_LOCK = _threading.Lock()
 _EPOCH_BOOT = _uuid.uuid4().hex[:8]
 _local_global_epoch = 0
-_local_scope_epochs: Dict[str, int] = {}
+_local_scope_epochs: Dict[object, int] = {}
 _local_busy = 0
 # A Redis epoch bump failed (or Redis was unavailable): replay it before the next token.
 _redis_bump_pending = False
@@ -268,16 +269,22 @@ _BUSY_END_LUA = ("local v = redis.call('DECR', KEYS[1]) "
                  "if v <= 0 then redis.call('DEL', KEYS[1]) end return v")
 
 
-def _scope_tag(cache_scope: Optional[str]) -> str:
-    return hashlib.sha256(str(cache_scope or "public").encode("utf-8")).hexdigest()[:16]
+def _scope_tag(cache_scope: partitions.ScopeInput) -> Optional[str]:
+    value = partitions.component(cache_scope)
+    if value is None:
+        return None
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()[:16]
 
 
 def _epoch_state_key() -> str:
     return f"{_NS}:{_ENV}:epoch:state"
 
 
-def _epoch_scope_field(cache_scope: Optional[str]) -> str:
-    return f"s:{_scope_tag(cache_scope)}"
+def _epoch_scope_field(cache_scope: partitions.ScopeInput) -> Optional[str]:
+    tag = _scope_tag(cache_scope)
+    if tag is None:
+        return None
+    return f"s2:{tag}" if partitions.enabled() else f"s:{tag}"
 
 
 def _epoch_busy_key() -> str:
@@ -301,12 +308,18 @@ def _redis_epoch_error(op: str, e: Exception) -> None:
     logger.warning("[cache] event=redis_error op=%s fail-closed err=%s", op, exception_kind(e))
 
 
-def read_epoch(cache_scope: Optional[str] = "public") -> Optional[str]:
+def read_epoch(cache_scope: partitions.ScopeInput = "public") -> Optional[str]:
     """Current epoch token of a cache scope, or None while a data change is in progress,
     or while Redis is configured but the shared counters cannot be read (until Redis
     answers again). None is never current: callers neither read nor write the cache."""
+    scope = partitions.component(cache_scope)
+    if scope is None:
+        return None
+    return _read_epoch(_epoch_scope_field(cache_scope), ("sc2", scope) if partitions.enabled() else scope)
+
+
+def _read_epoch(field, scope):
     global _redis_bump_pending
-    scope = str(cache_scope or "public")
     with _EPOCH_LOCK:
         if _local_busy > 0:
             return None
@@ -327,7 +340,7 @@ def read_epoch(cache_scope: Optional[str] = "public") -> Optional[str]:
         busy = r.get(_epoch_busy_key())
         if busy is not None and int(busy) > 0:
             return None
-        sf = _epoch_scope_field(scope)
+        sf = field
         nonce, g, s = r.hmget(_epoch_state_key(), ["nonce", "g", sf])
         if not nonce:
             # No hash (first use, or reset): a fresh nonce makes every older token stale.
@@ -341,15 +354,17 @@ def read_epoch(cache_scope: Optional[str] = "public") -> Optional[str]:
         return None
 
 
-def bump_epoch(cache_scope: Optional[str] = None) -> None:
+def bump_epoch(cache_scope: partitions.ScopeInput = None) -> None:
     """Advance the corpus epoch (always) and, when given, one scope's epoch. When Redis
     is configured but the bump cannot reach it, it is remembered and replayed by the next
     `read_epoch` that reaches Redis (tokens are None until then)."""
     global _local_global_epoch, _redis_bump_pending
+    if cache_scope is not None and partitions.component(cache_scope) is None:
+        return
     with _EPOCH_LOCK:
         _local_global_epoch += 1
         if cache_scope is not None:
-            s = str(cache_scope or "public")
+            s = ("sc2", cache_scope.tag) if partitions.enabled() else str(cache_scope or "public")
             _local_scope_epochs[s] = _local_scope_epochs.get(s, 0) + 1
     r = redis_client.get_redis()
     if r is None:
@@ -372,7 +387,7 @@ def bump_epoch(cache_scope: Optional[str] = None) -> None:
         _redis_epoch_error("bump_epoch", e)
 
 
-def begin_invalidation(cache_scope: Optional[str] = None) -> None:
+def begin_invalidation(cache_scope: partitions.ScopeInput = None) -> None:
     """Open a data-change window: no cache read or write until `end_invalidation`."""
     global _local_busy
     with _EPOCH_LOCK:
@@ -386,7 +401,7 @@ def begin_invalidation(cache_scope: Optional[str] = None) -> None:
     bump_epoch(cache_scope)
 
 
-def end_invalidation(cache_scope: Optional[str] = None) -> None:
+def end_invalidation(cache_scope: partitions.ScopeInput = None) -> None:
     """Close the window. The epoch moves BEFORE the window closes, so an answer computed
     inside the window (old data) can never match the token that readers see afterwards."""
     global _local_busy
@@ -401,13 +416,21 @@ def end_invalidation(cache_scope: Optional[str] = None) -> None:
         _local_busy = max(0, _local_busy - 1)
 
 
-def data_version(cache_scope: Optional[str] = "public") -> Optional[str]:
+def data_version(cache_scope: partitions.ScopeInput = "public") -> Optional[str]:
     """Index version + epoch token, read once before a retrieval runs and handed to
     `retrieval_get` / `retrieval_put`. None while a data change is in progress."""
     ep = read_epoch(cache_scope)
     if ep is None:
         return None
     return f"{index_version()}#{ep}"
+
+
+def evidence_version(cache_scope):
+    """Keep the gate's independent corpus freshness fence even with reuse disabled."""
+    if not partitions.enabled():
+        return data_version(cache_scope)
+    epoch = _read_epoch("corpus", None)
+    return None if epoch is None else f"{index_version()}#{epoch}"
 
 
 _LIVE = object()       # _bucket_id: use the live epoch
@@ -444,8 +467,8 @@ def _norm_q(q: str) -> str:
 
 
 def _bucket_id(sources: List[str], language: Optional[str], category: Optional[str],
-               use_memory_tree: bool, cache_scope: str = "public", *,
-               index_ver: Optional[str] = None, epoch: Any = _LIVE) -> str:
+               use_memory_tree: bool, cache_scope: partitions.ScopeInput = "public", *,
+               index_ver: Optional[str] = None, epoch: Any = _LIVE) -> Optional[str]:
     """Auth Hardening Phase E: cache_scope is the FIRST stable key component so User A's
     bucket can never equal User B's under enforcement. "public" (flag off) reproduces the
     pre-Phase-E shared bucket exactly (same hash as before — cache_scope prefixed, but the
@@ -457,8 +480,11 @@ def _bucket_id(sources: List[str], language: Optional[str], category: Optional[s
     conversation layer's `source_context_hash` must not reset on every invalidation)."""
     emb_model = os.getenv("EMBEDDING_MODEL_NAME", "") or ""
     late = os.getenv("LATE_CHUNKING", "1") or ""
+    component = partitions.component(cache_scope)
+    if component is None:
+        return None
     parts = [
-        str(cache_scope or "public"),
+        component,
         _NS, _ENV, PROMPT_VERSION, emb_model, late,
         index_version() if index_ver is None else str(index_ver),
         "|".join(sorted(str(s) for s in (sources or []))),
@@ -466,8 +492,11 @@ def _bucket_id(sources: List[str], language: Optional[str], category: Optional[s
     ]
     if epoch is not _NO_EPOCH:
         ep = read_epoch(cache_scope) if epoch is _LIVE else epoch
+        if partitions.enabled() and ep is None:
+            return None
         parts.append(f"epoch={ep}")
-    return hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()[:16]
+    prefix = "v2:" if partitions.enabled() else ""
+    return prefix + hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()[:16]
 
 
 def source_context_hash(
@@ -475,8 +504,8 @@ def source_context_hash(
     language: Optional[str] = None,
     category: Optional[str] = None,
     use_memory_tree: bool = True,
-    cache_scope: str = "public",
-) -> str:
+    cache_scope: partitions.ScopeInput = "public",
+) -> Optional[str]:
     """Public alias for the cache bucket — the source-scope signature that already
     encodes prompt_version + embedding model + index_version + sources + filters.
     Reused by the Conversation Context Layer to scope turns to a document set so
@@ -487,16 +516,16 @@ def source_context_hash(
 
 
 def _entry_key(bucket: str, eid: str) -> str:
-    return f"{_NS}:{_ENV}:sc:{bucket}:e:{eid}"
+    return f"{_NS}:{_ENV}:{'sc2' if partitions.enabled() else 'sc'}:{bucket}:e:{eid}"
 
 
 def _ids_key(bucket: str) -> str:
-    return f"{_NS}:{_ENV}:sc:{bucket}:ids"
+    return f"{_NS}:{_ENV}:{'sc2' if partitions.enabled() else 'sc'}:{bucket}:ids"
 
 
 def _alias_key(bucket: str, eid_nd: str) -> str:
     """Khoá phụ theo form bỏ dấu → trỏ về eid chính (value = eid)."""
-    return f"{_NS}:{_ENV}:sc:{bucket}:a:{eid_nd}"
+    return f"{_NS}:{_ENV}:{'sc2' if partitions.enabled() else 'sc'}:{bucket}:a:{eid_nd}"
 
 
 def _eid(q_norm: str) -> str:
@@ -509,7 +538,7 @@ def single_flight_key(
     language: Optional[str] = None,
     category: Optional[str] = None,
     use_memory_tree: bool = True,
-    cache_scope: str = "public",
+    cache_scope: partitions.ScopeInput = "public",
 ) -> Optional[str]:
     """Redis lock key for request coalescing (Phase 3 single-flight).
 
@@ -529,8 +558,10 @@ def single_flight_key(
         return None
     # bucket already folds cache_scope in (Phase E) → A and B never share a leader.
     bucket = _bucket_id(list(sources or []), language, category, use_memory_tree, cache_scope)
+    if bucket is None:
+        return None
     eid_nd = _eid(strip_diacritics(_norm_q(question)))
-    return f"{_NS}:{_ENV}:sf:{bucket}:{eid_nd}"
+    return f"{_NS}:{_ENV}:{'sf2' if partitions.enabled() else 'sf'}:{bucket}:{eid_nd}"
 
 
 def _vec_to_b64(vec: np.ndarray) -> str:
@@ -564,7 +595,7 @@ def _parse_cache_key(cache_key: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-def _key_versions(d: Dict[str, Any], scope: str) -> Optional[tuple]:
+def _key_versions(d: Dict[str, Any], scope: partitions.ScopeInput) -> Optional[tuple]:
     """(index_version, epoch) that a parsed cache key's bucket must use, or None when the
     key is stale: its query started before a reindex or an invalidation, or a data change
     is in progress. Keys without the fields (old format) use the live values."""
@@ -667,7 +698,7 @@ def semantic_lookup(
     """Trả {'payload':..., 'status':...} nếu hit, None nếu miss/bypass/lỗi.
     Thứ tự: exact (O(1)) → alias không-dấu (verify cosine) → semantic scan (direct ≥0.88,
     borderline [0.80, 0.88) qua judge nếu bật, else threshold thường)."""
-    if not _SEMANTIC_ENABLED:
+    if not partitions.accepts_key(cache_key) or not _SEMANTIC_ENABLED:
         return None
     r = redis_client.get_redis()
     if r is None:
@@ -680,7 +711,9 @@ def semantic_lookup(
     if not q_norm:
         return None
     # Phase E: old keys without cache_scope parse as "public" (backward compatible).
-    scope = d.get("cache_scope") or "public"
+    scope = partitions.answer_scope(cache_key, d)
+    if scope is None:
+        return None
     # PR-R3-07: a key whose query started before an invalidation (or during a data change)
     # never reads; the bucket uses the epoch, so entries from before it are unreachable.
     versions = _key_versions(d, scope)
@@ -694,11 +727,14 @@ def semantic_lookup(
     def accept_candidate(entry: dict, kind: str, sim: Optional[float] = None) -> Optional[dict]:
         # Selection/validation may finish after the snapshot changes. Recheck before
         # handing the candidate to the caller or incrementing hit counters.
+        if partitions.enabled() and not answer_evidence.authorized(cache_key, entry):
+            return None
         index_ver, epoch = versions
         if index_version() != index_ver or read_epoch(scope) != epoch:
             METRICS["stale_key_lookups"] += 1
             return None
-        return _hit(entry, kind, bucket, sim)
+        result = _hit(entry, kind, bucket, sim)
+        return answer_evidence.CheckedHit(cache_key, result) if partitions.enabled() else result
 
     try:
         # 1) exact repeat: O(1), không cần embed
@@ -729,6 +765,8 @@ def semantic_lookup(
                 if _answer_ok(entry):
                     if not judge_active:
                         return accept_candidate(entry, "exact_nodia")
+                    if partitions.enabled() and not answer_evidence.authorized(cache_key, entry):
+                        return None
                     judge_ok = (
                         judge_reuse(
                             q, str(entry.get("q", "")), usage_context=usage_context,
@@ -791,6 +829,8 @@ def semantic_lookup(
                 if best_sim >= max(THRESHOLD, _JUDGE_HIGH):
                     return accept_candidate(best_entry, "semantic", best_sim)
                 if best_sim >= _JUDGE_LOW:
+                    if partitions.enabled() and not answer_evidence.authorized(cache_key, best_entry):
+                        return None
                     judge_ok = (
                         judge_reuse(
                             q, str(best_entry.get("q", "")), usage_context=usage_context,
@@ -824,7 +864,9 @@ def semantic_lookup(
 
 def semantic_store(cache_key: str, value: dict) -> None:
     """Ghi answer vào semantic cache — chỉ khi câu hỏi được classify_risk cho phép."""
-    if not _SEMANTIC_ENABLED:
+    if not partitions.accepts_key(cache_key) or not _SEMANTIC_ENABLED:
+        return
+    if partitions.enabled() and not answer_evidence.authorized(cache_key, value):
         return
     r = redis_client.get_redis()
     if r is None:
@@ -851,7 +893,9 @@ def semantic_store(cache_key: str, value: dict) -> None:
         return
 
     # Phase E: bucket is scoped by cache_scope (public when flag off / old keys).
-    scope = d.get("cache_scope") or "public"
+    scope = partitions.answer_scope(cache_key, d)
+    if scope is None:
+        return None
     # CACHE-RACE-01: a key without `epoch` / `index_version` (older callers, tests) used to
     # take the LIVE values after the embedding below, so an invalidation that ran while it
     # embedded was invisible and the old answer went into the new bucket. Pin the versions
@@ -887,6 +931,7 @@ def semantic_store(cache_key: str, value: dict) -> None:
     q_nd = strip_diacritics(q_norm)
     now = time.time()
     entry = {
+        **({"answer_evidence": value["answer_evidence"]} if partitions.enabled() else {}),
         "q": q,                                  # original_question
         "q_norm": q_norm,                        # normalized_question
         "q_norm_no_diacritics": q_nd,            # form bỏ dấu (alias key)
@@ -932,27 +977,34 @@ def semantic_store(cache_key: str, value: dict) -> None:
 
 def _retrieval_key(query: str, sources: List[str], top_k: int,
                    category: Optional[str], language: Optional[str],
-                   cache_scope: str = "public", version: Optional[str] = None) -> str:
+                   cache_scope: partitions.ScopeInput = "public", version: Optional[str] = None) -> Optional[str]:
     """`version` = `data_version(cache_scope)` (index version + epoch). Without it the
     live value is used, which also carries the epoch."""
     emb_model = os.getenv("EMBEDDING_MODEL_NAME", "") or ""
     ver = data_version(cache_scope) if version is None else version
+    if partitions.enabled() and ver is None:
+        return None
+    component = partitions.component(cache_scope)
+    if component is None:
+        return None
     parts = [
-        str(cache_scope or "public"),
+        component,
         _norm_q(query), "|".join(sorted(str(s) for s in (sources or []))),
         str(top_k), str(ver), emb_model, str(category or ""), str(language or ""),
     ]
     h = hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()[:24]
-    return f"{_NS}:{_ENV}:ret:{h}"
+    return f"{_NS}:{_ENV}:{'ret2' if partitions.enabled() else 'ret'}:{h}"
 
 
 def retrieval_get(query: str, sources: List[str], top_k: int,
                   category: Optional[str] = None, language: Optional[str] = None,
-                  cache_scope: str = "public", version: Any = _LIVE) -> Optional[list]:
+                  cache_scope: partitions.ScopeInput = "public", version: Any = _LIVE) -> Optional[list]:
     """Trả list[RetrievedChunk] nếu hit, None nếu miss/lỗi.
 
     PR-R3-07: `version` is the `data_version()` the caller read before retrieving. If it
     is None (data change in progress) or no longer the live one, this is a miss."""
+    if partitions.enabled() and not partitions.usable(cache_scope):
+        return None
     if not _RETRIEVAL_ENABLED:
         return None
     r = redis_client.get_redis()
@@ -984,11 +1036,13 @@ def retrieval_get(query: str, sources: List[str], top_k: int,
 
 def retrieval_put(query: str, sources: List[str], top_k: int,
                   category: Optional[str], language: Optional[str], chunks: list,
-                  cache_scope: str = "public", version: Any = _LIVE) -> None:
+                  cache_scope: partitions.ScopeInput = "public", version: Any = _LIVE) -> None:
     """PR-R3-07 write validation: `version` is the `data_version()` read BEFORE the
     retrieval ran. A delete or reindex since then means `chunks` may hold deleted
     evidence: refuse. The key uses that same version, so a write that races past the
     check is unreachable for readers that read the new version."""
+    if partitions.enabled() and not partitions.usable(cache_scope):
+        return None
     if not _RETRIEVAL_ENABLED or not chunks:
         return
     r = redis_client.get_redis()
