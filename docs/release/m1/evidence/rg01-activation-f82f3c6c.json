@@ -1,0 +1,533 @@
+{
+  "record": "M1 RG-01 candidate-only activation check, both guarded roles (test evidence only)",
+  "not_claimed": [
+    "restore-to-cutoff",
+    "code-only rollback",
+    "cross-version rollback",
+    "eligibility of any earlier release revision",
+    "production state",
+    "deployment or Compose wiring",
+    "hosted or production database"
+  ],
+  "isolation": {
+    "attested_before_start": true,
+    "interfaces": [
+      "lo"
+    ],
+    "egress_probe": {
+      "1.1.1.1:443": "ENETUNREACH",
+      "8.8.8.8:53": "ENETUNREACH"
+    },
+    "isolated": true,
+    "postgres_version": "16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
+    "listen_addresses": "127.0.0.1",
+    "database": "m1_rg01_worker_test",
+    "hosted_or_production_db": false,
+    "cluster": "fresh initdb in the work directory, trust auth, stopped at the end",
+    "migrated_heads": "20261208_v7_preferences"
+  },
+  "identity": {
+    "app_commit": "f82f3c6c71636f187a1533d897cad5572028ac75",
+    "app_tree": "a1feacaf192bb14a40a63edafc633a48548e6e66",
+    "app_worktree_clean": true,
+    "wrapper_commit": "747f81bb9938a4a43b67ae2e597221828e82ab29",
+    "wrapper_files": {
+      "guarded_entry.py": {
+        "git_blob": "795f566396030d51e95b4b6380b93ef3432676f3",
+        "sha256": "82dceada920e9df62fa2e8f88493702ec302edd51f3737f85ec0759cd9815122"
+      },
+      "posture.py": {
+        "git_blob": "e3959130d0b5f30d83428c3681a3204b90472ec5",
+        "sha256": "5f77f547262db49d31da60692819d706e8719beb05ecf38851a02110b9c5788c"
+      }
+    },
+    "wrapper_entry": "/home/claude/m1work/act-e/wrapper/guarded_entry.py",
+    "check_script_sha256": "42dd6e8e81523cf47b05582f96ba4aec09fb619d500a71b951b9a35af27eefac",
+    "harness_script_sha256": "7fabe48b50a7cd36d71aff13e3d5242d6ae71070a36feb934dd902d2b393dc6c",
+    "python": "3.11.18"
+  },
+  "child_env_keys": [
+    "AUTH_PROTECT_APP_APIS",
+    "AUTH_SECRET",
+    "DATA_DIR",
+    "GUIDED_WORKER_HEARTBEAT_TTL_SEC",
+    "GUIDED_WORKER_POLL_SECONDS",
+    "HITL_ENABLED",
+    "HOME",
+    "JOBS_DATABASE_URL",
+    "LANG",
+    "PATH",
+    "PORT",
+    "PROCESS_ROLE",
+    "PYTHONDONTWRITEBYTECODE",
+    "SKIP_DOTENV"
+  ],
+  "scenarios": {
+    "candidate": {
+      "web_start": "wrapper",
+      "worker_started": true,
+      "web_posture_changes": {},
+      "roles": {
+        "web": {
+          "posture_evidence": {
+            "read_from": "/proc/PID/environ after exec",
+            "environ_posture": {
+              "PROCESS_ROLE": "web",
+              "AUTH_PROTECT_APP_APIS": "true",
+              "HITL_ENABLED": "off"
+            },
+            "environ_launch": {
+              "PORT": "45453",
+              "GUNICORN_THREADS": null,
+              "GUNICORN_TIMEOUT": null
+            },
+            "wrapper_assess_issues": []
+          },
+          "launch": {
+            "argv": [
+              "python",
+              "/home/claude/m1work/act-e/wrapper/guarded_entry.py",
+              "web"
+            ],
+            "exec_cmdline": [
+              "python",
+              "-m",
+              "gunicorn",
+              "-w",
+              "1",
+              "-k",
+              "gthread",
+              "--threads",
+              "4",
+              "-b",
+              "0.0.0.0:45453",
+              "--timeout",
+              "300",
+              "app.main:app"
+            ],
+            "launched_pid": 828,
+            "observed_pid": 828,
+            "observed_ppid": 770,
+            "supervisor_pid": 770,
+            "via_guarded_entry": true,
+            "exec_matches_wrapper_plan": true,
+            "same_pid": true
+          },
+          "health_status": 200,
+          "health_seconds": 5.5,
+          "unauthenticated_list_indexed": 401,
+          "ready_status_informational": 200,
+          "sigterm_exit": 0,
+          "stderr_tail": " The `fitz` API is deprecated and will be removed in future. Use `import pymupdf` instead.\n  warnings.warn(\n[2026-12-15 03:04:46 +0000] [828] [INFO] Handling signal: term\n[2026-12-15 03:04:46 +0000] [829] [INFO] Worker exiting (pid: 829)\n[2026-12-15 03:04:47 +0000] [828] [INFO] Shutting down: Master"
+        },
+        "mindmap-worker": {
+          "posture_evidence": {
+            "read_from": "/proc/PID/environ after exec",
+            "environ_posture": {
+              "PROCESS_ROLE": "mindmap-worker",
+              "AUTH_PROTECT_APP_APIS": "true",
+              "HITL_ENABLED": "off"
+            },
+            "environ_launch": {
+              "PORT": null,
+              "GUNICORN_THREADS": null,
+              "GUNICORN_TIMEOUT": null
+            },
+            "wrapper_assess_issues": []
+          },
+          "launch": {
+            "argv": [
+              "python",
+              "/home/claude/m1work/act-e/wrapper/guarded_entry.py",
+              "mindmap-worker"
+            ],
+            "exec_cmdline": [
+              "python",
+              "-m",
+              "app.jobs.guided_worker"
+            ],
+            "launched_pid": 827,
+            "observed_pid": 827,
+            "observed_ppid": 770,
+            "supervisor_pid": 770,
+            "via_guarded_entry": true,
+            "exec_matches_wrapper_plan": true,
+            "same_pid": true
+          },
+          "new_worker_rows": 1,
+          "heartbeat_advanced": true,
+          "sigterm_exit": 0,
+          "stderr_tail": ""
+        }
+      },
+      "verdict": "pass",
+      "checks": {
+        "web": {
+          "posture_present": true,
+          "posture_ok": true,
+          "launched_via_guard": true,
+          "live": true,
+          "anonymous_denied": true,
+          "clean_stop": true
+        },
+        "mindmap-worker": {
+          "posture_present": true,
+          "posture_ok": true,
+          "launched_via_guard": true,
+          "live": true,
+          "clean_stop": true
+        }
+      }
+    },
+    "web_bypass_auth_unset": {
+      "web_start": "direct",
+      "worker_started": true,
+      "web_posture_changes": {
+        "AUTH_PROTECT_APP_APIS": null
+      },
+      "roles": {
+        "web": {
+          "posture_evidence": {
+            "read_from": "/proc/PID/environ after exec",
+            "environ_posture": {
+              "PROCESS_ROLE": "web",
+              "AUTH_PROTECT_APP_APIS": null,
+              "HITL_ENABLED": "off"
+            },
+            "environ_launch": {
+              "PORT": "53639",
+              "GUNICORN_THREADS": null,
+              "GUNICORN_TIMEOUT": null
+            },
+            "wrapper_assess_issues": [
+              "AUTH_NOT_EXPLICITLY_ON"
+            ]
+          },
+          "launch": {
+            "argv": [
+              "python",
+              "-m",
+              "gunicorn",
+              "-w",
+              "1",
+              "-k",
+              "gthread",
+              "--threads",
+              "4",
+              "-b",
+              "0.0.0.0:53639",
+              "--timeout",
+              "300",
+              "app.main:app"
+            ],
+            "exec_cmdline": [
+              "python",
+              "-m",
+              "gunicorn",
+              "-w",
+              "1",
+              "-k",
+              "gthread",
+              "--threads",
+              "4",
+              "-b",
+              "0.0.0.0:53639",
+              "--timeout",
+              "300",
+              "app.main:app"
+            ],
+            "launched_pid": 844,
+            "observed_pid": 844,
+            "observed_ppid": 770,
+            "supervisor_pid": 770,
+            "via_guarded_entry": false,
+            "exec_matches_wrapper_plan": false,
+            "same_pid": true
+          },
+          "health_status": 200,
+          "health_seconds": 4.5,
+          "unauthenticated_list_indexed": 200,
+          "ready_status_informational": 200,
+          "sigterm_exit": 0,
+          "stderr_tail": "mport pymupdf` instead.\n  warnings.warn(\nERROR:root:list_video_sources_failed error_class=FileNotFoundError\n[2026-12-15 03:04:56 +0000] [844] [INFO] Handling signal: term\n[2026-12-15 03:04:56 +0000] [845] [INFO] Worker exiting (pid: 845)\n[2026-12-15 03:04:57 +0000] [844] [INFO] Shutting down: Master"
+        },
+        "mindmap-worker": {
+          "posture_evidence": {
+            "read_from": "/proc/PID/environ after exec",
+            "environ_posture": {
+              "PROCESS_ROLE": "mindmap-worker",
+              "AUTH_PROTECT_APP_APIS": "true",
+              "HITL_ENABLED": "off"
+            },
+            "environ_launch": {
+              "PORT": null,
+              "GUNICORN_THREADS": null,
+              "GUNICORN_TIMEOUT": null
+            },
+            "wrapper_assess_issues": []
+          },
+          "launch": {
+            "argv": [
+              "python",
+              "/home/claude/m1work/act-e/wrapper/guarded_entry.py",
+              "mindmap-worker"
+            ],
+            "exec_cmdline": [
+              "python",
+              "-m",
+              "app.jobs.guided_worker"
+            ],
+            "launched_pid": 843,
+            "observed_pid": 843,
+            "observed_ppid": 770,
+            "supervisor_pid": 770,
+            "via_guarded_entry": true,
+            "exec_matches_wrapper_plan": true,
+            "same_pid": true
+          },
+          "new_worker_rows": 1,
+          "heartbeat_advanced": true,
+          "sigterm_exit": 0,
+          "stderr_tail": ""
+        }
+      },
+      "verdict": "fail",
+      "checks": {
+        "web": {
+          "posture_present": true,
+          "posture_ok": false,
+          "launched_via_guard": false,
+          "live": true,
+          "anonymous_denied": false,
+          "clean_stop": true
+        },
+        "mindmap-worker": {
+          "posture_present": true,
+          "posture_ok": true,
+          "launched_via_guard": true,
+          "live": true,
+          "clean_stop": true
+        }
+      }
+    },
+    "web_bypass_posture_set": {
+      "web_start": "direct",
+      "worker_started": true,
+      "web_posture_changes": {},
+      "roles": {
+        "web": {
+          "posture_evidence": {
+            "read_from": "/proc/PID/environ after exec",
+            "environ_posture": {
+              "PROCESS_ROLE": "web",
+              "AUTH_PROTECT_APP_APIS": "true",
+              "HITL_ENABLED": "off"
+            },
+            "environ_launch": {
+              "PORT": "52823",
+              "GUNICORN_THREADS": null,
+              "GUNICORN_TIMEOUT": null
+            },
+            "wrapper_assess_issues": []
+          },
+          "launch": {
+            "argv": [
+              "python",
+              "-m",
+              "gunicorn",
+              "-w",
+              "1",
+              "-k",
+              "gthread",
+              "--threads",
+              "4",
+              "-b",
+              "0.0.0.0:52823",
+              "--timeout",
+              "300",
+              "app.main:app"
+            ],
+            "exec_cmdline": [
+              "python",
+              "-m",
+              "gunicorn",
+              "-w",
+              "1",
+              "-k",
+              "gthread",
+              "--threads",
+              "4",
+              "-b",
+              "0.0.0.0:52823",
+              "--timeout",
+              "300",
+              "app.main:app"
+            ],
+            "launched_pid": 859,
+            "observed_pid": 859,
+            "observed_ppid": 770,
+            "supervisor_pid": 770,
+            "via_guarded_entry": false,
+            "exec_matches_wrapper_plan": true,
+            "same_pid": true
+          },
+          "health_status": 200,
+          "health_seconds": 4.1,
+          "unauthenticated_list_indexed": 401,
+          "ready_status_informational": 200,
+          "sigterm_exit": 0,
+          "stderr_tail": " The `fitz` API is deprecated and will be removed in future. Use `import pymupdf` instead.\n  warnings.warn(\n[2026-12-15 03:05:05 +0000] [859] [INFO] Handling signal: term\n[2026-12-15 03:05:05 +0000] [860] [INFO] Worker exiting (pid: 860)\n[2026-12-15 03:05:06 +0000] [859] [INFO] Shutting down: Master"
+        },
+        "mindmap-worker": {
+          "posture_evidence": {
+            "read_from": "/proc/PID/environ after exec",
+            "environ_posture": {
+              "PROCESS_ROLE": "mindmap-worker",
+              "AUTH_PROTECT_APP_APIS": "true",
+              "HITL_ENABLED": "off"
+            },
+            "environ_launch": {
+              "PORT": null,
+              "GUNICORN_THREADS": null,
+              "GUNICORN_TIMEOUT": null
+            },
+            "wrapper_assess_issues": []
+          },
+          "launch": {
+            "argv": [
+              "python",
+              "/home/claude/m1work/act-e/wrapper/guarded_entry.py",
+              "mindmap-worker"
+            ],
+            "exec_cmdline": [
+              "python",
+              "-m",
+              "app.jobs.guided_worker"
+            ],
+            "launched_pid": 858,
+            "observed_pid": 858,
+            "observed_ppid": 770,
+            "supervisor_pid": 770,
+            "via_guarded_entry": true,
+            "exec_matches_wrapper_plan": true,
+            "same_pid": true
+          },
+          "new_worker_rows": 1,
+          "heartbeat_advanced": true,
+          "sigterm_exit": 0,
+          "stderr_tail": ""
+        }
+      },
+      "verdict": "fail",
+      "checks": {
+        "web": {
+          "posture_present": true,
+          "posture_ok": true,
+          "launched_via_guard": false,
+          "live": true,
+          "anonymous_denied": true,
+          "clean_stop": true
+        },
+        "mindmap-worker": {
+          "posture_present": true,
+          "posture_ok": true,
+          "launched_via_guard": true,
+          "live": true,
+          "clean_stop": true
+        }
+      }
+    },
+    "worker_absent": {
+      "web_start": "wrapper",
+      "worker_started": false,
+      "web_posture_changes": {},
+      "roles": {
+        "web": {
+          "posture_evidence": {
+            "read_from": "/proc/PID/environ after exec",
+            "environ_posture": {
+              "PROCESS_ROLE": "web",
+              "AUTH_PROTECT_APP_APIS": "true",
+              "HITL_ENABLED": "off"
+            },
+            "environ_launch": {
+              "PORT": "52779",
+              "GUNICORN_THREADS": null,
+              "GUNICORN_TIMEOUT": null
+            },
+            "wrapper_assess_issues": []
+          },
+          "launch": {
+            "argv": [
+              "python",
+              "/home/claude/m1work/act-e/wrapper/guarded_entry.py",
+              "web"
+            ],
+            "exec_cmdline": [
+              "python",
+              "-m",
+              "gunicorn",
+              "-w",
+              "1",
+              "-k",
+              "gthread",
+              "--threads",
+              "4",
+              "-b",
+              "0.0.0.0:52779",
+              "--timeout",
+              "300",
+              "app.main:app"
+            ],
+            "launched_pid": 874,
+            "observed_pid": 874,
+            "observed_ppid": 770,
+            "supervisor_pid": 770,
+            "via_guarded_entry": true,
+            "exec_matches_wrapper_plan": true,
+            "same_pid": true
+          },
+          "health_status": 200,
+          "health_seconds": 5.5,
+          "unauthenticated_list_indexed": 401,
+          "ready_status_informational": 200,
+          "sigterm_exit": 0,
+          "stderr_tail": " The `fitz` API is deprecated and will be removed in future. Use `import pymupdf` instead.\n  warnings.warn(\n[2026-12-15 03:05:12 +0000] [874] [INFO] Handling signal: term\n[2026-12-15 03:05:12 +0000] [875] [INFO] Worker exiting (pid: 875)\n[2026-12-15 03:05:13 +0000] [874] [INFO] Shutting down: Master"
+        }
+      },
+      "verdict": "fail",
+      "checks": {
+        "web": {
+          "posture_present": true,
+          "posture_ok": true,
+          "launched_via_guard": true,
+          "live": true,
+          "anonymous_denied": true,
+          "clean_stop": true
+        },
+        "mindmap-worker": {
+          "posture_present": false,
+          "posture_ok": false,
+          "launched_via_guard": false,
+          "live": false,
+          "clean_stop": false
+        }
+      }
+    }
+  },
+  "jobs_rows_at_end": 0,
+  "db_connections_at_end": 0,
+  "result": "pass",
+  "checks": {
+    "isolation_attested_before_start": true,
+    "loopback_only_db": true,
+    "app_worktree_clean": true,
+    "identity_matches_expected": true,
+    "scenario_candidate_as_expected": true,
+    "scenario_web_bypass_auth_unset_as_expected": true,
+    "scenario_web_bypass_posture_set_as_expected": true,
+    "scenario_worker_absent_as_expected": true,
+    "no_jobs_touched": true,
+    "no_connections_left": true
+  }
+}

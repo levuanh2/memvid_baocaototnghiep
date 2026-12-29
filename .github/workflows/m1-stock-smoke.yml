@@ -1,0 +1,232 @@
+name: M1 stock smoke (rehearsal, non-publishing)
+
+# Phase one of docs/release/m1/STOCK-CI-SMOKE-DESIGN.md (approved as documentation on PR #330,
+# review 6385406562). One fresh runner builds the unchanged BE/Dockerfile once at a pinned
+# candidate tree, then runs the existing upload-executor harness on that exact image ID in
+# thread mode with fake providers.
+#
+# What it can show: the stock recipe at the pinned tree builds, and the authenticated upload
+# path plus the Guided heartbeat work on that one image. What it never shows: indexed
+# retrieval (retrieval_proved is always false here), production queue mode or topology, a
+# release, a rollback, or anything about production.
+#
+# The label is an invocation signal, not an authorization. Approval of a run is Anh's own
+# decision, recorded outside GitHub, for one reviewed head. The job runs only on PR #330 of
+# levuanh2/memvid_baocaototnghiep, from its branch claude/m1-release-safety, when the label
+# added is exactly `m1smoke-<full head SHA>`, and only if the workflow file that runs equals the
+# one at that head. A label naming any other commit fails the first step.
+#
+# Relabel and rerun behavior:
+# - Pushing a commit never runs this job (only the `labeled` event is listened to).
+# - Adding any other label is skipped by the job condition.
+# - Removing and re-adding the same label starts a new run on the then-current head; it passes
+#   the binding only if the head is still the labeled commit.
+# - "Re-run jobs" replays the original event: same head, same merge commit, a new attempt. The
+#   receipt records run id, attempt and who triggered it, so each attempt can be matched to its
+#   own approval. A rerun is a new invocation and needs its own approval like any other.
+#
+# Nothing leaves the runner except the job log: no artifact, no cache, no registry login, no
+# secret. The harness's own output goes to a file on the runner. The log carries only the
+# schema-allowlisted receipt from BE/scripts/m1_stock_smoke_receipt.py, never the raw harness
+# report or raw package lists.
+#
+# Outcome: the step exits 0 when the smoke passed, this build recorded its own base digest and
+# the Python inventory matched the reviewed stock list; 2 when the smoke passed but either of
+# those was not shown (the receipt says which); 1 when the smoke failed. The recorded base
+# digest is not compared with a reviewed base, so base and OS-package equivalence to the
+# historical stock build stay unassessed.
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: m1-stock-smoke-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+env:
+  # The approved rehearsal scope. Changing any of these is a reviewed edit to this file.
+  APPROVED_PR: "330"
+  APPROVED_REPO: levuanh2/memvid_baocaototnghiep
+  APPROVED_HEAD_REF: claude/m1-release-safety
+  CANDIDATE_SHA: fd8ee08820a95d96e0b4d893dbf92d6be34fc80d
+  CANDIDATE_TREE: b37a33003ce2760eb90dfbcdfb24537ed1e15bc1
+  DOCKERFILE_BLOB: 492953090c120a234d02f7fe15ff993449f87f28
+  REQUIREMENTS_BLOB: d986468afde50e47fa3cf4ec89bcf7c1bab01226
+  COMPOSE_BLOB: 703a8a2ddc3c6d6450fd93a0ebf1a73e32ebab7e
+  # The reviewed harness and receipt scripts, read from the pull request head and pinned by blob.
+  HARNESS_BLOB: 8787739ccd2cf557087d2020a7d6099769c93a67
+  RECEIPT_BLOB: d08927a038d3c4133f444a5dc022f3db7e393ce2
+  # The reviewed stock install list the built image's Python packages are compared against.
+  INVENTORY_PATH: docs/release/m1/evidence/ci-stock-build-fd8ee088-installed.txt
+  INVENTORY_BLOB: 2844d4147b11ae13180fef6a5343897904cfdf44
+  POSTGRES_REF: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+  QUEUE_MODE: thread
+  # Have buildx record the build's own base image resolution in its metadata file.
+  BUILDX_METADATA_PROVENANCE: min
+
+jobs:
+  stock-smoke:
+    name: Stock build + thread-mode smoke (retrieval not proved)
+    if: >-
+      github.repository == 'levuanh2/memvid_baocaototnghiep' &&
+      github.event.pull_request.number == 330 &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'claude/m1-release-safety' &&
+      startsWith(github.event.label.name, 'm1smoke-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      LABEL: ${{ github.event.label.name }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+      LABELED_BY: ${{ github.event.sender.login }}
+      TRIGGERED_BY: ${{ github.triggering_actor }}
+    steps:
+      - name: Bind the trigger to the reviewed head
+        run: |
+          set -euo pipefail
+          [ "$GITHUB_REPOSITORY" = "$APPROVED_REPO" ] || { echo "::error::not the approved repository"; exit 1; }
+          [ "$HEAD_REPO" = "$APPROVED_REPO" ] || { echo "::error::head is not in the approved repository"; exit 1; }
+          [ "$PR_NUMBER" = "$APPROVED_PR" ] || { echo "::error::not the approved PR"; exit 1; }
+          [ "$HEAD_REF" = "$APPROVED_HEAD_REF" ] || { echo "::error::not the approved branch"; exit 1; }
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::bad head sha"; exit 1; }
+          [ "$LABEL" = "m1smoke-$HEAD_SHA" ] || { echo "::error::label does not name the current head commit"; exit 1; }
+
+      - name: Check out the pinned candidate tree
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          path: candidate
+          persist-credentials: false
+
+      - name: Check out the scripts and workflow from the labeled head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: harness
+          persist-credentials: false
+          sparse-checkout: |
+            BE/scripts/m1_upload_executor_rehearsal.py
+            BE/scripts/m1_stock_smoke_receipt.py
+            docs/release/m1/evidence/ci-stock-build-fd8ee088-installed.txt
+            .github/workflows/m1-stock-smoke.yml
+          sparse-checkout-cone-mode: false
+
+      - name: Check out the workflow revision that is running
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: running
+          persist-credentials: false
+          sparse-checkout: .github/workflows/m1-stock-smoke.yml
+          sparse-checkout-cone-mode: false
+
+      - name: Verify pinned tree, recipe blobs, scripts and workflow revision
+        run: |
+          set -euo pipefail
+          cd candidate
+          [ "$(git rev-parse HEAD)" = "$CANDIDATE_SHA" ] || { echo "::error::checkout is not $CANDIDATE_SHA"; exit 1; }
+          [ "$(git rev-parse 'HEAD^{tree}')" = "$CANDIDATE_TREE" ] || { echo "::error::tree differs"; exit 1; }
+          [ "$(git rev-parse HEAD:BE/Dockerfile)" = "$DOCKERFILE_BLOB" ] || { echo "::error::Dockerfile differs"; exit 1; }
+          [ "$(git rev-parse HEAD:BE/requirements.txt)" = "$REQUIREMENTS_BLOB" ] || { echo "::error::requirements differ"; exit 1; }
+          [ "$(git rev-parse HEAD:docker-compose.prod.yml)" = "$COMPOSE_BLOB" ] || { echo "::error::compose differs"; exit 1; }
+          cd ../harness
+          [ "$(git rev-parse HEAD)" = "$HEAD_SHA" ] || { echo "::error::scripts not from the labeled head"; exit 1; }
+          [ "$(git hash-object BE/scripts/m1_upload_executor_rehearsal.py)" = "$HARNESS_BLOB" ] \
+            || { echo "::error::harness differs from the reviewed blob"; exit 1; }
+          [ "$(git hash-object BE/scripts/m1_stock_smoke_receipt.py)" = "$RECEIPT_BLOB" ] \
+            || { echo "::error::receipt script differs from the reviewed blob"; exit 1; }
+          [ "$(git hash-object "$INVENTORY_PATH")" = "$INVENTORY_BLOB" ] \
+            || { echo "::error::reviewed inventory differs from the reviewed blob"; exit 1; }
+          echo "HARNESS_SHA256=$(sha256sum BE/scripts/m1_upload_executor_rehearsal.py | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          head_wf="$(git hash-object .github/workflows/m1-stock-smoke.yml)"
+          run_wf="$(git -C ../running hash-object .github/workflows/m1-stock-smoke.yml)"
+          [ "$head_wf" = "$run_wf" ] || { echo "::error::running workflow is not the one at the labeled head"; exit 1; }
+          echo "WORKFLOW_BLOB=$head_wf" >> "$GITHUB_ENV"
+
+      - name: Pre-stage PostgreSQL by digest
+        run: |
+          set -euo pipefail
+          docker pull "$POSTGRES_REF"
+          want="${POSTGRES_REF#*@}"
+          docker image inspect "$POSTGRES_REF" --format '{{range .RepoDigests}}{{println .}}{{end}}' \
+            | grep -qx "postgres@$want" || { echo "::error::PostgreSQL digest not verified"; exit 1; }
+
+      - name: Build the stock recipe once
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/m1"
+          cd candidate
+          docker buildx build --load \
+            --iidfile "$RUNNER_TEMP/m1/iid" \
+            --metadata-file "$RUNNER_TEMP/m1/build-metadata.json" \
+            --label "org.opencontainers.image.revision=$CANDIDATE_SHA" \
+            -f BE/Dockerfile ./BE
+          id="$(cat "$RUNNER_TEMP/m1/iid")"
+          [[ "$id" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad image id '$id'"; exit 1; }
+          echo "IMAGE_ID=$id" >> "$GITHUB_ENV"
+
+      - name: Package lists (kept on the runner; the receipt compares them)
+        run: |
+          set -euo pipefail
+          docker run --rm --network none "$IMAGE_ID" pip freeze --all > "$RUNNER_TEMP/m1/pip-freeze.txt"
+          docker run --rm --network none "$IMAGE_ID" dpkg-query -W > "$RUNNER_TEMP/m1/dpkg.txt"
+          echo "package lists written"
+
+      - name: Run the existing harness (thread mode, fake providers)
+        run: |
+          # Runs under the runner's default `bash -e`; the status is captured inside a
+          # conditional so a nonzero harness exit reaches the receipt instead of ending the step.
+          set -euo pipefail
+          if python3 -I harness/BE/scripts/m1_upload_executor_rehearsal.py \
+            --candidate-ref "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" \
+            --app-commit "$CANDIDATE_SHA" --queue-mode "$QUEUE_MODE" \
+            --workdir "$RUNNER_TEMP/m1/work" --out "$RUNNER_TEMP/m1/report.json" \
+            > "$RUNNER_TEMP/m1/harness-output.txt" 2>&1
+          then rc=0; else rc=$?; fi
+          echo "$rc" > "$RUNNER_TEMP/m1/harness-exit"
+          echo "harness exit status $rc (carried into the receipt)"
+
+      - name: Observe teardown independently (exit statuses recorded)
+        run: |
+          # The harness's own cleanup readout ignores its commands' exit codes, so a failed
+          # docker command would read as clean. Observe again and keep each exit status; the
+          # receipt reads 'clean' only when both commands succeeded and found nothing. Each
+          # status is captured inside a conditional, so this is safe under the runner's `bash -e`.
+          set -euo pipefail
+          if ps_out="$(docker ps -aq 2>/dev/null)"; then ps_rc=0; else ps_rc=$?; ps_out=""; fi
+          if net_out="$(docker network ls -q --filter type=custom 2>/dev/null)"; then net_rc=0; else net_rc=$?; net_out=""; fi
+          ps_n=$(printf '%s' "$ps_out" | grep -c . || true)
+          net_n=$(printf '%s' "$net_out" | grep -c . || true)
+          printf '{"containers_rc":%d,"containers_count":%d,"networks_rc":%d,"networks_count":%d}' \
+            "$ps_rc" "$ps_n" "$net_rc" "$net_n" > "$RUNNER_TEMP/m1/teardown.json"
+          echo "teardown observation: containers rc=$ps_rc count=$ps_n, custom networks rc=$net_rc count=$net_n"
+
+      - name: Public receipt and verdict
+        run: |
+          set -euo pipefail
+          printf '{"pr":%s,"repository":"%s","head_ref":"%s","head_sha":"%s","label":"%s","workflow_blob":"%s","labeled_by":"%s","triggered_by":"%s"}' \
+            "$PR_NUMBER" "$HEAD_REPO" "$HEAD_REF" "$HEAD_SHA" "$LABEL" "$WORKFLOW_BLOB" "$LABELED_BY" "$TRIGGERED_BY" \
+            > "$RUNNER_TEMP/m1/authorization.json"
+          python3 -I harness/BE/scripts/m1_stock_smoke_receipt.py \
+            --report "$RUNNER_TEMP/m1/report.json" \
+            --build-metadata "$RUNNER_TEMP/m1/build-metadata.json" \
+            --dockerfile candidate/BE/Dockerfile \
+            --reviewed-inventory "harness/$INVENTORY_PATH" \
+            --pip-freeze "$RUNNER_TEMP/m1/pip-freeze.txt" \
+            --dpkg "$RUNNER_TEMP/m1/dpkg.txt" \
+            --queue-mode "$QUEUE_MODE" \
+            --candidate-sha "$CANDIDATE_SHA" --candidate-tree "$CANDIDATE_TREE" \
+            --image-id "$IMAGE_ID" --postgres-ref "$POSTGRES_REF" \
+            --harness-blob "$HARNESS_BLOB" --harness-sha256 "$HARNESS_SHA256" \
+            --receipt-blob "$RECEIPT_BLOB" \
+            --authorization "$(cat "$RUNNER_TEMP/m1/authorization.json")" \
+            --run "{\"id\":\"$GITHUB_RUN_ID\",\"attempt\":\"$GITHUB_RUN_ATTEMPT\"}" \
+            --harness-exit "$(cat "$RUNNER_TEMP/m1/harness-exit")" \
+            --teardown-observation "$RUNNER_TEMP/m1/teardown.json"

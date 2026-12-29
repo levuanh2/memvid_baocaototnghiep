@@ -1,0 +1,36 @@
+{
+  "record": "M1 RG-01 guarded worker heartbeat smoke (test evidence only)",
+  "not_claimed": [
+    "activation readiness",
+    "rollback readiness",
+    "restore readiness",
+    "web role",
+    "production or hosted database",
+    "deployment wiring"
+  ],
+  "isolation": {
+    "attested_before_start": true,
+    "interfaces": [
+      "eth0",
+      "ifb0",
+      "ifb1",
+      "lo"
+    ],
+    "egress_probe": {
+      "1.1.1.1:443": "connected",
+      "8.8.8.8:53": "ECONNREFUSED"
+    },
+    "isolated": false
+  },
+  "result": "fail",
+  "checks": {
+    "isolation_attested_before_start": false,
+    "loopback_only_db": false,
+    "invalid_posture_refused_with_expected_reason": false,
+    "exec_into_worker": false,
+    "heartbeat_written_and_advancing": false,
+    "clean_shutdown": false,
+    "no_jobs_touched": false,
+    "app_identity": false
+  }
+}

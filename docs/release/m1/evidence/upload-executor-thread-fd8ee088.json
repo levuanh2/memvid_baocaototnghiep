@@ -1,0 +1,432 @@
+{
+  "app_commit": "fd8ee08820a95d96e0b4d893dbf92d6be34fc80d",
+  "candidate_image_id": "sha256:0358601255d103d39a82134d743b09a9e5a230eb8d6fbc9eccab686329051364",
+  "candidate_ref": "m1-candidate-fd8ee088:local-adjusted-a",
+  "candidate_revision_label": "fd8ee08820a95d96e0b4d893dbf92d6be34fc80d",
+  "checks": {
+    "anonymous_refused": true,
+    "anonymous_upload_401": true,
+    "dispatched_as_chosen": true,
+    "distinct_auth_contexts": true,
+    "guided_worker_did_not_run_it": true,
+    "job_terminal_done": true,
+    "no_rq_dispatch": true,
+    "other_list_200_well_formed_without_doc": true,
+    "other_refused_per_route": true,
+    "owner_job_read_200": true,
+    "owner_list_200_well_formed_with_doc": true,
+    "owner_reads_document": true,
+    "owner_status_read_200": true,
+    "owner_upload_accepted": true,
+    "refusal_route_set_exact": true,
+    "register_201": true,
+    "source_terminal_ready": true,
+    "worker_still_running": true
+  },
+  "containers_left": [],
+  "executor": {
+    "dispatcher_lines_in_web": [
+      "queue enqueue_thread queue=ingest mode=disabled job_id=d71fac9f-bc70-4a1b-bb0a-b1cb491ce884"
+    ],
+    "rq_lines_in_web": [],
+    "thread_lines_in_web": [
+      "queue enqueue_thread queue=ingest mode=disabled job_id=d71fac9f-bc70-4a1b-bb0a-b1cb491ce884"
+    ],
+    "web_log_names_job": true,
+    "worker_log_names_job": false
+  },
+  "failures": [],
+  "finished_at": "2026-12-16T19:34:27+00:00",
+  "guided_checks": {
+    "heartbeat_advanced": true,
+    "no_guided_job_created": true,
+    "one_worker_row": true,
+    "same_worker": true,
+    "worker_id_is_mindmap_worker": true
+  },
+  "guided_readiness": {
+    "first_sample": [
+      [
+        "mindmap-worker",
+        1797449662.436824
+      ]
+    ],
+    "guided_jobs": "0",
+    "last_sample": [
+      [
+        "mindmap-worker",
+        1797449665.449423
+      ]
+    ]
+  },
+  "harness_sha256": "5ef763a162b7aed8b66585476e33325210fb7a276a059fb5c23727b7b989fc11",
+  "http_calls": [
+    {
+      "as": "owner",
+      "method": "POST",
+      "path": "/auth/register",
+      "status": 201
+    },
+    {
+      "as": "owner",
+      "method": "POST",
+      "path": "/auth/register",
+      "status": 201
+    },
+    {
+      "as": "anonymous",
+      "method": "POST",
+      "path": "/api/documents/upload",
+      "status": 401
+    },
+    {
+      "as": "owner",
+      "method": "POST",
+      "path": "/api/documents/upload",
+      "status": 201
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/documents/<sid>",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/api/documents",
+      "status": 200
+    },
+    {
+      "as": "other",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 404
+    },
+    {
+      "as": "anonymous",
+      "method": "GET",
+      "path": "/sources/<sid>/status",
+      "status": 401
+    },
+    {
+      "as": "other",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 404
+    },
+    {
+      "as": "anonymous",
+      "method": "GET",
+      "path": "/api/jobs/<sid>",
+      "status": 401
+    },
+    {
+      "as": "other",
+      "method": "GET",
+      "path": "/api/documents/<sid>",
+      "status": 404
+    },
+    {
+      "as": "anonymous",
+      "method": "GET",
+      "path": "/api/documents/<sid>",
+      "status": 401
+    },
+    {
+      "as": "other",
+      "method": "GET",
+      "path": "/api/documents",
+      "status": 200
+    },
+    {
+      "as": "anonymous",
+      "method": "GET",
+      "path": "/api/documents",
+      "status": 401
+    },
+    {
+      "as": "owner",
+      "method": "POST",
+      "path": "/query",
+      "status": 202
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/query-status/33da89b4-5087-4bc1-85de-ed4099c5b2fe",
+      "status": 200
+    },
+    {
+      "as": "owner",
+      "method": "GET",
+      "path": "/query-status/33da89b4-5087-4bc1-85de-ed4099c5b2fe",
+      "status": 200
+    }
+  ],
+  "index_evidence": {
+    "document_chunks": {
+      "embedding_models": "FakeEmbeddings",
+      "rows": "2",
+      "with_embedding_id": "0"
+    },
+    "executor_vector_store_lines": [
+      "[vector_store] Skipped append_to_index (CI mode)"
+    ],
+    "index_root_files": [],
+    "index_root_in_container": "/app/index (bind-mounted from the run's data dir)",
+    "memory_dir_files": [
+      [
+        "conversations.sqlite",
+        28672
+      ],
+      [
+        "jobs.sqlite",
+        20480
+      ],
+      [
+        "logs.sqlite",
+        12288
+      ],
+      [
+        "mindmaps.sqlite",
+        20480
+      ],
+      [
+        "summaries.sqlite",
+        20480
+      ]
+    ],
+    "retrieval_probe": {
+      "error": null,
+      "final_status": "done",
+      "list_lengths": {},
+      "marker_in_result": false,
+      "payload_answer_chars": 50,
+      "payload_keys": [
+        "answer"
+      ],
+      "payload_list_lengths": {},
+      "post_status": 202,
+      "result_keys": [
+        "payload",
+        "status"
+      ],
+      "source_stem_known": true,
+      "stem_in_result": false
+    }
+  },
+  "migration_exit": 0,
+  "network": {
+    "Driver": "bridge",
+    "Internal": true
+  },
+  "network_left": false,
+  "not_a_claim_about": [
+    "production queue mode",
+    "production topology",
+    "release",
+    "rollback"
+  ],
+  "postgres_image_id": "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a",
+  "providers": {
+    "SKIP_MODEL_LOAD": "1",
+    "egress": "internal network, no route out",
+    "object_storage": "not configured",
+    "provider_keys": "none"
+  },
+  "queue_mode": {
+    "QUEUE_ENABLED": "false",
+    "REDIS_URL": "unset",
+    "chosen": "thread",
+    "intended_ingest_executor": "web process daemon thread (rehearsal choice)",
+    "rq_consumer": "none (not started; nothing on the network provides Redis)"
+  },
+  "record": "M1 step 4a upload-executor rehearsal (test evidence only)",
+  "role_env_keys": {
+    "backend": [
+      "APP_BUILD_SHA",
+      "AUTH_PROTECT_APP_APIS",
+      "AUTH_SECRET",
+      "CONVERSATIONS_DB_PATH",
+      "DATABASE_URL",
+      "DATA_DIR",
+      "GUNICORN_THREADS",
+      "GUNICORN_TIMEOUT",
+      "HITL_ENABLED",
+      "JOBS_DB_PATH",
+      "LANG",
+      "LOG_DB_PATH",
+      "PORT",
+      "PROCESS_ROLE",
+      "QUEUE_ENABLED",
+      "SKIP_DOTENV",
+      "SKIP_MODEL_LOAD",
+      "USERS_DB_PATH",
+      "WEB_CONCURRENCY"
+    ],
+    "mindmap-worker": [
+      "APP_BUILD_SHA",
+      "AUTH_PROTECT_APP_APIS",
+      "AUTH_SECRET",
+      "DATABASE_URL",
+      "DATA_DIR",
+      "GUIDED_JOB_STORE_BACKEND",
+      "GUIDED_WORKER_POLL_SECONDS",
+      "HITL_ENABLED",
+      "LANG",
+      "LOG_DB_PATH",
+      "PROCESS_ROLE",
+      "QUEUE_ENABLED",
+      "SKIP_DOTENV",
+      "SKIP_MODEL_LOAD"
+    ]
+  },
+  "roles": {
+    "backend": {
+      "args": [
+        "-c",
+        "gunicorn -w 1 -k gthread --threads ${GUNICORN_THREADS:-4} -b 0.0.0.0:${PORT:-8080} --timeout ${GUNICORN_TIMEOUT:-300} app.main:app"
+      ],
+      "image_id": "sha256:0358601255d103d39a82134d743b09a9e5a230eb8d6fbc9eccab686329051364",
+      "networks": [
+        "m1up2c86db08_app"
+      ],
+      "path": "sh",
+      "published_ports": [],
+      "running": true
+    },
+    "mindmap-worker": {
+      "args": [
+        "-m",
+        "app.jobs.guided_worker"
+      ],
+      "image_id": "sha256:0358601255d103d39a82134d743b09a9e5a230eb8d6fbc9eccab686329051364",
+      "networks": [
+        "m1up2c86db08_app"
+      ],
+      "path": "python",
+      "published_ports": [],
+      "running": true
+    }
+  },
+  "started_at": "2026-12-16T19:34:08+00:00",
+  "upload": {
+    "anon_upload": 401,
+    "job_final": {
+      "current_node": null,
+      "error": null,
+      "job_type": "ingest",
+      "progress": 100,
+      "status": "done"
+    },
+    "owner_document": {
+      "doc_status": "completed",
+      "status": 200
+    },
+    "owner_job_http": 200,
+    "owner_list": {
+      "has_doc": true,
+      "status": 200,
+      "well_formed": true
+    },
+    "owner_status_http": 200,
+    "owner_upload": 201,
+    "owner_upload_error": null,
+    "refusals": {
+      "/api/documents (list)": {
+        "anonymous": 401,
+        "other_sees_doc": false,
+        "other_status": 200,
+        "other_well_formed": true
+      },
+      "/api/documents/<sid>": {
+        "anonymous": 401,
+        "other": 404
+      },
+      "/api/jobs/<sid>": {
+        "anonymous": 401,
+        "other": 404
+      },
+      "/sources/<sid>/status": {
+        "anonymous": 401,
+        "other": 404
+      }
+    },
+    "register": [
+      201,
+      201
+    ],
+    "retrieval_probe": {
+      "error": null,
+      "final_status": "done",
+      "list_lengths": {},
+      "marker_in_result": false,
+      "payload_answer_chars": 50,
+      "payload_keys": [
+        "answer"
+      ],
+      "payload_list_lengths": {},
+      "post_status": 202,
+      "result_keys": [
+        "payload",
+        "status"
+      ],
+      "source_stem_known": true,
+      "stem_in_result": false
+    },
+    "source_final": {
+      "can_query": true,
+      "capabilities": {
+        "chunk_query": true,
+        "memory_query": true,
+        "structured_query": true
+      },
+      "progress": 1.0,
+      "status": "ready",
+      "substatus": "memory_tree_ready",
+      "usage": {
+        "attempt_count": 0,
+        "cache_hit": false,
+        "cached_input_tokens": 0,
+        "embedding_tokens": 0,
+        "estimated": false,
+        "input_tokens": 0,
+        "latency_ms": null,
+        "model": null,
+        "output_tokens": 0,
+        "provider": null,
+        "status": "committed",
+        "total_tokens": 0,
+        "usage_source": "system"
+      },
+      "video_stem": "m1-upload-m1up2c86db08_txt"
+    },
+    "source_id": "d71fac9f-bc70-4a1b-bb0a-b1cb491ce884",
+    "source_trace": [
+      "processing",
+      "ready"
+    ],
+    "tokens_distinct": true
+  },
+  "verdict": "pass",
+  "web_health": "healthy"
+}

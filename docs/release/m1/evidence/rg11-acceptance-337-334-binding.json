@@ -1,0 +1,141 @@
+{
+  "record": "M1 RG-11 acceptance input binding (M1-PD-004)",
+  "authority": "test evidence only; no merge, release or cross-version rollback claim",
+  "sources": {
+    "base_integ_modular_rag": "3d8e1b7ea7d2422350ac218ca1142865387badd6",
+    "writer_pr334": "790139a01939e8ca10a0e19c1baf7e0cfb2ef8cc",
+    "guard_pr337": "0944fa4bda8586ee55163ce76d56d060bfe14d17",
+    "overlay_source_pr330": "72e187ae782059bd70355b7fbdcb0413a9f3872c"
+  },
+  "recipe": {
+    "script": "BE/scripts/m1_compose_candidate.sh",
+    "script_git_blob": "9c75f99fc5ed13f913af82d3f8de026283a8648a",
+    "script_sha256": "434ddbf896a2aa68f7459bb519ff35c16b666b89522974a8d1f8cdd035eac356",
+    "command": "BE/scripts/m1_compose_candidate.sh 3d8e1b7ea7d2422350ac218ca1142865387badd6 790139a01939e8ca10a0e19c1baf7e0cfb2ef8cc 0944fa4bda8586ee55163ce76d56d060bfe14d17 72e187ae782059bd70355b7fbdcb0413a9f3872c <new-dir>",
+    "deterministic": "fixed author, committer, dates and messages; run twice, same ids"
+  },
+  "composition": {
+    "github_branch": "claude/m1-rg11-composed-337-334",
+    "composed_commit": "f82f3c6c71636f187a1533d897cad5572028ac75",
+    "composed_tree": "a1feacaf192bb14a40a63edafc633a48548e6e66",
+    "overlay_commit": "544358c7b7bc5216c4701b8cd625e004b84783ae",
+    "overlay_tree": "a41d97262f0f07b7ff86333a4b53f761ab140aa1",
+    "overlay_files": {
+      "BE/tests/_m1_release.py": {
+        "git_blob": "6408b813792da33151645afdcd4bfc6b957ab175",
+        "sha256": "8130ae83515854435a4d69dad951c7d4723dac13b99b22792c6db93bf282ab03"
+      },
+      "BE/tests/test_m1_stored_publication_acceptance.py": {
+        "git_blob": "11cc3ff485ac84d3cf2f96412063c990de7484fe",
+        "sha256": "662635b2af7a4ae1b022bf5cb285c93ec53588544cc30da01ab5660a1c52a217"
+      }
+    },
+    "overlay_changes_app_code": false
+  },
+  "in_process_run": {
+    "tree": "a41d97262f0f07b7ff86333a4b53f761ab140aa1",
+    "commit": "544358c7b7bc5216c4701b8cd625e004b84783ae",
+    "worktree_clean_before_and_after": true,
+    "command": "cd BE && PYTHONDONTWRITEBYTECODE=1 python -m pytest -q -p no:cacheprovider --runxfail tests/test_m1_stored_publication_acceptance.py tests/test_m1_export_owner_positive.py tests/test_m1_stored_publication_policy.py",
+    "junit": "rg11-acceptance-337-334-inprocess-junit.xml",
+    "junit_sha256": "ab18ecc05bda9531127e9f4d226d5f9f53d9c2946c4c21b4dad47bc374712e9e",
+    "tests": [
+      {
+        "test": "tests.test_m1_stored_publication_acceptance::test_protected_record_is_withheld_with_the_gate_off",
+        "outcome": "passed"
+      },
+      {
+        "test": "tests.test_m1_stored_publication_acceptance::test_protected_record_survives_normal_job_store_writes",
+        "outcome": "passed"
+      },
+      {
+        "test": "tests.test_m1_stored_publication_acceptance::test_protected_record_survives_capture_and_restore",
+        "outcome": "passed"
+      },
+      {
+        "test": "tests.test_m1_stored_publication_acceptance::test_stored_metadata_is_kept_by_normal_writes",
+        "outcome": "passed"
+      },
+      {
+        "test": "tests.test_m1_stored_publication_acceptance::test_legacy_record_without_metadata_is_served_with_the_gate_off",
+        "outcome": "passed"
+      },
+      {
+        "test": "tests.test_m1_stored_publication_acceptance::test_protected_record_with_a_current_proof_is_served",
+        "outcome": "passed"
+      },
+      {
+        "test": "tests.test_m1_stored_publication_acceptance::test_other_user_and_no_identity_are_refused[m1-rg11-other-404]",
+        "outcome": "passed"
+      },
+      {
+        "test": "tests.test_m1_stored_publication_acceptance::test_other_user_and_no_identity_are_refused[None-401]",
+        "outcome": "passed"
+      },
+      {
+        "test": "tests.test_m1_stored_publication_acceptance::test_timeline_carries_observability_metadata_only",
+        "outcome": "passed"
+      },
+      {
+        "test": "tests.test_m1_stored_publication_acceptance::test_withheld_check_rejects_a_missing_or_different_result",
+        "outcome": "passed"
+      },
+      {
+        "test": "tests.test_m1_export_owner_positive::test_m1_owner_can_read_and_download_retained_export",
+        "outcome": "passed"
+      },
+      {
+        "test": "tests.test_m1_stored_publication_policy.StoredReadTest::test_checked_read_with_current_proof_remains_available",
+        "outcome": "passed"
+      },
+      {
+        "test": "tests.test_m1_stored_publication_policy.StoredReadTest::test_fixed_notice_is_still_available_without_proof",
+        "outcome": "passed"
+      },
+      {
+        "test": "tests.test_m1_stored_publication_policy.StoredReadTest::test_legacy_read_preserved_when_gate_is_off",
+        "outcome": "passed"
+      },
+      {
+        "test": "tests.test_m1_stored_publication_policy.StoredReadTest::test_unknown_publication_metadata_never_promotes_a_record",
+        "outcome": "passed"
+      }
+    ]
+  },
+  "harness_runs": {
+    "off": {
+      "report": "rg11-acceptance-337-334-gate-off.json",
+      "report_sha256": "0083aee9b4a5dcb4135fbf11940e1487a0417a4640aeb2732c6dd4d884480d7d",
+      "inputs": {
+        "candidate_tree": "a1feacaf192bb14a40a63edafc633a48548e6e66",
+        "known_good_tree": "a1feacaf192bb14a40a63edafc633a48548e6e66",
+        "harness_sha256": "18d32da45f99650de34da4c55ec1a8f55e57452084a06c7e25a0c2a351981fac",
+        "harness_git_blob": "936e2145393a9ca54e00c12838a877dbd36a640a"
+      },
+      "candidate": "f82f3c6c71636f187a1533d897cad5572028ac75"
+    },
+    "on": {
+      "report": "rg11-acceptance-337-334-gate-on.json",
+      "report_sha256": "b16e198f72eb6fb179d0c3c6f962613c79d7add8b7ca80bf256faf20287b4378",
+      "inputs": {
+        "candidate_tree": "a1feacaf192bb14a40a63edafc633a48548e6e66",
+        "known_good_tree": "a1feacaf192bb14a40a63edafc633a48548e6e66",
+        "harness_sha256": "18d32da45f99650de34da4c55ec1a8f55e57452084a06c7e25a0c2a351981fac",
+        "harness_git_blob": "936e2145393a9ca54e00c12838a877dbd36a640a"
+      },
+      "candidate": "f82f3c6c71636f187a1533d897cad5572028ac75"
+    }
+  },
+  "harness_source": {
+    "path_in_pr330": "BE/scripts/m1_rollback_reader.py",
+    "git_blob": "936e2145393a9ca54e00c12838a877dbd36a640a",
+    "sha256": "18d32da45f99650de34da4c55ec1a8f55e57452084a06c7e25a0c2a351981fac"
+  },
+  "not_covered": [
+    "cross-version rollback (same SHA on both sides)",
+    "real model graphs (mock writer, mock-graph PDF)",
+    "a live proof (current proof is stubbed)",
+    "timeline beyond the owner-scoped synthetic projection",
+    "RG-01 and an eligible immutable fallback"
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "record": "M1 RG-12 restored database read through the app (test evidence only)",
+  "label": "LOCALLY ADJUSTED CANDIDATE BUILD on a disposable Compose project with synthetic data - not the release artifact, not release approval, not a rollback qualification",
+  "not_claimed": [
+    "deploy.sh/rollback.sh/restore.sh behaviour",
+    "production compose",
+    "release artifact",
+    "rollback compatibility",
+    "production data",
+    "public ingress",
+    "RTO/RPO",
+    "hosted database behaviour"
+  ],
+  "identity": {
+    "app_commit": "f82f3c6c71636f187a1533d897cad5572028ac75",
+    "app_tree": "a1feacaf192bb14a40a63edafc633a48548e6e66",
+    "candidate_image_id": "sha256:55643cfd6aac7e05369d4d959a2718679c0f91cfffc0284174aa6f92fe33eb06",
+    "postgres_image_id": "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a",
+    "rehearsal_script_sha256": "9243acc17a0c08a5ce9cb744b206add422bb13b2ec150cfd833121fed891acb9",
+    "check_script_sha256": "42dd6e8e81523cf47b05582f96ba4aec09fb619d500a71b951b9a35af27eefac",
+    "lifecycle_script_sha256": "ea2215763f71857887f15477c15edac817c1650643d048e0db38991363a91dfd",
+    "db_restore_script_sha256": "ede901d553cb03b4b697057eca00a0bebccaf1049cbba90b24588dd252631d86",
+    "compose_sha256": "dcbe8ed5f0349b64ba712389b7dc1bd80c4202382b2815587bf4dc4e20a28bbb",
+    "proxy_sha256": "d064efd991349a8639688813b1bc5c2ca48b5c5ef1b64f20b9c95f34c27ed7b0",
+    "seed_sha256": "35b84eaad1076b9b86d8fc3ba9e84feebb904c88bebf8e951c305a1694ea097a",
+    "wrapper_commit": "747f81bb9938a4a43b67ae2e597221828e82ab29",
+    "wrapper_files": {
+      "guarded_entry.py": {
+        "git_blob": "795f566396030d51e95b4b6380b93ef3432676f3",
+        "sha256": "82dceada920e9df62fa2e8f88493702ec302edd51f3737f85ec0759cd9815122"
+      },
+      "posture.py": {
+        "git_blob": "e3959130d0b5f30d83428c3681a3204b90472ec5",
+        "sha256": "5f77f547262db49d31da60692819d706e8719beb05ecf38851a02110b9c5788c"
+      }
+    },
+    "wrapper_tag": "rg01-wrapper:55643cfd6aac",
+    "wrapper_dockerfile_sha256": "f45e200dbb80da43c535da7768d45a936957f4ec34fa8aaff9cb8cb8016aa007",
+    "wrapper_image_id": "sha256:6b052b1a6f405b0c3c341a101b0944dfbc825e4858055bc9f213a8651e3e1024"
+  },
+  "result": "fail",
+  "checks": {
+    "identity_matches_expected": false,
+    "mismatched": [
+      "wrapper_image_id"
+    ]
+  }
+}

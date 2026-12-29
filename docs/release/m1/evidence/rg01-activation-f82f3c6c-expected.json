@@ -1,0 +1,17 @@
+{
+  "app_commit": "f82f3c6c71636f187a1533d897cad5572028ac75",
+  "app_tree": "a1feacaf192bb14a40a63edafc633a48548e6e66",
+  "wrapper_commit": "747f81bb9938a4a43b67ae2e597221828e82ab29",
+  "wrapper_files": {
+    "guarded_entry.py": {
+      "git_blob": "795f566396030d51e95b4b6380b93ef3432676f3",
+      "sha256": "82dceada920e9df62fa2e8f88493702ec302edd51f3737f85ec0759cd9815122"
+    },
+    "posture.py": {
+      "git_blob": "e3959130d0b5f30d83428c3681a3204b90472ec5",
+      "sha256": "5f77f547262db49d31da60692819d706e8719beb05ecf38851a02110b9c5788c"
+    }
+  },
+  "check_script_sha256": "42dd6e8e81523cf47b05582f96ba4aec09fb619d500a71b951b9a35af27eefac",
+  "harness_script_sha256": "7fabe48b50a7cd36d71aff13e3d5242d6ae71070a36feb934dd902d2b393dc6c"
+}

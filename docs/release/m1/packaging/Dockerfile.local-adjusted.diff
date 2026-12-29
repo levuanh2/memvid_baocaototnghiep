@@ -1,0 +1,43 @@
+--- BE/Dockerfile (f82f3c6c)
++++ docs/release/m1/packaging/Dockerfile.local-adjusted
+@@ -1,4 +1,10 @@
+ # syntax=docker/dockerfile:1
++# LOCALLY ADJUSTED CANDIDATE BUILD (not the reproducible release artifact).
++# Derived from BE/Dockerfile at f82f3c6c. Only two build-time changes, both marked ADJUST:
++#  1. pip and apt trust the runner proxy CA through a BuildKit secret mount
++#     (/run/secrets/proxyca, mode 0444 so apt's _apt user can read it). The CA is never written into any image layer.
++#  2. apt fetches the Debian indexes over https for the install step only; the
++#     base image's original sources file is restored in the same RUN.
+ 
+ # =========================================================================
+ # Stage 1 — builder: cài Python deps vào venv + tải sẵn model embedding.
+@@ -18,7 +24,9 @@
+ RUN python -m venv /opt/venv
+ 
+ COPY requirements.txt .
+-RUN pip install --upgrade pip && pip install -r requirements.txt
++# ADJUST 1: trust the runner proxy CA for this step only
++RUN --mount=type=secret,id=proxyca,mode=0444 PIP_CERT=/run/secrets/proxyca pip install --upgrade pip \
++    && PIP_CERT=/run/secrets/proxyca pip install -r requirements.txt
+ 
+ # KHÔNG pre-bake model embedding vào image nữa:
+ # - Bản cũ bake all-MiniLM-L6-v2 (~90MB) — SAI model: runtime (late chunking,
+@@ -44,11 +52,16 @@
+ 
+ # Runtime libs: tesseract (OCR ảnh tài liệu), curl (healthcheck).
+ # libgl/glib/libsm/libxext + ffmpeg đã bỏ cùng lớp lưu trữ QR/video (Phase 0).
+-RUN apt-get update && apt-get install -y --no-install-recommends \
++# ADJUST 1+2: https Debian sources and the runner proxy CA, for this step only
++RUN --mount=type=secret,id=proxyca,mode=0444 cp /etc/apt/sources.list.d/debian.sources /tmp/debian.sources.orig \
++    && sed -i "s|http://deb.debian.org|https://deb.debian.org|g" /etc/apt/sources.list.d/debian.sources \
++    && apt-get -o Acquire::https::CAInfo=/run/secrets/proxyca update \
++    && apt-get -o Acquire::https::CAInfo=/run/secrets/proxyca install -y --no-install-recommends \
+     tesseract-ocr \
+     tesseract-ocr-vie \
+     curl \
+-    && rm -rf /var/lib/apt/lists/*
++    && rm -rf /var/lib/apt/lists/* \
++    && mv /tmp/debian.sources.orig /etc/apt/sources.list.d/debian.sources
+ 
+ # Lấy môi trường Python đã cài sẵn từ builder. (Model embedding KHÔNG bake —
+ # xem chú thích ở builder stage: bge-m3 sống trên volume hf_cache.)

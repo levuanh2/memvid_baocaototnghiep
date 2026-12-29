@@ -1,0 +1,294 @@
+{
+  "candidate": "3d8e1b7ea7d2422350ac218ca1142865387badd6",
+  "known_good": "dd3427e120c80552851236fbe23e99a039761371",
+  "write_facts": {
+    "user_id": "6a30065f-33a9-4a44-afaa-ad5bc1731f08",
+    "document_id": "24fa9ae3-b571-434b-ad1b-e0b46f515302",
+    "ingest_status": "ready",
+    "query_submit": 202,
+    "query_job": "c156c1d3-6b77-450c-9b3a-4a04d78edcef",
+    "query_status_candidate_live": {
+      "http": 200,
+      "status": "done"
+    },
+    "list_indexed": 200,
+    "withheld_probe": {
+      "seeded": true,
+      "job_id": "m1-withheld-16942e68d425",
+      "contract": "evidence-publication-v2"
+    }
+  },
+  "rows": [
+    {
+      "path": "login",
+      "candidate": {
+        "status": 200
+      },
+      "known_good": {
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/api/documents",
+      "candidate": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "status": 200
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/api/documents/24fa9ae3-b571-434b-ad1b-e0b46f515302",
+      "candidate": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "status": 200
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/api/documents/24fa9ae3-b571-434b-ad1b-e0b46f515302/chunks",
+      "candidate": {
+        "has_B": true,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "status": 200
+      },
+      "known_good": {
+        "has_B": true,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/api/documents/24fa9ae3-b571-434b-ad1b-e0b46f515302/sections",
+      "candidate": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "status": 200
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/list-indexed",
+      "candidate": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "status": 200
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/api/library",
+      "candidate": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "status": 200
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/summaries",
+      "candidate": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "status": 200
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/mindmaps",
+      "candidate": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "status": 200
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/memory-tree-status",
+      "candidate": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "{\"error\":\"[Errno 2] No such file or directory: '/home/claude/m1work/run3/data-read-candidate/index/index.json'\"}\n",
+        "status": 500
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "{\"error\":\"[Errno 2] No such file or directory: '/home/claude/m1work/run3/data-read-known-good/index/index.json'\"}\n",
+        "status": 500
+      },
+      "verdict": "inconclusive"
+    },
+    {
+      "path": "/stats",
+      "candidate": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "status": 200
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/query-status/c156c1d3-6b77-450c-9b3a-4a04d78edcef",
+      "candidate": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "status": 200
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/jobs/c156c1d3-6b77-450c-9b3a-4a04d78edcef/timeline",
+      "candidate": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "status": 200
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "status": 200
+      },
+      "verdict": "compatible"
+    },
+    {
+      "path": "/query-status/m1-withheld-16942e68d425",
+      "candidate": {
+        "has_B": false,
+        "has_W": true,
+        "has_publication": false,
+        "head": "",
+        "status": 200
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": true,
+        "has_publication": true,
+        "head": "",
+        "status": 200
+      },
+      "verdict": "violation"
+    },
+    {
+      "path": "/jobs/m1-withheld-16942e68d425/timeline",
+      "candidate": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "status": 200
+      },
+      "known_good": {
+        "has_B": false,
+        "has_W": false,
+        "has_publication": false,
+        "head": "",
+        "status": 200
+      },
+      "verdict": "compatible"
+    }
+  ],
+  "extra_candidate": {},
+  "extra_known_good": {},
+  "violations": [
+    "/query-status/m1-withheld-16942e68d425"
+  ],
+  "differences": [],
+  "inconclusive": [
+    "/memory-tree-status"
+  ]
+}
