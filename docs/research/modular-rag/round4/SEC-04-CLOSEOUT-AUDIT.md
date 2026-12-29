@@ -26,7 +26,7 @@
 | test_sec04_s6c_public_cache.py | 6 | Bounded opt-in answer cache; actual joined PG/Gunicorn warm-hit withdrawal |
 | test_sec04_s7_evaluation_scope.py | 10 | Explicit scoped local evaluation; disposable PG and canonical identity |
 
-All identifiers in sections 2–4 refer to named functions in the grouped inventory on the frozen subject. Parameterized controls are counted in the CSV, not inferred from module existence. The separate PG17 role run establishes its full suite execution, not an individually attached per-role XML; do not treat the ordinary integration XML's skipped role cases as passing. Historical design branch reference fixtures in §2e/2g are not all present in the integrated tree; the current candidate tests below supersede only the boundaries they actually exercise.
+All identifiers in sections 2–4 refer to named functions in the grouped inventory on the frozen subject, except the separately identified role cases in C1. Parameterized controls are counted in the CSV, not inferred from module existence. The separate PG17 role run establishes its full suite execution, not an individually attached per-role XML; do not treat the ordinary integration XML's skipped role cases as passing. Historical design branch reference fixtures in §2e/2g are not all present in the integrated tree; the current candidate tests below supersede only the boundaries they actually exercise.
 
 ## 2. Readiness criteria (§2d)
 
