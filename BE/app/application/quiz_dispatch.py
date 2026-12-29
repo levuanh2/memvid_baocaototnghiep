@@ -142,6 +142,35 @@ def khoa_trung(user_id: Optional[str], document_id: str, config: dict) -> str:
 
 
 # ── Use case ───────────────────────────────────────────────────────────────
+def _map_scope(document_id: str, user_id: Optional[str], scope: dict) -> dict:
+    """Resolve the selected topic and evidence exclusively from the persisted graph."""
+    from app.domains.documents.repository import ensure_anonymous_user
+    from app.domains.studymap import repository as maps
+
+    invalid = "Không tìm thấy nút có nguồn trong tài liệu này."
+    try:
+        map_id = str(uuid.UUID(str(scope.get("map_id"))))
+        node_id = str(uuid.UUID(str(scope.get("node_id"))))
+    except ValueError:
+        raise SectionLac(invalid) from None
+    graph = maps.get_map(map_id)
+    owner = user_id or ensure_anonymous_user()
+    if (not graph or graph["user_id"] != owner or graph["document_id"] != document_id
+            or graph["status"] != "completed" or scope.get("section_ids")):
+        raise SectionLac(invalid)
+    node = next((n for n in graph["nodes"] if n["node_id"] == node_id), None)
+    if not node or not node["chunk_ids"] or not node["title"].strip():
+        raise SectionLac(invalid)
+    topic = node["title"].strip()
+    return {
+        "scope": {"type": "map_node", "map_id": map_id, "node_id": node_id,
+                  "topic": topic, "section_ids": []},
+        "title": f"Luyện tập: {topic}",
+        "practice_topic": topic,
+        "chunk_ids": sorted(set(node["chunk_ids"])),
+    }
+
+
 def sinh_quiz(document_id: str, data: dict, user_id: Optional[str], *,
               source_stem: Optional[str],
               giu_cho: Callable[[str, str], Optional[str]],
@@ -159,6 +188,9 @@ def sinh_quiz(document_id: str, data: dict, user_id: Optional[str], *,
         raise TaiLieuChuaIndex()
 
     config = cau_hinh_quiz(data)
+    scope = data.get("scope") or {}
+    if "map_id" in scope or "node_id" in scope:
+        config.update(_map_scope(document_id, user_id, scope))
     wanted: List[str] = config["scope"]["section_ids"]
     if wanted:
         known = set(_quiz_repo.section_ids_of(document_id))

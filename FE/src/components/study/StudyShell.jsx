@@ -41,6 +41,7 @@ export default function StudyShell({
   actions: actionsProp = null,
   subtitle: subtitleProp,
   // V7: the top bar names the page; defaults to the title (Tổng quan passes a short name).
+  practiceTo,
   crumb,
 }) {
   // #233 review (Codex P2): on the not-found / no-access state nothing of a previous item stays on
@@ -79,7 +80,7 @@ export default function StudyShell({
   // breadcrumb/search/notifications/account, then the page heading (eyebrow, big title,
   // subtitle, actions on the right) and the content.
   return (
-    <AppFrame className="study-shell">
+    <AppFrame practiceTo={practiceTo} className="study-shell">
       {({ openMenu, menuOpen, menuControls, unread }) => (
     <div className="app-page min-h-screen" style={{ background: "var(--bg-base)" }}>
       <a href="#main-content" className="skip-link">Bỏ qua đến nội dung chính</a>
@@ -145,7 +146,7 @@ export default function StudyShell({
           children
         )}
       </main>
-      <AppNav />
+      <AppNav practiceTo={practiceTo} />
     </div>
       )}
     </AppFrame>

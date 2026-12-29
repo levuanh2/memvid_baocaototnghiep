@@ -4,10 +4,12 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import QuizSetup from "./QuizSetup";
 
+let search;
+const getStudyMap = vi.fn();
 const navigate = vi.fn();
 vi.mock("react-router-dom", () => ({
   useNavigate: () => navigate,
-  useSearchParams: () => [new URLSearchParams({ document: "doc-1" })],
+  useSearchParams: () => [new URLSearchParams(search)],
 }));
 
 // StudyShell pulls in StudyBreadcrumb -> useStudyContext, which throws
@@ -28,6 +30,7 @@ vi.mock("../../utils/studyApi", async () => {
   const actual = await vi.importActual("../../utils/studyApi");
   return {
     ...actual,
+    getStudyMap: (...a) => getStudyMap(...a),
     generateQuiz: (...a) => generateQuiz(...a),
     getDocument: (...a) => getDocument(...a),
     listDocuments: (...a) => listDocuments(...a),
@@ -45,6 +48,8 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  search = { document: "doc-1" };
+  getStudyMap.mockReset();
   getDocument.mockResolvedValue({ document_id: "doc-1", title: "Tài liệu 1" });
   listSections.mockResolvedValue([]);
 });
@@ -65,6 +70,29 @@ function typeInto(input, text) {
 }
 
 describe("QuizSetup", () => {
+  it("keeps the selected node without asking for a document or section again", async () => {
+    search = { document: "doc-1", map: "m", node: "n" };
+    getStudyMap.mockResolvedValue({ document_id: "doc-1", map_id: "m", nodes: [
+      { node_id: "n", title: "Khóa ngoại", chunk_ids: ["c"] },
+    ] });
+    generateQuiz.mockResolvedValue({ job_id: "job-1" });
+    await renderReady();
+    expect(container.textContent).toContain("Khóa ngoại");
+    await act(async () => submitButton().click());
+    expect(generateQuiz).toHaveBeenCalledWith(expect.objectContaining({
+      document_id: "doc-1", scope: { map_id: "m", node_id: "n" },
+    }));
+  });
+
+  it("does not use a same-name node in another document", async () => {
+    search = { document: "doc-1", map: "m", node: "n" };
+    getStudyMap.mockResolvedValue({ document_id: "doc-2", map_id: "m", nodes: [
+      { node_id: "n", title: "Khóa ngoại", chunk_ids: ["c"] },
+    ] });
+    await renderReady();
+    expect(submitButton()).toBeUndefined();
+  });
+
   it("defaults to a 10-question mixed-difficulty payload", async () => {
     generateQuiz.mockResolvedValue({ job_id: "job-1" });
     await renderReady();

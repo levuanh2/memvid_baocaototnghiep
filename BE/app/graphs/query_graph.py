@@ -1165,8 +1165,10 @@ def build_query_graph(
                     usage_attempt_id=f"{usage_attempt_base}:invoke",
                 )
 
+            from app.graphs import derivative_support
+            check_derivative = derivative_support.applies(q)
             answer = ""
-            if QUERY_STREAM_TOKENS and USE_LC_QA_CHAIN and not verify and not _public_mode(state):
+            if not check_derivative and QUERY_STREAM_TOKENS and USE_LC_QA_CHAIN and not verify and not _public_mode(state):
                 try:
                     if token_sink is None:
                         from app.domains.jobs.jobs_store import append_token as _append_token
@@ -1225,6 +1227,10 @@ def build_query_graph(
                     "Thử: `ollama pull` đúng tag SLM_MODEL_CHAT; đặt OLLAMA_REASONING=0 trong .env nếu dùng Qwen think; "
                     "kiểm tra Ollama/logs. (Backend đã invoke với stream=False + đọc reasoning nếu có.)"
                 )
+
+            if check_derivative and not gen_fallback and not derivative_support.supported(answer, chunks):
+                answer = "Không đủ căn cứ trong tài liệu để xác nhận công thức đạo hàm này."
+                state = {**state, "cache_write_allowed": False}
 
             payload = {"answer": answer}
             if state.get("processing_message"):
@@ -1520,12 +1526,22 @@ def build_query_graph(
         log_sink(state["job_id"], "ReviewGate", "ok", 0.0, {"action": action})
         # A rejection is a review outcome, not a reusable answer. Keep the visible
         # response, but make Finalize skip semantic-cache writes for this path.
+        # A denial recorded earlier (e.g. an unsupported derivative claim in
+        # GenerateAnswer) is never lifted by a review decision, and an edited answer
+        # to a derivative question is checked again before it may be cached.
+        cache_ok = action != "reject" and state.get("cache_write_allowed", True) is not False
+        if cache_ok and action == "edit":
+            from app.graphs import derivative_support
+            q = (state.get("original_question") or state.get("q") or "").strip()
+            if derivative_support.applies(q) and not derivative_support.supported(
+                    answer, state.get("retrieved_chunks") or []):
+                cache_ok = False
         return {
             **state,
             "payload": payload,
             "answer": answer,
             "review_decision": decision,
-            "cache_write_allowed": action != "reject",
+            "cache_write_allowed": cache_ok,
             "awaiting_review": False,
             "current_node": "ReviewGate",
         }

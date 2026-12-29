@@ -14,7 +14,7 @@ const SIDEBAR_ID = "app-sidebar";
  * `{ openMenu, menuOpen, menuControls, unread }` so the page's own top bar can carry the menu
  * button and the notification dot. Counts load once here, only when signed in.
  */
-export default function AppFrame({ children, className = "", navLocked = false }) {
+export default function AppFrame({ practiceTo, children, className = "", navLocked = false }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const { pathname } = useLocation();
   const { user } = useOptionalAuth();
@@ -46,7 +46,7 @@ export default function AppFrame({ children, className = "", navLocked = false }
     <div className={`app-frame ${className}`.trim()} data-menu-open={menuOpen ? "true" : undefined}>
       {/* `navLocked`: a page mid-save (profile) keeps the user from navigating away. */}
       <div style={{ display: "contents" }} inert={navLocked ? "" : undefined}>
-      <AppSidebarView id={SIDEBAR_ID} pathname={pathname} user={user}
+      <AppSidebarView practiceTo={practiceTo} id={SIDEBAR_ID} pathname={pathname} user={user}
         counts={{ notifications: unread, review }} />
       </div>
       {menuOpen && <div className="app-frame__scrim" onClick={() => setMenuOpen(false)} aria-hidden="true" />}

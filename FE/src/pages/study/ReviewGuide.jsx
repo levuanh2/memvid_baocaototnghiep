@@ -1,3 +1,4 @@
+import SourceLinks from "../../components/study/SourceLinks";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import StudyShell, { EmptyState } from "../../components/study/StudyShell";
@@ -206,6 +207,7 @@ export default function ReviewGuide() {
             <ol className="quiz-review-plan-list">
               {plan.items.map((item, index) => (
                 <ReviewItem
+                  documentId={plan.document_id}
                   key={item.review_item_id}
                   item={item}
                   primary={index === 0}
@@ -242,7 +244,7 @@ export default function ReviewGuide() {
   );
 }
 
-function ReviewItem({ item, primary, busy, disabled, onPractise, onCustomize }) {
+function ReviewItem({ documentId, item, primary, busy, disabled, onPractise, onCustomize }) {
   return (
     <li className="surface-card quiz-review-plan-item">
       <div className="flex items-start gap-4">
@@ -275,12 +277,7 @@ function ReviewItem({ item, primary, busy, disabled, onPractise, onCustomize }) 
           )}
 
           <div className="flex flex-wrap items-center gap-3 mt-4">
-            {item.chunk_ids?.length > 0 && (
-              <span className="inline-flex items-center gap-1.5 font-mono text-caption text-text-muted">
-                <Icon name="Quote" size={12} />
-                {item.chunk_ids.length} đoạn cần đọc lại
-              </span>
-            )}
+            <SourceLinks chunkIds={item.chunk_ids} documentId={documentId} />
             <button type="button" className={`${primary ? "btn-seal" : "btn-secondary"} text-small inline-flex items-center gap-1.5`}
               data-emphasis={primary ? "primary" : "secondary"}
               disabled={disabled} onClick={onPractise}>

@@ -68,6 +68,7 @@ def run_quiz_generation_job(job_id: str, document_id: str, config: dict,
             quiz_type=config.get("quiz_type") or "diagnostic",
             source_review_item_id=config.get("source_review_item_id"),
             source_attempt_id=config.get("source_attempt_id"),
+            map_id=scope.get("map_id"),
         )
         update_job(job_id, status="running", progress=10, current_node="BuildContext",
                    result={"quiz_id": quiz_id, "status": "processing"})
@@ -90,9 +91,12 @@ def run_quiz_generation_job(job_id: str, document_id: str, config: dict,
             raise ValueError(err)
 
         update_job(job_id, progress=70, current_node="Validate")
+        section_by_chunk = {c["chunk_id"]: c.get("section_id") for c in chunks}
+        section_by_ref = {ref: section_by_chunk[cid] for ref, cid in ref_map.items()}
         accepted, rejected = _rules.validate_questions(
             raw_questions,
             allowed_chunk_refs=ref_map.keys(),
+            section_by_ref=section_by_ref,
             allowed_section_ids=_quiz_repo.section_ids_of(document_id),
             allowed_types=config["question_types"],
         )
@@ -111,7 +115,6 @@ def run_quiz_generation_job(job_id: str, document_id: str, config: dict,
                 tags = [t for t in (q.get("concept_tags") or []) if t != practice_topic]
                 q["concept_tags"] = [practice_topic] + tags
 
-        section_by_chunk = {c["chunk_id"]: c.get("section_id") for c in chunks}
         for q in accepted:
             q["chunk_ids"] = _quiz_gen.resolve_chunk_refs(q["chunk_refs"], ref_map)
             if not q.get("section_id"):
@@ -149,6 +152,7 @@ def run_quiz_generation_job(job_id: str, document_id: str, config: dict,
                 them_ok, them_bad = _rules.validate_questions(
                     them_raw,
                     allowed_chunk_refs=ref_map.keys(),
+                    section_by_ref=section_by_ref,
                     allowed_section_ids=_quiz_repo.section_ids_of(document_id),
                     allowed_types=config["question_types"],
                 )
@@ -179,6 +183,9 @@ def run_quiz_generation_job(job_id: str, document_id: str, config: dict,
                 f"Không câu hỏi nào qua kiểm chất lượng ({len(rejected)} câu bị loại).")
 
         update_job(job_id, progress=90, current_node="Persist")
+        if scope.get("node_id"):
+            for q in accepted:
+                q["knowledge_node_id"] = scope["node_id"]
         _quiz_repo.save_questions(quiz_id, accepted)
         _quiz_repo.finish(quiz_id, "ready", question_count=len(accepted))
         dem_loai, ly_do = _rules.ly_do_loai(rejected)
