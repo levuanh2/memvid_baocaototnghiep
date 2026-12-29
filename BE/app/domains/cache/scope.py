@@ -73,12 +73,15 @@ def component(scope: object) -> str | None:
 
 class AnswerKey(str):
     """Keep proof in process only. A serialized checkpoint loses eligibility."""
-    __slots__ = ("scope",)
+    __slots__ = ("scope", "authorize", "records", "proof")
     scope: CacheScope
 
-    def __new__(cls, value: str, scope: CacheScope):
+    def __new__(cls, value: str, scope: CacheScope, authorize=None, records=(), proof=None):
         key = super().__new__(cls, value)
         key.scope = scope
+        key.authorize = authorize
+        key.records = records
+        key.proof = proof
         return key
 
 

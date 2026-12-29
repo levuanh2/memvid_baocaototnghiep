@@ -33,7 +33,7 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 
 from app.clients import redis_client
-from app.domains.cache import scope as partitions
+from app.domains.cache import answer_evidence, scope as partitions
 from app.clients.llm_factory import encode_query_cached  # monkeypatch điểm này trong test
 
 try:
@@ -727,11 +727,14 @@ def semantic_lookup(
     def accept_candidate(entry: dict, kind: str, sim: Optional[float] = None) -> Optional[dict]:
         # Selection/validation may finish after the snapshot changes. Recheck before
         # handing the candidate to the caller or incrementing hit counters.
+        if partitions.enabled() and not answer_evidence.authorized(cache_key, entry):
+            return None
         index_ver, epoch = versions
         if index_version() != index_ver or read_epoch(scope) != epoch:
             METRICS["stale_key_lookups"] += 1
             return None
-        return _hit(entry, kind, bucket, sim)
+        result = _hit(entry, kind, bucket, sim)
+        return answer_evidence.CheckedHit(cache_key, result) if partitions.enabled() else result
 
     try:
         # 1) exact repeat: O(1), không cần embed
@@ -762,6 +765,8 @@ def semantic_lookup(
                 if _answer_ok(entry):
                     if not judge_active:
                         return accept_candidate(entry, "exact_nodia")
+                    if partitions.enabled() and not answer_evidence.authorized(cache_key, entry):
+                        return None
                     judge_ok = (
                         judge_reuse(
                             q, str(entry.get("q", "")), usage_context=usage_context,
@@ -824,6 +829,8 @@ def semantic_lookup(
                 if best_sim >= max(THRESHOLD, _JUDGE_HIGH):
                     return accept_candidate(best_entry, "semantic", best_sim)
                 if best_sim >= _JUDGE_LOW:
+                    if partitions.enabled() and not answer_evidence.authorized(cache_key, best_entry):
+                        return None
                     judge_ok = (
                         judge_reuse(
                             q, str(best_entry.get("q", "")), usage_context=usage_context,
@@ -858,6 +865,8 @@ def semantic_lookup(
 def semantic_store(cache_key: str, value: dict) -> None:
     """Ghi answer vào semantic cache — chỉ khi câu hỏi được classify_risk cho phép."""
     if not partitions.accepts_key(cache_key) or not _SEMANTIC_ENABLED:
+        return
+    if partitions.enabled() and not answer_evidence.authorized(cache_key, value):
         return
     r = redis_client.get_redis()
     if r is None:
@@ -922,6 +931,7 @@ def semantic_store(cache_key: str, value: dict) -> None:
     q_nd = strip_diacritics(q_norm)
     now = time.time()
     entry = {
+        **({"answer_evidence": value["answer_evidence"]} if partitions.enabled() else {}),
         "q": q,                                  # original_question
         "q_norm": q_norm,                        # normalized_question
         "q_norm_no_diacritics": q_nd,            # form bỏ dấu (alias key)

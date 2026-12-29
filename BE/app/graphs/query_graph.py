@@ -23,7 +23,7 @@ from app.graphs import evidence_parity as _evidence_parity
 from app.domains.auth import query_scope as _query_scope
 from app.graphs.sqlite_checkpointer import sqlite_saver_from_path
 from app.graphs.state import QueryState
-from app.domains.cache import llm_cache, scope as partitions
+from app.domains.cache import answer_evidence, llm_cache, scope as partitions
 from shared.interfaces import errors as _loi
 from app.domains.retrieval import citation, grading, nli, query_rewrite, rerank
 from app.domains.retrieval import adaptive_profile as _adaptive
@@ -605,6 +605,8 @@ def build_query_graph(
                 get_cached, cache_key, state=state,
                 attempt_id="query-cache-judge:0",
             )
+            if not answer_evidence.checked_for(cache_key, cached):
+                cached = None
             payload = cached.get("payload") if isinstance(cached, dict) else None
             if isinstance(payload, dict) and str(payload.get("answer") or "").strip():
                 status = int(cached.get("status", 200))
@@ -877,6 +879,9 @@ def build_query_graph(
                 if stem and stem not in sources_seen:
                     sources_seen.append(stem)
 
+            if partitions.enabled() and not public:
+                state = {**state, "cache_key": answer_evidence.retrieved(
+                    state.get("cache_key"), chunk_stems, chunk_ids, chunks_with_citation)}
             if public_refs is not None:
                 for ref, chunk_text in zip(public_refs, chunks_with_citation):
                     ref["content_sha256"] = hashlib.sha256(chunk_text.encode("utf-8")).hexdigest()
@@ -1079,26 +1084,30 @@ def build_query_graph(
             log_sink(state["job_id"], "VerifyContext", "error", t.ms(), {"error_class": exception_kind(e)})
             return {**state, "context_conflicts": [], "nli_status": "fallback", "progress": 42, "current_node": "VerifyContext", "error": None}
 
+    def _context_parts(chunks):
+        # Truncate nhẹ để tránh prompt quá dài (giữ nguyên nội dung chunk-level)
+        max_chunks = int(os.getenv("CTX_MAX_CHUNKS", "18"))
+        max_chars = int(os.getenv("MAX_CONTEXT_CHARS", os.getenv("CTX_MAX_CHARS", "5000")))
+        parts: list[str] = []
+        total = 0
+        for c in chunks[:max_chunks]:
+            c = (c or "").strip()
+            if not c:
+                continue
+            if total + len(c) > max_chars:
+                break
+            parts.append(c)
+            total += len(c)
+        return parts
+
     def context_builder_node(state: dict) -> dict:
         t = _Timer()
         try:
             _set_job(state["job_id"], progress=50, current_node="ContextBuilder")
             chunks = state.get("retrieved_chunks") or []
-            # Truncate nhẹ để tránh prompt quá dài (giữ nguyên nội dung chunk-level)
-            max_chunks = int(os.getenv("CTX_MAX_CHUNKS", "18"))
-            max_chars = int(os.getenv("MAX_CONTEXT_CHARS", os.getenv("CTX_MAX_CHARS", "5000")))
-            parts: list[str] = []
-            total = 0
-            for c in chunks[:max_chunks]:
-                c = (c or "").strip()
-                if not c:
-                    continue
-                if total + len(c) > max_chars:
-                    break
-                parts.append(c)
-                total += len(c)
+            parts = _context_parts(chunks)
             context = "\n\n---\n\n".join(parts)
-            log_sink(state["job_id"], "ContextBuilder", "ok", t.ms(), {"chunks": len(parts), "chars": total})
+            log_sink(state["job_id"], "ContextBuilder", "ok", t.ms(), {"chunks": len(parts), "chars": sum(map(len, parts))})
             return {**state, "context": context, "progress": 50, "current_node": "ContextBuilder", "error": None}
         except Exception as e:
             log_sink(state["job_id"], "ContextBuilder", "error", t.ms(), {"error_class": exception_kind(e)})
@@ -1247,6 +1256,11 @@ def build_query_graph(
             if state.get("processing_message"):
                 payload["processing_message"] = state["processing_message"]
 
+            if partitions.enabled() and not _public_mode(state):
+                key = state.get("cache_key")
+                if USE_LC_QA_CHAIN and state.get("context") != "\n\n---\n\n".join(_context_parts(chunks)):
+                    key = None
+                state = {**state, "cache_key": answer_evidence.generated(key, state, payload)}
             log_sink(state["job_id"], "GenerateAnswer", "ok", t.ms())
             return {**state, "payload": payload, "status_code": 200, "answer": answer, "gen_fallback": gen_fallback, "progress": 75, "current_node": "GenerateAnswer", "error": None}
         except Exception as e:
@@ -1298,7 +1312,8 @@ def build_query_graph(
         cache_key = state.get("cache_key")
         if partitions.enabled() and cache_key is not None:
             # Recheck the grant after graph transitions, including HITL resume.
-            if not partitions.accepts_key(cache_key) or cache_key.scope != _cache_partition(state):
+            if (not partitions.accepts_key(cache_key) or cache_key.scope != _cache_partition(state)
+                    or not cache_key.proof or state.get("runtime_path") in {"memory_tree", "cache"}):
                 cache_key = None
         payload = state.get("payload")
         status_code = int(state.get("status_code") or 200)
@@ -1335,8 +1350,10 @@ def build_query_graph(
                             "chunk_ids": ids,
                             "source_ids": list(state.get("retrieved_sources") or []),
                         }
-                    set_cached(cache_key, {"payload": payload, "status": status_code,
-                                           "evaluation_provenance": provenance})
+                    value = {"payload": payload, "status": status_code, "evaluation_provenance": provenance}
+                    if partitions.enabled():
+                        value["answer_evidence"] = cache_key.proof
+                    set_cached(cache_key, value)
                 except Exception:
                     cache_facade.METRICS["write_failed"] += 1
                     cache_facade.logger.info("[cache] event=cache_write_failed stage=finalize")

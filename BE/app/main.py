@@ -54,7 +54,7 @@ from app.domains.vectorstore.store import (
     MODEL_NAME,
 )
 from app.clients.llm_factory import summarize_results
-from app.domains.cache import llm_cache, scope as partitions
+from app.domains.cache import answer_evidence, llm_cache, scope as partitions
 # Phép chiếu thư viện — thuần, không DB/HTTP. Import ở đầu file (không lười) vì
 # `_doc_public` gọi nó ở mọi phản hồi tài liệu.
 from app.domains.documents import bo_suu_tap as _bo_suu_tap
@@ -365,6 +365,15 @@ def _cleanup_old_query_jobs() -> None:
         for jid in expired:
             query_jobs.pop(jid, None)
 
+def _authorize_cached_documents(grant, stems):
+    # Re-read the live owner view for each caller, including each follower poll.
+    # An empty/unavailable view cannot affirm any document. Legacy likewise
+    # requires the explicit profile and current non-deleted registry membership.
+    if grant.auth_protected != _auth_protect_enabled() or _sec04_public_scope_enabled():
+        return False
+    return stems.issubset(owned_stems(grant.user_id))
+
+
 def _make_query_cache_key(q: str, selected_sources: list, use_memory_tree: bool,
                           filters: dict | None = None, cache_scope: partitions.ScopeInput = "public") -> Optional[str]:
     # Normalize list để key ổn định theo thứ tự chọn
@@ -407,7 +416,7 @@ def _make_query_cache_key(q: str, selected_sources: list, use_memory_tree: bool,
         ensure_ascii=False,
         sort_keys=True
     )
-    return partitions.AnswerKey(key, cache_scope) if partitions.enabled() else key
+    return partitions.AnswerKey(key, cache_scope, _authorize_cached_documents) if partitions.enabled() else key
 
 
 def _get_cached_query(
@@ -422,6 +431,7 @@ def _get_cached_query(
     if not _cache_key_is_current(cache_key):
         llm_cache.METRICS["stale_key_lookups"] += 1
         return None
+    candidate = None
     with _query_cache_lock:
         entry = _query_cache.get(cache_key)
         if entry:
@@ -429,7 +439,14 @@ def _get_cached_query(
                 _query_cache.pop(cache_key, None)
             else:
                 _query_cache.move_to_end(cache_key)
-                return entry["value"]
+                if not partitions.enabled():
+                    return entry["value"]
+                candidate = entry["value"]
+    # No database I/O under the process-wide L1 lock.
+    if candidate is not None:
+        if answer_evidence.authorized(cache_key, candidate) and _cache_key_is_current(cache_key):
+            return answer_evidence.CheckedHit(cache_key, candidate)
+        return None
     # L2: semantic cache Redis (cross-worker, exact + cosine) — fail-open, None nếu miss/Redis chết.
     return llm_cache.semantic_lookup(
         cache_key,
@@ -531,6 +548,11 @@ def _query_cache_quiesced(cache_scope: partitions.ScopeInput = None):
 def _set_cached_query(cache_key: str, value: dict) -> None:
     if not partitions.accepts_key(cache_key):
         return
+    if partitions.enabled():
+        if not answer_evidence.authorized(cache_key, value):
+            return
+        from copy import deepcopy
+        value = deepcopy(value)
     # INVARIANT: answer rỗng không được vào L1 lẫn L2 — hit sau sẽ trả "Không có phản hồi."
     _p = value.get("payload") if isinstance(value, dict) else None
     if not (isinstance(_p, dict) and str(_p.get("answer") or "").strip()):
@@ -791,7 +813,7 @@ def _single_flight_try(jid: str, question: str, sources: list, use_mem: bool,
 
     # Warm cache already? Serve immediately, no lock needed.
     cached = _get_cached_query(cache_key)
-    if _sf_nonempty(cached):
+    if answer_evidence.checked_for(cache_key, cached) and _sf_nonempty(cached):
         _SF_METRICS["follower_hit"] += 1
         _SF_METRICS["dup_avoided"] += 1
         _sf_log("singleflight_follower_cache_hit", kind="warm")
@@ -825,7 +847,7 @@ def _single_flight_try(jid: str, question: str, sources: list, use_mem: bool,
     while time.time() < deadline:
         time.sleep(poll)
         cached = _get_cached_query(cache_key)
-        if _sf_nonempty(cached):
+        if answer_evidence.checked_for(cache_key, cached) and _sf_nonempty(cached):
             _SF_METRICS["follower_hit"] += 1
             _SF_METRICS["dup_avoided"] += 1
             _sf_log("singleflight_follower_cache_hit", kind="leader")
@@ -840,7 +862,7 @@ def _single_flight_try(jid: str, question: str, sources: list, use_mem: bool,
             break
         if not still_locked:
             cached = _get_cached_query(cache_key)
-            if _sf_nonempty(cached):
+            if answer_evidence.checked_for(cache_key, cached) and _sf_nonempty(cached):
                 _SF_METRICS["follower_hit"] += 1
                 _SF_METRICS["dup_avoided"] += 1
                 _sf_log("singleflight_follower_cache_hit", kind="leader_race")
