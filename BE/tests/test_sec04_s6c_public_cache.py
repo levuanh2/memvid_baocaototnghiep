@@ -32,7 +32,8 @@ def test_default_off_and_explicit_opt_in(db):
     default = PublicGenerationQualifier(service, generate, enabled=True)
     assert default(req) == default(req)
     assert generate.call_count == 2 and default._cache is None
-    enabled = PublicGenerationQualifier(service, generate, enabled=True, cache_enabled=True)
+    enabled = PublicGenerationQualifier(
+        service, generate, enabled=True, cache_enabled=True, generator_policy_id="fixture-v1")
     assert enabled(req) == enabled(req)
     assert generate.call_count == 3
 
@@ -45,7 +46,8 @@ def test_cache_ownership_request_identity_and_exact_provenance(db):
     manifest = service.publish(two)
     req = PublicGenerationRequest("onlyone", tuple(sorted((one, two))), 1)
     gen = Mock(return_value="fixture")
-    qualifier = PublicGenerationQualifier(service, gen, enabled=True, cache_enabled=True)
+    qualifier = PublicGenerationQualifier(
+        service, gen, enabled=True, cache_enabled=True, generator_policy_id="fixture-v1")
     initial = qualifier(req)
     assert initial is not None and {r.chunk_id for r in initial.all_sources} == ids[one] | ids[two]
     assert qualifier(req) == initial and gen.call_count == 1
@@ -66,7 +68,8 @@ def test_cache_ownership_request_identity_and_exact_provenance(db):
     assert gen.call_count == 4
     # Separate generator/configuration instance cannot reuse the first's answer.
     other = Mock(return_value="different fixture")
-    isolated = PublicGenerationQualifier(service, other, enabled=True, cache_enabled=True)
+    isolated = PublicGenerationQualifier(
+        service, other, enabled=True, cache_enabled=True, generator_policy_id="fixture-v1")
     assert b"different fixture" in b"".join(isolated(req).units)
     other.assert_called_once()
 
@@ -78,7 +81,8 @@ def test_generation_change_refuses_old_entry_and_republish_is_new(db):
     service.publish(one)
     old = service.publish(two)
     gen = Mock(side_effect=["old scoped", "old single", "current single", "republished scoped"])
-    q = PublicGenerationQualifier(service, gen, enabled=True, cache_enabled=True)
+    q = PublicGenerationQualifier(
+        service, gen, enabled=True, cache_enabled=True, generator_policy_id="fixture-v1")
     both = PublicGenerationRequest("onlyone", tuple(sorted((one, two))), 1)
     single = PublicGenerationRequest("onlyone", (one,), 1)
     assert b"old scoped" in b"".join(q(both).units)
@@ -109,7 +113,8 @@ def test_projection_error_and_bad_manifest_never_fall_back_to_cache(db):
     source.current_projection.side_effect = [projection, OSError("synthetic failure"),
         (*projection[:2], replace(projection[2], manifest_sha256="0"*64)), projection]
     gen = Mock(return_value="fixture")
-    q = PublicGenerationQualifier(source, gen, enabled=True, cache_enabled=True)
+    q = PublicGenerationQualifier(
+        source, gen, enabled=True, cache_enabled=True, generator_policy_id="fixture-v1")
     req = PublicGenerationRequest("onlyone", (one,), 1)
     positive = q(req)
     assert positive is not None
@@ -123,7 +128,8 @@ def test_invalid_generation_never_cached_and_store_bounded(db):
     service = PublicPublication(engine, enabled=True)
     service.publish(one)
     gen = Mock(side_effect=[None, RuntimeError("fixture failed"), "fixture"])
-    q = PublicGenerationQualifier(service, gen, enabled=True, cache_enabled=True)
+    q = PublicGenerationQualifier(
+        service, gen, enabled=True, cache_enabled=True, generator_policy_id="fixture-v1")
     req = PublicGenerationRequest("onlyone", (one,), 1)
     assert q(req) is None and q(req) is None and not q._cache._entries
     assert q(req) == q(req) and gen.call_count == 3
@@ -144,7 +150,8 @@ def factory(service):
         with (control / "generations").open("a") as f:
             f.write("generated\\n")
         return "cached fixture"
-    qualifier = PublicGenerationQualifier(service, generate, enabled=True, cache_enabled=True)
+    qualifier = PublicGenerationQualifier(
+        service, generate, enabled=True, cache_enabled=True, generator_policy_id="fixture-v1")
     def reply(request):
         selected = ((os.environ["SEC04_CACHE_SURVIVOR"],)
                     if (control / "current-control").exists()
@@ -240,3 +247,40 @@ def test_cached_carrier_real_boundary_withdrawal_after_hit(db, tmp_path):
                 except subprocess.TimeoutExpired:
                     os.killpg(proc.pid, signal.SIGKILL)
                     proc.wait(timeout=5)
+
+
+def test_generator_policy_change_same_manifest(db):
+    engine, (one, two, private) = db
+    fixture_sources(engine, one, two, private)
+    service = PublicPublication(engine, enabled=True)
+    service.publish(one)
+    req = PublicGenerationRequest("onlyone", (one,), 1)
+    gen = Mock(side_effect=["first", "second"])
+    q = PublicGenerationQualifier(service, gen, enabled=True, cache_enabled=True)
+    q.generator_policy_id = "v1"
+    first = q(req)
+    assert first is not None and q(req) == first and gen.call_count == 1
+    q.generator_policy_id = "v2"
+    assert b"second" in b"".join(q(req).units)
+    assert gen.call_count == 2
+    q.generator_policy_id = "v1"
+    assert q(req) == first and gen.call_count == 2
+
+
+def test_missing_generator_policy_bypasses_both_operations(db):
+    engine, (one, two, private) = db
+    fixture_sources(engine, one, two, private)
+    service = PublicPublication(engine, enabled=True)
+    service.publish(one)
+    req = PublicGenerationRequest("onlyone", (one,), 1)
+    gen = Mock(return_value="fresh")
+    q = PublicGenerationQualifier(service, gen, enabled=True, cache_enabled=True)
+    spy = Mock(wraps=q._cache)
+    q._cache = spy
+    for policy in (None, " ", 1):
+        if policy is not None:
+            q.generator_policy_id = policy
+        assert q(req) is not None and q(req) is not None
+    spy.get.assert_not_called()
+    spy.put.assert_not_called()
+    assert gen.call_count == 6

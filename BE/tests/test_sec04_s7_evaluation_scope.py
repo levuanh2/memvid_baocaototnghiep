@@ -79,7 +79,8 @@ def test_same_query_public_private_and_foreign_are_independent(db):
     ))
     from app.transport.public_generation import PublicGenerationQualifier, PublicGenerationRequest
     generator = Mock(return_value="public fixture answer")
-    qualifier = PublicGenerationQualifier(svc, generator, enabled=True, cache_enabled=True)
+    qualifier = PublicGenerationQualifier(
+        svc, generator, enabled=True, cache_enabled=True, generator_policy_id="fixture-v1")
     cache_request = PublicGenerationRequest("sharedtoken", (one,), 1)
     warmed = qualifier(cache_request)
     assert warmed is not None
@@ -343,3 +344,63 @@ def test_plan_identity_canonical_vector_binds_mode_owner_and_policy(monkeypatch)
         ev._plan_identity(public, ())
     with pytest.raises(ev.EvaluationScopeRefused):
         ev._plan_identity(public, (replace(rows[0], metrics=()),))
+
+
+@pytest.mark.parametrize("field,bad", [
+    ("question", "Việt\ud800"), ("question", "\udfff"),
+    ("question", "\ud83d\ude00"), ("query_id", "q\ud800"),
+    ("relevant_chunk_ids", ("\udfff",)), ("document_ids", ("\ud800",)),
+])
+def test_surrogate_refuses_entire_batch(field, bad, monkeypatch):
+    docs = (str(uuid4()),)
+    first, last = case("first", docs), case("last", docs)
+    score = Mock()
+    monkeypatch.setattr(ev, "_score", score)
+    with pytest.raises(ev.EvaluationScopeRefused):
+        ev.PublicEvaluationPlan(docs, (first, replace(last, **{field: bad})))
+    score.assert_not_called()
+
+
+@pytest.mark.parametrize("private", [False, True])
+@pytest.mark.parametrize("field,bad", [
+    ("question", "\ud800"), ("query_id", "\udfff"), ("relevant_chunk_ids", ("\ud800",)),
+])
+def test_surrogate_in_damaged_plan_refused_before_read(private, field, bad, monkeypatch):
+    doc = str(uuid4())
+    docs = (doc,)
+    cases = (case("first", docs), case("last", docs))
+    source = Mock()
+    if private:
+        plan = ev.PrivateEvaluationPlan(doc, docs, cases)
+        runner = ev.PrivateEvaluationRunner(source, owner_id=doc, enabled=True)
+    else:
+        plan = ev.PublicEvaluationPlan(docs, cases)
+        runner = ev.PublicEvaluationRunner(source, enabled=True)
+    read = Mock(side_effect=ev.EvaluationScopeRefused)
+    if private:
+        monkeypatch.setattr(runner, "_read", read)
+    else:
+        monkeypatch.setattr(ev, "_public_projection", read)
+    object.__setattr__(cases[-1], field, bad)
+    score = Mock()
+    monkeypatch.setattr(ev, "_score", score)
+    with pytest.raises(ev.EvaluationScopeRefused):
+        runner.run(plan)
+    read.assert_not_called()
+    score.assert_not_called()
+    rows = tuple(ev.EvaluationRow(c.query_id, docs, (), () if c.relevant_chunk_ids else None)
+                 for c in cases)
+    with pytest.raises(ev.EvaluationScopeRefused):
+        ev._plan_identity(plan, rows)
+
+
+@pytest.mark.parametrize("field", ["owner_id", "document_ids"])
+def test_surrogate_plan_fields_refused_before_hash(field):
+    doc = str(uuid4())
+    docs = (doc,)
+    plan = ev.PrivateEvaluationPlan(doc, docs, (case("ok", docs, question="Việt 😀"),))
+    rows = (ev.EvaluationRow("ok", docs, (), None),)
+    assert ev._plan_identity(plan, rows).eligible_count == 1
+    object.__setattr__(plan, field, "\udfff" if field == "owner_id" else ("\ud800",))
+    with pytest.raises(ev.EvaluationScopeRefused):
+        ev._plan_identity(plan, rows)

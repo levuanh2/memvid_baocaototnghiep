@@ -62,7 +62,9 @@ class EvaluationCase:
         _selection(self.document_ids)
         if (type(self.query_id) is not str or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", self.query_id)
                 or type(self.question) is not str or not 0 < len(self.question) <= 512
-                or not self.question.strip() or any(ord(c) < 32 or ord(c) == 127 for c in self.question)
+                or not self.question.strip()
+                or any(ord(c) < 32 or ord(c) == 127 or 0xD800 <= ord(c) <= 0xDFFF
+                       for c in self.question)
                 or type(self.top_k) is not int or not 0 < self.top_k <= 50
                 or type(self.relevant_chunk_ids) is not tuple
                 or any(type(i) is not int or not 0 <= i < 2**128 for i in self.relevant_chunk_ids)
@@ -120,6 +122,13 @@ class EvaluationPlanIdentity:
     unscored_count: int
 
 
+def _validate_plan(plan):
+    # Recheck even reconstructed frozen instances before reads and hashing.
+    plan.__post_init__()
+    for case in plan.cases:
+        case.__post_init__()
+
+
 def _plan_identity(plan, rows):
     if type(plan) is PublicEvaluationPlan:
         mode, policy, owner = "public", PUBLIC_RETRIEVAL_POLICY, None
@@ -127,6 +136,7 @@ def _plan_identity(plan, rows):
         mode, policy, owner = "private", PRIVATE_RETRIEVAL_POLICY, plan.owner_id
     else:
         _refuse()
+    _validate_plan(plan)
     # Every case is eligible only after whole-plan validation and scoring.
     # The gold order has no metric meaning; case order and exact text do.
     if (len(rows) != len(plan.cases)
@@ -210,6 +220,7 @@ class PublicEvaluationRunner:
         try:
             if not self._enabled or type(plan) is not PublicEvaluationPlan:
                 _refuse()
+            _validate_plan(plan)
             snap, store, manifest = _public_projection(self._publication)
             run_scope = _public_scope(snap, plan.document_ids)
             # Validate all case scopes and qrels BEFORE the first retrieval or
@@ -295,6 +306,7 @@ class PrivateEvaluationRunner:
             if (not self._enabled or type(plan) is not PrivateEvaluationPlan
                     or not _canonical_uuid(self._owner_id) or plan.owner_id != self._owner_id):
                 _refuse()
+            _validate_plan(plan)
             rows = self._read(plan.document_ids)
             validated = []
             for case in plan.cases:

@@ -86,14 +86,16 @@ class _PublicAnswerKey:
     """Typed public-only key; never a legacy JSON, semantic or retrieval key."""
 
     namespace: str
+    generator_policy_id: str
     request: PublicGenerationRequest
     generation: int
     manifest_sha256: str
     context_ids: tuple[int, ...]
 
     @classmethod
-    def from_carrier(cls, request: PublicGenerationRequest, carrier: _SourceCarrier):
-        return cls("sec04.public.answer.v1", request, carrier.scope.generation,
+    def from_carrier(cls, request: PublicGenerationRequest, carrier: _SourceCarrier,
+                     generator_policy_id: str):
+        return cls("sec04.public.answer.v1", generator_policy_id, request, carrier.scope.generation,
                    carrier.manifest.manifest_sha256,
                    tuple(row.chunk_id for row in carrier.context))
 
@@ -133,14 +135,16 @@ class PublicGenerationQualifier:
     question and immutable selected context reach it. It returns plain text,
     not a proof, arbitrary response bytes, or a replacement source carrier.
     This is not an isolation sandbox for arbitrary Python or an answer verifier.
-    The trusted composition root must keep generator policy/configuration stable
-    for this instance's lifetime; recreate the qualifier when it changes.
+    The trusted composition root supplies a policy ID covering all generation
+    settings. Change both together only between calls, never during a request.
     Inaccessible old cached text stays in process memory until bounded eviction
     (or instance disposal); generation refusal is not physical erasure.
     """
 
-    def __init__(self, service, generate, *, enabled: bool = False, cache_enabled: bool = False):
+    def __init__(self, service, generate, *, enabled: bool = False,
+                 cache_enabled: bool = False, generator_policy_id: str | None = None):
         self._service = service
+        self.generator_policy_id = generator_policy_id
         self._generate = generate
         self._enabled = enabled is True
         self._cache = _PublicAnswerCache() if cache_enabled is True and self._enabled else None
@@ -154,15 +158,19 @@ class PublicGenerationQualifier:
                 return None
             # Never inspect the cache without a fresh, complete, verified
             # publication projection and a valid selected/ranked context.
-            key = _PublicAnswerKey.from_carrier(request, carrier)
-            cached = self._cache.get(key) if self._cache is not None else None
+            policy = self.generator_policy_id
+            key = None
+            cached = None
+            if self._cache is not None and type(policy) is str and policy.strip():
+                key = _PublicAnswerKey.from_carrier(request, carrier, policy)
+                cached = self._cache.get(key)
             text = cached if cached is not None else self._generate(request.question, carrier.context)
             if type(text) is not str or not text.strip() or len(text) > 65536:
                 return None
             # Retain the validated carrier even on a cache hit. Revocation
             # between lookup and output is refused by the committed grant.
             reply = self._serialize(_Generated(carrier, text))
-            if reply is not None and cached is None and self._cache is not None:
+            if reply is not None and cached is None and key is not None:
                 self._cache.put(key, text)
             return reply
         except Exception:
