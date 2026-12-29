@@ -369,9 +369,12 @@ def _authorize_cached_documents(grant, stems):
     # Re-read the live owner view for each caller, including each follower poll.
     # An empty/unavailable view cannot affirm any document. Legacy likewise
     # requires the explicit profile and current non-deleted registry membership.
-    if grant.auth_protected != _auth_protect_enabled() or _sec04_public_scope_enabled():
+    if (not partitions.usable(partitions.select(grant))
+            or grant.auth_protected != _auth_protect_enabled() or _sec04_public_scope_enabled()):
         return False
-    return stems.issubset(owned_stems(grant.user_id))
+    from app.domains.documents import repository as documents
+    return documents.authorize_answer_stems(
+        stems, user_id=grant.user_id, protected=grant.auth_protected)
 
 
 def _make_query_cache_key(q: str, selected_sources: list, use_memory_tree: bool,

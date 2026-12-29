@@ -325,6 +325,63 @@ def acquire_stem_lock(stem: str, *, timeout_s: float = 15.0):
     return release
 
 
+def authorize_answer_stems(stems: frozenset[str], *, user_id: Optional[str],
+                           protected: bool) -> bool:
+    """SEC-03 only. One fresh statement for active membership and all owners.
+
+    Only discard unrelated stems in SQL when they are already unambiguously
+    canonical. Legacy titles, paths, Unicode and timestamp aliases need the
+    same Python normalization as the index. Never consult either TTL cache.
+    """
+    from sqlalchemy import func
+
+    if (type(protected) is not bool or not isinstance(stems, (set, frozenset)) or not stems
+            or any(type(s) is not str or not s or canonical_source_stem(s) != s for s in stems)):
+        return False
+    if protected:
+        if type(user_id) is not str or not user_id.strip():
+            return False
+    elif user_id is not None:
+        return False
+
+    stored = Document.metadata_json["source_stem"]
+    text = stored.astext
+    statement = (
+        select(Document.status, Document.user_id, User.email == ANONYMOUS_EMAIL,
+               Document.title, func.jsonb_typeof(Document.metadata_json), stored)
+        .outerjoin(User, User.id == Document.user_id)
+        .where(text.in_(sorted(stems)) | text.is_(None)
+               | (func.jsonb_typeof(stored) != "string")
+               | text.collate("C").bool_op("!~")("^[a-z0-9-]+$"))
+    )
+    active = set()
+    try:
+        with session_scope() as session:
+            for status, uid, anonymous, title, meta_type, raw in session.execute(statement):
+                if meta_type not in (None, "object") or (raw is not None and type(raw) is not str):
+                    return False
+                stem = canonical_source_stem(raw or title)
+                if not stem:
+                    return False
+                if stem not in stems:
+                    continue
+                if not uid or anonymous is None or status not in _STATUS_TO_DB.values():
+                    return False
+                # Deleted chunks can remain in the index. They veto exclusive
+                # ownership but can never establish current membership.
+                owner = None if anonymous else uid
+                if protected and owner != user_id:
+                    return False
+                if status == "deleted":
+                    continue
+                if stem in active:
+                    return False  # two active documents cannot be distinguished by stem
+                active.add(stem)
+    except Exception:
+        return False
+    return active == stems
+
+
 def owners_for_stems(stems: Iterable[str]) -> Dict[str, set]:
     """V9.3 security (#209 review P1): owners of the given canonical stems over EVERY document row
     (soft-deleted included), read fresh, never from the per-process cache. Filtered in SQL so a

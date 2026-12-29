@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from app.domains.cache import llm_cache as cache
+from app.domains.documents import repository as documents_repo
 from shared.interfaces.rag import AuthorizedScope, PublicRegistryScope
 from tests.test_llm_cache import FakeRedis
 from tests.test_mr_r3_cache_epoch import _chunk
@@ -33,6 +34,11 @@ def typed(client, monkeypatch):
     monkeypatch.setattr(cache.redis_client, "get_redis", lambda: redis)
     monkeypatch.setattr(main, "_query_cache", type(main._query_cache)())
     return main, scope, redis
+
+
+def fake_membership(monkeypatch, active):
+    monkeypatch.setattr(documents_repo, "authorize_answer_stems",
+                        lambda stems, **kw: active is not None and stems.issubset(active))
 
 
 def keys(main, s):
@@ -127,7 +133,7 @@ def test_graph_requires_matching_authorization(typed, monkeypatch):
     main, _, _ = typed
     from tests import _qg_build as qb
     qb.base_env(monkeypatch)
-    monkeypatch.setattr(main, "owned_stems", lambda uid: {"doc"})
+    fake_membership(monkeypatch, {"doc"})
     monkeypatch.setattr(main, "_auth_protect_enabled", lambda: True)
     g, _ = qb.build(make_cache_key=main._make_query_cache_key,
                     get_cached=main._get_cached_query, set_cached=main._set_cached_query)
@@ -229,7 +235,7 @@ def seed(typed, monkeypatch, question=Q, uid="A"):
     main, scope, _ = typed
     qb.base_env(monkeypatch)
     monkeypatch.setattr(main, "_auth_protect_enabled", lambda: uid is not None)
-    monkeypatch.setattr(main, "owned_stems", lambda user: {"doc"})
+    fake_membership(monkeypatch, {"doc"})
     g, _ = qb.build(make_cache_key=main._make_query_cache_key,
                     get_cached=main._get_cached_query, set_cached=main._set_cached_query)
     state = (qb.user_state(question, uid) if uid else
@@ -284,9 +290,9 @@ def test_semantic_document_decision(typed, monkeypatch, kind):
     assert cache.semantic_lookup(lookup)
     assert cache.METRICS[counter] == before + 1
     for decision in [None, set(), {"other"}]:
-        monkeypatch.setattr(main, "owned_stems", lambda uid: decision)
+        fake_membership(monkeypatch, decision)
         assert cache.semantic_lookup(lookup) is None
-    monkeypatch.setattr(main, "owned_stems", lambda uid: {"doc"})
+    fake_membership(monkeypatch, {"doc"})
     entry_key = next(key for key in redis._values if ":sc2:" in key and ":e:" in key)
     entry = json.loads(redis.get(entry_key))
     entry.pop("answer_evidence")
@@ -309,7 +315,7 @@ def test_follower_rechecks_live_documents(typed, monkeypatch, warm, allowed):
     delivered = []
     monkeypatch.setattr(main, "_finalize_from_cache", lambda *a, **kw: delivered.append(True))
     current = {"doc"} if warm and allowed else set()
-    monkeypatch.setattr(main, "owned_stems", lambda uid: current)
+    fake_membership(monkeypatch, current)
     def waiting():
         if allowed:
             current.add("doc")
@@ -345,7 +351,7 @@ def test_complete_retrieval_bound_before_filtering(typed, monkeypatch):
     assert evidence.generated(full, dict(state, retrieved_chunks=["changed"]), VALUE["payload"]) is None
     generated = evidence.generated(full, state, VALUE["payload"])
     owned = {"doc", "second"}
-    monkeypatch.setattr(main, "owned_stems", lambda uid: owned)
+    fake_membership(monkeypatch, owned)
     main._set_cached_query(generated, dict(VALUE, answer_evidence=generated.proof))
     assert main._get_cached_query(k)
     owned.remove("second")
@@ -376,7 +382,7 @@ def test_judge_rechecks_after_decision(typed, monkeypatch):
     key = seed(typed, monkeypatch)
     lookup = main._make_query_cache_key("another question", ["doc"], False, {}, key.scope)
     owned = {"doc"}
-    monkeypatch.setattr(main, "owned_stems", lambda uid: owned)
+    fake_membership(monkeypatch, owned)
     monkeypatch.setattr(cache, "_JUDGE_ENABLED", True)
     monkeypatch.setattr(cache, "_cosine", lambda *a: 0.84)
     calls = []
@@ -419,6 +425,7 @@ def test_query_warm_answer_rechecks_after_route_admission(typed, client, monkeyp
     seed(typed, monkeypatch)
     graph = _CaptureGraph()
     served = Event()
+    monkeypatch.setattr(main, "owned_stems", lambda uid: {"doc"})
     monkeypatch.setattr(main, "QUERY_GRAPH", graph)
     monkeypatch.setattr(main, "_current_user_id", lambda: "A")
     monkeypatch.setattr(main, "_reserve_usage_context", lambda *a, **kw: None)
@@ -433,8 +440,142 @@ def test_query_warm_answer_rechecks_after_route_admission(typed, client, monkeyp
     assert served.wait(3)
     assert not graph.states
     served.clear()
-    decisions = iter([{"doc"}, set()])
-    monkeypatch.setattr(main, "owned_stems", lambda uid: next(decisions, set()))
+    fake_membership(monkeypatch, set())
     assert client.post("/query", json=request).status_code == 202
     assert _wait(graph, 1)["cache_scope"] == "A"
     assert not served.is_set()
+
+
+@pytest.fixture
+def documents(can_db_test, monkeypatch):
+    """Real committed rows, independent of the registry's local invalidation."""
+    from uuid import uuid4
+    from app.db.models import Document, User
+    from tests._owner_db import owner_session_scope
+
+    owner, other = str(uuid4()), str(uuid4())
+    title = "Legacy " + uuid4().hex + ".pdf"
+    stem = documents_repo.canonical_source_stem(title)
+    with owner_session_scope() as db:
+        for uid in (owner, other):
+            db.add(User(id=uid, email=uid + "@example.invalid", full_name="Synthetic", password_hash="unused"))
+    ids = []
+
+    def add(uid, status="completed", meta=None):
+        did = str(uuid4())
+        with owner_session_scope() as db:
+            db.add(Document(id=did, title=title, file_path="synthetic", file_type="pdf",
+                            user_id=uid, status=status, metadata_json=meta or {}))
+        ids.append(did)
+        return did
+
+    monkeypatch.setattr(documents_repo, "_CACHE_TTL", 3600)
+    documents_repo.invalidate_cache()
+    try:
+        yield owner, other, stem, add
+    finally:
+        with owner_session_scope() as db:
+            for did in ids:
+                row = db.get(Document, did)
+                if row:
+                    db.delete(row)
+            db.flush()
+            for uid in (owner, other):
+                db.delete(db.get(User, uid))
+        documents_repo.invalidate_cache()
+
+
+@pytest.mark.parametrize("change,profile", [
+    (change, profile)
+    for change in ("deleted", "absent", "unavailable", "ambiguous", "malformed")
+    for profile in ("account", "legacy")
+] + [("foreign_deleted", "account")])
+def test_authoritative_answer_membership(typed, documents, monkeypatch, profile, change):
+    from app.db.models import Document
+    from tests import _qg_build as qb
+    from tests._owner_db import owner_session_scope
+
+    main, scope, _ = typed
+    owner, other, stem, add = documents
+    protected = profile == "account"
+    uid = owner if protected else None
+    qb.base_env(monkeypatch)
+    monkeypatch.setattr(main, "_auth_protect_enabled", lambda: protected)
+    monkeypatch.setenv("SEC03_CACHE_PROFILE", "single_tenant_legacy")
+    did = add(owner)  # no stored stem, canonical identity comes from title
+    stale = documents_repo.all_rows(use_cache=False)
+    assert stale[did]["source_stem"] == stem
+    grant_now = AuthorizedScope.from_authorized(uid, [stem], all_sources=False, auth_protected=protected)
+    graph, _ = qb.build(retriever_chunks=[qb.StubChunk("synthetic evidence", stem=stem)],
+                        make_cache_key=main._make_query_cache_key, get_cached=main._get_cached_query,
+                        set_cached=main._set_cached_query)
+    qb.run(graph, qb.init_state(Q, selected_sources=[stem], cache_scope=grant_now.cache_scope,
+                                authorized_scope=grant_now.to_dict()))
+    key = main._make_query_cache_key(Q, [stem], False, {}, scope.select(grant_now))
+    assert key in main._query_cache and main._get_cached_query(key)
+    assert cache.semantic_lookup(key)
+    hits = cache.METRICS["hits_exact"]
+
+    if change == "foreign_deleted":
+        add(other, status="deleted", meta={"source_stem": stem})
+    elif change == "ambiguous":
+        add(owner, meta={"source_stem": stem})
+    elif change == "unavailable":
+        def unavailable():
+            raise RuntimeError("synthetic database unavailable")
+        monkeypatch.setattr(documents_repo, "session_scope", unavailable)
+    else:
+        with owner_session_scope() as db:
+            row = db.get(Document, did)
+            if change == "deleted":
+                row.status = "deleted"
+            elif change == "absent":
+                db.delete(row)
+            else:
+                row.metadata_json = {"source_stem": [stem]}
+    assert documents_repo.all_rows() is stale and did in stale
+    assert main._cache_key_is_current(key)
+    assert main._get_cached_query(key) is None
+    assert cache.semantic_lookup(key) is None
+    assert cache.METRICS["hits_exact"] == hits
+
+
+def test_all_row_exclusivity(typed, documents, monkeypatch):
+    main, _, _ = typed
+    owner, other, stem, add = documents
+    monkeypatch.setattr(main, "_auth_protect_enabled", lambda: True)
+    checked = AuthorizedScope.from_authorized(owner, [stem], all_sources=False, auth_protected=True)
+    add(owner, meta={"source_stem": stem})
+    assert main._authorize_cached_documents(checked, {stem})
+    add(other, status="deleted", meta={"source_stem": stem.upper()})
+    assert not main._authorize_cached_documents(checked, {stem})
+
+
+def test_anonymous_owner_is_not_an_account(typed, documents, monkeypatch):
+    _, _, stem, add = documents
+    anon = documents_repo.ensure_anonymous_user()
+    add(anon)
+    monkeypatch.setattr(documents_repo, "_anon_id_cache", "unrelated")
+    assert documents_repo.authorize_answer_stems({stem}, user_id=None, protected=False)
+    assert not documents_repo.authorize_answer_stems({stem}, user_id=anon, protected=True)
+
+
+def test_membership_one_statement_and_all_stems(typed, documents):
+    from sqlalchemy import event
+    from app.db import get_engine
+    owner, _, stem, add = documents
+    add(owner)
+    statements = []
+
+    def observe(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    engine = get_engine()
+    event.listen(engine, "before_cursor_execute", observe)
+    try:
+        assert documents_repo.authorize_answer_stems({stem}, user_id=owner, protected=True)
+        assert len(statements) == 1
+    finally:
+        event.remove(engine, "before_cursor_execute", observe)
+    for invalid in (set(), {""}, {stem.upper()}, {stem, stem + "_missing"}):
+        assert not documents_repo.authorize_answer_stems(invalid, user_id=owner, protected=True)
