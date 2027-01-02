@@ -1,0 +1,22 @@
+{
+  "arm": "standalone_bm25_not_matched_e0",
+  "blind": false,
+  "dataset_digest_sha256": "c3d0881d12a383bb494c8d7c19f59ba355f386bb0f60a8e3043f728e43981e30",
+  "development_queries": 78,
+  "hit_count_at_6": 120,
+  "hit_rate_at_6": 0.975609756097561,
+  "human_reviewer_count": 0,
+  "k": 6,
+  "metric_version": "unique-credit-original-ranks-v2",
+  "mrr_at_6": 0.891869918699187,
+  "ndcg_at_6": 0.8428344622425258,
+  "precision_at_6": 0.24390243902439024,
+  "profile": "StudyMap-228-AI-review",
+  "recall_at_6": 0.8706542779713512,
+  "test_chunks": 39,
+  "test_documents": 5,
+  "test_excluded": 27,
+  "test_queries": 150,
+  "test_scored": 123,
+  "top_1_count": 104
+}

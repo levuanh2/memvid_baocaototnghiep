@@ -1,0 +1,63 @@
+{
+  "classification": "AI-labelled exploratory; standalone BM25; not official R7",
+  "dataset_digest_sha256": "c3d0881d12a383bb494c8d7c19f59ba355f386bb0f60a8e3043f728e43981e30",
+  "evidence_mapping_audit": {
+    "excluded_queries_with_spans": 15,
+    "queries_with_more_than_k_gold_chunks": 8,
+    "scored_spans": 314,
+    "spans_not_wholly_inside_one_chunk": 51,
+    "spans_other_than_primary": 21
+  },
+  "fixed_replay": {
+    "bm25": {
+      "b": 0.75,
+      "k1": 1.5,
+      "positive_only": true,
+      "query_terms": "unique"
+    },
+    "candidate_k": 20,
+    "chunking": {
+      "overlap": 0,
+      "width_nonwhitespace_words": 90
+    },
+    "qrels": "non-whitespace overlap with an exact UTF-16 AI-evidence span",
+    "scope": "all five Test documents for every Test query",
+    "score_k": 6,
+    "seed": null,
+    "tie_break": "original chunk ordinal",
+    "tokenizer": "NFC casefold, Python regex \\w+"
+  },
+  "labels": {
+    "blind": false,
+    "freeze": null,
+    "human_reviewer_count": 0,
+    "locked": false,
+    "review_mode": "ai_review"
+  },
+  "metric_reference_sha": "261cae80113f46e0c5419900fea1bb750e8bcf50",
+  "metric_version": "unique-credit-original-ranks-v2",
+  "metrics_py_sha256": "eae88db2da657cc4ef63423b6dfc1fe05dc00089d3f7eb32caf53c1d361f9c49",
+  "not_measured": [
+    "matched E0-E7",
+    "post-review E7",
+    "answer quality",
+    "refusal accuracy"
+  ],
+  "profile": "StudyMap-228-AI-review",
+  "runtime": {
+    "model": null,
+    "paid_api": false,
+    "python": "3.12.16"
+  },
+  "standalone_archive_sha256": "a2fe970b1657d81dad086f8b2515e70d492756fd9d70523aa338c85c0af8f5d6",
+  "test_label_status_counts": {
+    "ambiguous": 5,
+    "answerable": 116,
+    "contradiction": 2,
+    "false_premise": 5,
+    "out_of_scope": 10,
+    "partially_answerable": 7,
+    "unanswerable": 5
+  },
+  "timing": "not measured"
+}
